@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+/* The F-Minus app renders full-screen and controls its own colors/typography
+   via inline styles, so keep the global surface minimal here. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+}
