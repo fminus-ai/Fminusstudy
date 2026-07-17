@@ -1152,7 +1152,7 @@ function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
 function ToastStack({ notifications, isDark, col }) {
   if (!notifications.length) return null;
   return (
-    <div style={{ position: "fixed", bottom: 80, right: 24, zIndex: 300, display: "flex", flexDirection: "column", gap: 8, maxWidth: 320, pointerEvents: "none" }}>
+    <div style={{ position: "fixed", top: 80, right: 24, zIndex: 300, display: "flex", flexDirection: "column", gap: 8, maxWidth: 320, pointerEvents: "none" }}>
       <div style={{ background: isDark ? "#1e293b" : "#1e293b", color: "#fff", padding: "10px 16px", borderRadius: 10, fontSize: 13, fontWeight: 500, boxShadow: "0 4px 20px rgba(0,0,0,0.25)", animation: "slideIn 0.3s ease", borderLeft: `3px solid ${col.primary}` }}>
         {notifications[0].msg}
       </div>
