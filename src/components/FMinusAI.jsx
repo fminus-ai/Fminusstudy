@@ -185,6 +185,42 @@ const PREMADE_LIBRARY = {
       { term: "Limit", def: "The value a function approaches as its input gets closer and closer to some number" },
       { term: "Vector", def: "A quantity with both magnitude and direction, often drawn as an arrow" },
     ],
+    "1st Grade Math": [
+      { term: "Addition", def: "Combining two or more numbers to find a total, e.g. 2 + 3 = 5" },
+      { term: "Subtraction", def: "Taking one number away from another to find the difference, e.g. 5 - 2 = 3" },
+      { term: "Number Line", def: "A straight line with numbers placed in order, used to compare, add, or subtract" },
+      { term: "Greater Than / Less Than", def: "Symbols (> and <) that compare two numbers to show which is bigger or smaller" },
+      { term: "Shapes", def: "Basic 2D figures like circle, square, triangle, and rectangle, identified by their sides and corners" },
+      { term: "Counting to 100", def: "Saying or writing numbers in order from 1 up to 100" },
+      { term: "Tally Marks", def: "A way to count using single lines, with every fifth mark drawn across the first four" },
+    ],
+    "2nd Grade Math": [
+      { term: "Place Value", def: "The value of a digit based on its position in a number, like ones, tens, and hundreds" },
+      { term: "Skip Counting", def: "Counting forward by a number other than 1, such as by 2s, 5s, or 10s" },
+      { term: "Regrouping", def: "Renaming a group of ten ones as one ten (or vice versa) when adding or subtracting" },
+      { term: "Even and Odd Numbers", def: "Even numbers can be split into two equal groups; odd numbers cannot" },
+      { term: "Telling Time", def: "Reading a clock to the nearest five minutes using the hour and minute hands" },
+      { term: "Arrays", def: "Objects arranged in equal rows and columns, used to show early multiplication" },
+      { term: "Measuring Length", def: "Using a ruler to measure how long an object is, in inches or centimeters" },
+    ],
+    "Pre-Algebra": [
+      { term: "Integer", def: "A whole number that can be positive, negative, or zero — no fractions or decimals" },
+      { term: "Order of Operations", def: "The rule (PEMDAS) for the order to solve an expression: Parentheses, Exponents, Multiplication/Division, Addition/Subtraction" },
+      { term: "Ratio", def: "A comparison of two quantities, often written as a:b or a/b" },
+      { term: "Proportion", def: "An equation stating that two ratios are equal, such as a/b = c/d" },
+      { term: "Variable", def: "A letter that represents an unknown number in an expression or equation" },
+      { term: "Coordinate Plane", def: "A grid formed by a horizontal x-axis and vertical y-axis, used to plot points as (x, y)" },
+      { term: "Absolute Value", def: "The distance a number is from zero on the number line, always non-negative" },
+    ],
+    "AP Calculus": [
+      { term: "Limit", def: "The value a function approaches as the input gets arbitrarily close to a point" },
+      { term: "Derivative", def: "The instantaneous rate of change of a function; the slope of the tangent line at a point" },
+      { term: "Integral", def: "The accumulation of a quantity; geometrically, the area under a curve" },
+      { term: "Fundamental Theorem of Calculus", def: "Connects differentiation and integration: the derivative of the integral of a function returns the original function" },
+      { term: "Chain Rule", def: "A derivative rule for composite functions: d/dx[f(g(x))] = f'(g(x))·g'(x)" },
+      { term: "Related Rates", def: "Using derivatives to find how one quantity's rate of change relates to another's" },
+      { term: "Continuity", def: "A function is continuous at a point if the limit there equals the function's value there, with no breaks or jumps" },
+    ],
   },
   Science: {
     "Physics": [
@@ -234,6 +270,22 @@ const PREMADE_LIBRARY = {
       { term: "Comet", def: "An icy body that releases gas and dust, forming a glowing tail when it nears the Sun" },
       { term: "Orbit", def: "The curved path an object takes around a star, planet, or moon due to gravity" },
       { term: "Eclipse", def: "When one celestial body passes into the shadow of another, as in a solar or lunar eclipse" },
+    ],
+    "AP Biology": [
+      { term: "Cellular Respiration", def: "The process cells use to convert glucose and oxygen into ATP, carbon dioxide, and water" },
+      { term: "DNA Replication", def: "The process of copying a DNA molecule before cell division" },
+      { term: "Natural Selection", def: "The mechanism of evolution where organisms better suited to their environment survive and reproduce more" },
+      { term: "Photosynthesis Equation", def: "6CO2 + 6H2O + light energy → C6H12O6 + 6O2" },
+      { term: "Meiosis", def: "Cell division that produces four genetically unique haploid gametes for sexual reproduction" },
+      { term: "Gene Expression", def: "The process by which information in a gene is used to build a protein, via transcription and translation" },
+    ],
+    "AP Chemistry": [
+      { term: "Stoichiometry", def: "Calculating the quantities of reactants and products in a chemical reaction using mole ratios" },
+      { term: "Le Chatelier's Principle", def: "A system at equilibrium shifts to counteract any change imposed on it" },
+      { term: "Ideal Gas Law", def: "PV = nRT, relating pressure, volume, moles, and temperature of a gas" },
+      { term: "Oxidation-Reduction", def: "A reaction involving the transfer of electrons between substances" },
+      { term: "Buffer Solution", def: "A solution that resists changes in pH when small amounts of acid or base are added" },
+      { term: "Molar Mass", def: "The mass of one mole of a substance, in grams per mole, found by summing atomic masses" },
     ],
   },
   "Reading & Writing": {
@@ -286,6 +338,29 @@ const PREMADE_LIBRARY = {
       { term: "World War I", def: "1914–1918 global conflict sparked by the assassination of Archduke Franz Ferdinand; known for trench warfare" },
       { term: "World War II", def: "1939–1945 global war between the Allied and Axis powers; the deadliest conflict in history" },
       { term: "Cold War", def: "Decades-long tension after WWII between the US and Soviet Union, without direct large-scale fighting" },
+    ],
+    "AP US History": [
+      { term: "Manifest Destiny", def: "19th-century belief that the US was destined to expand across North America" },
+      { term: "Reconstruction", def: "1865–1877 period rebuilding the South and integrating freed slaves after the Civil War" },
+      { term: "Progressive Era", def: "Early 1900s period of social activism and political reform against corruption and inequality" },
+      { term: "New Deal", def: "FDR's 1933–1939 programs to combat the Great Depression through relief, recovery, and reform" },
+      { term: "Containment", def: "US Cold War policy of preventing the spread of communism without direct war with the Soviet Union" },
+      { term: "Civil Rights Act of 1964", def: "Landmark law banning discrimination based on race, color, religion, sex, or national origin" },
+    ],
+    "AP World History": [
+      { term: "Silk Road", def: "Ancient trade network connecting China, Central Asia, the Middle East, and Europe" },
+      { term: "Columbian Exchange", def: "The widespread transfer of plants, animals, diseases, and culture between the Americas and the Old World after 1492" },
+      { term: "Feudalism", def: "A medieval political system where land was exchanged for military service and loyalty" },
+      { term: "Mongol Empire", def: "The largest contiguous land empire in history, founded by Genghis Khan in the 13th century" },
+      { term: "Imperialism", def: "The policy of extending a country's power through colonization and military force" },
+      { term: "Decolonization", def: "The process by which colonies gained independence from European powers, mainly after WWII" },
+    ],
+    "IB History": [
+      { term: "Causes of WWI", def: "Militarism, alliances, imperialism, and nationalism (MAIN), triggered by the assassination of Archduke Franz Ferdinand" },
+      { term: "Totalitarianism", def: "A system of government where the state holds total control over public and private life" },
+      { term: "Appeasement", def: "The policy of making concessions to an aggressive power to avoid conflict, notably toward Hitler in the 1930s" },
+      { term: "United Nations", def: "International organization founded in 1945 to maintain peace and security after WWII" },
+      { term: "Cold War Proxy Wars", def: "Conflicts like Korea and Vietnam where the US and USSR supported opposing sides without fighting directly" },
     ],
   },
   "Health & Fitness": {
@@ -380,6 +455,22 @@ const PREMADE_LIBRARY = {
   },
 };
 
+// Every "Folder — Subfolder" combo in the premade library, used as the subject picker's options.
+const SUBJECT_OPTIONS = Object.entries(PREMADE_LIBRARY).flatMap(([folder, subs]) => Object.keys(subs).map(sub => `${folder} — ${sub}`));
+
+// Streak reward path (click the streak chip to see it) — pass a milestone once and it's
+// claimed for good, awarding XP and sometimes a Streak Freeze (auto-covers one missed day).
+const STREAK_REWARDS = [
+  { days: 3,   label: "Warm Up",    xp: 15,  freeze: 0 },
+  { days: 7,   label: "One Week",   xp: 30,  freeze: 1 },
+  { days: 14,  label: "Two Weeks",  xp: 50,  freeze: 0 },
+  { days: 30,  label: "One Month",  xp: 100, freeze: 1 },
+  { days: 60,  label: "Two Months", xp: 150, freeze: 1 },
+  { days: 100, label: "Century",    xp: 300, freeze: 2 },
+];
+
+const RARITY_COLORS = { common: "#94a3b8", rare: "#3b82f6", epic: "#a855f7", legendary: "#f59e0b", mythical: "#db2777" };
+
 const BADGES = [
   { id: "b1", name: "First Card", desc: "Create your first flashcard", icon: "C", xp: 10, rarity: "common", cat: "Getting Started" },
   { id: "b2", name: "Scholar", desc: "Study for 7 days in a row", icon: "S", xp: 50, rarity: "rare", cat: "Streaks" },
@@ -389,7 +480,7 @@ const BADGES = [
   { id: "b6", name: "Speed Demon", desc: "Finish Match game in under 30s", icon: "SD", xp: 35, rarity: "epic", cat: "Mastery" },
   { id: "b7", name: "Legend", desc: "Reach Level 10", icon: "L", xp: 200, rarity: "legendary", cat: "Mastery" },
   { id: "b8", name: "Uploaded", desc: "Add your first file to the bin", icon: "U", xp: 10, rarity: "common", cat: "Getting Started" },
-  { id: "b9", name: "AI Whisperer", desc: "Use the AI Tutor 10 times", icon: "AI", xp: 25, rarity: "rare", cat: "Special" },
+  { id: "b9", name: "AI Whisperer", desc: "Use the F-Minus Tutor 10 times", icon: "AI", xp: 25, rarity: "rare", cat: "Special" },
   { id: "b10", name: "Snapper", desc: "Create flashcards from a photo", icon: "Ph", xp: 20, rarity: "common", cat: "Getting Started" },
   { id: "b11", name: "Planner", desc: "Add 3 test dates to the calendar", icon: "Pl", xp: 20, rarity: "common", cat: "Getting Started" },
   { id: "b12", name: "Unstoppable", desc: "Complete a 30-day study streak", icon: "30", xp: 150, rarity: "legendary", cat: "Streaks" },
@@ -450,7 +541,7 @@ const TRANSLATIONS = {
   "Home":            { es: "Inicio", fr: "Accueil", de: "Start", pt: "Início", it: "Home", zh: "主页", ja: "ホーム", ko: "홈", ar: "الرئيسية", hi: "होम", ru: "Главная" },
   "Explore":         { es: "Explorar", fr: "Explorer", de: "Entdecken", pt: "Explorar", it: "Esplora", zh: "探索", ja: "さがす", ko: "탐색", ar: "استكشاف", hi: "खोजें", ru: "Обзор" },
   "Calendar":        { es: "Calendario", fr: "Calendrier", de: "Kalender", pt: "Calendário", it: "Calendario", zh: "日历", ja: "カレンダー", ko: "캘린더", ar: "التقويم", hi: "कैलेंडर", ru: "Календарь" },
-  "AI Tutor":        { es: "Tutor IA", fr: "Tuteur IA", de: "KI-Tutor", pt: "Tutor IA", it: "Tutor IA", zh: "AI 导师", ja: "AIチューター", ko: "AI 튜터", ar: "مدرّس الذكاء", hi: "एआई ट्यूटर", ru: "ИИ-репетитор" },
+  "F-Minus Tutor":   { es: "Tutor F-Minus", fr: "Tuteur F-Minus", de: "F-Minus-Tutor", pt: "Tutor F-Minus", it: "Tutor F-Minus", zh: "F-Minus 导师", ja: "F-Minusチューター", ko: "F-Minus 튜터", ar: "مدرّس F-Minus", hi: "F-Minus ट्यूटर", ru: "Репетитор F-Minus" },
   "Focus Mode":      { es: "Modo concentración", fr: "Mode focus", de: "Fokusmodus", pt: "Modo foco", it: "Modalità focus", zh: "专注模式", ja: "集中モード", ko: "집중 모드", ar: "وضع التركيز", hi: "फोकस मोड", ru: "Фокус" },
   "Library":         { es: "Biblioteca", fr: "Bibliothèque", de: "Bibliothek", pt: "Biblioteca", it: "Libreria", zh: "资料库", ja: "ライブラリ", ko: "라이브러리", ar: "المكتبة", hi: "लाइब्रेरी", ru: "Библиотека" },
   "Resource Bin":    { es: "Archivos", fr: "Fichiers", de: "Dateien", pt: "Arquivos", it: "File", zh: "文件库", ja: "ファイル", ko: "파일", ar: "الملفات", hi: "फ़ाइलें", ru: "Файлы" },
@@ -489,6 +580,26 @@ function th(isDark) {
     inputBg:   isDark ? "#ffffff14" : "#FFFDF8",
     inputColor:isDark ? "#e2e8f0"   : "#333333",
   };
+}
+
+// Keeps a popup/modal/dropdown mounted for a bit after it's told to close, so it can play
+// an exit animation instead of just vanishing. `open` drives entrance/exit; `rendered`
+// tells the caller whether to render at all; `closing` tells it which animation to play.
+function useExitAnimation(open, duration = 180) {
+  const [rendered, setRendered] = useState(open);
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+    } else if (rendered) {
+      setClosing(true);
+      const t = setTimeout(() => { setRendered(false); setClosing(false); }, duration);
+      return () => clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  return { rendered, closing };
 }
 
 // ============================================================
@@ -634,9 +745,15 @@ export default function FMinusAI() {
   ]);
   const [notes, setNotes] = useState([]);
   const [xp, setXp] = useState(120);
-  const [streak] = useState(4);
+  const [streak, setStreak] = useState(0);
+  const [streakFreezes, setStreakFreezes] = useState(0);
+  const [lastActiveDate, setLastActiveDate] = useState(null);
+  const [claimedStreakMilestones, setClaimedStreakMilestones] = useState([]);
+  const [streakModalOpen, setStreakModalOpen] = useState(false);
   const [earnedBadges, setEarnedBadges] = useState(["b1", "b8"]);
-  const [notifications, setNotifications] = useState([]);
+  const [badgeEarnedDates, setBadgeEarnedDates] = useState({}); // badgeId -> date string, for the flip-to-see-date view
+  const [notifications, setNotifications] = useState([]); // persistent — the bell dropdown; only cleared by hand
+  const [toasts, setToasts] = useState([]); // ephemeral — the pop-up in the corner, auto-dismisses
   const [badgePopup, setBadgePopup] = useState(null);
   const [theme, setTheme] = useState("teal");
   const [bgKey, setBgKey] = useState("cream");
@@ -647,11 +764,41 @@ export default function FMinusAI() {
   const [activeSet, setActiveSet] = useState(null);
   const [studyMode, setStudyMode] = useState(null);
   const [sidebarHovered, setSidebarHovered] = useState(false);
-  const [tutorMessages, setTutorMessages] = useState([
-    { role: "ai", text: `Hi! How can I help you with your studying, Student?` }
+  // Multiple chat threads with F-Minus Tutor, like ChatGPT/Claude's chat history —
+  // `tutorChats` holds them all, `activeTutorChatId` picks which one is currently shown.
+  const [tutorChats, setTutorChats] = useState([
+    { id: "c-initial", messages: [{ role: "ai", text: `Hi! How can I help you with your studying, Student?` }] },
   ]);
+  const [activeTutorChatId, setActiveTutorChatId] = useState("c-initial");
+  const activeTutorMessages = (tutorChats.find(c => c.id === activeTutorChatId) || tutorChats[0]).messages;
+  const setActiveTutorMessages = (updater) => {
+    setTutorChats(prev => prev.map(c => c.id === activeTutorChatId
+      ? { ...c, messages: typeof updater === "function" ? updater(c.messages) : updater }
+      : c));
+  };
+  const newTutorChat = () => {
+    const id = "c" + Date.now();
+    setTutorChats(prev => [{ id, messages: [{ role: "ai", text: `Hi! How can I help you with your studying, ${userName || "there"}?` }] }, ...prev]);
+    setActiveTutorChatId(id);
+  };
+  const deleteTutorChat = (id) => {
+    const remaining = tutorChats.filter(c => c.id !== id);
+    if (!remaining.length) {
+      const freshId = "c" + Date.now();
+      setTutorChats([{ id: freshId, messages: [{ role: "ai", text: `Hi! How can I help you with your studying, ${userName || "there"}?` }] }]);
+      setActiveTutorChatId(freshId);
+    } else {
+      setTutorChats(remaining);
+      if (activeTutorChatId === id) setActiveTutorChatId(remaining[0].id);
+    }
+  };
+  // A custom name overrides the auto-derived "first message" title shown in the chat list.
+  const renameTutorChat = (id, name) => {
+    setTutorChats(prev => prev.map(c => c.id === id ? { ...c, name: name.trim() || null } : c));
+  };
   const [tutorPrompt, setTutorPrompt] = useState(null); // {text, mode} sent from Notes highlight → Tutor
   const [tutorNoteId, setTutorNoteId] = useState(null); // note the tutor is currently "looking at"
+  const [tutorOpen, setTutorOpen] = useState(false); // quick-access panel; the full F-Minus Tutor page is separate
   const [account, setAccount] = useState(null);   // { name, email } once signed in
   const [accounts, setAccounts] = useState({});    // registry: { emailLower: { name, email, password } }
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after storage is read
@@ -672,15 +819,20 @@ export default function FMinusAI() {
     });
   }, [soundOn]);
 
+  // Pushes to both: `notifications` is permanent history (the bell dropdown — only goes away
+  // when you delete it yourself), `toasts` is just the transient pop-up, which clears itself.
   const addNotification = (msg) => {
     const id = Date.now();
-    setNotifications(prev => [{ id, msg, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 19)]);
-    setTimeout(() => setNotifications(prev => prev.filter(n => n.id !== id)), 4000);
+    const entry = { id, msg, time: new Date().toLocaleTimeString() };
+    setNotifications(prev => [entry, ...prev.slice(0, 49)]);
+    setToasts(prev => [entry, ...prev.slice(0, 4)]);
+    setTimeout(() => setToasts(prev => prev.filter(n => n.id !== id)), 4000);
   };
 
   const earnBadge = (badgeId) => {
     if (!earnedBadges.includes(badgeId)) {
       setEarnedBadges(prev => [...prev, badgeId]);
+      setBadgeEarnedDates(prev => ({ ...prev, [badgeId]: new Date().toLocaleDateString() }));
       const b = BADGES.find(b => b.id === badgeId);
       if (b) { setBadgePopup(b); addXP(b.xp); if (soundOn) playSound("achieve"); }
     }
@@ -692,17 +844,40 @@ export default function FMinusAI() {
   }, [badgePopup]);
 
   const level = Math.floor(xp / 100) + 1;
+
+  // Stat-based badges — checked centrally against live totals, rather than each one needing
+  // its own scattered trigger. Several form tiers of the same underlying stat (Scholar →
+  // Unstoppable → Eternal Flame for streak length; Collector → The Architect for sets
+  // built): crossing one threshold immediately also unlocks the next, harder one once you
+  // get there. earnBadge() is idempotent, so re-running this on every relevant change is safe.
+  useEffect(() => {
+    if (!bootLoaded || !account) return;
+    if (streak >= 7) earnBadge("b2");     // Scholar — 7-day streak
+    if (streak >= 30) earnBadge("b12");   // Unstoppable — 30-day streak
+    if (streak >= 100) earnBadge("b14");  // Eternal Flame — 100-day streak
+    if (sets.length >= 5) earnBadge("b5");   // Collector — 5 sets
+    if (sets.length >= 50) earnBadge("b15"); // The Architect — 50 sets
+    if (level >= 10) earnBadge("b7");     // Legend — Level 10
+    if (xp >= 1000) earnBadge("b26");     // Centurion — 1,000 XP
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streak, sets.length, level, xp, bootLoaded, account]);
   const xpInLevel = xp % 100;
 
-  const navigate = (p) => { if (soundOn) playSound("nav"); setPage(p); };
+  // The sidebar/home "F-Minus Tutor" entry still opens the full page, same as any other
+  // page. The floating bubble (see below) is a separate, additional quick-access panel.
+  const navigate = (p) => {
+    if (soundOn) playSound("nav");
+    if (p === "tutor") setTutorOpen(false); // avoid showing both the full page and the quick panel at once
+    setPage(p);
+  };
 
   const tr = makeTr(language);
 
-  // Keep the tutor greeting personalized until the student starts chatting
+  // Keep any still-untouched chat's greeting personalized as the name changes
   useEffect(() => {
-    setTutorMessages(prev => (prev.length === 1 && prev[0].role === "ai"
-      ? [{ role: "ai", text: `Hi! How can I help you with your studying, ${userName || "there"}?` }]
-      : prev));
+    setTutorChats(prev => prev.map(c => (c.messages.length === 1 && c.messages[0].role === "ai"
+      ? { ...c, messages: [{ role: "ai", text: `Hi! How can I help you with your studying, ${userName || "there"}?` }] }
+      : c)));
   }, [userName]);
 
   // ---- Per-account storage ----------------------------------------------
@@ -714,8 +889,10 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], xp: 0, earnedBadges: [], notes: [], testEvents: [],
+    name, sets: [], xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English",
+    streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
+    tutorChats: [], activeTutorChatId: null,
   });
 
   // Push a saved (or fresh) data blob into the live app state.
@@ -723,6 +900,7 @@ export default function FMinusAI() {
     setSets(Array.isArray(d.sets) ? d.sets : INITIAL_SETS);
     setXp(Number.isFinite(d.xp) ? d.xp : 0);
     setEarnedBadges(Array.isArray(d.earnedBadges) ? d.earnedBadges : []);
+    setBadgeEarnedDates(d.badgeEarnedDates && typeof d.badgeEarnedDates === "object" ? d.badgeEarnedDates : {});
     setNotes(Array.isArray(d.notes) ? d.notes : []);
     setTestEvents(Array.isArray(d.testEvents) ? d.testEvents : []);
     setAvatar(d.avatar || "bob");
@@ -730,7 +908,57 @@ export default function FMinusAI() {
     setBgKey(d.bgKey || "cream");
     setLanguage(d.language || "English");
     setUserName(d.name || "Student");
-    setTutorMessages([{ role: "ai", text: `Hi! How can I help you with your studying, ${d.name || "there"}?` }]);
+    if (Array.isArray(d.tutorChats) && d.tutorChats.length) {
+      setTutorChats(d.tutorChats);
+      setActiveTutorChatId(d.activeTutorChatId && d.tutorChats.some(c => c.id === d.activeTutorChatId) ? d.activeTutorChatId : d.tutorChats[0].id);
+    } else {
+      const freshId = "c" + Date.now();
+      setTutorChats([{ id: freshId, messages: [{ role: "ai", text: `Hi! How can I help you with your studying, ${d.name || "there"}?` }] }]);
+      setActiveTutorChatId(freshId);
+    }
+
+    // Daily streak: advance on a new calendar day, auto-cover exactly one missed day with
+    // a Streak Freeze if one is available, otherwise reset. Runs once per login/boot, and
+    // is a no-op if today was already recorded (so re-opening the app the same day is safe).
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const todayStr = today.toISOString().slice(0, 10);
+    const last = d.lastActiveDate ? new Date(d.lastActiveDate + "T00:00:00") : null;
+    let nextStreak = Number.isFinite(d.streak) ? d.streak : 0;
+    let nextFreezes = Number.isFinite(d.streakFreezes) ? d.streakFreezes : 0;
+    let usedFreeze = false;
+    if (!last) {
+      nextStreak = nextStreak || 1;
+    } else {
+      const diffDays = Math.round((today - last) / 86400000);
+      if (diffDays === 1) {
+        nextStreak = nextStreak + 1;
+      } else if (diffDays === 2 && nextFreezes > 0) {
+        nextStreak = nextStreak + 1;
+        nextFreezes = nextFreezes - 1;
+        usedFreeze = true;
+      } else if (diffDays > 1) {
+        nextStreak = 1;
+      }
+      // diffDays === 0 (already active today) or negative (clock skew): leave streak as-is
+    }
+    setStreak(nextStreak);
+    setStreakFreezes(nextFreezes);
+    setLastActiveDate(todayStr);
+
+    // Claim any streak-path milestones this streak now qualifies for (each claims once, ever).
+    const claimed = Array.isArray(d.claimedStreakMilestones) ? d.claimedStreakMilestones : [];
+    const newlyClaimed = STREAK_REWARDS.filter(r => nextStreak >= r.days && !claimed.includes(r.days));
+    if (newlyClaimed.length) {
+      setClaimedStreakMilestones([...claimed, ...newlyClaimed.map(r => r.days)]);
+      const bonusXp = newlyClaimed.reduce((sum, r) => sum + r.xp, 0);
+      const bonusFreezes = newlyClaimed.reduce((sum, r) => sum + r.freeze, 0);
+      if (bonusFreezes) setStreakFreezes(f => f + bonusFreezes);
+      if (bonusXp) setTimeout(() => addXP(bonusXp), 300);
+      setTimeout(() => addNotification(`Streak milestone reached: ${newlyClaimed[newlyClaimed.length - 1].label}! +${bonusXp} XP${bonusFreezes ? ` and +${bonusFreezes} Streak Freeze` : ""}`), 350);
+    } else {
+      setClaimedStreakMilestones(claimed);
+    }
+    if (usedFreeze) setTimeout(() => addNotification("A Streak Freeze covered a missed day — your streak lives on."), 400);
   };
 
   // On mount: one-time wipe of any old accounts, then restore the registry + last session.
@@ -768,8 +996,11 @@ export default function FMinusAI() {
   // Save the signed-in account's whole progress whenever anything changes.
   useEffect(() => {
     if (!bootLoaded || !account) return;
-    sset(userKey(account.email), { name: userName, sets, xp, earnedBadges, notes, testEvents, avatar, theme, bgKey, language });
-  }, [bootLoaded, account, userName, sets, xp, earnedBadges, notes, testEvents, avatar, theme, bgKey, language]);
+    sset(userKey(account.email), {
+      name: userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language,
+      streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
+    });
+  }, [bootLoaded, account, userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
   const normEmail = (e) => String(e || "").trim().toLowerCase();
 
@@ -836,10 +1067,19 @@ export default function FMinusAI() {
     setActiveSet(quick); setStudyMode("test"); if (soundOn) playSound("start"); setPage("study");
   };
 
-  // Send highlighted note text to the AI Tutor (mode "explain" or "diagram").
-  const sendToTutor = (text, mode) => { setTutorPrompt({ text, mode }); if (soundOn) playSound("nav"); setPage("tutor"); };
-  // Open a whole note with the AI Tutor — it can read it, edit it, and diagram it.
-  const openNoteInTutor = (noteId) => { setTutorNoteId(noteId); if (soundOn) playSound("nav"); setPage("tutor"); };
+  // Send highlighted note text to the F-Minus Tutor (mode "explain" or "diagram").
+  const sendToTutor = (text, mode) => { setTutorPrompt({ text, mode }); navigate("tutor"); };
+  // Open a whole note with the F-Minus Tutor — it can read it, edit it, and diagram it.
+  const openNoteInTutor = (noteId) => { setTutorNoteId(noteId); navigate("tutor"); };
+  // What the tutor should know the student is currently doing, for context-aware help
+  // (used by the quick-access panel; the full page doesn't need it since it IS the page).
+  const tutorContext = page === "study" && activeSet
+    ? `Studying "${activeSet.title}"${studyMode ? ` (${studyMode} mode)` : ""}`
+    : (PAGE_TITLES[page] || "Home");
+  const tutorPanelOpen = tutorOpen && page !== "tutor";
+  const { rendered: tutorPanelRendered, closing: tutorPanelClosing } = useExitAnimation(tutorPanelOpen, 420);
+  const tutorBubbleOpen = !tutorOpen && page !== "tutor";
+  const { rendered: tutorBubbleRendered, closing: tutorBubbleClosing } = useExitAnimation(tutorBubbleOpen, 150);
 
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} {...sharedProps} />,
@@ -848,11 +1088,11 @@ export default function FMinusAI() {
     createSet:<CreateSetPage sets={sets} setSets={setSets} {...sharedProps} />,
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} {...sharedProps} />,
-    tutor:    <TutorPage messages={tutorMessages} setMessages={setTutorMessages} sets={sets} setSets={setSets} binFiles={binFiles} testEvents={testEvents} xp={xp} level={level} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
-    explore:  <ExplorePage sets={sets} setSets={setSets} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} binFiles={binFiles} testEvents={testEvents} xp={xp} level={level} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} {...sharedProps} />,
-    progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} earnedBadges={earnedBadges} {...sharedProps} />,
-    badges:   <BadgesPage earnedBadges={earnedBadges} {...sharedProps} />,
+    progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
+    badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
   };
 
@@ -862,7 +1102,7 @@ export default function FMinusAI() {
       label: "Study", items: [
         { id: "explore",  label: "Explore" },
         { id: "calendar", label: "Calendar" },
-        { id: "tutor",    label: "AI Tutor" },
+        { id: "tutor",    label: "F-Minus Tutor" },
       ]
     },
     {
@@ -889,7 +1129,7 @@ export default function FMinusAI() {
     return (
       <div style={{ minHeight: "100vh", background: bgOpt.hex, color: T.text, fontFamily: "'Inter', system-ui, sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
         <style>{`
-          @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+          @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
           input, textarea, button, select { font-family: inherit; }
           .rise { animation: rise .5s cubic-bezier(.22,.61,.36,1) both; }
           button { transition: filter .15s ease, transform .12s ease; }
@@ -916,22 +1156,62 @@ export default function FMinusAI() {
     }}>
       <style>{`
         * { box-sizing: border-box; }
-        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: #94a3b833; border-radius: 4px; }
+        html { scroll-behavior: smooth; }
+        [style*="overflow"] { scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: #94a3b833; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b855; }
         input, textarea, select { color-scheme: ${isDark ? "dark" : "light"}; }
         input, textarea, button, select { font-family: inherit; }
-        @keyframes slideIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        /* Accent face for stat numbers (XP, level, streak) — tabular figures line up
+           cleanly as they change, and a monospace face for numbers reads more "considered." */
+        .stat-num { font-family: "JetBrains Mono", ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        /* Physical motion: big, transform-driven slides — things arrive FROM somewhere and
+           leave TOWARD somewhere, rather than just fading. Opacity is a light finishing
+           touch, not the main effect. Backdrops are the one exception (a dimming veil has
+           nowhere to "slide" from). */
+        @keyframes slideIn { from { opacity: 0; transform: translateX(60px); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes slideOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(60px); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes fadeOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-8px); } }
+        @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
         @keyframes bounceDot { 0%, 80%, 100% { transform: translateY(0); opacity: .45; } 40% { transform: translateY(-6px); opacity: 1; } }
-        @keyframes badgeIn { from { opacity: 0; transform: translateX(40px) scale(0.9); } to { opacity: 1; transform: translateX(0) scale(1); } }
+        /* A gentler, organic drift for the F-Minus Tutor "thinking" dots — small movement
+           in both axes plus a light scale pulse, not a rigid up-down bounce. */
+        @keyframes floatDot {
+          0%   { transform: translate(0, 0) scale(1); opacity: .5; }
+          25%  { transform: translate(1.5px, -5px) scale(1.15); opacity: 1; }
+          50%  { transform: translate(-1.5px, -1px) scale(0.9); opacity: .65; }
+          75%  { transform: translate(-1px, -6px) scale(1.1); opacity: 1; }
+          100% { transform: translate(0, 0) scale(1); opacity: .5; }
+        }
+        @keyframes badgeIn { from { opacity: 0; transform: translateX(90px); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes badgeOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(90px); } }
         @keyframes badgePulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+        @keyframes dropIn { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes dropOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-18px); } }
+        @keyframes modalIn { from { opacity: 0; transform: scale(0.8) translateY(40px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+        @keyframes modalOut { from { opacity: 1; transform: scale(1) translateY(0); } to { opacity: 0; transform: scale(0.8) translateY(40px); } }
+        @keyframes backdropIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes backdropOut { from { opacity: 1; } to { opacity: 0; } }
+        @keyframes panelIn { from { opacity: 0; transform: translateX(120%); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes panelOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(120%); } }
+        @keyframes bubbleIn { from { opacity: 0; transform: translateY(50px) scale(0.4); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        @keyframes bubbleOut { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(50px) scale(0.4); } }
         .caret { display: inline-block; width: 7px; height: 1.05em; transform: translateY(2px); margin-left: 1px; border-radius: 2px; background: currentColor; animation: blink 1s steps(1) infinite; }
         /* Depth system: cards lead with shadow, not borders */
-        .card { border: 1px solid transparent !important; box-shadow: var(--sh-sm); transition: transform .26s cubic-bezier(.22,.61,.36,1), box-shadow .26s cubic-bezier(.22,.61,.36,1), filter .18s ease; }
-        .card-md { box-shadow: var(--sh-md) !important; }
+        /* Notion-style restraint: flat cards with a hairline border, not a shadow, by
+           default — shadow is reserved for things that hover/lift or truly float above
+           the page (modals, popups). .card-md opts back into a resting shadow for the
+           handful of surfaces that want to read as elevated even at rest. */
+        .card { border: 1px solid var(--hairline) !important; box-shadow: none; transition: transform .26s cubic-bezier(.22,.61,.36,1), box-shadow .26s cubic-bezier(.22,.61,.36,1), border-color .18s ease, filter .18s ease; }
+        .card-md { box-shadow: var(--sh-md) !important; border-color: transparent !important; }
         .lift { cursor: pointer; }
-        .lift:hover { transform: translateY(-4px); box-shadow: var(--sh-lift) !important; }
+        .lift:hover { transform: translateY(-4px); box-shadow: var(--sh-lift) !important; border-color: transparent !important; }
+        /* Row hover menu (Notion-style): secondary actions stay out of the way until you
+           actually hover the row, instead of sitting there permanently. */
+        .row-menu-btn { opacity: 0; transition: opacity .15s ease; }
+        .card:hover .row-menu-btn, .row-menu-btn:focus-visible, .row-menu-btn.is-open { opacity: 1; }
         .rise { animation: rise .5s cubic-bezier(.22,.61,.36,1) both; }
         /* Buttons: smooth, and darken under the cursor for clear hover feedback */
         button { transition: transform .12s cubic-bezier(.22,.61,.36,1), box-shadow .2s ease, border-color .2s ease, background .2s ease, opacity .2s ease, filter .15s ease; }
@@ -950,8 +1230,8 @@ export default function FMinusAI() {
         onMouseEnter={() => setSidebarHovered(true)}
         onMouseLeave={() => setSidebarHovered(false)}
         style={{
-          width: sidebarW, minWidth: sidebarW, flexShrink: 0,
-          transition: "width 0.22s cubic-bezier(.4,0,.2,1), min-width 0.22s cubic-bezier(.4,0,.2,1)",
+          width: sidebarW, flexShrink: 0, flexGrow: 0, willChange: "width",
+          transition: "width 0.24s cubic-bezier(.4,0,.2,1)",
           background: T.header, borderRight: `1px solid ${T.border}`,
           display: "flex", flexDirection: "column",
           overflow: "hidden", zIndex: 50,
@@ -963,39 +1243,35 @@ export default function FMinusAI() {
           {sidebarHovered && <span style={{ marginLeft: 10, fontWeight: 800, fontSize: 15, color: col.primary, whiteSpace: "nowrap", animation: "fadeIn 0.15s ease" }}>F-Minus AI</span>}
         </div>
 
-        {/* XP bar when expanded */}
-        {sidebarHovered && (
-          <div style={{ padding: "10px 14px", borderBottom: `1px solid ${T.border}`, animation: "fadeIn 0.15s ease" }}>
-            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 4 }}>Level {level} — {xp} XP</div>
-            <div style={{ background: T.border, borderRadius: 4, height: 4 }}>
-              <div style={{ width: `${xpInLevel}%`, background: col.primary, height: 4, borderRadius: 4, transition: "width 0.5s" }} />
-            </div>
-          </div>
-        )}
-
         {/* Nav */}
-        <nav style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "8px 6px" }}>
+        <nav style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "18px 6px 8px", scrollBehavior: "smooth" }}>
           {navGroups.map((group, gi) => (
             <div key={gi}>
-              {group.label && sidebarHovered && (
-                <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", padding: "10px 8px 4px", animation: "fadeIn 0.15s ease" }}>{tr(group.label)}</div>
-              )}
-              {group.label && !sidebarHovered && gi > 0 && (
-                <div style={{ height: 1, background: T.border, margin: "6px 4px" }} />
+              {/* Fixed-height group divider — always the same element/height in both hover states
+                  (only its content crossfades), so nav buttons below never shift on hover. */}
+              {group.label && (
+                <div style={{ height: 24, display: "flex", alignItems: "center", padding: sidebarHovered ? "0 8px" : "0 4px", marginTop: gi > 0 ? 6 : 0 }}>
+                  {sidebarHovered ? (
+                    <span style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", whiteSpace: "nowrap", animation: "fadeIn 0.15s ease" }}>{tr(group.label)}</span>
+                  ) : (
+                    gi > 0 && <div style={{ height: 1, width: "100%", background: T.border }} />
+                  )}
+                </div>
               )}
               {group.items.map(item => (
                 <button key={item.id} onClick={() => navigate(item.id)} title={tr(item.label)} style={{
                   display: "flex", alignItems: "center", gap: 10, width: "100%",
                   minHeight: 44, // WCAG minimum touch target
-                  padding: sidebarHovered ? "8px 12px" : "9px 0",
-                  justifyContent: sidebarHovered ? "flex-start" : "center",
+                  padding: "8px 12px", justifyContent: "flex-start", // constant in both states — the icon never moves
                   borderRadius: 10, border: "none", cursor: "pointer",
                   fontSize: 14, fontWeight: page === item.id ? 600 : 400,
                   background: page === item.id ? (isDark ? col.primary + "33" : col.light) : "transparent",
                   color: page === item.id ? col.primary : T.textMuted,
-                  transition: "all 0.15s", marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden",
+                  transition: "background 0.15s, color 0.15s", marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden",
                 }}>
-                  <NavIcon id={item.id} active={page === item.id} col={col} />
+                  <span style={{ width: 20, display: "flex", justifyContent: "center", flexShrink: 0 }}>
+                    <NavIcon id={item.id} active={page === item.id} col={col} />
+                  </span>
                   {sidebarHovered && <span style={{ animation: "fadeIn 0.15s ease" }}>{tr(item.label)}</span>}
                 </button>
               ))}
@@ -1007,14 +1283,16 @@ export default function FMinusAI() {
         <div style={{ padding: "8px 6px", borderTop: `1px solid ${T.border}`, flexShrink: 0 }}>
           <button onClick={() => navigate("settings")} title="Settings" style={{
             display: "flex", alignItems: "center", gap: 10, width: "100%",
-            padding: sidebarHovered ? "8px 10px" : "9px 0",
-            justifyContent: sidebarHovered ? "flex-start" : "center",
+            minHeight: 44,
+            padding: "8px 10px", justifyContent: "flex-start", // constant in both states — the icon never moves
             borderRadius: 8, border: "none", cursor: "pointer",
             background: page === "settings" ? (isDark ? col.primary + "33" : col.light) : "transparent",
             color: page === "settings" ? col.primary : T.textMuted,
-            transition: "all 0.15s", whiteSpace: "nowrap", overflow: "hidden",
+            transition: "background 0.15s, color 0.15s", whiteSpace: "nowrap", overflow: "hidden",
           }}>
-            <SettingsIcon size={18} color={page === "settings" ? col.primary : T.textMuted} />
+            <span style={{ width: 20, display: "flex", justifyContent: "center", flexShrink: 0 }}>
+              <SettingsIcon size={18} color={page === "settings" ? col.primary : T.textMuted} />
+            </span>
             {sidebarHovered && <span style={{ fontSize: 13, fontWeight: page === "settings" ? 600 : 400, animation: "fadeIn 0.15s ease" }}>{tr("Settings")}</span>}
           </button>
         </div>
@@ -1024,19 +1302,85 @@ export default function FMinusAI() {
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
         {/* Top bar */}
         <header style={{
-          height: 56, display: "flex", alignItems: "center", padding: "0 20px", gap: 12,
+          height: 56, display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", padding: "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
           flexShrink: 0, backdropFilter: "blur(12px)",
         }}>
-          <span style={{ fontWeight: 800, fontSize: 16, color: col.primary, flex: 1 }}>
-            {tr(PAGE_TITLES[page]) || "F-Minus AI"}
-          </span>
-          <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
-          {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
-            <button onClick={() => navigate("settings")} title="Profile" style={{ width: 36, height: 36, borderRadius: "50%", background: "#fff", border: `2.5px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-sm)", overflow: "hidden", padding: 0 }}>
-              <AvatarGlyph id={av.id} size={30} color="#15212e" />
+          {/* Left: breadcrumb — shows where the current page sits, Notion-style */}
+          <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
+            {(page === "home"
+              ? [{ label: "Home", id: null }]
+              : page === "study" && activeSet
+                ? [{ label: "Home", id: "home" }, { label: "Library", id: "library" }, { label: activeSet.title, id: null }]
+                : [{ label: "Home", id: "home" }, { label: tr(PAGE_TITLES[page]) || page, id: null }]
+            ).map((c, i, arr) => {
+              const isLast = i === arr.length - 1;
+              return (
+                <span key={i} style={{ display: "flex", alignItems: "center", gap: 6, minWidth: isLast ? 0 : "auto", flexShrink: isLast ? 1 : 0 }}>
+                  {i > 0 && <span style={{ color: T.textMuted, fontSize: 13 }}>/</span>}
+                  {c.id ? (
+                    <button onClick={() => navigate(c.id)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, fontSize: 13, fontWeight: 500, color: T.textMuted }}>{tr(c.label)}</button>
+                  ) : (
+                    <span style={{ fontSize: 16, fontWeight: 800, color: col.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tr(c.label)}</span>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+
+          {/* Middle: earned badges — a dedicated grid column, so it's genuinely centered and
+              can never sit on top of (and steal clicks from) anything else in the header.
+              Always visible, even with zero badges, instead of just vanishing. */}
+          <button onClick={() => navigate("badges")} title={earnedBadges.length ? `${earnedBadges.length} badge${earnedBadges.length === 1 ? "" : "s"} earned. Click to view.` : "No badges yet — click to see how to earn them."} style={{
+            display: "flex", alignItems: "center", gap: 5, padding: "5px 12px 5px 5px", borderRadius: 24,
+            background: isDark ? "#ffffff14" : "#eef2f7", border: "none", cursor: "pointer", justifySelf: "center",
+          }}>
+            {earnedBadges.length ? earnedBadges.slice(0, 6).map(id => {
+              const b = BADGES.find(bd => bd.id === id);
+              if (!b) return null;
+              const rc = RARITY_COLORS[b.rarity] || col.primary;
+              return (
+                <div key={id} title={`${b.name} — ${b.rarity}`} style={{
+                  width: 28, height: 28, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+                  background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, color: rc,
+                  boxShadow: `0 0 0 1.5px ${rc}55, var(--sh-sm)`,
+                }}>
+                  <BadgeIcon id={b.id} color={rc} size={16} />
+                </div>
+              );
+            }) : (
+              <div style={{ width: 28, height: 28, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", border: `1.5px dashed ${T.textMuted}`, color: T.textMuted }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 2z" /></svg>
+              </div>
+            )}
+            {earnedBadges.length > 6 && <span style={{ fontSize: 12, fontWeight: 800, color: col.primary, marginLeft: 2 }}>+{earnedBadges.length - 6}</span>}
+            {earnedBadges.length === 0 && <span style={{ fontSize: 12, fontWeight: 600, color: T.textMuted, marginRight: 4 }}>No badges yet</span>}
+          </button>
+
+          {/* Right: level, streak, notifications, profile */}
+          <div style={{ display: "flex", alignItems: "center", gap: 12, justifyContent: "flex-end", minWidth: 0 }}>
+            {/* Level + XP — click to see full mastery breakdown on Progress */}
+            <button onClick={() => navigate("progress")} title={`Level ${level} — ${xp} XP. Click for your progress.`} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 12px", borderRadius: 20, background: isDark ? col.primary + "1a" : col.light, border: "none", cursor: "pointer", flexShrink: 0 }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 3z" /></svg>
+              <span className="stat-num" style={{ fontSize: 12, fontWeight: 700, color: col.primary, whiteSpace: "nowrap" }}>Lvl {level}</span>
+              <div style={{ width: 40, height: 4, borderRadius: 4, background: isDark ? "#ffffff22" : "#ffffffaa", overflow: "hidden" }}>
+                <div style={{ width: `${xpInLevel}%`, height: "100%", background: col.primary, borderRadius: 4, transition: "width 0.5s" }} />
+              </div>
             </button>
-          ); })()}
+
+            {/* Daily streak — click for the streak reward path */}
+            <button onClick={() => setStreakModalOpen(true)} title={`${streak} ${tr("day streak")}. Click for streak rewards.`} style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 20, background: isDark ? "#f9731622" : "#fff7ed", border: "none", cursor: "pointer", flexShrink: 0 }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f97316" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2c1.2 3.5 4.6 4.9 4.6 8.6a4.6 4.6 0 1 1-9.2 0c0-2 .9-3.4 2.1-4.5.5 2.2 1.3 3.2 2.9 3.4C13 7 11.5 5 12 2z" /></svg>
+              <span style={{ fontSize: 12, fontWeight: 700, color: "#f97316", whiteSpace: "nowrap" }}><span className="stat-num">{streak}</span> {tr("day streak")}</span>
+            </button>
+
+            <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
+            {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
+              <button onClick={() => navigate("settings")} title="Profile" style={{ width: 36, height: 36, borderRadius: "50%", background: "#fff", border: `2.5px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-sm)", overflow: "hidden", padding: 0 }}>
+                <AvatarGlyph id={av.id} size={30} color="#15212e" />
+              </button>
+            ); })()}
+          </div>
         </header>
 
         {/* Page content */}
@@ -1045,11 +1389,82 @@ export default function FMinusAI() {
         </main>
       </div>
 
-      {/* Feedback button */}
-      <FeedbackButton col={col} isDark={isDark} T={T} addNotification={addNotification} />
+      {/* F-Minus Tutor quick-access panel — a floating card over whatever page is open (Notion-
+          style peek panel: inset from the edges, not a full-height sidebar), for a quick
+          question without leaving what you're doing. Separate from the full F-Minus Tutor
+          page (reachable from the sidebar/home, like any other page). */}
+      {tutorPanelRendered && (
+        <div style={{
+          position: "fixed", top: 16, right: 16, bottom: 16, width: "min(400px, calc(100vw - 32px))", zIndex: 250,
+          animation: tutorPanelClosing ? "panelOut 0.4s cubic-bezier(.32,0,.67,0) both" : "panelIn 0.28s cubic-bezier(.22,.61,.36,1) both",
+        }}>
+          {/* Side handle — a clear "push this away" arrow pointing the direction the panel
+              slides when it closes. Solid brand color (not a neutral surface tone), since it
+              sits outside the panel over the page background and needs to actually stand out.
+              Lives OUTSIDE the overflow:hidden card below (a sibling, not a child) — it was
+              previously clipped and invisible because it sat outside that card's own bounds. */}
+          <button onClick={() => setTutorOpen(false)} title="Push the panel away" style={{
+            position: "absolute", top: "50%", left: -28, transform: "translateY(-50%)", zIndex: 5,
+            width: 28, height: 68, borderRadius: "14px 0 0 14px", background: col.primary, border: "none",
+            cursor: "pointer", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "var(--sh-lift)",
+            transition: "width 0.15s, filter 0.15s",
+          }}>
+            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
+          </button>
+
+          {/* Card: rounded corners + clipping live here, not on the outer positioned wrapper */}
+          <div style={{
+            position: "absolute", inset: 0, background: bgOpt.hex, borderRadius: 20, boxShadow: "var(--sh-lg)",
+            border: `1px solid ${T.border}`, display: "flex", flexDirection: "column", overflow: "hidden",
+          }}>
+            <div style={{ position: "absolute", top: 12, right: 12, zIndex: 5, display: "flex", gap: 6 }}>
+              <button onClick={() => navigate("tutor")} title="Open in the F-Minus Tutor tab" style={{
+                width: 30, height: 30, borderRadius: "50%", background: isDark ? "#ffffff1a" : "#00000010", border: "none", cursor: "pointer",
+                color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center",
+              }}>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M6.5 2H2.5a1 1 0 0 0-1 1v9.5a1 1 0 0 0 1 1H12a1 1 0 0 0 1-1V9" /><path d="M9 2h4.5v4.5M13.3 2.7L7.5 8.5" /></svg>
+              </button>
+              <button onClick={() => setTutorOpen(false)} title="Close" style={{
+                width: 30, height: 30, borderRadius: "50%", background: isDark ? "#ffffff1a" : "#00000010", border: "none", cursor: "pointer",
+                color: T.textMuted, fontSize: 17, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center",
+              }}>×</button>
+            </div>
+            <TutorPage
+              messages={activeTutorMessages} setMessages={setActiveTutorMessages}
+              chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
+              sets={sets} setSets={setSets}
+              binFiles={binFiles} testEvents={testEvents} xp={xp} level={level}
+              initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
+              notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)}
+              setActiveSet={setActiveSet} setStudyMode={setStudyMode}
+              inPanel currentContext={tutorContext}
+              {...sharedProps}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Floating quick-access button — opens the panel above from anywhere except the tutor page
+          itself. A labeled pill instead of a bare icon circle, so its purpose is obvious at a glance. */}
+      {tutorBubbleRendered && (
+        <button onClick={() => { if (soundOn) playSound("nav"); setTutorOpen(true); }} title="F-Minus Tutor — quick access" style={{
+          position: "fixed", bottom: 24, right: 24, height: 60, padding: "0 22px 0 18px", borderRadius: 30,
+          background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, color: "#fff", border: "none",
+          cursor: "pointer", display: "flex", alignItems: "center", gap: 10,
+          boxShadow: "var(--sh-lift)", zIndex: 240,
+          animation: `${tutorBubbleClosing ? "bubbleOut" : "bubbleIn"} 0.18s cubic-bezier(.34,1.56,.64,1) both`,
+        }}>
+          {/* viewBox centers the glyph in the button — without it, the raw path coordinates
+              render flush to the top-left of the svg's box instead of centered within it. */}
+          <svg width="26" height="26" viewBox="0 0 18 19" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
+          <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap" }}>Ask F-Minus Tutor</span>
+        </button>
+      )}
+
+      <StreakModal open={streakModalOpen} streak={streak} streakFreezes={streakFreezes} col={col} isDark={isDark} T={T} onClose={() => setStreakModalOpen(false)} />
 
       {/* Toast */}
-      <ToastStack notifications={notifications} isDark={isDark} col={col} />
+      <ToastStack notifications={toasts} isDark={isDark} col={col} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
     </div>
   );
@@ -1057,7 +1472,7 @@ export default function FMinusAI() {
 
 const PAGE_TITLES = {
   home: "Home", library: "Library", createSet: "Create Set", bin: "Resource Bin",
-  calendar: "Calendar", tutor: "AI Tutor", explore: "Explore", notes: "Notes",
+  calendar: "Calendar", tutor: "F-Minus Tutor", explore: "Explore", notes: "Notes",
   progress: "Progress", badges: "Badges", settings: "Settings",
   study: "Study",
 };
@@ -1069,7 +1484,7 @@ function NavIcon({ id, active, col }) {
     home:     <svg width="18" height="18" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9.5L9 3l6 6.5"/><path d="M5 8v8h3v-4h2v4h3V8"/></svg>,
     explore:  <svg width="18" height="18" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="9" r="7"/><polygon points="12,6 7,9 10,14 15,11" fill={c} stroke="none"/></svg>,
     calendar: <svg width="18" height="18" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round"><rect x="2" y="3" width="14" height="14" rx="2"/><path d="M5 1v4M11 1v4M2 8h14"/></svg>,
-    tutor:    <svg width="18" height="18" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>,
+    tutor:    <svg width="18" height="18" viewBox="0 0 18 19" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>,
     focus:    <svg width="18" height="18" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="9" r="7"/><path d="M9 5v4l3 3"/></svg>,
     library:  <svg width="18" height="18" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round"><rect x="2" y="3" width="4" height="12" rx="1"/><rect x="8" y="3" width="4" height="12" rx="1"/><rect x="14" y="3" width="2" height="12" rx="1"/></svg>,
     bin:      <svg width="18" height="18" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round"><rect x="2" y="5" width="14" height="11" rx="2"/><path d="M1 5h14M6 5V3h4v2"/></svg>,
@@ -1092,6 +1507,7 @@ function SettingsIcon({ size = 18, color = "currentColor" }) {
 // ── Notification bell ──
 function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
   const [open, setOpen] = useState(false);
+  const { rendered, closing } = useExitAnimation(open, 150);
   const ref = useRef();
   useEffect(() => {
     const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -1103,8 +1519,8 @@ function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
         <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M9 2a6 6 0 016 6v3l1.5 3H1.5L3 11V8a6 6 0 016-6z"/><path d="M7 17a2 2 0 004 0"/></svg>
         {notifications.length > 0 && <span style={{ position: "absolute", top: 4, right: 4, width: 8, height: 8, background: "#ef4444", borderRadius: "50%" }} />}
       </button>
-      {open && (
-        <div style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", width: 290, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: "0 8px 30px rgba(0,0,0,0.2)", zIndex: 200, overflow: "hidden" }}>
+      {rendered && (
+        <div style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", width: 290, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: "0 8px 30px rgba(0,0,0,0.2)", zIndex: 200, overflow: "hidden", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
           <div style={{ padding: "12px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between" }}>
             <span style={{ fontWeight: 600, fontSize: 13, color: T.text }}>Notifications</span>
             <button onClick={() => setNotifications([])} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 11 }}>Clear all</button>
@@ -1115,7 +1531,7 @@ function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
               : notifications.map(n => (
                 <div key={n.id} style={{ padding: "10px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", fontSize: 13, color: T.text }}>
                   <span>{n.msg}</span>
-                  <button onClick={() => setNotifications(prev => prev.filter(x => x.id !== n.id))} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, marginLeft: 8 }}>x</button>
+                  <button onClick={() => setNotifications(prev => prev.filter(x => x.id !== n.id))} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, marginLeft: 8 }}>×</button>
                 </div>
               ))
             }
@@ -1127,18 +1543,26 @@ function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
 }
 
 function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
-  if (!badge) return null;
-  const rc = { common: "#94a3b8", rare: "#3b82f6", epic: "#a855f7", legendary: "#f59e0b", mythical: "#db2777" }[badge.rarity] || col.primary;
+  const { rendered, closing } = useExitAnimation(!!badge, 350);
+  // Keep the last badge around while the exit animation plays, since `badge` itself
+  // goes null the instant the parent starts closing this. `badge || lastBadge` shows the
+  // new one immediately (no effect needed for that), and lastBadge (committed in an
+  // effect, never mutated during render) covers the frames where badge has gone null.
+  const [lastBadge, setLastBadge] = useState(badge);
+  useEffect(() => { if (badge) setLastBadge(badge); }, [badge]);
+  const b = badge || lastBadge;
+  if (!rendered || !b) return null;
+  const rc = { common: "#94a3b8", rare: "#3b82f6", epic: "#a855f7", legendary: "#f59e0b", mythical: "#db2777" }[b.rarity] || col.primary;
   return (
-    <div style={{ position: "fixed", right: 20, bottom: 20, zIndex: 60, width: 300, maxWidth: "calc(100vw - 40px)", animation: "badgeIn 0.5s cubic-bezier(.16,1,.3,1) both" }}>
+    <div style={{ position: "fixed", right: 20, bottom: 20, zIndex: 60, width: 300, maxWidth: "calc(100vw - 40px)", animation: `${closing ? "badgeOut" : "badgeIn"} ${closing ? "0.3s" : "0.5s"} cubic-bezier(.16,1,.3,1) both` }}>
       <div className="card" style={{ background: T.surface, borderRadius: 16, padding: 14, display: "flex", alignItems: "center", gap: 13, boxShadow: `0 16px 44px ${rc}44, 0 6px 18px rgba(0,0,0,0.18)`, border: `1px solid ${rc}55` }}>
         <div style={{ width: 48, height: 48, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, boxShadow: `0 0 0 3px ${rc}22`, color: rc, animation: "badgePulse 1.4s ease-in-out infinite" }}>
-          <BadgeIcon id={badge.id} color="currentColor" size={26} />
+          <BadgeIcon id={b.id} color="currentColor" size={26} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: rc }}>Badge unlocked</div>
-          <div style={{ fontSize: 14, fontWeight: 800, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{badge.name}</div>
-          <div style={{ fontSize: 11, color: T.textMuted, textTransform: "capitalize" }}>{badge.rarity} · +{badge.xp} XP</div>
+          <div style={{ fontSize: 14, fontWeight: 800, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.name}</div>
+          <div style={{ fontSize: 11, color: T.textMuted, textTransform: "capitalize" }}>{b.rarity} · +{b.xp} XP</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
           <button onClick={onView} style={{ padding: "5px 10px", background: rc, color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>View</button>
@@ -1149,43 +1573,113 @@ function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
   );
 }
 
-function ToastStack({ notifications, isDark, col }) {
-  if (!notifications.length) return null;
+// Streak reward path — a gamified milestone track (think Brawl Stars' Star Park) you can
+// click into from the streak chip in the header. Shows current streak, Streak Freezes
+// (auto-cover one missed day), and progress along STREAK_REWARDS.
+function StreakModal({ open, streak, streakFreezes, col, isDark, T, onClose }) {
+  const { rendered, closing } = useExitAnimation(open, 200);
+  if (!rendered) return null;
+  const totalClaimed = STREAK_REWARDS.filter(r => streak >= r.days).length;
+  const trackProgressPct = Math.min(100, (totalClaimed / STREAK_REWARDS.length) * 100);
   return (
-    <div style={{ position: "fixed", top: 80, right: 24, zIndex: 300, display: "flex", flexDirection: "column", gap: 8, maxWidth: 320, pointerEvents: "none" }}>
-      <div style={{ background: isDark ? "#1e293b" : "#1e293b", color: "#fff", padding: "10px 16px", borderRadius: 10, fontSize: 13, fontWeight: 500, boxShadow: "0 4px 20px rgba(0,0,0,0.25)", animation: "slideIn 0.3s ease", borderLeft: `3px solid ${col.primary}` }}>
-        {notifications[0].msg}
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(600px, 100%)", maxHeight: "85vh", overflowY: "auto", background: T.surface, borderRadius: 24, padding: 26, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 20, color: T.text }}>Streak Rewards</div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>Study every day to climb the path and unlock rewards.</div>
+          </div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
+        </div>
+
+        <div style={{ display: "flex", gap: 12, margin: "18px 0 16px" }}>
+          <div style={{ flex: 1, background: isDark ? "#f9731622" : "#fff7ed", borderRadius: 16, padding: 16, textAlign: "center" }}>
+            <svg width="26" height="26" viewBox="0 0 18 19" fill="none" stroke="#f97316" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ margin: "0 auto 6px" }}><path d="M9 1c1 3 4 4.4 4 7.7a4 4 0 1 1-8 0c0-1.8.8-3 1.9-4 .4 2 1.1 2.9 2.6 3C10.7 6 9.4 4 9 1z" /></svg>
+            <div className="stat-num" style={{ fontWeight: 800, fontSize: 22, color: "#f97316" }}>{streak}</div>
+            <div style={{ fontSize: 11, color: T.textMuted }}>day streak</div>
+          </div>
+          <div style={{ flex: 1, background: isDark ? "#38bdf822" : "#f0f9ff", borderRadius: 16, padding: 16, textAlign: "center" }}>
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ margin: "0 auto 6px" }}><path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11M2 12h20" /></svg>
+            <div className="stat-num" style={{ fontWeight: 800, fontSize: 22, color: "#38bdf8" }}>{streakFreezes}</div>
+            <div style={{ fontSize: 11, color: T.textMuted }}>Streak Freeze{streakFreezes === 1 ? "" : "s"}</div>
+          </div>
+        </div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 22, lineHeight: 1.5 }}>
+          Miss a single day and a Streak Freeze automatically covers it — your streak keeps going. Earn more Streak Freezes as you pass milestones below.
+        </div>
+
+        <div style={{ position: "relative", overflowX: "auto", paddingBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 22, position: "relative", padding: "30px 10px 6px", minWidth: STREAK_REWARDS.length * 92 }}>
+            <div style={{ position: "absolute", left: 10, right: 10, top: 56, height: 4, borderRadius: 4, background: T.border, zIndex: 0 }} />
+            <div style={{ position: "absolute", left: 10, top: 56, height: 4, borderRadius: 4, background: `linear-gradient(90deg, ${col.primary}, ${THEMES.sage.gold})`, zIndex: 1, width: `${trackProgressPct}%`, maxWidth: "calc(100% - 20px)", transition: "width 0.5s" }} />
+            {STREAK_REWARDS.map(r => {
+              const claimed = streak >= r.days;
+              return (
+                <div key={r.days} style={{ position: "relative", zIndex: 2, display: "flex", flexDirection: "column", alignItems: "center", width: 80, flexShrink: 0 }}>
+                  <div style={{
+                    width: 52, height: 52, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+                    background: claimed ? `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)` : (isDark ? "#ffffff14" : "#fff"),
+                    border: claimed ? "none" : `2px solid ${T.border}`,
+                    boxShadow: claimed ? "var(--sh-md)" : "none", color: claimed ? "#fff" : T.textMuted,
+                    fontWeight: 800, fontSize: 14, transition: "all 0.3s",
+                  }}>
+                    {r.freeze > 0
+                      ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11M2 12h20" /></svg>
+                      : <span>{r.days}</span>}
+                  </div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: T.text, marginTop: 6, textAlign: "center" }}>{r.days} days</div>
+                  <div style={{ fontSize: 9, color: T.textMuted, textAlign: "center", lineHeight: 1.3 }}>{r.label}</div>
+                  <div style={{ fontSize: 9, color: col.primary, fontWeight: 700, marginTop: 1, textAlign: "center" }}>+{r.xp} XP{r.freeze ? ` · +${r.freeze} freeze` : ""}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-function FeedbackButton({ col, isDark, T, addNotification }) {
-  const [open, setOpen] = useState(false);
+function ToastStack({ notifications, isDark, col }) {
+  const current = notifications[0] || null;
+  const { rendered, closing } = useExitAnimation(!!current, 220);
+  // Keep the last toast's text around while it plays its exit animation, since `current`
+  // goes null (or swaps to the next one) the instant it's removed from the array.
+  const [lastToast, setLastToast] = useState(current);
+  useEffect(() => { if (current) setLastToast(current); }, [current]);
+  const toast = current || lastToast;
+  if (!rendered || !toast) return null;
+  return (
+    <div style={{ position: "fixed", bottom: 100, right: 24, zIndex: 300, display: "flex", flexDirection: "column-reverse", gap: 8, maxWidth: 320, pointerEvents: "none" }}>
+      <div key={toast.id} style={{ background: isDark ? "#1e293b" : "#1e293b", color: "#fff", padding: "10px 16px", borderRadius: 10, fontSize: 13, fontWeight: 500, boxShadow: "0 4px 20px rgba(0,0,0,0.25)", animation: `${closing ? "slideOut" : "slideIn"} 0.25s ease both`, borderLeft: `3px solid ${col.primary}` }}>
+        {toast.msg}
+      </div>
+    </div>
+  );
+}
+
+function FeedbackPanel({ col, isDark, T, addNotification }) {
   const [text, setText] = useState("");
   return (
-    <div style={{ position: "fixed", bottom: 24, right: 24, zIndex: 200 }}>
-      {open && (
-        <div style={{ position: "absolute", bottom: "calc(100% + 10px)", right: 0, width: 260, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: 16, boxShadow: "0 8px 30px rgba(0,0,0,0.2)", animation: "slideIn 0.2s ease" }}>
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8, color: T.text }}>Send Feedback</div>
-          <textarea value={text} onChange={e => setText(e.target.value)} placeholder="Ideas, bugs, or praise..." style={{ width: "100%", height: 80, padding: 8, borderRadius: 8, border: `1px solid ${T.border}`, fontSize: 13, resize: "none", background: T.inputBg, color: T.inputColor }} />
-          <button onClick={() => { if (text.trim()) { addNotification("Feedback sent — thank you!"); setText(""); setOpen(false); } }} style={{ marginTop: 8, width: "100%", padding: 8, background: col.primary, color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Send</button>
-        </div>
-      )}
-      <button onClick={() => setOpen(!open)} title="Send feedback" style={{ width: 40, height: 40, borderRadius: "50%", background: col.primary, color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 14px rgba(0,0,0,0.2)" }}>
-        <svg width="18" height="18" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><path d="M15 3H3a1 1 0 00-1 1v9a1 1 0 001 1h10l3 3V4a1 1 0 00-1-1z"/></svg>
-      </button>
+    <div>
+      <textarea value={text} onChange={e => setText(e.target.value)} placeholder="Ideas, bugs, or praise..." style={{ width: "100%", height: 80, padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 13, resize: "none", background: T.inputBg, color: T.inputColor }} />
+      <button onClick={() => { if (text.trim()) { addNotification("Feedback sent — thank you!"); setText(""); } }} disabled={!text.trim()} style={{ marginTop: 8, padding: "8px 16px", background: text.trim() ? col.primary : T.border, color: "#fff", border: "none", borderRadius: 10, cursor: text.trim() ? "pointer" : "default", fontSize: 13, fontWeight: 600 }}>Send</button>
     </div>
   );
 }
 
 // ── Empty state (icon + message instead of plain gray text) ──
+// Soft gray line-art instead of an icon in a colored circle — reads as "workspace",
+// not "app chrome."
 function EmptyState({ T, col, title, hint }) {
   return (
     <div style={{ textAlign: "center", padding: "48px 24px", color: T.textMuted }}>
-      <div style={{ width: 56, height: 56, borderRadius: 16, margin: "0 auto 14px", display: "flex", alignItems: "center", justifyContent: "center", background: col.primary + "14", color: col.primary }}>
-        <svg width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="3" width="18" height="20" rx="3"/><path d="M9 8h8M9 12h8M9 16h5"/></svg>
-      </div>
+      <svg width="72" height="60" viewBox="0 0 72 60" fill="none" style={{ margin: "0 auto 16px" }}>
+        <rect x="14" y="10" width="34" height="44" rx="6" transform="rotate(-8 14 10)" stroke={T.border} strokeWidth="1.6" />
+        <rect x="20" y="7" width="34" height="44" rx="6" transform="rotate(4 20 7)" stroke={T.border} strokeWidth="1.6" />
+        <rect x="17" y="9" width="34" height="44" rx="6" fill={T.surface} stroke={T.textMuted} strokeWidth="1.6" />
+        <path d="M27 24h14M27 31h14M27 38h8" stroke={T.textMuted} strokeWidth="1.6" strokeLinecap="round" opacity="0.6" />
+      </svg>
       <div style={{ fontSize: 14, fontWeight: 700, color: T.text }}>{title}</div>
       {hint && <div style={{ fontSize: 12, marginTop: 4 }}>{hint}</div>}
     </div>
@@ -1313,6 +1807,57 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   return <button style={{ minHeight: variant === "primary" ? 48 : 44, padding: "12px 20px", borderRadius: 10, cursor: "pointer", fontSize: 15, fontWeight: 600, ...styles[variant], ...style }} {...props}>{children}</button>;
 }
 
+// A dropdown you can type into to filter a long list of options, instead of scrolling one giant <select>.
+function SearchableSelect({ col, isDark, T, value, onChange, options, placeholder = "Search..." }) {
+  const [open, setOpen] = useState(false);
+  const { rendered, closing } = useExitAnimation(open, 150);
+  const [query, setQuery] = useState("");
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const onDocClick = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  const q = query.trim().toLowerCase();
+  const filtered = q ? options.filter(o => o.toLowerCase().includes(q)) : options;
+
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <button type="button" onClick={() => setOpen(o => !o)} style={{
+        width: "100%", textAlign: "left", padding: "10px 12px", borderRadius: 10,
+        border: `1px solid ${T.border}`, background: T.inputBg, color: value ? T.inputColor : T.textMuted,
+        cursor: "pointer", fontSize: 13, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8,
+      }}>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value || placeholder}</span>
+        <span style={{ color: T.textMuted, flexShrink: 0 }}>▾</span>
+      </button>
+      {rendered && (
+        <div style={{
+          position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, zIndex: 60,
+          background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: "var(--sh-lg)",
+          maxHeight: 260, display: "flex", flexDirection: "column", overflow: "hidden",
+          transformOrigin: "top", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both`,
+        }}>
+          <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Search subjects..." style={{
+            padding: "10px 12px", border: "none", borderBottom: `1px solid ${T.border}`, outline: "none",
+            fontSize: 13, background: T.inputBg, color: T.inputColor,
+          }} />
+          <div style={{ overflowY: "auto" }}>
+            {filtered.length ? filtered.map(o => (
+              <button key={o} type="button" onClick={() => { onChange(o); setOpen(false); setQuery(""); }} style={{
+                display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: "none", cursor: "pointer",
+                fontSize: 13, color: T.text, background: o === value ? (isDark ? col.primary + "22" : col.light) : "none",
+              }}>{o}</button>
+            )) : <div style={{ padding: 12, fontSize: 12, color: T.textMuted }}>No matches</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ============================================================
 // HOME PAGE
 // ============================================================
@@ -1331,7 +1876,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 
   const activities = [
     { label: "Study Flashcards", id: "library",  accent: "#60a5fa" },
-    { label: "AI Tutor",         id: "tutor",     accent: "#c084fc" },
+    { label: "F-Minus Tutor",    id: "tutor",     accent: "#c084fc" },
     { label: "Calendar",         id: "calendar",  accent: "#f97316" },
     { label: "Resource Bin",     id: "bin",       accent: "#34d399" },
   ];
@@ -1345,7 +1890,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 2c1.2 3.5 4.6 4.9 4.6 8.6a4.6 4.6 0 1 1-9.2 0c0-2 .9-3.4 2.1-4.5.5 2.2 1.3 3.2 2.9 3.4C13 7 11.5 5 12 2z" />
           </svg>
-          <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.95 }}>{streak} {tr("day streak")}</div>
+          <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.95 }}><span className="stat-num">{streak}</span> {tr("day streak")}</div>
         </div>
       </div>
 
@@ -1432,6 +1977,12 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification }) {
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
+  const [openMenu, setOpenMenu] = useState(null); // set id whose "..." menu is open
+  useEffect(() => {
+    const h = (e) => { if (!e.target.closest("[data-menu-root]")) setOpenMenu(null); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, []);
 
   const sections = [
     { id: "flashcards", label: "Flashcards", desc: "Flip through cards and rate how well you know each one." },
@@ -1470,19 +2021,38 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
           return (
             <div key={s.id} className="card rise" style={{ background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms` }}>
               <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: s.color }} />
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 15, color: T.text }}>{s.title}</div>
-                  <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{s.cards.length} cards — {s.folder} — {s.subject}</div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10, gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
+                  <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: `${s.color}1f`, color: s.color, fontWeight: 800, fontSize: 13 }}>
+                    {(s.subject || "?").slice(0, 1).toUpperCase()}
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 15, color: T.text }}>{s.title}</div>
+                    <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{s.cards.length} cards — {s.folder} — {s.subject}</div>
+                  </div>
                 </div>
-                <div style={{ fontSize: 13, color: "#16a34a", fontWeight: 700 }}>{mastPct}%</div>
+                <div className="stat-num" style={{ fontSize: 13, color: "#16a34a", fontWeight: 700, flexShrink: 0 }}>{mastPct}%</div>
               </div>
               <div style={{ background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 6, height: 6, marginBottom: 14 }}>
                 <div style={{ width: `${mastPct}%`, background: "#16a34a", height: 6, borderRadius: 6, transition: "width 0.4s" }} />
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <Btn col={col} onClick={() => startStudy(s)} style={{ padding: "8px 18px" }}>Start {active.label}</Btn>
-                <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); }} style={{ marginLeft: "auto", padding: "8px 14px", background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Delete</button>
+                <div data-menu-root style={{ marginLeft: "auto", position: "relative" }}>
+                  <button
+                    className={`row-menu-btn${openMenu === s.id ? " is-open" : ""}`}
+                    onClick={() => setOpenMenu(m => (m === s.id ? null : s.id))}
+                    title="More actions"
+                    style={{ width: 32, height: 32, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="8" cy="13" r="1.4" /></svg>
+                  </button>
+                  {openMenu === s.id && (
+                    <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 20, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
+                      <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -1520,7 +2090,7 @@ function CreateSetPage({ sets, setSets, col, isDark, T, navigate, earnBadge, add
 
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 20, color: T.text }}>Create New Set</div>
+      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 20, color: T.text }}>Create New Set</div>
       <div style={{ background: T.surface, borderRadius: 14, padding: 20, border: `1px solid ${T.border}`, marginBottom: 14 }}>
         <Input T={T} value={title} onChange={e => setTitle(e.target.value)} placeholder="Set title..." style={{ width: "100%", marginBottom: 12, fontWeight: 600, fontSize: 15 }} />
         <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
@@ -1542,7 +2112,7 @@ function CreateSetPage({ sets, setSets, col, isDark, T, navigate, earnBadge, add
             <div style={{ width: 22, height: 22, background: isDark ? col.primary + "33" : col.light, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: col.primary, flexShrink: 0 }}>{i + 1}</div>
             <Input T={T} value={card.term} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, term: e.target.value } : c))} placeholder="Term" style={{ flex: 1 }} />
             <Input T={T} value={card.def} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, def: e.target.value } : c))} placeholder="Definition" style={{ flex: 2 }} />
-            {cards.length > 1 && <button onClick={() => setCards(prev => prev.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, flexShrink: 0 }}>x</button>}
+            {cards.length > 1 && <button onClick={() => setCards(prev => prev.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, flexShrink: 0 }}>×</button>}
           </div>
         ))}
       </div>
@@ -1579,18 +2149,94 @@ function FlashcardMode({ set, setSets, addXP, col, isDark, T, soundOn, addNotifi
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [shuffled, setShuffled] = useState([...set.cards]);
+  const [frontSide, setFrontSide] = useState("term"); // "term" | "def" — which side shows first (def/term cards only)
+  const [sessionMarks, setSessionMarks] = useState({}); // cardId -> last confidence marked this session
+  const [done, setDone] = useState(false);
   const card = shuffled[idx];
 
   const mark = (confidence) => {
     setSets(prev => prev.map(s => s.id === set.id ? { ...s, cards: s.cards.map(c => c.id === card.id ? { ...c, confidence } : c) } : s));
+    setSessionMarks(prev => ({ ...prev, [card.id]: confidence }));
     addXP(confidence >= 2 ? 5 : 2);
     if (soundOn) playSound(confidence >= 2 ? "correct" : "click");
     setFlipped(false);
-    setTimeout(() => setIdx(i => (i + 1) % shuffled.length), 180);
+    setTimeout(() => {
+      if (idx + 1 >= shuffled.length) { setDone(true); if (soundOn) playSound("complete"); }
+      else setIdx(i => i + 1);
+    }, 180);
   };
+
+  const restartAll = () => {
+    setShuffled([...set.cards].sort(() => Math.random() - 0.5));
+    setSessionMarks({}); setIdx(0); setFlipped(false); setDone(false);
+  };
+  const studyHardOnes = () => {
+    const hardIds = new Set(Object.entries(sessionMarks).filter(([, c]) => c < 2).map(([id]) => id));
+    const hardCards = set.cards.filter(c => hardIds.has(c.id)).sort(() => Math.random() - 0.5);
+    if (!hardCards.length) { addNotification("Nothing marked as hard — nice work!"); return; }
+    setShuffled(hardCards);
+    setSessionMarks({}); setIdx(0); setFlipped(false); setDone(false);
+  };
+
+  if (done) {
+    const marks = Object.values(sessionMarks);
+    const gotIt = marks.filter(c => c === 2).length;
+    const almost = marks.filter(c => c === 1).length;
+    const didntKnow = marks.filter(c => c === 0).length;
+    const total = marks.length || 1;
+    const pct = Math.round((gotIt / total) * 100);
+    const hardCount = almost + didntKnow;
+    const stat = (label, value, color, bg) => (
+      <div className="rise" style={{ background: bg, borderRadius: 14, padding: 14, textAlign: "center" }}>
+        <div style={{ fontWeight: 800, fontSize: 22, color }}>{value}</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{label}</div>
+      </div>
+    );
+    return (
+      <div className="rise" style={{ textAlign: "center", padding: "16px 0" }}>
+        <div style={{ width: 64, height: 64, borderRadius: "50%", margin: "0 auto 14px", display: "flex", alignItems: "center", justifyContent: "center", background: isDark ? col.primary + "22" : col.light, color: col.primary }}>
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+        </div>
+        <div style={{ fontSize: 20, fontWeight: 800, color: T.text, marginBottom: 4 }}>Deck complete!</div>
+        <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 22 }}>You went through all {marks.length} card{marks.length === 1 ? "" : "s"} in &quot;{set.title}&quot;.</div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 18 }}>
+          {stat("Got it", gotIt, "#16a34a", isDark ? "#16a34a14" : "#f0fdf4")}
+          {stat("Almost", almost, "#ca8a04", isDark ? "#ca8a0414" : "#fefce8")}
+          {stat("Didn't know", didntKnow, "#ef4444", isDark ? "#ef444414" : "#fef2f2")}
+        </div>
+        <div style={{ background: T.border, borderRadius: 8, height: 10, marginBottom: 24, overflow: "hidden" }}>
+          <div style={{ width: `${pct}%`, background: col.primary, height: 10, borderRadius: 8, transition: "width 0.6s" }} />
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 340, margin: "0 auto" }}>
+          {hardCount > 0 && (
+            <Btn col={col} onClick={studyHardOnes}>Study the {hardCount} hard one{hardCount === 1 ? "" : "s"}</Btn>
+          )}
+          <Btn col={col} variant="secondary" onClick={restartAll}>Redo the whole deck</Btn>
+        </div>
+      </div>
+    );
+  }
+
+  // Definition-first only makes sense for plain term/definition cards, not true/false or quiz questions.
+  const canSwap = card.type !== "tf" && card.type !== "q";
+  const defFirst = canSwap && frontSide === "def";
+  const frontLabel = defFirst ? "Definition" : (card.type === "tf" ? "True or False?" : card.type === "q" ? "Question" : "Term");
+  const frontText = defFirst ? card.def : card.term;
+  const backLabel = defFirst ? "Term" : (card.type === "tf" || card.type === "q" ? "Answer" : "Definition");
+  const backText = defFirst ? card.term : card.def;
 
   return (
     <div>
+      {/* Term/definition-first setting */}
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+        <div style={{ display: "flex", background: T.surface2, borderRadius: 20, padding: 3, gap: 2 }}>
+          <button onClick={() => setFrontSide("term")} style={{ padding: "4px 10px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: frontSide === "term" ? col.primary : "transparent", color: frontSide === "term" ? "#fff" : T.textMuted }}>Term first</button>
+          <button onClick={() => setFrontSide("def")} style={{ padding: "4px 10px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: frontSide === "def" ? col.primary : "transparent", color: frontSide === "def" ? "#fff" : T.textMuted }}>Definition first</button>
+        </div>
+      </div>
+
       <div style={{ background: T.border, borderRadius: 6, height: 4, marginBottom: 16 }}>
         <div style={{ width: `${(idx / shuffled.length) * 100}%`, background: col.primary, height: 4, borderRadius: 6, transition: "width 0.3s" }} />
       </div>
@@ -1603,16 +2249,16 @@ function FlashcardMode({ set, setSets, addXP, col, isDark, T, soundOn, addNotifi
           {/* Front — prompt */}
           <div className="flip-face" style={{ background: T.surface, borderRadius: 24, padding: "48px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${set.color || col.primary}` }}>
             <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 10, color: card.type === "tf" ? "#d97706" : T.textMuted, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{card.type === "tf" ? "True or False?" : card.type === "q" ? "Question" : "Term"}</div>
-              <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.4, color: T.text }}>{mathify(card.term)}</div>
+              <div style={{ fontSize: 10, color: card.type === "tf" ? "#d97706" : T.textMuted, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{frontLabel}</div>
+              <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.4, color: T.text }}>{mathify(frontText)}</div>
               <div style={{ fontSize: 12, color: T.textMuted, marginTop: 16 }}>Tap to flip</div>
             </div>
           </div>
           {/* Back — answer */}
           <div className="flip-face flip-back" style={{ background: isDark ? col.primary + "1f" : col.light, borderRadius: 24, padding: "44px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${col.primary}` }}>
             <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 10, color: col.primary, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{card.type === "tf" || card.type === "q" ? "Answer" : "Definition"}</div>
-              <div style={{ fontSize: card.type === "tf" ? 26 : 19, fontWeight: card.type === "tf" ? 800 : 600, lineHeight: 1.5, color: card.type === "tf" ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}>{mathify(card.def)}</div>
+              <div style={{ fontSize: 10, color: col.primary, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{backLabel}</div>
+              <div style={{ fontSize: card.type === "tf" && !defFirst ? 26 : 19, fontWeight: card.type === "tf" && !defFirst ? 800 : 600, lineHeight: 1.5, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}>{mathify(backText)}</div>
               {card.note && <div style={{ fontSize: 13, color: T.textMuted, marginTop: 12, lineHeight: 1.5 }}>{mathify(card.note)}</div>}
             </div>
           </div>
@@ -2101,11 +2747,44 @@ async function extractFileText(file) {
 function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn }) {
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
-  const [review, setReview] = useState(null);     // { title, cards, fromImage }
+  const [review, setReview] = useState(null);     // { title, cards, fromImage, mode, fileId }
+  const [ready, setReady] = useState(null);       // { fileId, set } once a set is saved — same pattern as Notes
   const [viewFile, setViewFile] = useState(null);
+  const [viewFileText, setViewFileText] = useState(null);
+  const [viewFileLoading, setViewFileLoading] = useState(false);
   const [annotation, setAnnotation] = useState("");
+  const [renamingFileId, setRenamingFileId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const fileInput = useRef();
   const cameraInput = useRef();
+
+  const startRenameFile = (file) => { setRenamingFileId(file.id); setRenameDraft(file.name); };
+  const commitRenameFile = (id) => {
+    setBinFiles(prev => prev.map(f => f.id === id ? { ...f, name: renameDraft.trim() || f.name } : f));
+    setRenamingFileId(null);
+  };
+
+  // Preview the file right here — it's already local (added via an in-browser object URL),
+  // so nothing needs to be fetched again. Images render directly, PDFs render in the
+  // browser's own PDF viewer, and everything else we can read text from (Word, PowerPoint,
+  // Excel, txt/csv/md) shows that extracted text. Download stays available either way.
+  useEffect(() => {
+    if (!viewFile) { setViewFileText(null); return; }
+    const kind = fileKind(viewFile);
+    if (kind.image || kind.label === "PDF") { setViewFileText(null); return; }
+    let cancelled = false;
+    setViewFileLoading(true);
+    extractFileText(viewFile.file || viewFile).then(text => {
+      if (!cancelled) { setViewFileText(text || ""); setViewFileLoading(false); }
+    });
+    return () => { cancelled = true; };
+  }, [viewFile]);
+  const studyModes = [
+    { id: "flashcards", label: "Flashcards" },
+    { id: "test",       label: "Test" },
+    { id: "match",      label: "Match" },
+    { id: "learn",      label: "Learn" },
+  ];
 
   const readBase64 = (file) => new Promise((res, rej) => {
     const r = new FileReader();
@@ -2174,10 +2853,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         return { term: String(c.term), def, type, note: c.note ? String(c.note) : "" };
       });
       if (!cards.length) throw new Error("no cards");
-      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards, fromImage: isImage, mode });
+      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards, fromImage: isImage, mode, fileId: file.id });
     } catch {
       addNotification("Couldn't generate automatically — add items manually");
-      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], fromImage: isImage, mode });
+      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], fromImage: isImage, mode, fileId: file.id });
     }
     setWorking(null);
   };
@@ -2237,21 +2916,19 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     };
     setSets(prev => [...prev, newSet]);
     addXP(25);
+    // Same pattern as Notes: land back on the file with a "Study as" choice covering all
+    // four modes, instead of some paths force-starting Test and others just redirecting
+    // to Library with no choice at all.
+    setReady({ fileId: review.fileId, set: newSet });
     setReview(null);
-    if (isQuiz && setActiveSet && setStudyMode) {
-      setActiveSet(newSet); setStudyMode("test"); navigate("study");
-      addNotification(`Quiz ready — ${cards.length} questions!`);
-    } else {
-      addNotification(`"${newSet.title}" saved with ${cards.length} cards!`);
-      navigate("library");
-    }
+    addNotification(`"${newSet.title}" saved with ${cards.length} ${isQuiz ? "questions" : "cards"} — pick a study mode below.`);
   };
 
   const tile = { borderRadius: 16, padding: "26px 20px", textAlign: "center", cursor: "pointer", transition: "all 0.2s" };
 
   return (
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
-      <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 8, color: T.text }}>Resource Bin</div>
+      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 8, color: T.text }}>Resource Bin</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files or snap a photo of your notes. F-Minus reads the content — including PowerPoint, Excel, Word, and images — and turns it into flashcards, a quiz, or ready-made study notes.</p>
 
       <div style={{ display: "flex", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
@@ -2277,27 +2954,52 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         {binFiles.map((file, i) => {
           const kind = fileKind(file);
           return (
-          <div key={file.id} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 14, display: "flex", alignItems: "center", gap: 12, animationDelay: `${i * 40}ms` }}>
-            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.04em", color: "#fff", background: kind.color, borderRadius: 8, padding: "5px 7px", flexShrink: 0, minWidth: 34, textAlign: "center" }}>
-              {kind.label}
+          <div key={file.id} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.04em", color: "#fff", background: kind.color, borderRadius: 8, padding: "5px 7px", flexShrink: 0, minWidth: 34, textAlign: "center" }}>
+                {kind.label}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {renamingFileId === file.id ? (
+                  <input
+                    autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
+                    onKeyDown={e => { if (e.key === "Enter") commitRenameFile(file.id); if (e.key === "Escape") setRenamingFileId(null); }}
+                    onBlur={() => commitRenameFile(file.id)}
+                    style={{ width: "100%", fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "2px 6px", outline: "none" }}
+                  />
+                ) : (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: T.text }}>{file.name}</div>
+                    <button onClick={() => startRenameFile(file)} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
+                      <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                    </button>
+                  </div>
+                )}
+                <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
+                <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
+                <button onClick={() => makeCards(file, "flashcards")} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
+                  {working && working.id === file.id && working.mode === "flashcards" ? "Working…" : "Flashcards"}
+                </button>
+                <button onClick={() => makeCards(file, "quiz")} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#f59e0b22" : "#fffbeb", color: "#d97706", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
+                  {working && working.id === file.id && working.mode === "quiz" ? "Working…" : "Quiz"}
+                </button>
+                <button onClick={() => makeNotes(file)} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#8b5cf622" : "#f5f3ff", color: "#7c3aed", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
+                  {working && working.id === file.id && working.mode === "notes" ? "Working…" : "Notes"}
+                </button>
+                <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); }} style={{ padding: "6px 9px", background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11 }}>×</button>
+              </div>
             </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: T.text }}>{file.name}</div>
-              <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
-            </div>
-            <div style={{ display: "flex", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
-              <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
-              <button onClick={() => makeCards(file, "flashcards")} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
-                {working && working.id === file.id && working.mode === "flashcards" ? "Working…" : "Flashcards"}
-              </button>
-              <button onClick={() => makeCards(file, "quiz")} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#f59e0b22" : "#fffbeb", color: "#d97706", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
-                {working && working.id === file.id && working.mode === "quiz" ? "Working…" : "Quiz"}
-              </button>
-              <button onClick={() => makeNotes(file)} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#8b5cf622" : "#f5f3ff", color: "#7c3aed", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
-                {working && working.id === file.id && working.mode === "notes" ? "Working…" : "Notes"}
-              </button>
-              <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); }} style={{ padding: "6px 9px", background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11 }}>x</button>
-            </div>
+            {ready && ready.fileId === file.id && (
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.border}`, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <span style={{ fontSize: 12, color: T.textMuted, marginRight: 2 }}>Study as:</span>
+                {studyModes.map(m => (
+                  <button key={m.id} onClick={() => { setActiveSet(ready.set); setStudyMode(m.id); navigate("study"); }} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
+                ))}
+                <button onClick={() => navigate("library")} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Library →</button>
+              </div>
+            )}
           </div>
           );
         })}
@@ -2309,7 +3011,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 640, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
               <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>{review.mode === "quiz" ? "Review your quiz" : "Review your flashcards"}</div>
-              <button onClick={() => setReview(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted }}>x</button>
+              <button onClick={() => setReview(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted }}>×</button>
             </div>
             <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>{review.cards.length} {review.mode === "quiz" ? "questions" : "cards"} generated{review.fromImage ? " from your photo" : ""}. Edit anything before {review.mode === "quiz" ? "starting" : "saving"}.</div>
             <Input T={T} value={review.title} onChange={e => setReview(r => ({ ...r, title: e.target.value }))} placeholder="Set title" style={{ width: "100%", marginBottom: 12, fontWeight: 600 }} />
@@ -2319,7 +3021,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                   <div style={{ width: 22, height: 22, background: isDark ? col.primary + "33" : col.light, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: col.primary, flexShrink: 0, marginTop: 2 }}>{i + 1}</div>
                   <Input T={T} value={c.term} onChange={e => updateCard(i, "term", e.target.value)} placeholder={review.mode === "quiz" ? "Question" : "Term"} style={{ flex: 1 }} />
                   <Input T={T} value={c.def} onChange={e => updateCard(i, "def", e.target.value)} placeholder={review.mode === "quiz" ? "Answer" : "Definition"} style={{ flex: 2 }} />
-                  <button onClick={() => setReview(r => ({ ...r, cards: r.cards.filter((_, j) => j !== i) }))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, flexShrink: 0, marginTop: 4 }}>x</button>
+                  <button onClick={() => setReview(r => ({ ...r, cards: r.cards.filter((_, j) => j !== i) }))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, flexShrink: 0, marginTop: 4 }}>×</button>
                 </div>
               ))}
             </div>
@@ -2333,16 +3035,34 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
       {viewFile && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 560, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 14 }}>
-              <div style={{ fontWeight: 700, color: T.text }}>{viewFile.name}</div>
-              <button onClick={() => setViewFile(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted }}>x</button>
-            </div>
-            {viewFile.type.startsWith("image") ? <img src={viewFile.url} alt={viewFile.name} style={{ width: "100%", borderRadius: 8, marginBottom: 12 }} /> : (
-              <div style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.textMuted }}>
-                {viewFile.name} — <a href={viewFile.url} download={viewFile.name} style={{ color: col.primary }}>Download</a>
+          <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 10 }}>
+              <div style={{ fontWeight: 700, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{viewFile.name}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                {/* Already local (added as an in-browser object URL) — this just saves a copy, it doesn't fetch anything again. */}
+                <a href={viewFile.url} download={viewFile.name} title="Download a copy" style={{ display: "flex", alignItems: "center", gap: 5, color: col.primary, fontSize: 12, fontWeight: 600, textDecoration: "none" }}>
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 2v8M4.5 7L8 10.5 11.5 7M3 13h10" /></svg>
+                  Download
+                </a>
+                <button onClick={() => setViewFile(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted, lineHeight: 1 }}>×</button>
               </div>
-            )}
+            </div>
+            {(() => {
+              const kind = fileKind(viewFile);
+              if (kind.image) return <img src={viewFile.url} alt={viewFile.name} style={{ width: "100%", borderRadius: 8, marginBottom: 12 }} />;
+              if (kind.label === "PDF") return <iframe src={viewFile.url} title={viewFile.name} style={{ width: "100%", height: "60vh", border: "none", borderRadius: 8, marginBottom: 12, background: "#fff" }} />;
+              if (viewFileLoading) return (
+                <div style={{ padding: "30px 0", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Reading this file…</div>
+              );
+              if (viewFileText) return (
+                <div style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.text, lineHeight: 1.7, whiteSpace: "pre-wrap", maxHeight: "50vh", overflowY: "auto" }}>{viewFileText}</div>
+              );
+              return (
+                <div style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.textMuted }}>
+                  Couldn&apos;t read a preview for this file type — use Download above to open it.
+                </div>
+              );
+            })()}
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, color: T.text }}>Annotations</div>
             <textarea value={annotation} onChange={e => setAnnotation(e.target.value)} placeholder="Add notes about this file..." style={{ width: "100%", height: 80, padding: 10, borderRadius: 8, border: `1px solid ${T.border}`, fontSize: 13, resize: "none", background: T.inputBg, color: T.inputColor }} />
             <Btn col={col} onClick={() => { setBinFiles(prev => prev.map(f => f.id === viewFile.id ? { ...f, annotation } : f)); setViewFile(null); addNotification("Annotation saved!"); }} style={{ marginTop: 8 }}>Save</Btn>
@@ -2356,6 +3076,36 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 // ============================================================
 // CALENDAR PAGE
 // ============================================================
+// U.S. federal holidays for a given year. Some fall on a fixed date; others are defined as
+// the "nth weekday of a month" (e.g. Thanksgiving = 4th Thursday of November), which needs
+// a small date calculation rather than a literal date.
+function getHolidays(year) {
+  const nthWeekday = (y, month, weekday, n) => {
+    const firstWeekday = new Date(y, month, 1).getDay();
+    const day = 1 + ((weekday - firstWeekday + 7) % 7) + (n - 1) * 7;
+    return new Date(y, month, day);
+  };
+  const lastWeekday = (y, month, weekday) => {
+    const last = new Date(y, month + 1, 0);
+    const day = last.getDate() - ((last.getDay() - weekday + 7) % 7);
+    return new Date(y, month, day);
+  };
+  const fmt = (d) => d.toISOString().split("T")[0];
+  return [
+    { date: fmt(new Date(year, 0, 1)), name: "New Year's Day" },
+    { date: fmt(nthWeekday(year, 0, 1, 3)), name: "MLK Jr. Day" },
+    { date: fmt(nthWeekday(year, 1, 1, 3)), name: "Presidents' Day" },
+    { date: fmt(lastWeekday(year, 4, 1)), name: "Memorial Day" },
+    { date: fmt(new Date(year, 5, 19)), name: "Juneteenth" },
+    { date: fmt(new Date(year, 6, 4)), name: "Independence Day" },
+    { date: fmt(nthWeekday(year, 8, 1, 1)), name: "Labor Day" },
+    { date: fmt(nthWeekday(year, 9, 1, 2)), name: "Columbus Day" },
+    { date: fmt(new Date(year, 10, 11)), name: "Veterans Day" },
+    { date: fmt(nthWeekday(year, 10, 4, 4)), name: "Thanksgiving" },
+    { date: fmt(new Date(year, 11, 25)), name: "Christmas Day" },
+  ];
+}
+
 function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, addNotification }) {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
@@ -2364,6 +3114,7 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
   const [plan, setPlan] = useState("");
   const [loadingPlan, setLoadingPlan] = useState(false);
   const [confirmId, setConfirmId] = useState(null);   // overdue event pending removal
+  const [pressedDay, setPressedDay] = useState(null);
 
   const year = currentDate.getFullYear(), month = currentDate.getMonth();
   const firstDay = new Date(year, month, 1).getDay();
@@ -2372,6 +3123,8 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
 
   const eventsMap = {};
   testEvents.forEach(e => { eventsMap[e.date] = [...(eventsMap[e.date] || []), e]; });
+  const holidayMap = {};
+  getHolidays(year).forEach(h => { holidayMap[h.date] = h.name; });
 
   const addEvent = () => {
     if (!newEvent.title || !newEvent.date) return;
@@ -2397,50 +3150,103 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
   };
 
   const selStyle = { padding: "9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13 };
-  const days = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const todayStr = new Date().toISOString().split("T")[0];
+  const isCurrentMonth = new Date().getFullYear() === year && new Date().getMonth() === month;
+
+  const openDay = (dateStr, ev) => {
+    if (ev.length > 0) generatePlan(ev[0]);
+    else { setNewEvent(p => ({ ...p, date: dateStr })); setShowAdd(true); }
+  };
+
+  const navBtn = { width: 34, height: 34, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
 
   return (
-    <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: 1020, margin: "0 auto" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+        <div style={{ fontWeight: 700, fontSize: 20, color: T.text }}>Study Calendar</div>
+        <Btn col={col} onClick={() => { setNewEvent(p => ({ ...p, date: todayStr })); setShowAdd(true); }}>+ Add Event</Btn>
+      </div>
+
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <div style={{ fontWeight: 800, fontSize: 20, color: T.text }}>Study Calendar</div>
-        <Btn col={col} onClick={() => setShowAdd(true)}>+ Add Event</Btn>
+        <button onClick={() => setCurrentDate(new Date(year, month - 1, 1))} title="Previous month" style={navBtn}>
+          <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l-5 5 5 5" /></svg>
+        </button>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+          <div style={{ fontWeight: 800, fontSize: 22, color: T.text }}>{monthName} {year}</div>
+          {!isCurrentMonth && (
+            <button onClick={() => setCurrentDate(new Date())} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 700 }}>Today</button>
+          )}
+        </div>
+        <button onClick={() => setCurrentDate(new Date(year, month + 1, 1))} title="Next month" style={navBtn}>
+          <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5.5 2.5l5 5-5 5" /></svg>
+        </button>
       </div>
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-        <button onClick={() => setCurrentDate(new Date(year, month - 1, 1))} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 12px", cursor: "pointer", color: T.text, fontSize: 14 }}>‹</button>
-        <div style={{ fontWeight: 700, fontSize: 15, color: T.text }}>{monthName} {year}</div>
-        <button onClick={() => setCurrentDate(new Date(year, month + 1, 1))} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 12px", cursor: "pointer", color: T.text, fontSize: 14 }}>›</button>
-      </div>
-
-      <div style={{ background: T.surface, borderRadius: 16, border: `1px solid ${T.border}`, overflow: "hidden", marginBottom: 20 }}>
+      <div className="card card-md" style={{ overflow: "hidden", marginBottom: 24 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${T.border}` }}>
+          {days.map(d => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em" }}>{d}</div>)}
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
-          {days.map(d => <div key={d} style={{ textAlign: "center", padding: "9px 4px", fontSize: 11, fontWeight: 700, color: T.textMuted, background: T.surface2 }}>{d}</div>)}
-          {Array.from({ length: firstDay }).map((_, i) => <div key={"e" + i} />)}
+          {Array.from({ length: firstDay }).map((_, i) => <div key={"e" + i} style={{ borderTop: `1px solid ${T.border}`, borderLeft: i % 7 !== 0 ? `1px solid ${T.border}` : "none" }} />)}
           {Array.from({ length: daysInMonth }, (_, i) => {
             const day = i + 1;
             const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
             const ev = eventsMap[dateStr] || [];
-            const isToday = new Date().toISOString().split("T")[0] === dateStr;
+            const holiday = holidayMap[dateStr];
+            const isToday = todayStr === dateStr;
+            const col0 = (firstDay + i) % 7;
+            const isWeekend = col0 === 0 || col0 === 6;
+            const isPressed = pressedDay === dateStr;
             return (
-              <div key={day} onClick={() => ev.length > 0 && generatePlan(ev[0])} style={{ padding: "7px 3px", textAlign: "center", fontSize: 12, minHeight: 50, borderTop: `1px solid ${T.border}`, cursor: ev.length > 0 ? "pointer" : "default" }}>
-                <div style={{ width: 24, height: 24, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto", background: isToday ? col.primary : "transparent", color: isToday ? "#fff" : T.text, fontWeight: isToday ? 700 : 400, fontSize: 12 }}>{day}</div>
-                {ev.map(e => <div key={e.id} style={{ marginTop: 2, background: e.color, borderRadius: 4, fontSize: 9, color: "#fff", padding: "1px 3px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.title}</div>)}
+              <div
+                key={day}
+                onClick={() => openDay(dateStr, ev)}
+                onMouseDown={() => setPressedDay(dateStr)}
+                onMouseUp={() => setPressedDay(null)}
+                onMouseLeave={() => setPressedDay(null)}
+                onTouchStart={() => setPressedDay(dateStr)}
+                onTouchEnd={() => setPressedDay(null)}
+                title={[holiday, ...ev.map(e => e.title)].filter(Boolean).join(", ") || "Click to add an event"}
+                style={{
+                  padding: "10px 6px", minHeight: 108, cursor: "pointer",
+                  borderTop: `1px solid ${T.border}`, borderLeft: col0 !== 0 ? `1px solid ${T.border}` : "none",
+                  background: isToday ? (isDark ? col.primary + "14" : col.light) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
+                  boxShadow: isPressed ? `inset 0 0 0 999px ${isDark ? "#ffffff14" : "#00000010"}` : "none",
+                  transition: "background 0.15s, box-shadow 0.08s ease",
+                }}
+              >
+                <div style={{
+                  width: 28, height: 28, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+                  margin: "0 auto 6px", background: isToday ? col.primary : "transparent",
+                  color: isToday ? "#fff" : T.text, fontWeight: isToday ? 800 : 500, fontSize: 13,
+                  boxShadow: isToday ? "var(--sh-sm)" : "none",
+                }}>{day}</div>
+                {holiday && (
+                  <div style={{ fontSize: 9.5, color: col.primary, fontWeight: 600, textAlign: "center", fontStyle: "italic", marginBottom: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{holiday}</div>
+                )}
+                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                  {ev.slice(0, 3).map(e => (
+                    <div key={e.id} style={{ background: e.color, borderRadius: 5, fontSize: 10.5, fontWeight: 600, color: "#fff", padding: "2px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.title}</div>
+                  ))}
+                  {ev.length > 3 && <div style={{ fontSize: 10, color: T.textMuted, textAlign: "center" }}>+{ev.length - 3} more</div>}
+                </div>
               </div>
             );
           })}
         </div>
       </div>
 
-      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10, color: T.text }}>All Events</div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: T.text }}>All Events</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {testEvents.sort((a, b) => new Date(a.date) - new Date(b.date)).map(e => {
           const daysLeft = Math.ceil((new Date(e.date) - new Date()) / 86400000);
           const overdue = daysLeft < 0;
           return (
-            <div key={e.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderLeft: `4px solid ${overdue ? "#94a3b8" : e.color}`, borderRadius: 10, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, opacity: overdue ? 0.85 : 1 }}>
+            <div key={e.id} className="card" style={{ background: T.surface, borderLeft: `4px solid ${overdue ? "#94a3b8" : e.color}`, borderRadius: 12, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, opacity: overdue ? 0.85 : 1 }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, color: T.text }}>{e.title}</div>
-                <div style={{ fontSize: 11, color: T.textMuted }}>{e.date} — {e.type}</div>
+                <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{e.title}</div>
+                <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, textTransform: "capitalize" }}>{e.date} — {e.type}</div>
               </div>
               {overdue ? (
                 confirmId === e.id ? (
@@ -2459,7 +3265,7 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: daysLeft <= 1 ? "#ef4444" : daysLeft <= 3 ? "#f97316" : T.textMuted }}>{daysLeft === 0 ? "Today" : `${daysLeft}d`}</div>
                   <button onClick={() => generatePlan(e)} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>Plan</button>
-                  <button onClick={() => setTestEvents(prev => prev.filter(x => x.id !== e.id))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 14 }}>x</button>
+                  <button onClick={() => setTestEvents(prev => prev.filter(x => x.id !== e.id))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 14 }}>×</button>
                 </div>
               )}
             </div>
@@ -2603,7 +3409,14 @@ function renderAiMessage(text, T, col) {
   );
 }
 
-function TutorPage({ messages, setMessages, sets, setSets, binFiles, testEvents, xp, level, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, binFiles, testEvents, xp, level, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+  const [renamingChatId, setRenamingChatId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const startRename = (c, currentTitle) => { setRenamingChatId(c.id); setRenameDraft(c.name || currentTitle); };
+  const commitRename = (id) => { onRenameChat(id, renameDraft); setRenamingChatId(null); };
+  // Chat list sidebar — persistent in the full page (like Claude's), a toggleable overlay
+  // in the narrow quick-access panel where there isn't room for a permanent side-by-side column.
+  const [chatSidebarOpen, setChatSidebarOpen] = useState(false);
   // The note the tutor is currently "looking at" (live — edits show up immediately)
   const anote = attachedNoteId ? (notes || []).find(n => n.id === attachedNoteId) : null;
   const announcedNote = useRef(null);
@@ -2619,6 +3432,19 @@ function TutorPage({ messages, setMessages, sets, setSets, binFiles, testEvents,
   const [doc, setDoc] = useState(null); // { name, text, image, mediaType } attached document/screenshot
   const [quizzing, setQuizzing] = useState(false);
   const bottomRef = useRef();
+  // Input box grows with what you type (like ChatGPT's) instead of scrolling internally,
+  // up to a max height — past that it scrolls, same as a normal textarea would.
+  const inputRef = useRef(null);
+  const INPUT_MIN_H = 44, INPUT_MAX_H = 160;
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(INPUT_MAX_H, Math.max(INPUT_MIN_H, el.scrollHeight)) + "px";
+    // Only becomes scrollable once real content actually exceeds the max height —
+    // otherwise a box that's merely full (not overflowing) can show a hairline scrollbar.
+    el.style.overflowY = el.scrollHeight > INPUT_MAX_H ? "auto" : "hidden";
+  }, [input]);
   const msgCount = useRef(messages.length);
   const sentPrompt = useRef(false);
 
@@ -2671,7 +3497,7 @@ function TutorPage({ messages, setMessages, sets, setSets, binFiles, testEvents,
 
     const weakCards = sets.flatMap(s => s.cards.filter(c => c.confidence === 0));
     const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
-    const systemPrompt = `You are F-Minus AI Tutor — a brilliant, friendly academic tutor for students. You can:
+    const systemPrompt = `You are the F-Minus Tutor — a brilliant, friendly academic tutor for students. You can:
 - Solve math problems step by step (algebra, geometry, calculus, statistics)
 - Identify themes, motifs, symbolism, and literary devices in texts
 - Explain science, history, grammar, and any academic subject in depth
@@ -2680,6 +3506,7 @@ function TutorPage({ messages, setMessages, sets, setSets, binFiles, testEvents,
 - Explain concepts clearly with analogies and examples
 
 Student context:
+- Currently on: ${currentContext || "Home"}
 - Level ${level}, ${xp} XP
 - Weak cards: ${weakCards.map(c => c.term).join(", ") || "none"}
 - Upcoming tests: ${upcoming.map(e => e.title).join(", ") || "none"}
@@ -2687,6 +3514,8 @@ Student context:
 - Files the student uploaded to their Resource Bin: ${binFiles.length ? binFiles.map(f => `"${f.name}"`).join(", ") : "none"}
 
 You can see the names of the files in the student's Resource Bin. When the student mentions "my file", "my notes", "my PowerPoint", "my worksheet", or asks what they should study, refer to these files by name, help them decide which to focus on, and remind them they can turn any file into flashcards, a quiz, or notes from the Resource Bin. You cannot see the inside contents of a Bin file unless the student pastes the text or attaches it here.
+
+You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. Don't restate what page they're on unless it's useful context for your answer.
 
 ${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : " It is an image/screenshot — read it visually to answer."}` : ""}
 
@@ -2801,26 +3630,190 @@ Formatting rules (important):
     "Help me plan today's studying",
   ];
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 56px)", maxWidth: 720, margin: "0 auto" }}>
-      {/* Header */}
-      <div style={{ padding: "12px 20px", borderBottom: `1px solid ${T.border}`, background: T.header, display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-        <div style={{ width: 36, height: 36, borderRadius: "50%", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}88)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <svg width="18" height="18" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
-        </div>
-        <div>
-          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>AI Tutor</div>
-          <div style={{ fontSize: 11, color: T.textMuted }}>Solve problems, explain concepts, build study plans</div>
-        </div>
-      </div>
+  // Suggestion chips crawl by themselves (like ChatGPT's), continuously, and stop for good
+  // the moment you click one or scroll them yourself. The list is repeated enough times
+  // (~50 chips) that it always overflows and can loop seamlessly: once the track has
+  // scrolled past one full repeat, we subtract that repeat's width instead of jumping back
+  // to 0, so the wrap is invisible (the next chip in view is identical either way).
+  const suggRepeatCount = Math.max(3, Math.ceil(50 / suggestions.length));
+  const repeatedSuggestions = Array.from({ length: suggRepeatCount }, () => suggestions).flat();
+  const suggTrackRef = useRef(null);
+  const [suggPaused, setSuggPaused] = useState(false);
+  const suggResumeTimer = useRef(null);
+  // Pause on interaction, then resume the crawl after a short break — not paused forever.
+  const pauseSuggestions = () => {
+    setSuggPaused(true);
+    clearTimeout(suggResumeTimer.current);
+    suggResumeTimer.current = setTimeout(() => setSuggPaused(false), 4000);
+  };
+  useEffect(() => () => clearTimeout(suggResumeTimer.current), []);
+  useEffect(() => {
+    if (suggPaused) return;
+    const el = suggTrackRef.current;
+    if (!el) return;
+    let raf;
+    const step = () => {
+      if (!el) return;
+      const oneSetWidth = el.scrollWidth / suggRepeatCount;
+      if (oneSetWidth > 0) {
+        let next = el.scrollLeft + 0.6;
+        if (next >= oneSetWidth) next -= oneSetWidth;
+        el.scrollLeft = next;
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [suggPaused, suggestions, suggRepeatCount]);
 
+  // The message input row — identical whether it's centered (empty state) or docked at the
+  // bottom (once a conversation has started), so it's one function instead of two copies.
+  const renderComposer = () => (
+    <>
+      <input id="tutor-file" type="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { attachFile(e.target.files[0]); e.target.value = ""; }} />
+      <label htmlFor="tutor-file" title="Attach a document or screenshot" style={{ width: 44, height: 44, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
+      </label>
+      <textarea
+        ref={inputRef}
+        value={input}
+        onChange={e => setInput(e.target.value)}
+        onKeyDown={e => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())}
+        placeholder="Ask anything, or attach a PDF/screenshot..."
+        rows={1}
+        style={{
+          flex: 1, padding: "10px 14px", borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 13,
+          resize: "none", height: INPUT_MIN_H, maxHeight: INPUT_MAX_H, overflowY: "hidden",
+          background: T.inputBg, color: T.inputColor, lineHeight: 1.4,
+        }}
+      />
+      <button onClick={() => send()} disabled={!input.trim() || loading || streaming} style={{ width: 44, height: 44, borderRadius: "50%", background: input.trim() && !loading && !streaming ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() && !loading && !streaming ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
+        <svg width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><polyline points="4,12 8,4 12,12"/><polyline points="6,9 10,9"/></svg>
+      </button>
+    </>
+  );
+
+  // Same auto-scrolling suggestion row in both the centered empty state and the docked
+  // view below — one function so they can't drift out of sync with each other.
+  const renderSuggestions = () => (
+    <div
+      ref={suggTrackRef}
+      onWheel={pauseSuggestions}
+      onTouchStart={pauseSuggestions}
+      style={{ display: "flex", gap: 6, overflowX: "auto", width: "100%" }}
+    >
+      {repeatedSuggestions.map((s, i) => (
+        <button key={i} onClick={() => { pauseSuggestions(); send(s); }} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 20, cursor: "pointer", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>{s}</button>
+      ))}
+    </div>
+  );
+
+  // Nothing has happened yet — show the centered "what should we study" screen, ChatGPT/
+  // Claude-style, instead of an empty scroll area with the input already docked at the
+  // bottom. The instant you send something, `messages` grows past 1 and it switches to the
+  // normal docked layout below — same input, same state, just a different container.
+  const isEmpty = messages.length <= 1;
+
+  // The chat list — a real side menu (persistent column in the full page, a slide-in
+  // overlay in the narrow quick-access panel), not a small popup dropdown.
+  const renderChatList = () => (
+    <>
+      <div style={{ padding: 12, flexShrink: 0 }}>
+        <button onClick={onNewChat} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 10, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
+          <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
+          New chat
+        </button>
+      </div>
+      <div style={{ flex: 1, overflowY: "auto", padding: "0 8px 8px" }}>
+        {chats.map(c => {
+          const firstUser = c.messages.find(m => m.role === "user");
+          const autoTitle = firstUser ? firstUser.text.slice(0, 42) : "New chat";
+          const title = c.name || autoTitle;
+          const isActive = c.id === activeChatId;
+          const isRenaming = renamingChatId === c.id;
+          return (
+            <div key={c.id} onClick={() => !isRenaming && (onSwitchChat(c.id), setChatSidebarOpen(false))} style={{ display: "flex", alignItems: "center", gap: 4, padding: "9px 10px", borderRadius: 8, cursor: isRenaming ? "default" : "pointer", marginBottom: 2, background: isActive ? (isDark ? col.primary + "22" : col.light) : "transparent" }}>
+              {isRenaming ? (
+                <input
+                  autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
+                  onClick={e => e.stopPropagation()}
+                  onKeyDown={e => { if (e.key === "Enter") commitRename(c.id); if (e.key === "Escape") setRenamingChatId(null); }}
+                  onBlur={() => commitRename(c.id)}
+                  style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none" }}
+                />
+              ) : (
+                <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: isActive ? 700 : 500, color: isActive ? col.primary : T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
+              )}
+              {!isRenaming && (
+                <button onClick={e => { e.stopPropagation(); startRename(c, autoTitle); }} title="Rename chat" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 2, display: "flex" }}>
+                  <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                </button>
+              )}
+              {!isRenaming && chats.length > 1 && (
+                <button onClick={e => { e.stopPropagation(); onDeleteChat(c.id); }} title="Delete chat" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: 0 }}>×</button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+
+  return (
+    <div style={{ display: "flex", height: inPanel ? "100%" : "calc(100vh - 56px)", position: "relative" }}>
+      {/* Full page: a persistent left column, always visible — exactly the layout Claude/
+          ChatGPT use for chat history. */}
+      {!inPanel && (
+        <div style={{ width: 260, flexShrink: 0, borderRight: `1px solid ${T.border}`, background: T.header, display: "flex", flexDirection: "column" }}>
+          {renderChatList()}
+        </div>
+      )}
+      {/* Quick-access panel: same side menu, but as a slide-in overlay — there isn't room
+          for a permanent 260px column inside a 400px-wide panel. */}
+      {inPanel && chatSidebarOpen && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 40 }}>
+          <div onClick={() => setChatSidebarOpen(false)} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.35)", animation: "backdropIn 0.15s ease both" }} />
+          <div style={{ position: "relative", width: 230, height: "100%", background: T.header, borderRight: `1px solid ${T.border}`, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lg)", animation: "panelIn 0.18s ease both" }}>
+            {renderChatList()}
+          </div>
+        </div>
+      )}
+
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+      <div style={{ width: "100%", maxWidth: inPanel ? "100%" : 720, margin: "0 auto", display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+      {inPanel && (
+        <div style={{ padding: "10px 12px 0", flexShrink: 0 }}>
+          <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h10M2.5 7.5h10M2.5 11.5h6" /></svg>
+          </button>
+        </div>
+      )}
+
+      {isEmpty ? (
+        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px 20px", gap: 20 }}>
+          <div style={{ width: 56, height: 56, borderRadius: "50%", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}88)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {/* viewBox centers the glyph — without it the raw path coordinates render flush
+                to one side of the box instead of centered within it. */}
+            <svg width="26" height="26" viewBox="0 0 18 19" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
+          </div>
+          <div style={{ fontSize: inPanel ? 19 : 26, fontWeight: 800, color: T.text, textAlign: "center" }}>What can I help you study?</div>
+
+          <div style={{ width: "100%", maxWidth: 560, display: "flex", gap: 8, alignItems: "flex-end" }}>
+            {renderComposer()}
+          </div>
+
+          <div style={{ width: "100%", maxWidth: 560 }}>
+            {renderSuggestions()}
+          </div>
+        </div>
+      ) : (<>
       {/* Messages */}
       <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         {messages.map((m, i) => (
           <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-end" }}>
             {m.role === "ai" && (
               <div style={{ width: 28, height: 28, borderRadius: "50%", background: isDark ? col.primary + "33" : col.light, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                <svg width="14" height="14" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
+                <svg width="14" height="14" viewBox="0 0 14 15" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
               </div>
             )}
             <div style={{
@@ -2848,7 +3841,7 @@ Formatting rules (important):
             </div>
             <div style={{ padding: "12px 16px", background: T.surface, border: `1px solid ${T.border}`, borderRadius: "18px 18px 18px 4px", display: "flex", alignItems: "center", gap: 5 }}>
               {[0, 1, 2].map(d => (
-                <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />
+                <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `floatDot 1.9s ${d * 0.22}s infinite ease-in-out` }} />
               ))}
             </div>
           </div>
@@ -2879,23 +3872,17 @@ Formatting rules (important):
         </div>
       )}
 
-      {/* Suggestions */}
-      <div style={{ padding: "8px 16px", display: "flex", gap: 6, overflowX: "auto", borderTop: `1px solid ${T.border}`, flexShrink: 0 }}>
-        {suggestions.map((s, i) => (
-          <button key={i} onClick={() => send(s)} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 20, cursor: "pointer", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" }}>{s}</button>
-        ))}
+      {/* Suggestions — auto-scrolls, pausing for 4s after you click one or scroll it yourself */}
+      <div style={{ padding: "8px 16px", borderTop: `1px solid ${T.border}`, flexShrink: 0 }}>
+        {renderSuggestions()}
       </div>
 
       {/* Input */}
       <div style={{ padding: "10px 16px", borderTop: `1px solid ${T.border}`, background: T.header, display: "flex", gap: 8, flexShrink: 0, alignItems: "flex-end" }}>
-        <input id="tutor-file" type="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { attachFile(e.target.files[0]); e.target.value = ""; }} />
-        <label htmlFor="tutor-file" title="Attach a document or screenshot" style={{ width: 44, height: 44, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
-          <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 7l-5.5 5.5a2.1 2.1 0 0 1-3-3L10 4a3 3 0 0 1 4 4l-5.5 5.5" /></svg>
-        </label>
-        <textarea value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())} placeholder="Ask anything, or attach a PDF/screenshot..." style={{ flex: 1, padding: "10px 14px", borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 13, resize: "none", height: 44, background: T.inputBg, color: T.inputColor, lineHeight: 1.4 }} />
-        <button onClick={() => send()} disabled={!input.trim() || loading || streaming} style={{ width: 44, height: 44, borderRadius: "50%", background: input.trim() && !loading && !streaming ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() && !loading && !streaming ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
-          <svg width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><polyline points="4,12 8,4 12,12"/><polyline points="6,9 10,9"/></svg>
-        </button>
+        {renderComposer()}
+      </div>
+      </>)}
+      </div>
       </div>
     </div>
   );
@@ -2904,7 +3891,8 @@ Formatting rules (important):
 // ============================================================
 // EXPLORE PAGE
 // ============================================================
-function ExplorePage({ sets, setSets, col, isDark, T, navigate, earnBadge, addNotification, addXP }) {
+function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge, addNotification, addXP }) {
+  const [query, setQuery] = useState("");
   const [expandedFolder, setExpandedFolder] = useState(null);
   const [expandedSub, setExpandedSub] = useState(null);
   const folderColors = { Math: "#60a5fa", Science: "#4ade80", "Reading & Writing": "#f97316", "Social Studies": "#c084fc", "Health & Fitness": "#fb7185" };
@@ -2914,29 +3902,73 @@ function ExplorePage({ sets, setSets, col, isDark, T, navigate, earnBadge, addNo
     setSets(prev => [...prev, newSet]); addXP(10); addNotification(`"${subfolder}" imported to Library!`); earnBadge("b1");
   };
 
+  const q = query.trim().toLowerCase();
+  const filteredLibrary = Object.entries(PREMADE_LIBRARY)
+    .map(([folder, subfolders]) => {
+      const subs = Object.entries(subfolders).filter(([sub, cards]) => (
+        !q || folder.toLowerCase().includes(q) || sub.toLowerCase().includes(q) || cards.some(c => c.term.toLowerCase().includes(q))
+      ));
+      return [folder, subs];
+    })
+    .filter(([, subs]) => subs.length > 0);
+
+  // While searching, results expand automatically so you don't have to click through them;
+  // otherwise expansion follows whatever the user has manually toggled open.
+  const isFolderOpen = (folder) => (q ? true : expandedFolder === folder);
+  const isSubOpen = (sub, subsInFolder) => (q ? subsInFolder.length === 1 : expandedSub === sub);
+
+  const publicNotes = (notes || []).filter(n => n.public);
+  const filteredPublicNotes = publicNotes.filter(n => !q || n.title.toLowerCase().includes(q) || (n.subject || "").toLowerCase().includes(q));
+
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 4, color: T.text }}>Explore</div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>Free pre-made flashcard sets for every subject.</p>
+      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 4, color: T.text }}>Explore</div>
+      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Free pre-made flashcard sets for every subject, plus notes students have made public.</p>
 
+      {/* Search — instead of scrolling every folder to find a topic */}
+      <div style={{ position: "relative", marginBottom: 20 }}>
+        <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
+        <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic — e.g. "Quadratic Formula" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 13, background: T.inputBg, color: T.inputColor, outline: "none" }} />
+      </div>
+
+      {publicNotes.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2, color: T.text }}>Public Notes</div>
+          <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10 }}>Notes marked public — visible to other F-Minus students once accounts are connected to the cloud.</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {filteredPublicNotes.map(n => (
+              <div key={n.id} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: T.text }}>{n.title}</div>
+                  {n.subject && <span style={{ fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 }}>{n.subject}</span>}
+                </div>
+                <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{n.content.slice(0, 110)}{n.content.length > 110 ? "…" : ""}</div>
+              </div>
+            ))}
+            {!filteredPublicNotes.length && <div style={{ fontSize: 12, color: T.textMuted }}>No public notes match &quot;{query}&quot;.</div>}
+          </div>
+        </div>
+      )}
+
+      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10, color: T.text }}>Flashcard Sets</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {Object.entries(PREMADE_LIBRARY).map(([folder, subfolders], fi) => (
+        {filteredLibrary.map(([folder, subs], fi) => (
           <div key={folder} className="card rise" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", position: "relative", animationDelay: `${fi * 45}ms` }}>
             <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: folderColors[folder] || col.primary }} />
             <button onClick={() => setExpandedFolder(expandedFolder === folder ? null : folder)} style={{ width: "100%", padding: "14px 16px 14px 20px", display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
               <span style={{ fontWeight: 700, fontSize: 14, flex: 1, color: T.text }}>{folder}</span>
-              <span style={{ color: T.textMuted, fontSize: 12 }}>{Object.keys(subfolders).length} sets</span>
-              <span style={{ color: folderColors[folder] || col.primary, fontSize: 12 }}>{expandedFolder === folder ? "▲" : "▼"}</span>
+              <span style={{ color: T.textMuted, fontSize: 12 }}>{subs.length} sets</span>
+              <span style={{ color: folderColors[folder] || col.primary, fontSize: 12 }}>{isFolderOpen(folder) ? "▲" : "▼"}</span>
             </button>
-            {expandedFolder === folder && (
+            {isFolderOpen(folder) && (
               <div style={{ padding: "0 16px 14px" }}>
-                {Object.entries(subfolders).map(([sub, cards]) => (
+                {subs.map(([sub, cards]) => (
                   <div key={sub} style={{ border: `1px solid ${T.border}`, borderRadius: 10, marginBottom: 8, overflow: "hidden" }}>
                     <button onClick={() => setExpandedSub(expandedSub === sub ? null : sub)} style={{ width: "100%", padding: "9px 12px", display: "flex", justifyContent: "space-between", alignItems: "center", background: T.surface2, border: "none", cursor: "pointer" }}>
                       <span style={{ fontWeight: 600, fontSize: 13, color: T.text }}>{sub}</span>
                       <span style={{ fontSize: 11, color: T.textMuted }}>{cards.length} cards</span>
                     </button>
-                    {expandedSub === sub && (
+                    {isSubOpen(sub, subs) && (
                       <div style={{ padding: 10, background: T.surface }}>
                         {cards.map((c, i) => (
                           <div key={i} style={{ padding: "6px 0", borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.text }}>
@@ -2952,6 +3984,7 @@ function ExplorePage({ sets, setSets, col, isDark, T, navigate, earnBadge, addNo
             )}
           </div>
         ))}
+        {!filteredLibrary.length && <EmptyState T={T} col={col} title="No topics found" hint={`Nothing matches "${query}" — try a different search.`} />}
       </div>
     </div>
   );
@@ -2961,30 +3994,390 @@ function ExplorePage({ sets, setSets, col, isDark, T, navigate, earnBadge, addNo
 // NOTES PAGE
 // ============================================================
 // Render note text with real headings (bigger + bold; key-takeaways heading underlined) and bullets.
+// Renders the plain-text note format, including every block the slash-command menu can
+// insert: headings (3 sizes), bullet/numbered/to-do lists, quotes, callouts, dividers,
+// code blocks, and simple tables. Multi-line blocks (code, tables) need to look ahead
+// across lines, so this walks the lines with an index instead of a plain .map().
+// Inline {{color}}...{{/color}} spans from the Color slash commands. Non-nesting by
+// design — one wrap at a time is plenty for a plain-text note format.
+const NOTE_COLOR_MAP = {
+  red: { color: "#ef4444" },
+  blue: { color: "#3b82f6" },
+  green: { color: "#16a34a" },
+  yellowbg: { background: "#fef9c3", color: "#854d0e" },
+};
+function renderInline(text) {
+  if (!text.includes("{{")) return mathify(text);
+  const tokens = [];
+  const re = /\{\{(\/?)(\w+)\}\}/g;
+  let lastIndex = 0, match;
+  while ((match = re.exec(text)) !== null) {
+    if (match.index > lastIndex) tokens.push({ type: "text", value: text.slice(lastIndex, match.index) });
+    tokens.push({ type: match[1] === "/" ? "close" : "open", name: match[2] });
+    lastIndex = re.lastIndex;
+  }
+  if (lastIndex < text.length) tokens.push({ type: "text", value: text.slice(lastIndex) });
+
+  const parts = [];
+  let activeStyle = null, key = 0;
+  tokens.forEach(tok => {
+    if (tok.type === "open" && NOTE_COLOR_MAP[tok.name]) activeStyle = NOTE_COLOR_MAP[tok.name];
+    else if (tok.type === "close") activeStyle = null;
+    else if (tok.type === "text") {
+      parts.push(
+        activeStyle
+          ? <span key={key++} style={{ color: activeStyle.color, background: activeStyle.background, padding: activeStyle.background ? "1px 4px" : 0, borderRadius: activeStyle.background ? 4 : 0 }}>{mathify(tok.value)}</span>
+          : <span key={key++}>{mathify(tok.value)}</span>
+      );
+    }
+  });
+  return parts;
+}
+
+// A collapsible toggle block — the one piece of NoteText that needs its own open/closed
+// state, since the rest of the renderer is stateless.
+function ToggleBlock({ title, color, headingColor, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ margin: "4px 0" }}>
+      <div onClick={() => setOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14, lineHeight: 1.7, color, fontWeight: 600 }}>
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke={headingColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? "rotate(90deg)" : "none", transition: "transform 0.15s", flexShrink: 0 }}><path d="M3 1l4 4-4 4" /></svg>
+        {renderInline(title)}
+      </div>
+      {open && <div style={{ marginLeft: 18, marginTop: 2 }}>{children}</div>}
+    </div>
+  );
+}
+
 function NoteText({ text, color, headingColor }) {
   const lines = String(text || "").split("\n");
   const titleCase = (s) => s.toLowerCase().replace(/\b([a-z])/g, (m, c) => c.toUpperCase());
   const isKey = (s) => /\bkey\s+(takeaway|understanding|point|idea|concept)s?\b/i.test(s);
-  const heading = (t, key, k) => (
-    <div key={k} style={{ fontSize: 18, fontWeight: 800, color: headingColor, margin: "16px 0 6px", lineHeight: 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4 }}>{mathify(t)}</div>
-  );
+  const heading = (t, level, key, k) => {
+    const size = level === 1 ? 22 : level === 2 ? 18 : 15;
+    return <div key={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4 }}>{mathify(t)}</div>;
+  };
+
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    const raw = lines[i];
+    const line = raw.replace(/\s+$/, "");
+
+    // Code block: ```...```
+    if (/^```/.test(line.trim())) {
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i].trim())) { codeLines.push(lines[i]); i++; }
+      if (i < lines.length) i++; // skip the closing fence
+      blocks.push(
+        <pre key={`code-${i}`} style={{ background: headingColor + "0f", border: `1px solid ${headingColor}22`, borderRadius: 10, padding: "12px 14px", margin: "10px 0", overflowX: "auto", fontSize: 12.5, lineHeight: 1.6, color, fontFamily: "'JetBrains Mono', ui-monospace, monospace", whiteSpace: "pre-wrap" }}>
+          {codeLines.join("\n")}
+        </pre>
+      );
+      continue;
+    }
+
+    // Image: ![alt](data-url)
+    if (/^!\[.*\]\(.+\)\s*$/.test(line)) {
+      const m = line.match(/^!\[(.*)\]\((.+)\)\s*$/);
+      blocks.push(<img key={i} src={m[2]} alt={m[1] || ""} style={{ maxWidth: "100%", borderRadius: 10, margin: "10px 0", display: "block" }} />);
+      i++; continue;
+    }
+
+    // Web bookmark: [bookmark](url) — a plain link card, not a fetched rich preview
+    // (there's no server here to fetch another site's title/image/favicon from).
+    if (/^\[bookmark\]\(.+\)\s*$/.test(line)) {
+      const m = line.match(/^\[bookmark\]\((.+)\)\s*$/);
+      const url = m[1];
+      let domain = url;
+      try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep raw url as the label */ }
+      blocks.push(
+        <a key={i} href={url} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", border: `1px solid ${headingColor}33`, borderRadius: 10, padding: "10px 12px", margin: "8px 0" }}>
+          <div style={{ width: 32, height: 32, borderRadius: 8, background: headingColor + "14", color: headingColor, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M6.5 9.5l3-3M7 4.5l.7-.7a2.5 2.5 0 0 1 3.5 3.5l-.7.7M9 11.5l-.7.7a2.5 2.5 0 0 1-3.5-3.5l.7-.7" /></svg>
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color }}>{domain}</div>
+            <div style={{ fontSize: 11, color: headingColor, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{url}</div>
+          </div>
+        </a>
+      );
+      i++; continue;
+    }
+
+    // Toggle list: ▸ header, followed by 2-space-indented children
+    if (/^▸\s+/.test(line)) {
+      const t = line.replace(/^▸\s+/, "");
+      const startI = i;
+      i++;
+      const childLines = [];
+      while (i < lines.length && /^ {2}/.test(lines[i])) { childLines.push(lines[i].replace(/^ {2}/, "")); i++; }
+      blocks.push(
+        <ToggleBlock key={`toggle-${startI}`} title={t} color={color} headingColor={headingColor}>
+          {childLines.map((cl, ci) => <div key={ci} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}>{renderInline(cl)}</div>)}
+        </ToggleBlock>
+      );
+      continue;
+    }
+
+    // Simple table: consecutive lines that look like | cell | cell |
+    if (/^\|.*\|\s*$/.test(line)) {
+      const rows = [];
+      while (i < lines.length && /^\|.*\|\s*$/.test(lines[i].replace(/\s+$/, ""))) {
+        rows.push(lines[i].replace(/\s+$/, "").replace(/^\||\|$/g, "").split("|").map(c => c.trim()));
+        i++;
+      }
+      let header = null, body = rows;
+      if (rows.length > 1 && rows[1].every(c => /^:?-{2,}:?$/.test(c))) { header = rows[0]; body = rows.slice(2); }
+      blocks.push(
+        <div key={`table-${i}`} style={{ overflowX: "auto", margin: "10px 0" }}>
+          <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+            {header && <thead><tr>{header.map((c, ci) => <th key={ci} style={{ textAlign: "left", padding: "6px 10px", borderBottom: `2px solid ${headingColor}55`, color: headingColor, fontWeight: 700 }}>{mathify(c)}</th>)}</tr></thead>}
+            <tbody>{body.map((r, ri) => <tr key={ri}>{r.map((c, ci) => <td key={ci} style={{ padding: "6px 10px", borderBottom: `1px solid ${headingColor}22`, color }}>{renderInline(c)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    if (line.trim() === "") { blocks.push(<div key={i} style={{ height: 8 }} />); i++; continue; }
+
+    if (/^-{3,}\s*$/.test(line.trim())) { blocks.push(<div key={i} style={{ height: 1, background: headingColor + "33", margin: "16px 0" }} />); i++; continue; }
+
+    if (/^#{1,3}\s+/.test(line)) {
+      const level = line.match(/^(#{1,3})/)[1].length;
+      const t = line.replace(/^#{1,3}\s+/, "").trim();
+      blocks.push(heading(t, level, isKey(t), i)); i++; continue;
+    }
+    if (/^#{4,6}\s+/.test(line)) { // legacy deep headings collapse to H3
+      const t = line.replace(/^#{1,6}\s+/, "").trim();
+      blocks.push(heading(t, 3, isKey(t), i)); i++; continue;
+    }
+    // legacy ALL-CAPS heading -> show as Title Case, bigger + bold
+    if (line.length <= 60 && /[A-Z]/.test(line) && line === line.toUpperCase() && /^[A-Z0-9 ,'&()/:.-]+$/.test(line) && !/^•/.test(line)) {
+      blocks.push(heading(titleCase(line.trim()), 2, isKey(line), i)); i++; continue;
+    }
+
+    if (/^!!!\s+/.test(line)) {
+      const t = line.replace(/^!!!\s+/, "");
+      blocks.push(
+        <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", background: headingColor + "12", borderRadius: 10, padding: "10px 12px", margin: "8px 0" }}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={headingColor} strokeWidth="1.6" style={{ marginTop: 2, flexShrink: 0 }}><circle cx="8" cy="8" r="6.5" /><path d="M8 5.2v3.6M8 10.8h.01" strokeLinecap="round" /></svg>
+          <span style={{ fontSize: 14, lineHeight: 1.6, color }}>{renderInline(t)}</span>
+        </div>
+      );
+      i++; continue;
+    }
+
+    if (/^>\s+/.test(line)) {
+      const t = line.replace(/^>\s+/, "");
+      blocks.push(<div key={i} style={{ borderLeft: `3px solid ${headingColor}`, paddingLeft: 12, margin: "8px 0", fontSize: 14, lineHeight: 1.7, color, fontStyle: "italic", opacity: 0.9 }}>{renderInline(t)}</div>);
+      i++; continue;
+    }
+
+    if (/^\[( |x|X)\]\s+/.test(line)) {
+      const checked = /^\[(x|X)\]/.test(line);
+      const t = line.replace(/^\[( |x|X)\]\s+/, "");
+      blocks.push(
+        <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}>
+          <span style={{ width: 16, height: 16, borderRadius: 4, border: `1.6px solid ${headingColor}`, background: checked ? headingColor : "transparent", flexShrink: 0, marginTop: 3, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {checked && <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1.5 5l2.5 2.5 4.5-5" /></svg>}
+          </span>
+          <span style={{ textDecoration: checked ? "line-through" : "none", opacity: checked ? 0.6 : 1 }}>{renderInline(t)}</span>
+        </div>
+      );
+      i++; continue;
+    }
+
+    if (/^\d+\.\s+/.test(line)) {
+      const num = line.match(/^(\d+)\./)[1];
+      const t = line.replace(/^\d+\.\s+/, "");
+      blocks.push(<div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0, fontWeight: 700, minWidth: 18 }}>{num}.</span><span>{renderInline(t)}</span></div>);
+      i++; continue;
+    }
+
+    if (/^[•\-*]\s+/.test(line)) {
+      const t = line.replace(/^[•\-*]\s+/, "");
+      blocks.push(<div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0 }}>•</span><span>{renderInline(t)}</span></div>);
+      i++; continue;
+    }
+
+    blocks.push(<div key={i} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "3px 0" }}>{renderInline(line)}</div>);
+    i++;
+  }
+  return <>{blocks}</>;
+}
+
+// ── Real camera capture: requests the device camera directly (getUserMedia) instead of
+// relying on the file input's "capture" attribute, which most desktop browsers ignore
+// and silently fall back to the plain file picker for.
+function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
+  const { rendered, closing } = useExitAnimation(open, 200);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setReady(false); setError("");
+    (async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
+        streamRef.current = stream;
+        if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
+        setReady(true);
+      } catch (e) {
+        setError(
+          e && e.name === "NotAllowedError"
+            ? "Camera access was denied. Allow camera access for this site in your browser settings, then try again."
+            : "Couldn't access a camera on this device."
+        );
+      }
+    })();
+    return () => { cancelled = true; streamRef.current?.getTracks().forEach(t => t.stop()); };
+  }, [open]);
+
+  if (!rendered) return null;
+
+  const snap = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    canvas.toBlob(blob => {
+      if (!blob) return;
+      streamRef.current?.getTracks().forEach(t => t.stop());
+      onCapture(new File([blob], `photo-${Date.now()}.jpg`, { type: "image/jpeg" }));
+    }, "image/jpeg", 0.92);
+  };
+
   return (
-    <>
-      {lines.map((raw, i) => {
-        const line = raw.replace(/\s+$/, "");
-        if (line.trim() === "") return <div key={i} style={{ height: 8 }} />;
-        if (/^#{1,6}\s+/.test(line)) { const t = line.replace(/^#{1,6}\s+/, "").trim(); return heading(t, isKey(t), i); }
-        // legacy ALL-CAPS heading -> show as Title Case, bigger + bold
-        if (line.length <= 60 && /[A-Z]/.test(line) && line === line.toUpperCase() && /^[A-Z0-9 ,'&()/:.-]+$/.test(line) && !/^•/.test(line)) {
-          return heading(titleCase(line.trim()), isKey(line), i);
-        }
-        if (/^[•\-*]\s+/.test(line)) {
-          const t = line.replace(/^[•\-*]\s+/, "");
-          return <div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0 }}>•</span><span>{mathify(t)}</span></div>;
-        }
-        return <div key={i} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "3px 0" }}>{mathify(line)}</div>;
+    <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
+      <div style={{ width: "min(520px, 100%)", background: T.surface, borderRadius: 20, padding: 18, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Take a photo</div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 0 }}>×</button>
+        </div>
+        {error ? (
+          <div style={{ padding: "28px 16px", textAlign: "center", color: T.textMuted, fontSize: 13 }}>{error}</div>
+        ) : (
+          <div style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", aspectRatio: "4 / 3" }}>
+            <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover", display: ready ? "block" : "none" }} />
+            {!ready && <div style={{ padding: 40, textAlign: "center", color: "#fff", fontSize: 13 }}>Requesting camera access…</div>}
+          </div>
+        )}
+        <div style={{ marginTop: 14, display: "flex", justifyContent: "center", gap: 10 }}>
+          {error ? (
+            <Btn col={col} onClick={onClose}>Close</Btn>
+          ) : (
+            <button onClick={snap} disabled={!ready} title="Capture" style={{ width: 60, height: 60, borderRadius: "50%", background: "#fff", border: `4px solid ${col.primary}`, cursor: ready ? "pointer" : "default", opacity: ready ? 1 : 0.5 }} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// SLASH COMMANDS — Notion-style "/" menu for the notes editor
+// ============================================================
+// Each command either:
+//  - `insert`: splices plain-text syntax at the cursor (NoteText below knows how to render it)
+//  - `wrap`: inserts a paired {{color}}...{{/color}} marker with the cursor left in between
+//  - `action`: needs real logic (image upload, a URL prompt, or acting on the block above)
+//
+// Not included: Board/Calendar/Gallery/List database views, and Template buttons that
+// generate whole pages — those are genuine multi-view database and page-hierarchy features
+// that need a real data model (and for databases, structured records) this plain-text,
+// single-level notes format doesn't have. Faking them would just be a dead command. Web
+// Bookmark is included but as a plain link card — there's no server here to fetch a page's
+// real title/image/favicon, so it can't be a true rich preview.
+const SLASH_COMMANDS = [
+  { id: "text",      section: "Basic blocks",     label: "Text",             desc: "Just start writing plain text",     glyph: "T",   keywords: ["text", "paragraph"],              insert: "" },
+  { id: "h1",        section: "Basic blocks",     label: "Heading 1",        desc: "Big section heading",               glyph: "H1",  keywords: ["h1", "heading1", "heading 1"],    insert: "# " },
+  { id: "h2",        section: "Basic blocks",     label: "Heading 2",        desc: "Medium section heading",            glyph: "H2",  keywords: ["h2", "heading2", "heading 2"],    insert: "## " },
+  { id: "h3",        section: "Basic blocks",     label: "Heading 3",        desc: "Small section heading",             glyph: "H3",  keywords: ["h3", "heading3", "heading 3"],    insert: "### " },
+  { id: "todo",      section: "Basic blocks",     label: "To-do list",       desc: "Checkbox you can tick off",         glyph: "☐",  keywords: ["todo", "checkbox", "check"],      insert: "[ ] " },
+  { id: "bullet",    section: "Basic blocks",     label: "Bulleted list",    desc: "Simple bullet point",               glyph: "•",   keywords: ["bullet", "bulleted", "list", "ul"], insert: "• " },
+  { id: "numbered",  section: "Basic blocks",     label: "Numbered list",    desc: "List with numbers",                 glyph: "1.",  keywords: ["numbered", "number", "ol"],       insert: "1. " },
+  { id: "toggle",    section: "Basic blocks",     label: "Toggle list",      desc: "Collapsible drop-down list",        glyph: "▸",   keywords: ["toggle", "collapse", "dropdown"], insert: "▸ Toggle\n  ", cursorOffset: 8 },
+  { id: "image",     section: "Media & advanced", label: "Image",           desc: "Upload an image into this note",     glyph: "IMG", keywords: ["image", "picture", "photo", "upload"], action: "image" },
+  { id: "web",       section: "Media & advanced", label: "Web bookmark",    desc: "Add a link as a plain bookmark card", glyph: "WEB", keywords: ["web", "bookmark", "link", "url"], action: "web" },
+  { id: "code",      section: "Media & advanced", label: "Code",            desc: "Monospace code block",               glyph: "</>", keywords: ["code"],                            insert: "```\n\n```", cursorOffset: 4 },
+  { id: "divider",   section: "Media & advanced", label: "Divider",         desc: "Clean horizontal line",              glyph: "―",   keywords: ["divider", "hr", "line"],           insert: "---\n" },
+  { id: "callout",   section: "Media & advanced", label: "Callout",         desc: "Highlighted box with an icon",       glyph: "!",   keywords: ["callout", "note", "highlight"],    insert: "!!! " },
+  { id: "quote",     section: "Media & advanced", label: "Quote",           desc: "Indented quote block",               glyph: "❝",  keywords: ["quote"],                           insert: "> " },
+  { id: "table",     section: "Media & advanced", label: "Table",           desc: "Simple 2x2 table",                   glyph: "▦",   keywords: ["table"],                           insert: "| Header | Header |\n| --- | --- |\n| Cell | Cell |\n" },
+  { id: "red",       section: "Color",            label: "Red text",        desc: "Colors the text you type next",      glyph: "A",   glyphColor: "#ef4444", keywords: ["red"],       wrap: "red" },
+  { id: "blue",      section: "Color",            label: "Blue text",       desc: "Colors the text you type next",      glyph: "A",   glyphColor: "#3b82f6", keywords: ["blue"],      wrap: "blue" },
+  { id: "green",     section: "Color",            label: "Green text",      desc: "Colors the text you type next",      glyph: "A",   glyphColor: "#16a34a", keywords: ["green"],     wrap: "green" },
+  { id: "yellowbg",  section: "Color",            label: "Yellow background", desc: "Highlights the text you type next", glyph: "A", glyphColor: "#ca8a04", keywords: ["yellow", "highlight", "background"], wrap: "yellowbg" },
+  { id: "duplicate", section: "Block actions",    label: "Duplicate",       desc: "Copies the block above this one",    glyph: "⧉",   keywords: ["duplicate", "copy"], action: "duplicate" },
+  { id: "delete",    section: "Block actions",    label: "Delete",          desc: "Removes the block above this one",   glyph: "✕",   keywords: ["delete", "remove"],  action: "delete" },
+];
+
+function SlashCommandGlyph({ glyph, glyphColor, col, isDark }) {
+  return (
+    <div style={{ width: 26, height: 26, borderRadius: 7, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: isDark ? col.primary + "22" : col.light, color: glyphColor || col.primary, fontSize: 11, fontWeight: 800 }}>
+      {glyph}
+    </div>
+  );
+}
+
+// Where to put the slash menu, vertically, inside a <textarea> — textareas don't expose
+// the caret's real pixel position, and the DOM-mirroring trick to approximate it has a lot
+// of ways to quietly go wrong (font/box-model copying edge cases). This trades exact
+// horizontal placement (it just hugs the left edge of the textarea) for something that
+// reliably works: count newlines up to the cursor and multiply by the known line height.
+function getCaretLineCoords(textarea, position) {
+  const style = window.getComputedStyle(textarea);
+  const lineHeight = parseFloat(style.lineHeight) || Math.round(parseFloat(style.fontSize) * 1.3);
+  const linesBefore = textarea.value.slice(0, position).split("\n").length; // 1-based
+  return {
+    top: linesBefore * lineHeight - textarea.scrollTop,
+    left: parseFloat(style.paddingLeft) || 0,
+    height: lineHeight,
+  };
+}
+
+function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
+  if (!items.length) return null;
+  return (
+    <div data-slash-menu style={{
+      position: "fixed", top: y, left: x, zIndex: 120, width: 260, maxHeight: 340, overflowY: "auto",
+      background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: "var(--sh-lg)", padding: 6,
+      animation: "dropIn 0.12s ease both",
+    }}>
+      {items.map((cmd, i) => {
+        const showHeader = i === 0 || items[i - 1].section !== cmd.section;
+        return (
+          <div key={cmd.id}>
+            {showHeader && (
+              <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.06em", padding: "8px 8px 4px" }}>{cmd.section}</div>
+            )}
+            <div
+              onMouseDown={e => { e.preventDefault(); onPick(cmd); }}
+              style={{
+                display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", borderRadius: 8, cursor: "pointer",
+                background: i === selected ? (isDark ? col.primary + "22" : col.light) : "transparent",
+              }}
+            >
+              <SlashCommandGlyph glyph={cmd.glyph} glyphColor={cmd.glyphColor} col={col} isDark={isDark} />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{cmd.label}</div>
+                <div style={{ fontSize: 11, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmd.desc}</div>
+              </div>
+            </div>
+          </div>
+        );
       })}
-    </>
+    </div>
   );
 }
 
@@ -3006,6 +4399,135 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   const [ready, setReady] = useState(null);        // { noteId, set } once cards exist
   const [transcribing, setTranscribing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
+  const [renamingNoteId, setRenamingNoteId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const startRenameNote = (n) => { setRenamingNoteId(n.id); setRenameDraft(n.title); };
+  const commitRenameNote = (id) => {
+    setNotes(prev => prev.map(n => n.id === id ? { ...n, title: renameDraft.trim() || n.title } : n));
+    setRenamingNoteId(null);
+  };
+
+  // Slash-command menu (Notion-style "/") in the note editor.
+  const contentRef = useRef(null);
+  const imageInputRef = useRef(null);
+  const pendingImageSpot = useRef(null); // { triggerStart, pos } while the file picker is open
+  const [slash, setSlash] = useState(null); // { query, triggerStart, x, y, selected }
+  const slashItems = slash
+    ? SLASH_COMMANDS.filter(c => {
+        const q = slash.query.toLowerCase();
+        return c.label.toLowerCase().includes(q) || (c.keywords || []).some(k => k.includes(q));
+      })
+    : [];
+
+  const onContentChange = (e) => {
+    const val = e.target.value;
+    setContent(val);
+    const el = e.target;
+    const pos = el.selectionStart;
+    // Find the start of the current "word" the caret is in; open the menu only if it
+    // starts with "/" right after the start of a line or a space (not mid-word).
+    let start = pos;
+    while (start > 0 && !/[\n ]/.test(val[start - 1])) start--;
+    const token = val.slice(start, pos);
+    if (token.startsWith("/")) {
+      const coords = getCaretLineCoords(el, pos);
+      const rect = el.getBoundingClientRect();
+      const x = Math.min(rect.left + coords.left, window.innerWidth - 276);
+      const y = Math.min(rect.top + coords.top + 6, window.innerHeight - 330);
+      setSlash({ query: token.slice(1), triggerStart: start, x, y, selected: 0 });
+    } else if (slash) {
+      setSlash(null);
+    }
+  };
+
+  // Splices text in at the trigger position and places the cursor `caretOffset` after it.
+  const spliceAtTrigger = (triggerStart, pos, textToInsert, caretOffset) => {
+    const before = content.slice(0, triggerStart);
+    const after = content.slice(pos);
+    setContent(before + textToInsert + after);
+    const caretAt = before.length + (caretOffset ?? textToInsert.length);
+    const el = contentRef.current;
+    requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(caretAt, caretAt); } });
+  };
+
+  // "Block actions" (duplicate/delete) act on the nearest non-empty line above the one
+  // you typed "/" on, since typing "/" always starts on an otherwise-empty line.
+  const runBlockAction = (action, triggerStart, pos) => {
+    const cleared = content.slice(0, triggerStart) + content.slice(pos);
+    const lines = cleared.split("\n");
+    const curLineIdx = cleared.slice(0, triggerStart).split("\n").length - 1;
+    let targetIdx = curLineIdx - 1;
+    while (targetIdx >= 0 && lines[targetIdx].trim() === "") targetIdx--;
+    if (targetIdx >= 0) {
+      if (action === "duplicate") lines.splice(targetIdx + 1, 0, lines[targetIdx]);
+      else if (action === "delete") lines.splice(targetIdx, 1);
+    } else if (action === "delete" || action === "duplicate") {
+      addNotification("No block above to " + action + ".");
+    }
+    setContent(lines.join("\n"));
+    const el = contentRef.current;
+    requestAnimationFrame(() => el?.focus());
+  };
+
+  const pickSlashCommand = (cmd) => {
+    if (!slash) return;
+    const el = contentRef.current;
+    const pos = el ? el.selectionStart : slash.triggerStart + 1 + slash.query.length;
+    const { triggerStart } = slash;
+    setSlash(null);
+
+    if (cmd.action === "image") {
+      pendingImageSpot.current = { triggerStart, pos };
+      imageInputRef.current?.click();
+      return;
+    }
+    if (cmd.action === "web") {
+      const url = (typeof window !== "undefined" ? window.prompt("Paste a URL to bookmark:") : "") || "";
+      spliceAtTrigger(triggerStart, pos, url.trim() ? `[bookmark](${url.trim()})\n` : "");
+      return;
+    }
+    if (cmd.action === "duplicate" || cmd.action === "delete") {
+      runBlockAction(cmd.action, triggerStart, pos);
+      return;
+    }
+    if (cmd.wrap) {
+      const open = `{{${cmd.wrap}}}`, close = `{{/${cmd.wrap}}}`;
+      spliceAtTrigger(triggerStart, pos, open + close, open.length);
+      return;
+    }
+    spliceAtTrigger(triggerStart, pos, cmd.insert, cmd.cursorOffset);
+  };
+
+  const onImagePicked = (file) => {
+    const spot = pendingImageSpot.current;
+    pendingImageSpot.current = null;
+    if (!file || !spot) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const before = content.slice(0, spot.triggerStart);
+      const after = content.slice(spot.pos);
+      setContent(before + `![](${reader.result})\n` + after);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const onContentKeyDown = (e) => {
+    if (!slash) return;
+    if (e.key === "Escape") { e.preventDefault(); setSlash(null); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); setSlash(s => ({ ...s, selected: Math.min(s.selected + 1, Math.max(0, slashItems.length - 1)) })); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); setSlash(s => ({ ...s, selected: Math.max(s.selected - 1, 0) })); return; }
+    if ((e.key === "Enter" || e.key === "Tab") && slashItems.length) { e.preventDefault(); pickSlashCommand(slashItems[slash.selected]); return; }
+  };
+
+  // Close the slash menu on any click outside it (menu items themselves use onMouseDown
+  // + preventDefault so picking one doesn't blur the textarea and trigger this first).
+  useEffect(() => {
+    if (!slash) return;
+    const h = (e) => { if (!e.target.closest("[data-slash-menu]") && e.target !== contentRef.current) setSlash(null); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [slash]);
 
   const toB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
 
@@ -3061,6 +4583,19 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
     setEditing(false); if (soundOn) playSound("save"); addNotification("Note saved!");
   };
 
+  // Publish/unpublish this note and tag its subject — applies immediately, no separate Save step.
+  const setNotePublic = (isPublic) => {
+    if (!activeNote?.id) { addNotification("Save the note first before publishing it."); return; }
+    setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, public: isPublic } : n));
+    setActiveNote(prev => ({ ...prev, public: isPublic }));
+    addNotification(isPublic ? "Note is now public — visible to others in Explore." : "Note set to private.");
+  };
+  const setNoteSubject = (subject) => {
+    if (!activeNote?.id) return;
+    setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, subject } : n));
+    setActiveNote(prev => ({ ...prev, subject }));
+  };
+
   // Turn a note into an appropriately-sized flashcard set (count scales with the notes).
   const makeCards = async (note) => {
     setWorking(note.id); setReady(null);
@@ -3100,15 +4635,34 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
         <button onClick={() => setActiveNote(null)} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
         {editing
           ? <Btn col={col} onClick={save}>Save</Btn>
-          : <div style={{ display: "flex", gap: 8 }}>
-              {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>AI Tutor</Btn>}
+          : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>F-Minus Tutor</Btn>}
+              {activeNote.id && !(ready && ready.noteId === activeNote.id) && (
+                <Btn col={col} variant="secondary" onClick={() => makeCards(activeNote)} disabled={working === activeNote.id}>
+                  {working === activeNote.id ? "Making cards…" : "Make Flashcards"}
+                </Btn>
+              )}
               <Btn col={col} variant="secondary" onClick={() => setEditing(true)}>Edit</Btn>
             </div>}
       </div>
       {editing ? (<>
         <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Note title..." style={{ width: "100%", padding: "12px 0", fontSize: 22, fontWeight: 800, border: "none", outline: "none", background: "transparent", marginBottom: 8, color: T.text }} />
         <div style={{ height: 1, background: T.border, marginBottom: 12 }} />
-        <textarea value={content} onChange={e => setContent(e.target.value)} placeholder="Start writing... (use ## before a line to make it a heading)" style={{ width: "100%", minHeight: "55vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", color: T.text }} />
+        <textarea
+          ref={contentRef}
+          value={content}
+          onChange={onContentChange}
+          onKeyDown={onContentKeyDown}
+          placeholder="Start writing, or type / for commands..."
+          style={{ width: "100%", minHeight: "55vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", color: T.text }}
+        />
+        {slash && (
+          <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
+        )}
+        <input
+          ref={imageInputRef} type="file" accept="image/*" style={{ display: "none" }}
+          onChange={e => { onImagePicked(e.target.files[0]); e.target.value = ""; }}
+        />
       </>) : (<>
         <div style={{ fontSize: 26, fontWeight: 800, color: T.text, marginBottom: 4 }}>{title || "Untitled"}</div>
         {activeNote.updated && <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>{activeNote.updated}</div>}
@@ -3118,10 +4672,35 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
             ? <NoteText text={content} color={T.text} headingColor={col.primary} />
             : <div style={{ fontSize: 14, color: T.textMuted }}>This note is empty. Tap Edit to add something.</div>}
         </div>
-        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 18, fontStyle: "italic" }}>Tip: highlight any part of this note to ask the AI Tutor about it or turn it into a diagram.</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 18, fontStyle: "italic" }}>Tip: highlight any part of this note to ask the F-Minus Tutor about it or turn it into a diagram.</div>
+        {activeNote.id && ready && ready.noteId === activeNote.id && (
+          <div style={{ marginTop: 20, padding: 16, borderRadius: 14, background: T.surface, border: `1px solid ${T.border}`, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: 12, color: T.textMuted, marginRight: 2 }}>Study as:</span>
+            {modes.map(m => (
+              <button key={m.id} onClick={() => study(ready.set, m.id)} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
+            ))}
+            <button onClick={() => navigate("library")} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Library →</button>
+          </div>
+        )}
+        {activeNote.id && (
+          <div style={{ marginTop: 20, padding: 16, borderRadius: 14, background: T.surface, border: `1px solid ${T.border}` }}>
+            <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Share this note</div>
+            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public notes show up for other students in Explore. Private notes stay just for you.</div>
+            <div style={{ display: "flex", gap: 8, marginBottom: activeNote.public ? 12 : 0 }}>
+              <button onClick={() => setNotePublic(false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !activeNote.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !activeNote.public ? "#fff" : T.text }}>Private</button>
+              <button onClick={() => setNotePublic(true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: activeNote.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: activeNote.public ? "#fff" : T.text }}>Public</button>
+            </div>
+            {activeNote.public && (
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
+                <SearchableSelect col={col} isDark={isDark} T={T} value={activeNote.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject..." />
+              </div>
+            )}
+          </div>
+        )}
         {sel && (
           <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 90), (typeof window !== "undefined" ? window.innerWidth : 400) - 90), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", gap: 6, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: 6, boxShadow: "var(--sh-md)" }}>
-            <button onClick={() => { sendToTutor(sel.text, "explain"); setSel(null); }} style={{ padding: "6px 12px", background: col.primary, color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Ask AI Tutor</button>
+            <button onClick={() => { sendToTutor(sel.text, "explain"); setSel(null); }} style={{ padding: "6px 12px", background: col.primary, color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Ask F-Minus Tutor</button>
             <button onClick={() => { sendToTutor(sel.text, "diagram"); setSel(null); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Make a diagram</button>
           </div>
         )}
@@ -3132,7 +4711,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <div style={{ fontWeight: 800, fontSize: 20, color: T.text }}>Notes</div>
+        <div style={{ fontWeight: 700, fontSize: 20, color: T.text }}>Notes</div>
         <Btn col={col} onClick={newNote}>+ New Note</Btn>
       </div>
 
@@ -3144,7 +4723,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
         style={{ border: `2px dashed ${dragOver ? col.primary : T.border}`, borderRadius: 16, padding: "20px 18px", textAlign: "center", marginBottom: 20, background: dragOver ? (isDark ? col.primary + "14" : col.light) : T.surface, transition: "all 0.15s" }}
       >
         <input id="notes-file-input" type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { transcribeFiles(e.target.files); e.target.value = ""; }} />
-        <input id="notes-cam-input" type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { transcribeFiles(e.target.files); e.target.value = ""; }} />
         <div style={{ width: 42, height: 42, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
           <svg width="22" height="22" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>
         </div>
@@ -3153,7 +4731,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
         {!transcribing && (
           <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
             <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
-            <label htmlFor="notes-cam-input" style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</label>
+            <button type="button" onClick={() => setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
           </div>
         )}
         {transcribing && (
@@ -3165,10 +4743,26 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {notes.map((n, i) => (
           <div key={n.id} className="card rise" style={{ background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms` }}>
-            <div onClick={() => openNote(n)} style={{ cursor: "pointer" }}>
-              <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{n.title}</div>
-              <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{n.updated} — {n.content.substring(0, 90)}...</div>
-            </div>
+            {renamingNoteId === n.id ? (
+              <input
+                autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
+                onClick={e => e.stopPropagation()}
+                onKeyDown={e => { if (e.key === "Enter") commitRenameNote(n.id); if (e.key === "Escape") setRenamingNoteId(null); }}
+                onBlur={() => commitRenameNote(n.id)}
+                style={{ fontSize: 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none", marginBottom: 4, width: "100%" }}
+              />
+            ) : (
+              <div onClick={() => openNote(n)} style={{ cursor: "pointer" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{n.title}</div>
+                  <button onClick={e => { e.stopPropagation(); startRenameNote(n); }} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
+                    <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                  </button>
+                  {n.public && <span style={{ fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px" }}>Public{n.subject ? ` · ${n.subject}` : ""}</span>}
+                </div>
+                <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{n.updated} — {n.content.substring(0, 90)}...</div>
+              </div>
+            )}
             <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.border}`, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               {ready && ready.noteId === n.id ? (
                 <>
@@ -3187,6 +4781,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
         ))}
         {notes.length === 0 && <EmptyState T={T} col={col} title="No notes yet" hint="Write one, or drop a photo of your paper notes above to transcribe them here." />}
       </div>
+      <CameraCapture
+        open={showCamera}
+        col={col} isDark={isDark} T={T}
+        onClose={() => setShowCamera(false)}
+        onCapture={(file) => { setShowCamera(false); transcribeFiles([file]); }}
+      />
     </div>
   );
 }
@@ -3194,7 +4794,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
 // ============================================================
 // PROGRESS PAGE
 // ============================================================
-function ProgressPage({ sets, xp, level, xpInLevel, streak, earnedBadges, col, isDark, T }) {
+function ProgressPage({ sets, xp, level, xpInLevel, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T }) {
   const stats = [
     { label: "Level", value: level },
     { label: "Total XP", value: xp },
@@ -3203,28 +4803,127 @@ function ProgressPage({ sets, xp, level, xpInLevel, streak, earnedBadges, col, i
     { label: "Badges", value: earnedBadges.length },
   ];
 
-  return (
-    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 20, color: T.text }}>Progress</div>
+  const allCards = sets.flatMap(s => s.cards.map(c => ({ ...c, setTitle: s.title, subject: s.subject || "Other" })));
+  const totalCards = allCards.length;
+  const masteredCount = allCards.filter(c => (c.confidence || 0) >= 2).length;
+  const masteryPct = totalCards ? Math.round((masteredCount / totalCards) * 100) : 0;
+  const needsWork = allCards.filter(c => (c.confidence || 0) === 0).slice(0, 8);
+  const improved = allCards.filter(c => (c.confidence || 0) >= 2).slice(-8).reverse();
 
-      <div className="card card-md" style={{ background: T.surface, borderRadius: 16, padding: 20, marginBottom: 16 }}>
+  // Practice just the flagged cards as a one-off test set, or ask the tutor about one directly.
+  const practiceNeedsWork = () => {
+    const quick = { id: "needswork" + Date.now(), title: "Needs Work Practice", subject: "Mixed", folder: "", color: "#ef4444", cards: needsWork.map(c => ({ ...c })) };
+    setActiveSet(quick); setStudyMode("test"); navigate("study");
+  };
+  const askTutorAboutCard = (c) => sendToTutor(`Help me understand "${c.term}": ${c.def}`, "explain");
+  const practiceOneCard = (c) => {
+    const quick = { id: "onecard" + c.id, title: c.term, subject: c.subject || "Mixed", folder: "", color: "#ef4444", cards: [{ ...c }] };
+    setActiveSet(quick); setStudyMode("flashcards"); navigate("study");
+  };
+
+  const bySubject = {};
+  sets.forEach(s => {
+    const subj = s.subject || "Other";
+    if (!bySubject[subj]) bySubject[subj] = { total: 0, mastered: 0 };
+    s.cards.forEach(c => { bySubject[subj].total++; if ((c.confidence || 0) >= 2) bySubject[subj].mastered++; });
+  });
+  const subjectRows = Object.entries(bySubject)
+    .map(([subj, d]) => ({ subj, pct: d.total ? Math.round((d.mastered / d.total) * 100) : 0, total: d.total }))
+    .sort((a, b) => b.total - a.total);
+
+  const panel = { background: T.surface, borderRadius: 16, padding: 20, marginBottom: 16 };
+  const barTrack = { background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 8, height: 8 };
+
+  return (
+    <div style={{ padding: 24, maxWidth: 760, margin: "0 auto" }}>
+      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 20, color: T.text }}>Progress</div>
+
+      <div className="card card-md" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
           <div style={{ fontWeight: 700, color: T.text }}>Level {level}</div>
           <div style={{ fontSize: 13, color: T.textMuted }}>{xpInLevel}/100 XP</div>
         </div>
-        <div style={{ background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 8, height: 10 }}>
+        <div style={{ ...barTrack, height: 10 }}>
           <div style={{ width: `${xpInLevel}%`, background: `linear-gradient(90deg, ${THEMES.sage.gold}, #E8C97A)`, height: 10, borderRadius: 8, transition: "width 0.5s" }} />
         </div>
         <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6 }}>{100 - xpInLevel} XP to Level {level + 1}</div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 12, marginBottom: 16 }}>
         {stats.map((s, i) => (
           <div key={i} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` }}>
-            <div style={{ fontWeight: 800, fontSize: 22, color: col.primary }}>{s.value}</div>
+            <div className="stat-num" style={{ fontWeight: 800, fontSize: 22, color: col.primary }}>{s.value}</div>
             <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{s.label}</div>
           </div>
         ))}
+      </div>
+
+      {/* Overall mastery */}
+      <div className="card rise" style={panel}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 4 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Overall Mastery</div>
+          <div className="stat-num" style={{ fontWeight: 800, fontSize: 24, color: col.primary }}>{masteryPct}%</div>
+        </div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 10 }}>{masteredCount} of {totalCards} card{totalCards === 1 ? "" : "s"} mastered across all your sets</div>
+        <div style={barTrack}>
+          <div style={{ width: `${masteryPct}%`, background: col.primary, height: 8, borderRadius: 8, transition: "width 0.5s" }} />
+        </div>
+      </div>
+
+      {/* Mastery by subject */}
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 12 }}>Mastery by Subject</div>
+        {subjectRows.length ? subjectRows.map(r => (
+          <div key={r.subj} style={{ marginBottom: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: T.text, marginBottom: 4 }}>
+              <span style={{ fontWeight: 600 }}>{r.subj}</span>
+              <span style={{ color: T.textMuted }}>{r.pct}% · {r.total} card{r.total === 1 ? "" : "s"}</span>
+            </div>
+            <div style={barTrack}>
+              <div style={{ width: `${r.pct}%`, background: col.primary, height: 8, borderRadius: 8, transition: "width 0.5s" }} />
+            </div>
+          </div>
+        )) : <div style={{ fontSize: 12, color: T.textMuted }}>Add a study set to see your mastery breakdown.</div>}
+      </div>
+
+      {/* What to work on vs. what's improved */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
+        <div className="card rise" style={{ ...panel, marginBottom: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 8 }}>
+            <div style={{ fontWeight: 700, fontSize: 14, color: "#ef4444" }}>Needs Work</div>
+            {needsWork.length > 0 && (
+              <button onClick={practiceNeedsWork} style={{ padding: "5px 10px", background: "#ef444414", color: "#ef4444", border: "none", borderRadius: 20, cursor: "pointer", fontSize: 11, fontWeight: 700, flexShrink: 0 }}>Practice these</button>
+            )}
+          </div>
+          {needsWork.length ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {needsWork.map(c => (
+                <div key={c.id} onClick={() => practiceOneCard(c)} title="Click to practice this card" className="lift" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: isDark ? "#ef444414" : "#fef2f2", borderRadius: 10, cursor: "pointer" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{c.term}</div>
+                    <div style={{ fontSize: 11, color: T.textMuted, marginTop: 1 }}>{c.setTitle}</div>
+                  </div>
+                  <button onClick={(e) => { e.stopPropagation(); askTutorAboutCard(c); }} title="Ask F-Minus Tutor about this" style={{ width: 28, height: 28, borderRadius: "50%", background: isDark ? "#ffffff14" : "#ffffff", border: `1px solid ${T.border}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "#ef4444" }}>
+                    <svg width="14" height="14" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /></svg>
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : <div style={{ fontSize: 12, color: T.textMuted }}>Nothing flagged — nice work! Cards you mark &quot;Didn&apos;t know&quot; while studying show up here.</div>}
+        </div>
+        <div className="card rise" style={{ ...panel, marginBottom: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: "#16a34a", marginBottom: 10 }}>Improved / Mastered</div>
+          {improved.length ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {improved.map(c => (
+                <div key={c.id} style={{ padding: "8px 10px", background: isDark ? "#16a34a14" : "#f0fdf4", borderRadius: 10 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{c.term}</div>
+                  <div style={{ fontSize: 11, color: T.textMuted, marginTop: 1 }}>{c.setTitle}</div>
+                </div>
+              ))}
+            </div>
+          ) : <div style={{ fontSize: 12, color: T.textMuted }}>Study a set and mark cards &quot;Got it&quot; to build this list.</div>}
+        </div>
       </div>
     </div>
   );
@@ -3233,9 +4932,82 @@ function ProgressPage({ sets, xp, level, xpInLevel, streak, earnedBadges, col, i
 // ============================================================
 // BADGES PAGE
 // ============================================================
-function BadgesPage({ earnedBadges, col, isDark, T }) {
+// Tier chains: earning one badge in a chain reveals the next, harder one as the active goal.
+const BADGE_TIER_CHAINS = [
+  ["b2", "b12", "b14"],  // streak length: Scholar -> Unstoppable -> Eternal Flame
+  ["b5", "b15"],         // sets built: Collector -> The Architect
+];
+function nextTierFor(badgeId, earnedBadges) {
+  for (const chain of BADGE_TIER_CHAINS) {
+    const idx = chain.indexOf(badgeId);
+    if (idx === -1 || idx === chain.length - 1) continue;
+    const next = chain[idx + 1];
+    if (earnedBadges.includes(badgeId) && !earnedBadges.includes(next)) return next;
+  }
+  return null;
+}
+
+// Click an earned badge to flip it over and see when you earned it.
+function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge }) {
+  const [flipped, setFlipped] = useState(false);
+  const canFlip = earned && !hidden;
+  return (
+    <div className="flip-scene rise" style={{ animationDelay: `${i * 30}ms` }}>
+      <div
+        className={`flip-card${flipped ? " is-flipped" : ""}`}
+        onClick={() => canFlip && setFlipped(f => !f)}
+        style={{ minHeight: 172, cursor: canFlip ? "pointer" : "default" }}
+      >
+        <div className={`flip-face card${earned ? " lift" : ""}`} style={{
+          background: earned ? T.surface : T.surface2,
+          borderRadius: 16, padding: 18, textAlign: "center", opacity: earned ? 1 : 0.6,
+          boxShadow: earned ? `0 8px 22px ${rc}33` : "var(--sh-sm)",
+        }}>
+          <div>
+            <div style={{
+              width: 50, height: 50, borderRadius: "50%", margin: "0 auto 10px",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              background: earned ? `linear-gradient(135deg, ${rc}33, ${rc}14)` : (hidden ? rc + "14" : T.surface2),
+              boxShadow: earned && (b.rarity === "legendary" || b.rarity === "epic" || b.rarity === "mythical") ? `0 0 0 4px ${rc}22` : "none",
+              color: earned ? rc : (hidden ? rc : T.textMuted),
+            }}>
+              <BadgeIcon id={hidden ? "mystery" : b.id} color="currentColor" size={24} />
+            </div>
+            <div style={{ fontWeight: 700, fontSize: 12, color: T.text }}>{hidden ? "???" : b.name}</div>
+            <div style={{ fontSize: 10, color: T.textMuted, marginTop: 2, lineHeight: 1.3 }}>{hidden ? "Hidden — unlock to reveal" : b.desc}</div>
+            <div style={{ marginTop: 6, fontSize: 10, fontWeight: 700, color: rc, textTransform: "uppercase", letterSpacing: "0.04em" }}>{b.rarity}</div>
+            <div style={{ fontSize: 10, color: col.primary }}>{hidden ? "+??? XP" : `+${b.xp} XP`}</div>
+            {canFlip && <div style={{ marginTop: 3, fontSize: 10, color: "#16a34a", fontWeight: 700 }}>Earned — tap to flip</div>}
+            {earned && !canFlip && <div style={{ marginTop: 3, fontSize: 10, color: "#16a34a", fontWeight: 700 }}>Earned</div>}
+          </div>
+        </div>
+        {canFlip && (
+          <div className="flip-face flip-back card" style={{
+            background: `linear-gradient(135deg, ${rc}22, ${rc}0d)`, borderRadius: 16, padding: 18, textAlign: "center",
+          }}>
+            <div>
+              <div style={{ width: 44, height: 44, borderRadius: "50%", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: rc + "22", color: rc }}>
+                <BadgeIcon id={b.id} color="currentColor" size={22} />
+              </div>
+              <div style={{ fontWeight: 700, fontSize: 12, color: T.text }}>{b.name}</div>
+              <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>Earned on</div>
+              <div className="stat-num" style={{ fontWeight: 700, fontSize: 13, color: rc, marginTop: 2 }}>{earnedDate || "—"}</div>
+              {nextTierBadge && (
+                <div style={{ marginTop: 10, fontSize: 10, color: T.textMuted, lineHeight: 1.4 }}>
+                  Next tier: <strong style={{ color: T.text }}>{nextTierBadge.name}</strong> — {nextTierBadge.desc}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
   const [open, setOpen] = useState({});
-  const rarityColor = { common: "#94a3b8", rare: "#3b82f6", epic: "#a855f7", legendary: "#f59e0b", mythical: "#db2777" };
+  const rarityColor = RARITY_COLORS;
   const tiers = [
     { id: "common", label: "Common" },
     { id: "rare", label: "Rare" },
@@ -3244,39 +5016,10 @@ function BadgesPage({ earnedBadges, col, isDark, T }) {
     { id: "mythical", label: "Mythical" },
   ];
 
-  const renderBadge = (b, i) => {
-    const earned = earnedBadges.includes(b.id);
-    const rc = rarityColor[b.rarity];
-    const hidden = b.rarity === "mythical" && !earned; // mythical: don't reveal how to get it
-    return (
-      <div key={b.id} className={`card${earned ? " lift" : ""} rise`} style={{
-        background: earned ? T.surface : T.surface2,
-        borderRadius: 16, padding: 18, textAlign: "center", opacity: earned ? 1 : 0.6,
-        boxShadow: earned ? `0 8px 22px ${rc}33` : "var(--sh-sm)",
-        animationDelay: `${i * 30}ms`,
-      }}>
-        <div style={{
-          width: 50, height: 50, borderRadius: "50%", margin: "0 auto 10px",
-          display: "flex", alignItems: "center", justifyContent: "center",
-          background: earned ? `linear-gradient(135deg, ${rc}33, ${rc}14)` : (hidden ? rc + "14" : T.surface2),
-          boxShadow: earned && (b.rarity === "legendary" || b.rarity === "epic" || b.rarity === "mythical") ? `0 0 0 4px ${rc}22` : "none",
-          color: earned ? rc : (hidden ? rc : T.textMuted),
-        }}>
-          <BadgeIcon id={hidden ? "mystery" : b.id} color="currentColor" size={24} />
-        </div>
-        <div style={{ fontWeight: 700, fontSize: 12, color: T.text }}>{hidden ? "???" : b.name}</div>
-        <div style={{ fontSize: 10, color: T.textMuted, marginTop: 2, lineHeight: 1.3 }}>{hidden ? "Hidden — unlock to reveal" : b.desc}</div>
-        <div style={{ marginTop: 6, fontSize: 10, fontWeight: 700, color: rc, textTransform: "uppercase", letterSpacing: "0.04em" }}>{b.rarity}</div>
-        <div style={{ fontSize: 10, color: col.primary }}>{hidden ? "+??? XP" : `+${b.xp} XP`}</div>
-        {earned && <div style={{ marginTop: 3, fontSize: 10, color: "#16a34a", fontWeight: 700 }}>Earned</div>}
-      </div>
-    );
-  };
-
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 4, color: T.text }}>Badges</div>
-      <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked</div>
+      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 4, color: T.text }}>Badges</div>
+      <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked — tap an earned badge to flip it and see when you got it.</div>
 
       {tiers.map(tier => {
         const list = BADGES.filter(b => b.rarity === tier.id);
@@ -3304,7 +5047,15 @@ function BadgesPage({ earnedBadges, col, isDark, T }) {
               </div>
             ) : (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 12 }}>
-                {shown.map((b, i) => renderBadge(b, i))}
+                {shown.map((b, i) => {
+                  const earned = earnedBadges.includes(b.id);
+                  const hidden = b.rarity === "mythical" && !earned;
+                  const nextId = nextTierFor(b.id, earnedBadges);
+                  const nextTierBadge = nextId ? BADGES.find(nb => nb.id === nextId) : null;
+                  return (
+                    <BadgeCard key={b.id} b={b} earned={earned} earnedDate={badgeEarnedDates?.[b.id]} hidden={hidden} rc={rc} col={col} T={T} i={i} nextTierBadge={nextTierBadge} />
+                  );
+                })}
               </div>
             )}
           </div>
@@ -3323,7 +5074,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
   return (
     <div style={{ padding: 24, maxWidth: 620, margin: "0 auto" }}>
-      <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
+      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
 
       {account && (
         <div className="card rise" style={panel}>
@@ -3424,7 +5175,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
         <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Hover over a color to see its name. Dark backgrounds are marked with a dot.</div>
       </div>
 
-      <div className="card rise" style={{ ...panel, marginBottom: 0 }}>
+      <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Interactive Sounds</div>
@@ -3434,6 +5185,12 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: soundOn ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
         </div>
+      </div>
+
+      <div className="card rise" style={{ ...panel, marginBottom: 0 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Send Feedback</div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Ideas, bugs, or praise — goes straight to the team.</div>
+        <FeedbackPanel col={col} isDark={isDark} T={T} addNotification={addNotification} />
       </div>
     </div>
   );
