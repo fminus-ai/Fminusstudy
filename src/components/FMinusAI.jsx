@@ -3109,7 +3109,7 @@ function getHolidays(year) {
 function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, addNotification }) {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
-  const [newEvent, setNewEvent] = useState({ title: "", date: "", color: "#60a5fa", type: "test" });
+  const [newEvent, setNewEvent] = useState({ title: "", date: "", color: "#60a5fa", type: "test", customType: "" });
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [plan, setPlan] = useState("");
   const [loadingPlan, setLoadingPlan] = useState(false);
@@ -3128,10 +3128,11 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
 
   const addEvent = () => {
     if (!newEvent.title || !newEvent.date) return;
-    setTestEvents(prev => [...prev, { ...newEvent, id: "e" + Date.now() }]);
+    const type = newEvent.type === "other" ? (newEvent.customType.trim() || "other") : newEvent.type;
+    setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, color: newEvent.color, type, id: "e" + Date.now() }]);
     if (testEvents.length >= 2) earnBadge("b11");
     addNotification(`${newEvent.title} added to calendar!`);
-    setShowAdd(false); setNewEvent({ title: "", date: "", color: "#60a5fa", type: "test" });
+    setShowAdd(false); setNewEvent({ title: "", date: "", color: "#60a5fa", type: "test", customType: "" });
   };
 
   const generatePlan = async (event) => {
@@ -3279,9 +3280,12 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
             <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 14, color: T.text }}>Add Event</div>
             <Input T={T} value={newEvent.title} onChange={e => setNewEvent(p => ({ ...p, title: e.target.value }))} placeholder="Event title" style={{ width: "100%", marginBottom: 10 }} />
             <input type="date" value={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, date: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} />
-            <select value={newEvent.type} onChange={e => setNewEvent(p => ({ ...p, type: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: 12 }}>
-              {["test", "quiz", "assignment", "vacation", "sick day", "out"].map(t => <option key={t}>{t}</option>)}
+            <select value={newEvent.type} onChange={e => setNewEvent(p => ({ ...p, type: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: newEvent.type === "other" ? 8 : 12 }}>
+              {["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out", "other"].map(t => <option key={t}>{t}</option>)}
             </select>
+            {newEvent.type === "other" && (
+              <Input T={T} autoFocus value={newEvent.customType} onChange={e => setNewEvent(p => ({ ...p, customType: e.target.value }))} placeholder="What kind of event is it?" style={{ width: "100%", marginBottom: 12 }} />
+            )}
             <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
               {["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#ef4444"].map(c => (
                 <button key={c} onClick={() => setNewEvent(p => ({ ...p, color: c }))} style={{ width: 28, height: 28, borderRadius: "50%", background: c, border: newEvent.color === c ? "3px solid #1e293b" : "none", cursor: "pointer" }} />
