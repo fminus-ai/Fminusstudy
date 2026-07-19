@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
+import { supabase } from "@/lib/supabase";
 
 // Where AI requests go. In the Next.js app this should point at a backend proxy
 // route (e.g. /api/ai) that holds the Anthropic API key server-side.
@@ -625,22 +626,21 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [newPass, setNewPass] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false); // reset link emailed
 
   const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
-  const go = (m) => { setErr(""); setMode(m); setConfirm(""); setPassword(""); setNewPass(""); };
+  const go = (m) => { setErr(""); setMode(m); setConfirm(""); setPassword(""); setSent(false); };
 
-  const signup = () => {
+  const signup = async () => {
     setErr("");
     if (!name.trim()) return setErr("Please enter your name.");
     if (!validEmail(email)) return setErr("Please enter a valid email address.");
     const pwErr = validatePassword(password, name, email);
     if (pwErr) return setErr(pwErr);
     if (password !== confirm) return setErr("Passwords don't match.");
-    const e = onSignUp(name, email, password);
-    if (e) setErr(e);
+    setBusy(true); const e = await onSignUp(name, email, password); setBusy(false); if (e) setErr(e);
   };
   const signin = async () => {
     setErr("");
@@ -651,7 +651,8 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword }) {
   const reset = async () => {
     setErr("");
     if (!validEmail(email)) return setErr("Enter the email linked to your account.");
-    setBusy(true); const e = await onResetPassword(email, newPass); setBusy(false); if (e) setErr(e);
+    setBusy(true); const e = await onResetPassword(email); setBusy(false);
+    if (e) setErr(e); else setSent(true);
   };
 
   const Header = ({ title, sub }) => (
@@ -667,17 +668,21 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword }) {
   const label = { fontSize: 12, fontWeight: 600, color: T.textMuted };
   const wrap = { width: "100%", maxWidth: 400, background: T.surface, borderRadius: 24, padding: "34px 28px", boxShadow: isDark ? "0 24px 60px rgba(0,0,0,0.55)" : "0 24px 60px rgba(15,23,42,0.18)", border: `1px solid ${T.border}` };
 
-  // ---- Forgot password (no code) ----
+  // ---- Forgot password (email reset link) ----
   if (mode === "forgot") {
     return (
       <div className="rise" style={wrap}>
-        <Header title="Reset your password" sub="Enter the email on your account and choose a new password." />
-        <label style={label}>Email</label>
-        <Input T={T} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" onKeyDown={e => e.key === "Enter" && reset()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
-        <label style={label}>New password</label>
-        <Input T={T} type="password" value={newPass} onChange={e => setNewPass(e.target.value)} placeholder="At least 8 characters, with a number" onKeyDown={e => e.key === "Enter" && reset()} style={{ width: "100%", marginTop: 5, marginBottom: 6 }} />
-        {err && <div style={{ fontSize: 12, color: "#ef4444", marginBottom: 6 }}>{err}</div>}
-        <Btn col={col} onClick={reset} style={{ width: "100%", padding: 12, marginTop: 10, fontSize: 15, opacity: busy ? 0.7 : 1 }}>{busy ? "Saving…" : "Set new password"}</Btn>
+        <Header title="Reset your password" sub={sent ? "We've emailed you a link to set a new password." : "Enter your email and we'll send you a link to reset your password."} />
+        {sent ? (
+          <div style={{ fontSize: 13, color: T.textMuted, lineHeight: 1.6, marginBottom: 6 }}>
+            Check <strong style={{ color: T.text }}>{email.trim()}</strong> for a reset link. It may take a minute to arrive — don't forget to look in spam.
+          </div>
+        ) : (<>
+          <label style={label}>Email</label>
+          <Input T={T} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" onKeyDown={e => e.key === "Enter" && reset()} style={{ width: "100%", marginTop: 5, marginBottom: 6 }} />
+          {err && <div style={{ fontSize: 12, color: "#ef4444", marginBottom: 6 }}>{err}</div>}
+          <Btn col={col} onClick={reset} style={{ width: "100%", padding: 12, marginTop: 10, fontSize: 15, opacity: busy ? 0.7 : 1 }}>{busy ? "Sending…" : "Send reset link"}</Btn>
+        </>)}
         <div style={{ fontSize: 13, color: T.textMuted, marginTop: 16, textAlign: "center" }}>
           <button onClick={() => go("signin")} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 13 }}>Back to sign in</button>
         </div>
@@ -716,7 +721,7 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword }) {
       {err && <div style={{ fontSize: 12, color: "#ef4444", marginBottom: 6, marginTop: 4 }}>{err}</div>}
 
       <Btn col={col} onClick={onEnter} style={{ width: "100%", padding: 12, marginTop: 10, fontSize: 15, opacity: busy ? 0.7 : 1 }}>
-        {isSignup ? "Create account & start" : (busy ? "Signing in…" : "Sign in")}
+        {isSignup ? (busy ? "Creating…" : "Create account & start") : (busy ? "Signing in…" : "Sign in")}
       </Btn>
 
       <div style={{ fontSize: 13, color: T.textMuted, marginTop: 16, textAlign: "center" }}>
@@ -726,7 +731,7 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword }) {
         </button>
       </div>
       <div style={{ fontSize: 11, color: T.textMuted, marginTop: 12, lineHeight: 1.5, textAlign: "center" }}>
-        Accounts and progress are stored on this device.
+        Your account and progress are saved to your F-Minus account and sync across devices.
       </div>
     </div>
   );
@@ -799,9 +804,8 @@ export default function FMinusAI() {
   const [tutorPrompt, setTutorPrompt] = useState(null); // {text, mode} sent from Notes highlight → Tutor
   const [tutorNoteId, setTutorNoteId] = useState(null); // note the tutor is currently "looking at"
   const [tutorOpen, setTutorOpen] = useState(false); // quick-access panel; the full F-Minus Tutor page is separate
-  const [account, setAccount] = useState(null);   // { name, email } once signed in
-  const [accounts, setAccounts] = useState({});    // registry: { emailLower: { name, email, password } }
-  const [bootLoaded, setBootLoaded] = useState(false); // becomes true after storage is read
+  const [account, setAccount] = useState(null);   // { id, name, email } once signed in
+  const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
 
   const col = THEMES[theme];
   const bgOpt = BG_OPTIONS[bgKey];
@@ -880,12 +884,22 @@ export default function FMinusAI() {
       : c)));
   }, [userName]);
 
-  // ---- Per-account storage ----------------------------------------------
-  // Each account's progress lives under its own key, so accounts never mix.
-  const sget = async (k) => { try { const r = await window.storage.get(k); return r && r.value ? r.value : null; } catch (e) { return null; } };
-  const sset = (k, v) => { if (typeof window === "undefined" || !window.storage) return; try { const p = window.storage.set(k, typeof v === "string" ? v : JSON.stringify(v)); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
-  const sdel = (k) => { if (typeof window === "undefined" || !window.storage) return; try { const p = window.storage.delete(k); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
-  const userKey = (email) => "fminus_user:" + String(email).toLowerCase();
+  // ---- Per-account storage (Supabase) -----------------------------------
+  // Each account's progress lives in its own row in the `profiles` table,
+  // protected by Row-Level Security so accounts never mix.
+  // Load a user's saved progress blob from Supabase (one row per user id).
+  const loadUserData = async (userId) => {
+    try {
+      const { data, error } = await supabase.from("profiles").select("data").eq("id", userId).maybeSingle();
+      if (error || !data) return null;
+      return data.data || null;
+    } catch (e) { return null; }
+  };
+  // Save the whole progress blob for a user (insert or update their row).
+  const saveUserData = async (userId, blob) => {
+    if (!userId) return;
+    try { await supabase.from("profiles").upsert({ id: userId, data: blob }); } catch (e) {}
+  };
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
@@ -961,100 +975,85 @@ export default function FMinusAI() {
     if (usedFreeze) setTimeout(() => addNotification("A Streak Freeze covered a missed day — your streak lives on."), 400);
   };
 
-  // On mount: one-time wipe of any old accounts, then restore the registry + last session.
+  // Turn a Supabase user into our { id, name, email } account shape and load their saved data.
+  const hydrateFromUser = async (user) => {
+    const fallbackName = (user.user_metadata && user.user_metadata.name) || (user.email || "").split("@")[0] || "Student";
+    let data = freshData(fallbackName);
+    const saved = await loadUserData(user.id);
+    if (saved) data = { ...data, ...saved };
+    applyData(data);
+    setAccount({ id: user.id, name: data.name || fallbackName, email: user.email });
+  };
+
+  // On mount: restore the Supabase session so a signed-in user stays signed in across reloads.
   useEffect(() => {
-    if (typeof window === "undefined" || !window.storage) { setBootLoaded(true); return; }
+    let active = true;
     (async () => {
-      const VERSION = "v3-pw"; // bump to force a clean reset of all stored accounts
-      const ver = await sget("fminus_version");
-      if (ver !== VERSION) {
-        // Delete everything this app has ever stored, then mark the new version.
-        let keys = [];
-        try { const listed = await window.storage.list("fminus_"); if (listed && Array.isArray(listed.keys)) keys = listed.keys; } catch (e) {}
-        const known = ["fminus_accounts", "fminus_session", "fminus_account", "fminus_language", "fminus_avatar", "fminus_name", "fminus_theme", "fminus_bg", "fminus_notes", "fminus_sets", "fminus_xp", "fminus_badges", "fminus_events"];
-        for (const k of new Set([...keys, ...known])) { try { await window.storage.delete(k); } catch (e) {} }
-        sset("fminus_version", VERSION);
-        setAccounts({});
-        setBootLoaded(true);
-        return; // fresh start — show the sign-up screen
-      }
-      let reg = {};
-      const regRaw = await sget("fminus_accounts"); if (regRaw) { try { reg = JSON.parse(regRaw) || {}; } catch (e) {} }
-      setAccounts(reg);
-      const session = await sget("fminus_session");
-      if (session && reg[session]) {
-        const dataRaw = await sget(userKey(session));
-        let data = freshData(reg[session].name);
-        if (dataRaw) { try { data = { ...data, ...JSON.parse(dataRaw) }; } catch (e) {} }
-        applyData(data);
-        setAccount(reg[session]);
-      }
-      setBootLoaded(true);
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (active && session && session.user) await hydrateFromUser(session.user);
+      } catch (e) {}
+      if (active) setBootLoaded(true);
     })();
+    return () => { active = false; };
   }, []);
 
-  // Save the signed-in account's whole progress whenever anything changes.
+  // Save the signed-in account's whole progress to Supabase whenever anything changes.
   useEffect(() => {
     if (!bootLoaded || !account) return;
-    sset(userKey(account.email), {
+    saveUserData(account.id, {
       name: userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
     });
   }, [bootLoaded, account, userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
-  const normEmail = (e) => String(e || "").trim().toLowerCase();
-
-  // Create a new account (wiped clean) and sign in — no email verification.
-  const signUp = (name, email, password) => {
-    const key = normEmail(email);
+  // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
+  const signUp = async (name, email, password) => {
     if (!name.trim()) return "Please enter your name.";
-    if (accounts[key]) return "An account with that email already exists — try signing in.";
     const pwErr = validatePassword(password, name, email);
     if (pwErr) return pwErr;
-    const acc = { name: name.trim(), email: email.trim(), password };
-    const next = { ...accounts, [key]: acc };
-    setAccounts(next); sset("fminus_accounts", next);
-    applyData(freshData(acc.name));            // wipe everything for the new account
-    sset(userKey(key), freshData(acc.name));
-    setAccount(acc); sset("fminus_session", key);
-    addNotification(`Welcome, ${acc.name}!`);
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { name: name.trim() } },
+    });
+    if (error) return error.message;
+    if (!data.session || !data.user) {
+      // Email confirmation is turned on — the user must confirm before a session exists.
+      return "Account created — check your email to confirm, then sign in.";
+    }
+    const fresh = freshData(name.trim());
+    applyData(fresh);
+    await saveUserData(data.user.id, fresh);
+    setAccount({ id: data.user.id, name: name.trim(), email: data.user.email });
+    addNotification(`Welcome, ${name.trim()}!`);
     return null;
   };
 
-  // Sign in to an existing account (checking the password) and load its progress.
+  // Sign in to an existing account and load its saved progress.
   const signInExisting = async (email, password) => {
-    const key = normEmail(email);
-    const acc = accounts[key];
-    if (!acc) return "No account found with that email — create one instead.";
-    if (password !== acc.password) return "Incorrect password.";
-    let data = freshData(acc.name);
-    const dataRaw = await sget(userKey(key));
-    if (dataRaw) { try { data = { ...data, ...JSON.parse(dataRaw) }; } catch (e) {} }
-    applyData(data);
-    setAccount(acc); sset("fminus_session", key);
-    addNotification(`Welcome back, ${acc.name}!`);
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) return error.message === "Invalid login credentials" ? "Incorrect email or password." : error.message;
+    await hydrateFromUser(data.user);
+    addNotification("Welcome back!");
     return null;
   };
 
-  // Forgot password: if the email is on file, set a new password directly.
-  const resetPassword = async (email, newPassword) => {
-    const key = normEmail(email);
-    if (!accounts[key]) return "No account found with that email.";
-    const pwErr = validatePassword(newPassword, accounts[key].name, accounts[key].email);
-    if (pwErr) return pwErr;
-    const acc = { ...accounts[key], password: newPassword };
-    const next = { ...accounts, [key]: acc };
-    setAccounts(next); sset("fminus_accounts", next);
-    let data = freshData(acc.name);
-    const dataRaw = await sget(userKey(key));
-    if (dataRaw) { try { data = { ...data, ...JSON.parse(dataRaw) }; } catch (e) {} }
-    applyData(data);
-    setAccount(acc); sset("fminus_session", key);
-    addNotification("Password updated — you're signed in.");
+  // Forgot password: email a Supabase reset link to the account's address.
+  const resetPassword = async (email) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
+    });
+    if (error) return error.message;
     return null;
   };
 
-  const signOut = () => { sdel("fminus_session"); setAccount(null); setPage("home"); };
+  const signOut = async () => {
+    try { await supabase.auth.signOut(); } catch (e) {}
+    setAccount(null);
+    setPage("home");
+    applyData(freshData("Student"));
+  };
 
   const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr };
 
@@ -1328,34 +1327,9 @@ export default function FMinusAI() {
             })}
           </div>
 
-          {/* Middle: earned badges — a dedicated grid column, so it's genuinely centered and
-              can never sit on top of (and steal clicks from) anything else in the header.
-              Always visible, even with zero badges, instead of just vanishing. */}
-          <button onClick={() => navigate("badges")} title={earnedBadges.length ? `${earnedBadges.length} badge${earnedBadges.length === 1 ? "" : "s"} earned. Click to view.` : "No badges yet — click to see how to earn them."} style={{
-            display: "flex", alignItems: "center", gap: 5, padding: "5px 12px 5px 5px", borderRadius: 24,
-            background: isDark ? "#ffffff14" : "#eef2f7", border: "none", cursor: "pointer", justifySelf: "center",
-          }}>
-            {earnedBadges.length ? earnedBadges.slice(0, 6).map(id => {
-              const b = BADGES.find(bd => bd.id === id);
-              if (!b) return null;
-              const rc = RARITY_COLORS[b.rarity] || col.primary;
-              return (
-                <div key={id} title={`${b.name} — ${b.rarity}`} style={{
-                  width: 28, height: 28, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
-                  background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, color: rc,
-                  boxShadow: `0 0 0 1.5px ${rc}55, var(--sh-sm)`,
-                }}>
-                  <BadgeIcon id={b.id} color={rc} size={16} />
-                </div>
-              );
-            }) : (
-              <div style={{ width: 28, height: 28, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", border: `1.5px dashed ${T.textMuted}`, color: T.textMuted }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 2z" /></svg>
-              </div>
-            )}
-            {earnedBadges.length > 6 && <span style={{ fontSize: 12, fontWeight: 800, color: col.primary, marginLeft: 2 }}>+{earnedBadges.length - 6}</span>}
-            {earnedBadges.length === 0 && <span style={{ fontSize: 12, fontWeight: 600, color: T.textMuted, marginRight: 4 }}>No badges yet</span>}
-          </button>
+          {/* Middle: your rarest earned badge — hover it to reveal every badge you've earned.
+              A dedicated grid column, so it's genuinely centered and never overlaps anything. */}
+          <RarestBadge earnedBadges={earnedBadges} navigate={navigate} col={col} T={T} />
 
           {/* Right: level, streak, notifications, profile */}
           <div style={{ display: "flex", alignItems: "center", gap: 12, justifyContent: "flex-end", minWidth: 0 }}>
@@ -1505,6 +1479,48 @@ function SettingsIcon({ size = 18, color = "currentColor" }) {
 }
 
 // ── Notification bell ──
+// Rarity ordering for picking the rarest badge (colors come from RARITY_COLORS).
+const RARITY_RANK = { common: 0, rare: 1, epic: 2, legendary: 3, mythical: 4 };
+
+// Top-bar widget: shows your single rarest earned badge; hover reveals all of them.
+function RarestBadge({ earnedBadges, navigate, col, T }) {
+  const [open, setOpen] = useState(false);
+  const earned = BADGES.filter(b => earnedBadges.includes(b.id));
+
+  // Keep the middle grid column occupied even with no badges, so the header stays balanced.
+  if (!earned.length) {
+    return (
+      <button onClick={() => navigate("badges")} title="No badges yet — click to see how to earn them." style={{ justifySelf: "center", width: 36, height: 36, borderRadius: "50%", background: "transparent", border: `1.5px dashed ${T.textMuted}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: T.textMuted, padding: 0 }}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 2z" /></svg>
+      </button>
+    );
+  }
+
+  // Rarest first; ties broken by higher XP.
+  const sorted = [...earned].sort((a, b) => (RARITY_RANK[b.rarity] - RARITY_RANK[a.rarity]) || (b.xp - a.xp));
+  const rarest = sorted[0];
+  const rc = RARITY_COLORS[rarest.rarity] || col.primary;
+  return (
+    <div style={{ position: "relative", justifySelf: "center", flexShrink: 0 }} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button onClick={() => navigate("badges")} title={`Rarest: ${rarest.name} · ${rarest.rarity}. Hover to see all.`} style={{ width: 36, height: 36, borderRadius: "50%", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, border: `2px solid ${rc}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: rc, padding: 0 }}>
+        <BadgeIcon id={rarest.id} color="currentColor" size={20} />
+      </button>
+      {open && (
+        <div style={{ position: "absolute", top: "calc(100% + 8px)", left: "50%", transform: "translateX(-50%)", zIndex: 250, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.22)", animation: "slideIn 0.16s ease", width: 236 }}>
+          <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textMuted, marginBottom: 9 }}>Your badges · {earned.length}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 9 }}>
+            {sorted.map(b => { const c = RARITY_COLORS[b.rarity] || col.primary; return (
+              <div key={b.id} title={`${b.name} · ${b.rarity}`} style={{ width: 36, height: 36, borderRadius: "50%", background: `linear-gradient(135deg, ${c}33, ${c}14)`, border: `1.5px solid ${c}`, display: "flex", alignItems: "center", justifyContent: "center", color: c }}>
+                <BadgeIcon id={b.id} color="currentColor" size={18} />
+              </div>
+            ); })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
   const [open, setOpen] = useState(false);
   const { rendered, closing } = useExitAnimation(open, 150);
@@ -1554,7 +1570,7 @@ function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
   if (!rendered || !b) return null;
   const rc = { common: "#94a3b8", rare: "#3b82f6", epic: "#a855f7", legendary: "#f59e0b", mythical: "#db2777" }[b.rarity] || col.primary;
   return (
-    <div style={{ position: "fixed", right: 20, bottom: 20, zIndex: 60, width: 300, maxWidth: "calc(100vw - 40px)", animation: `${closing ? "badgeOut" : "badgeIn"} ${closing ? "0.3s" : "0.5s"} cubic-bezier(.16,1,.3,1) both` }}>
+    <div style={{ position: "fixed", right: 20, top: 80, zIndex: 60, width: 300, maxWidth: "calc(100vw - 40px)", animation: `${closing ? "badgeOut" : "badgeIn"} ${closing ? "0.3s" : "0.5s"} cubic-bezier(.16,1,.3,1) both` }}>
       <div className="card" style={{ background: T.surface, borderRadius: 16, padding: 14, display: "flex", alignItems: "center", gap: 13, boxShadow: `0 16px 44px ${rc}44, 0 6px 18px rgba(0,0,0,0.18)`, border: `1px solid ${rc}55` }}>
         <div style={{ width: 48, height: 48, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, boxShadow: `0 0 0 3px ${rc}22`, color: rc, animation: "badgePulse 1.4s ease-in-out infinite" }}>
           <BadgeIcon id={b.id} color="currentColor" size={26} />
