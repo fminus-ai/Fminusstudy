@@ -5,6 +5,20 @@ import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
 import { supabase } from "@/lib/supabase";
 
+// pdfjs-dist touches browser-only globals (DOMMatrix, etc.) as soon as its module body runs,
+// which breaks Next.js's server-side prerender of this page even though this file is a client
+// component — so it's loaded lazily, on demand, only once a PDF actually needs annotating.
+let pdfjsPromise = null;
+function loadPdfjs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import("pdfjs-dist").then(mod => {
+      mod.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+      return mod;
+    });
+  }
+  return pdfjsPromise;
+}
+
 // Where AI requests go. In the Next.js app this should point at a backend proxy
 // route (e.g. /api/ai) that holds the Anthropic API key server-side.
 // NEVER put an Anthropic API key in front-end code.
@@ -803,6 +817,7 @@ export default function FMinusAI() {
   };
   const [tutorPrompt, setTutorPrompt] = useState(null); // {text, mode} sent from Notes highlight → Tutor
   const [tutorNoteId, setTutorNoteId] = useState(null); // note the tutor is currently "looking at"
+  const [tutorFileId, setTutorFileId] = useState(null); // bin file the tutor is currently "looking at"
   const [tutorOpen, setTutorOpen] = useState(false); // quick-access panel; the full F-Minus Tutor page is separate
   const [account, setAccount] = useState(null);   // { id, name, email } once signed in
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
@@ -1070,6 +1085,8 @@ export default function FMinusAI() {
   const sendToTutor = (text, mode) => { setTutorPrompt({ text, mode }); navigate("tutor"); };
   // Open a whole note with the F-Minus Tutor — it can read it, edit it, and diagram it.
   const openNoteInTutor = (noteId) => { setTutorNoteId(noteId); navigate("tutor"); };
+  // Open a Bin file (with its annotation) with the F-Minus Tutor — it can read the content and the note.
+  const openFileInTutor = (fileId) => { setTutorFileId(fileId); navigate("tutor"); };
   // What the tutor should know the student is currently doing, for context-aware help
   // (used by the quick-access panel; the full page doesn't need it since it IS the page).
   const tutorContext = page === "study" && activeSet
@@ -1085,9 +1102,9 @@ export default function FMinusAI() {
     library:  <LibraryPage sets={sets} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} {...sharedProps} />,
-    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} binFiles={binFiles} testEvents={testEvents} xp={xp} level={level} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} binFiles={binFiles} testEvents={testEvents} xp={xp} level={level} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -1410,6 +1427,7 @@ export default function FMinusAI() {
               binFiles={binFiles} testEvents={testEvents} xp={xp} level={level}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
               notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)}
+              attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)}
               setActiveSet={setActiveSet} setStudyMode={setStudyMode}
               inPanel currentContext={tutorContext}
               {...sharedProps}
@@ -2760,7 +2778,239 @@ async function extractFileText(file) {
   return "";
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn }) {
+// ============================================================
+// FILE ANNOTATION (highlight boxes, note pins, freehand drawing, starring)
+// Shared by images and rendered PDF pages — everything is stored as normalized
+// (0-1) coordinates relative to the page/image box, so it survives resizing.
+// ============================================================
+const MARK_COLORS = ["#fbbf24", "#4ade80", "#60a5fa", "#fb7185", "#c084fc"];
+
+function StarIcon({ filled, color, size = 15 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" fill={filled ? color : "none"} stroke={color} strokeWidth="1.5" strokeLinejoin="round">
+      <path d="M10 1.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L10 14.9l-5.2 2.8 1-5.9L1.5 7.7l5.9-.8z" />
+    </svg>
+  );
+}
+
+// A small floating textbox anchored next to a mark — star it, write a note, delete it.
+function NotePopover({ mark, onUpdate, onDelete, onClose, style, T, col }) {
+  const [text, setText] = useState(mark.note || "");
+  return (
+    <div onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()} style={{
+      position: "absolute", width: 190, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10,
+      padding: 10, boxShadow: "var(--sh-md)", zIndex: 20, ...style,
+    }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+        <button onClick={() => onUpdate(mark.id, { starred: !mark.starred })} title="Star this" style={{ background: "none", border: "none", cursor: "pointer", padding: 0, color: mark.starred ? "#f59e0b" : T.textMuted, display: "flex" }}>
+          <StarIcon filled={mark.starred} color={mark.starred ? "#f59e0b" : T.textMuted} />
+        </button>
+        <button onClick={() => { onDelete(mark.id); onClose(); }} title="Delete" style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 15, lineHeight: 1 }}>×</button>
+      </div>
+      <textarea autoFocus value={text} onChange={e => setText(e.target.value)} onBlur={() => onUpdate(mark.id, { note: text })} placeholder="Add a note…" style={{ width: "100%", height: 50, fontSize: 12, border: `1px solid ${T.border}`, borderRadius: 6, padding: 6, resize: "none", background: T.inputBg, color: T.inputColor, boxSizing: "border-box" }} />
+      <button onClick={() => { onUpdate(mark.id, { note: text }); onClose(); }} style={{ marginTop: 6, width: "100%", background: col.primary + "22", color: col.primary, border: "none", borderRadius: 6, padding: "5px 0", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>Done</button>
+    </div>
+  );
+}
+
+// Wraps one image or one rendered PDF-page canvas with a highlight/pin/draw overlay.
+function MarkerLayer({ page, marks, tool, color, onAdd, onUpdate, onDelete, T, col, children }) {
+  const containerRef = useRef(null);
+  const [dragStart, setDragStart] = useState(null);
+  const [dragNow, setDragNow] = useState(null);
+  const [drawPoints, setDrawPoints] = useState(null);
+  const [openNoteId, setOpenNoteId] = useState(null);
+
+  const toNorm = (e) => {
+    const rect = containerRef.current.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+  };
+
+  const handleDown = (e) => {
+    if (tool === "select") return;
+    e.preventDefault();
+    const p = toNorm(e);
+    if (tool === "pin") {
+      const id = "m" + Date.now() + Math.random();
+      onAdd({ id, kind: "pin", page, x: p.x, y: p.y, w: 0, h: 0, color, note: "", starred: false });
+      setOpenNoteId(id);
+    } else if (tool === "highlight") {
+      setDragStart(p); setDragNow(p);
+    } else if (tool === "draw") {
+      setDrawPoints([p]);
+    }
+  };
+  const handleMove = (e) => {
+    if (tool === "highlight" && dragStart) setDragNow(toNorm(e));
+    else if (tool === "draw" && drawPoints) setDrawPoints(prev => [...prev, toNorm(e)]);
+  };
+  const handleUp = () => {
+    if (tool === "highlight" && dragStart && dragNow) {
+      const x = Math.min(dragStart.x, dragNow.x), y = Math.min(dragStart.y, dragNow.y);
+      const w = Math.abs(dragNow.x - dragStart.x), h = Math.abs(dragNow.y - dragStart.y);
+      if (w > 0.01 && h > 0.01) {
+        const id = "m" + Date.now() + Math.random();
+        onAdd({ id, kind: "highlight", page, x, y, w, h, color, note: "", starred: false });
+        setOpenNoteId(id);
+      }
+      setDragStart(null); setDragNow(null);
+    }
+    if (tool === "draw" && drawPoints && drawPoints.length > 1) {
+      onAdd({ id: "m" + Date.now() + Math.random(), kind: "draw", page, points: drawPoints, color, note: "", starred: false });
+    }
+    setDrawPoints(null);
+  };
+
+  const pageMarks = marks.filter(m => m.page === page);
+  const openMark = openNoteId ? pageMarks.find(m => m.id === openNoteId) : null;
+
+  return (
+    <div
+      ref={containerRef}
+      onPointerDown={handleDown} onPointerMove={handleMove} onPointerUp={handleUp}
+      style={{ position: "relative", width: "100%", cursor: tool === "select" ? "default" : "crosshair", touchAction: "none" }}
+    >
+      {children}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+        {pageMarks.filter(m => m.kind === "draw").map(m => (
+          <polyline key={m.id} points={m.points.map(p => `${p.x * 100},${p.y * 100}`).join(" ")} fill="none" stroke={m.color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        ))}
+        {drawPoints && drawPoints.length > 1 && (
+          <polyline points={drawPoints.map(p => `${p.x * 100},${p.y * 100}`).join(" ")} fill="none" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" opacity={0.7} />
+        )}
+      </svg>
+      {pageMarks.filter(m => m.kind === "highlight").map(m => (
+        <div key={m.id} onClick={e => { if (tool === "select") { e.stopPropagation(); setOpenNoteId(m.id); } }}
+          style={{ position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, width: `${m.w * 100}%`, height: `${m.h * 100}%`, background: m.color + "4d", border: `1.5px solid ${m.color}`, borderRadius: 3, cursor: tool === "select" ? "pointer" : "default", pointerEvents: tool === "select" ? "auto" : "none" }}
+        >
+          {m.starred && <span style={{ position: "absolute", top: -8, right: -8 }}><StarIcon filled color="#f59e0b" size={13} /></span>}
+        </div>
+      ))}
+      {pageMarks.filter(m => m.kind === "pin").map(m => (
+        <button key={m.id} onClick={e => { e.stopPropagation(); setOpenNoteId(m.id); }} title={m.note || "Note"}
+          style={{ position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, transform: "translate(-50%,-90%)", background: "none", border: "none", cursor: "pointer", padding: 0, pointerEvents: "auto", filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.4))" }}
+        >
+          <StarIcon filled color={m.color} size={20} />
+        </button>
+      ))}
+      {dragStart && dragNow && (
+        <div style={{ position: "absolute", left: `${Math.min(dragStart.x, dragNow.x) * 100}%`, top: `${Math.min(dragStart.y, dragNow.y) * 100}%`, width: `${Math.abs(dragNow.x - dragStart.x) * 100}%`, height: `${Math.abs(dragNow.y - dragStart.y) * 100}%`, background: color + "33", border: `1.5px dashed ${color}`, pointerEvents: "none" }} />
+      )}
+      {openMark && (
+        <NotePopover
+          mark={openMark} onUpdate={onUpdate} onDelete={onDelete} onClose={() => setOpenNoteId(null)} T={T} col={col}
+          style={{ left: `${Math.min(openMark.x + (openMark.w || 0) + 0.02, 0.65) * 100}%`, top: `${openMark.y * 100}%` }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Text-preview files (txt/docx/etc.) get real text-selection highlighting instead of
+// coordinate boxes, since the content is plain reflowable text, not a fixed image/page.
+function AnnotatableText({ text, marks, tool, color, onAdd, onUpdate, onDelete, T, col }) {
+  const wrapRef = useRef(null);
+  const containerRef = useRef(null);
+  const [openNoteId, setOpenNoteId] = useState(null);
+  const [popoverPos, setPopoverPos] = useState({ left: 10, top: 10 });
+
+  const handleMouseUp = () => {
+    if (tool !== "highlight") return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !containerRef.current) return;
+    const range = sel.getRangeAt(0);
+    if (!containerRef.current.contains(range.commonAncestorContainer)) return;
+    const pre = range.cloneRange();
+    pre.selectNodeContents(containerRef.current);
+    pre.setEnd(range.startContainer, range.startOffset);
+    const start = pre.toString().length;
+    const len = String(sel).length;
+    if (len < 1) { sel.removeAllRanges(); return; }
+    const rect = range.getBoundingClientRect();
+    const wrapRect = wrapRef.current.getBoundingClientRect();
+    const id = "m" + Date.now() + Math.random();
+    onAdd({ id, kind: "text", page: 1, start, end: start + len, color, note: "", starred: false });
+    setOpenNoteId(id);
+    setPopoverPos({ left: Math.min(rect.right - wrapRect.left, wrapRect.width - 200), top: rect.bottom - wrapRect.top + 4 });
+    sel.removeAllRanges();
+  };
+
+  const textMarks = [...marks].filter(m => m.kind === "text").sort((a, b) => a.start - b.start);
+  const segments = [];
+  let cursor = 0;
+  textMarks.forEach(m => {
+    if (m.start > cursor) segments.push({ text: text.slice(cursor, m.start) });
+    if (m.end > m.start) segments.push({ text: text.slice(m.start, m.end), mark: m });
+    cursor = Math.max(cursor, m.end);
+  });
+  if (cursor < text.length) segments.push({ text: text.slice(cursor) });
+  const openMark = openNoteId ? textMarks.find(m => m.id === openNoteId) : null;
+
+  return (
+    <div ref={wrapRef} style={{ position: "relative" }}>
+      <div ref={containerRef} onMouseUp={handleMouseUp} style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.text, lineHeight: 1.7, whiteSpace: "pre-wrap", maxHeight: "50vh", overflowY: "auto", cursor: tool === "highlight" ? "text" : "auto" }}>
+        {segments.map((s, i) => s.mark ? (
+          <mark key={i} onClick={() => setOpenNoteId(s.mark.id)} style={{ background: s.mark.color + "66", color: "inherit", borderRadius: 2, cursor: "pointer" }}>
+            {s.mark.starred && "★ "}{s.text}
+          </mark>
+        ) : <span key={i}>{s.text}</span>)}
+      </div>
+      {openMark && (
+        <NotePopover mark={openMark} onUpdate={onUpdate} onDelete={onDelete} onClose={() => setOpenNoteId(null)} T={T} col={col} style={popoverPos} />
+      )}
+    </div>
+  );
+}
+
+// Renders every page of a PDF to a canvas (via pdfjs-dist) so the same highlight/pin/draw
+// overlay used for images also works on PDFs, page by page.
+function PdfAnnotator({ file, marks, tool, color, onAdd, onUpdate, onDelete, T, col }) {
+  const [pages, setPages] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true); setFailed(false); setPages([]);
+    (async () => {
+      try {
+        const pdfjsLib = await loadPdfjs();
+        const doc = await pdfjsLib.getDocument(file.url).promise;
+        const rendered = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+          if (cancelled) return;
+          const page = await doc.getPage(i);
+          const viewport = page.getViewport({ scale: 1.4 });
+          const canvas = document.createElement("canvas");
+          canvas.width = viewport.width; canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+          rendered.push({ num: i, url: canvas.toDataURL() });
+        }
+        if (!cancelled) setPages(rendered);
+      } catch { if (!cancelled) setFailed(true); }
+      if (!cancelled) setLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [file.url]);
+
+  if (failed) return <div style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.textMuted }}>Couldn&apos;t render this PDF for annotation — use Download above to open it.</div>;
+  if (loading) return <div style={{ padding: "30px 0", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Rendering PDF pages…</div>;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, marginBottom: 12 }}>
+      {pages.map(p => (
+        <div key={p.num}>
+          <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 4, fontWeight: 700 }}>Page {p.num}</div>
+          <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} T={T} col={col}>
+            <img src={p.url} alt={`Page ${p.num}`} style={{ width: "100%", display: "block", borderRadius: 6, border: `1px solid ${T.border}` }} />
+          </MarkerLayer>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor }) {
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
   const [review, setReview] = useState(null);     // { title, cards, fromImage, mode, fileId }
@@ -2769,6 +3019,12 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [viewFileText, setViewFileText] = useState(null);
   const [viewFileLoading, setViewFileLoading] = useState(false);
   const [annotation, setAnnotation] = useState("");
+  const [marks, setMarks] = useState([]);
+  const [markTool, setMarkTool] = useState("select");
+  const [markColor, setMarkColor] = useState(MARK_COLORS[0]);
+  const addMark = (m) => setMarks(prev => [...prev, m]);
+  const updateMark = (id, patch) => setMarks(prev => prev.map(m => m.id === id ? { ...m, ...patch } : m));
+  const deleteMark = (id) => setMarks(prev => prev.filter(m => m.id !== id));
   const [renamingFileId, setRenamingFileId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const fileInput = useRef();
@@ -2811,7 +3067,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
   const addFiles = (files) => {
     if (!files.length) return [];
-    const newFiles = files.map(f => ({ id: "f" + Date.now() + Math.random(), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, annotation: "", added: new Date().toLocaleDateString() }));
+    const newFiles = files.map(f => ({ id: "f" + Date.now() + Math.random(), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, annotation: "", marks: [], added: new Date().toLocaleDateString() }));
     setBinFiles(prev => [...prev, ...newFiles]);
     earnBadge("b8"); if (soundOn) playSound("add"); addNotification(`${files.length} file(s) added`); addXP(5);
     return newFiles;
@@ -2994,13 +3250,18 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
               </div>
               <div style={{ display: "flex", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
-                <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
+                <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
                 <button onClick={() => makeCards(file, "flashcards")} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
                   {working && working.id === file.id && working.mode === "flashcards" ? "Working…" : "Flashcards"}
                 </button>
                 <button onClick={() => makeCards(file, "quiz")} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#f59e0b22" : "#fffbeb", color: "#d97706", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
                   {working && working.id === file.id && working.mode === "quiz" ? "Working…" : "Quiz"}
                 </button>
+                {openFileInTutor && (
+                  <button onClick={() => openFileInTutor(file.id)} title="Ask the F-Minus Tutor about this file" style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>
+                    Ask Tutor
+                  </button>
+                )}
                 <button onClick={() => makeNotes(file)} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#8b5cf622" : "#f5f3ff", color: "#7c3aed", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
                   {working && working.id === file.id && working.mode === "notes" ? "Working…" : "Notes"}
                 </button>
@@ -3065,23 +3326,76 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
             </div>
             {(() => {
               const kind = fileKind(viewFile);
-              if (kind.image) return <img src={viewFile.url} alt={viewFile.name} style={{ width: "100%", borderRadius: 8, marginBottom: 12 }} />;
-              if (kind.label === "PDF") return <iframe src={viewFile.url} title={viewFile.name} style={{ width: "100%", height: "60vh", border: "none", borderRadius: 8, marginBottom: 12, background: "#fff" }} />;
-              if (viewFileLoading) return (
-                <div style={{ padding: "30px 0", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Reading this file…</div>
-              );
-              if (viewFileText) return (
-                <div style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.text, lineHeight: 1.7, whiteSpace: "pre-wrap", maxHeight: "50vh", overflowY: "auto" }}>{viewFileText}</div>
-              );
+              const isImage = kind.image;
+              const isPdf = kind.label === "PDF";
+              const isTextPreview = !isImage && !isPdf && !viewFileLoading && !!viewFileText;
+              const annotatable = isImage || isPdf || isTextPreview;
               return (
-                <div style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.textMuted }}>
-                  Couldn&apos;t read a preview for this file type — use Download above to open it.
-                </div>
+                <>
+                  {annotatable && (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
+                      {[{ id: "select", label: "Select" }, { id: "highlight", label: "Highlight" }, ...(isTextPreview ? [] : [{ id: "pin", label: "Note pin" }, { id: "draw", label: "Draw" }])].map(t => (
+                        <button key={t.id} onClick={() => setMarkTool(t.id)} style={{ padding: "6px 11px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: markTool === t.id ? col.primary : (isDark ? col.primary + "1a" : col.light), color: markTool === t.id ? "#fff" : col.primary }}>
+                          {t.label}
+                        </button>
+                      ))}
+                      <div style={{ display: "flex", gap: 4, marginLeft: 4 }}>
+                        {MARK_COLORS.map(c => (
+                          <button key={c} onClick={() => setMarkColor(c)} style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: markColor === c ? `2px solid ${T.text}` : "1px solid transparent", cursor: "pointer" }} />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {isImage && (
+                    <MarkerLayer page={1} marks={marks} tool={markTool} color={markColor} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} T={T} col={col}>
+                      <img src={viewFile.url} alt={viewFile.name} style={{ width: "100%", borderRadius: 8, display: "block" }} />
+                    </MarkerLayer>
+                  )}
+                  {isPdf && (
+                    <PdfAnnotator file={viewFile} marks={marks} tool={markTool} color={markColor} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} T={T} col={col} />
+                  )}
+                  {!isImage && !isPdf && viewFileLoading && (
+                    <div style={{ padding: "30px 0", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Reading this file…</div>
+                  )}
+                  {isTextPreview && (
+                    <AnnotatableText text={viewFileText} marks={marks} tool={markTool} color={markColor} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} T={T} col={col} />
+                  )}
+                  {!isImage && !isPdf && !viewFileLoading && !viewFileText && (
+                    <div style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.textMuted }}>
+                      Couldn&apos;t read a preview for this file type — use Download above to open it.
+                    </div>
+                  )}
+                  {marks.length > 0 && (
+                    <div style={{ marginBottom: 14 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: T.textMuted, marginBottom: 6 }}>Marks ({marks.length})</div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 130, overflowY: "auto" }}>
+                        {marks.map(m => (
+                          <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, padding: "5px 9px", borderRadius: 7, background: T.surface2 }}>
+                            <span style={{ width: 8, height: 8, borderRadius: "50%", background: m.color, flexShrink: 0 }} />
+                            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: T.text }}>
+                              {m.note || (m.kind === "text" ? "Highlighted text" : m.kind === "pin" ? "Note pin" : m.kind === "draw" ? "Drawing" : "Highlight")}
+                              {m.page > 1 ? ` — p.${m.page}` : ""}
+                            </span>
+                            <button onClick={() => updateMark(m.id, { starred: !m.starred })} title="Star" style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex", color: m.starred ? "#f59e0b" : T.textMuted }}>
+                              <StarIcon filled={m.starred} color={m.starred ? "#f59e0b" : T.textMuted} size={13} />
+                            </button>
+                            <button onClick={() => deleteMark(m.id)} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 14, lineHeight: 1 }}>×</button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
               );
             })()}
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, color: T.text }}>Annotations</div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, color: T.text }}>Overall notes</div>
             <textarea value={annotation} onChange={e => setAnnotation(e.target.value)} placeholder="Add notes about this file..." style={{ width: "100%", height: 80, padding: 10, borderRadius: 8, border: `1px solid ${T.border}`, fontSize: 13, resize: "none", background: T.inputBg, color: T.inputColor }} />
-            <Btn col={col} onClick={() => { setBinFiles(prev => prev.map(f => f.id === viewFile.id ? { ...f, annotation } : f)); setViewFile(null); addNotification("Annotation saved!"); }} style={{ marginTop: 8 }}>Save</Btn>
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <Btn col={col} onClick={() => { setBinFiles(prev => prev.map(f => f.id === viewFile.id ? { ...f, annotation, marks } : f)); setViewFile(null); addNotification("Annotations saved!"); }} style={{ flex: 1 }}>Save</Btn>
+              {openFileInTutor && (
+                <Btn col={col} variant="ghost" onClick={() => { setBinFiles(prev => prev.map(f => f.id === viewFile.id ? { ...f, annotation, marks } : f)); openFileInTutor(viewFile.id); setViewFile(null); }} style={{ flex: 1 }}>Ask F-Minus Tutor</Btn>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -3429,7 +3743,7 @@ function renderAiMessage(text, T, col) {
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, binFiles, testEvents, xp, level, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, binFiles, testEvents, xp, level, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const startRename = (c, currentTitle) => { setRenamingChatId(c.id); setRenameDraft(c.name || currentTitle); };
@@ -3537,7 +3851,7 @@ You can see the names of the files in the student's Resource Bin. When the stude
 
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. Don't restate what page they're on unless it's useful context for your answer.
 
-${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : " It is an image/screenshot — read it visually to answer."}` : ""}
+${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : " It is an image/screenshot — read it visually to answer."}${doc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${doc.annotation}` : ""}` : ""}
 
 ${anote ? `The student has OPENED their note "${anote.title}" with you. Here is its full current content:\n\n${String(anote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, or add to it, reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Keep the note's plain-text format: lines starting with "## " for headings and "• " for bullets, no markdown bold. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. For diagram/visual requests about the note, use the inline SVG rule instead of editing.` : ""}
 
@@ -3607,6 +3921,30 @@ Formatting rules (important):
       addNotification(`Attached "${file.name}" — ask about it or make a cited quiz.`);
     } catch { addNotification("Couldn't attach that file."); }
   };
+
+  // A file sent over from the Bin ("Ask Tutor") — read its content (and any annotation
+  // the student wrote on it in the Bin) into the same `doc` attachment the tutor already reads.
+  const afile = attachedFileId ? (binFiles || []).find(f => f.id === attachedFileId) : null;
+  const announcedFile = useRef(null);
+  useEffect(() => {
+    if (!afile || announcedFile.current === afile.id) return;
+    announcedFile.current = afile.id;
+    (async () => {
+      try {
+        const kind = fileKind(afile);
+        const marksNote = (afile.marks || []).filter(m => m.note && m.note.trim()).map(m => `${m.starred ? "★ " : ""}${m.note.trim()}`).join("\n");
+        const combinedNote = [afile.annotation, marksNote].filter(Boolean).join("\n\n");
+        if (kind.image) {
+          const image = await toB64(afile.file || afile);
+          setDoc({ name: afile.name, image, mediaType: afile.type, annotation: combinedNote });
+        } else {
+          const text = await extractFileText(afile.file || afile);
+          setDoc({ name: afile.name, text: text || "", annotation: combinedNote });
+        }
+        setMessages(prev => [...prev, { role: "ai", text: `I'm looking at "${afile.name}" from your Bin${combinedNote ? ", including the notes you added on it" : ""}. Ask me anything about it.` }]);
+      } catch { addNotification(`Couldn't read "${afile.name}".`); }
+    })();
+  }, [attachedFileId]);
 
   // Read the attached document and build a quiz whose explanations cite page numbers.
   const makeCitedQuiz = async () => {
@@ -3886,8 +4224,13 @@ Formatting rules (important):
           <span style={{ display: "flex", alignItems: "center", gap: 6, background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontWeight: 600 }}>
             <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 2v6M4 5h6" /></svg>
             {doc.name}
-            <button onClick={() => setDoc(null)} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 13, padding: 0, marginLeft: 2 }}>×</button>
+            <button onClick={() => { setDoc(null); announcedFile.current = null; clearAttachedFile && clearAttachedFile(); }} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 13, padding: 0, marginLeft: 2 }}>×</button>
           </span>
+          {doc.annotation && (
+            <span style={{ display: "flex", alignItems: "center", gap: 6, background: T.surface2, color: T.textMuted, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontStyle: "italic", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={doc.annotation}>
+              &quot;{doc.annotation}&quot;
+            </span>
+          )}
           <button onClick={makeCitedQuiz} disabled={quizzing} style={{ padding: "5px 12px", background: quizzing ? T.border : col.primary, color: "#fff", border: "none", borderRadius: 20, cursor: quizzing ? "default" : "pointer", fontSize: 12, fontWeight: 700 }}>{quizzing ? "Building quiz…" : "Make a cited quiz"}</button>
         </div>
       )}
