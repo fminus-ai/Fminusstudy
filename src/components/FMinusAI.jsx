@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback, useContext, createContext } from "react";
+import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
 import { supabase } from "@/lib/supabase";
@@ -814,6 +815,7 @@ export default function FMinusAI() {
   const [theme, setTheme] = useState("teal");
   const [bgKey, setBgKey] = useState("cream");
   const [minimalMode, setMinimalMode] = useState(false); // Notion-style flat mode — reversible, see MINIMAL_T
+  const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
   const [soundOn, setSoundOn] = useState(true);
   const [language, setLanguage] = useState("English");
   const [avatar, setAvatar] = useState("bob");
@@ -858,6 +860,7 @@ export default function FMinusAI() {
   const [tutorNoteId, setTutorNoteId] = useState(null); // note the tutor is currently "looking at"
   const [tutorFileId, setTutorFileId] = useState(null); // bin file the tutor is currently "looking at"
   const [tutorOpen, setTutorOpen] = useState(false); // quick-access panel; the full F-Minus Tutor page is separate
+  const [viewingBinFileId, setViewingBinFileId] = useState(null); // whichever Bin file's viewer modal is currently open, if any
   const [account, setAccount] = useState(null);   // { id, name, email } once signed in
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
 
@@ -958,7 +961,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
-    avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false,
+    avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null,
   });
@@ -976,6 +979,7 @@ export default function FMinusAI() {
     setBgKey(d.bgKey || "cream");
     setLanguage(d.language || "English");
     setMinimalMode(!!d.minimalMode);
+    setMarkColorLabels(d.markColorLabels && typeof d.markColorLabels === "object" ? d.markColorLabels : {});
     setUserName(d.name || "Student");
     if (Array.isArray(d.tutorChats) && d.tutorChats.length) {
       setTutorChats(d.tutorChats);
@@ -1057,10 +1061,10 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account) return;
     saveUserData(account.id, {
-      name: userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode,
+      name: userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
     });
-  }, [bootLoaded, account, userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
+  }, [bootLoaded, account, userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
   // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
   const signUp = async (name, email, password) => {
@@ -1127,6 +1131,24 @@ export default function FMinusAI() {
   const openNoteInTutor = (noteId) => { setTutorNoteId(noteId); navigate("tutor"); };
   // Open a Bin file (with its annotation) with the F-Minus Tutor — it can read the content and the note.
   const openFileInTutor = (fileId) => { setTutorFileId(fileId); navigate("tutor"); };
+  // Same attachment, but opens the quick-access panel instead of navigating away — so a file
+  // being viewed (e.g. in the Bin's fullscreen viewer) stays open while you ask about it.
+  const askTutorInPanel = (fileId) => { setTutorFileId(fileId); setTutorOpen(true); };
+  // "Ask AI" on a specific highlight/pin/drawing — attaches the file AND auto-sends a
+  // question about that particular mark, instead of just opening an empty chat.
+  const askAIAboutMark = (fileId, mark) => {
+    setTutorFileId(fileId);
+    let q;
+    if (mark.kind === "box") {
+      q = `Can you look at ${mark.note ? mark.note.replace(/^\(|\)$/g, "").replace(/^boxed region — /, "") : "the part of this file I selected"} and help me understand it?`;
+    } else if (mark.note && mark.note.trim()) {
+      q = `About what I marked on this file — "${mark.note.trim()}" — can you help me understand or expand on this?`;
+    } else {
+      q = "I marked something on this file but didn't leave a note — can you look at the file and help me understand the part I've highlighted or drawn on?";
+    }
+    setTutorPrompt({ text: q, mode: "explain" });
+    setTutorOpen(true);
+  };
   // What the tutor should know the student is currently doing, for context-aware help
   // (used by the quick-access panel; the full page doesn't need it since it IS the page).
   const tutorContext = page === "study" && activeSet
@@ -1137,16 +1159,20 @@ export default function FMinusAI() {
   const tutorBubbleOpen = !tutorOpen && page !== "tutor";
   const { rendered: tutorBubbleRendered, closing: tutorBubbleClosing } = useExitAnimation(tutorBubbleOpen, 150);
 
+  const goToCreateSet = () => { setEditingSetId(null); navigate("createSet"); };
+  const goToEditSet = (id) => { setEditingSetId(id); navigate("createSet"); };
   const pages = {
-    home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={() => { setEditingSetId(null); navigate("createSet"); }} {...sharedProps} />,
-    library:  <LibraryPage sets={sets} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={() => { setEditingSetId(null); navigate("createSet"); }} onEditSet={(id) => { setEditingSetId(id); navigate("createSet"); }} {...sharedProps} />,
+    home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} {...sharedProps} />,
+    library:  <LibraryPage sets={sets} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
     study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
-    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} {...sharedProps} />,
+    // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
+    // into Notes, or turned into a Sets deck, from anywhere in the app.
+    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} binFiles={binFiles} testEvents={testEvents} xp={xp} level={level} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} {...sharedProps} />,
+    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
@@ -1163,7 +1189,7 @@ export default function FMinusAI() {
     },
     {
       label: "My Stuff", items: [
-        { id: "library", label: "Library" },
+        { id: "library", label: "Sets" },
         { id: "bin",     label: "Resource Bin" },
         { id: "notes",   label: "Notes" },
       ]
@@ -1379,7 +1405,7 @@ export default function FMinusAI() {
             {(page === "home"
               ? [{ label: "Home", id: null }]
               : page === "study" && activeSet
-                ? [{ label: "Home", id: "home" }, { label: "Library", id: "library" }, { label: activeSet.title, id: null }]
+                ? [{ label: "Home", id: "home" }, { label: "Sets", id: "library" }, { label: activeSet.title, id: null }]
                 : [{ label: "Home", id: "home" }, { label: tr(PAGE_TITLES[page]) || page, id: null }]
             ).map((c, i, arr) => {
               const isLast = i === arr.length - 1;
@@ -1387,7 +1413,7 @@ export default function FMinusAI() {
                 <span key={i} style={{ display: "flex", alignItems: "center", gap: 6, minWidth: isLast ? 0 : "auto", flexShrink: isLast ? 1 : 0 }}>
                   {i > 0 && <span style={{ color: T.textMuted, fontSize: 13 }}>/</span>}
                   {c.id ? (
-                    <button onClick={() => navigate(c.id)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, fontSize: 13, fontWeight: 500, color: T.textMuted }}>{tr(c.label)}</button>
+                    <button onClick={c.onClick || (() => navigate(c.id))} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, fontSize: 13, fontWeight: 500, color: T.textMuted }}>{tr(c.label)}</button>
                   ) : (
                     <span style={{ fontSize: 16, fontWeight: 800, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tr(c.label)}</span>
                   )}
@@ -1454,7 +1480,7 @@ export default function FMinusAI() {
           page (reachable from the sidebar/home, like any other page). */}
       {tutorPanelRendered && (
         <div style={{
-          position: "fixed", top: 16, right: 16, bottom: 16, width: "min(400px, calc(100vw - 32px))", zIndex: 250,
+          position: "fixed", top: 16, right: 16, bottom: 16, width: "min(400px, calc(100vw - 32px))", zIndex: 320,
           animation: tutorPanelClosing ? "panelOut 0.4s cubic-bezier(.32,0,.67,0) both" : "panelIn 0.28s cubic-bezier(.22,.61,.36,1) both",
         }}>
           {/* Side handle — a clear "push this away" arrow pointing the direction the panel
@@ -1505,19 +1531,22 @@ export default function FMinusAI() {
       )}
 
       {/* Floating quick-access button — opens the panel above from anywhere except the tutor page
-          itself. A labeled pill instead of a bare icon circle, so its purpose is obvious at a glance. */}
+          itself. A labeled pill instead of a bare icon circle, so its purpose is obvious at a glance.
+          Stays in this one fixed spot always (never duplicated elsewhere) — if a Bin file's viewer
+          is open when clicked, it attaches that file instead of opening an empty chat. Sits above
+          modals (which are z-index 300) so it's still reachable while a file viewer is open. */}
       {tutorBubbleRendered && (
-        <button onClick={() => { if (soundOn) playSound("nav"); setTutorOpen(true); }} title="F-Minus Tutor — quick access" style={{
+        <button onClick={() => { if (soundOn) playSound("nav"); viewingBinFileId ? askTutorInPanel(viewingBinFileId) : setTutorOpen(true); }} title={viewingBinFileId ? "Ask the F-Minus Tutor about this file" : "F-Minus Tutor — quick access"} style={{
           position: "fixed", bottom: 24, right: 24, height: 60, padding: "0 22px 0 18px", borderRadius: 30,
           background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, color: "#fff", border: "none",
           cursor: "pointer", display: "flex", alignItems: "center", gap: 10,
-          boxShadow: "var(--sh-lift)", zIndex: 240,
+          boxShadow: "var(--sh-lift)", zIndex: 310,
           animation: `${tutorBubbleClosing ? "bubbleOut" : "bubbleIn"} 0.18s cubic-bezier(.34,1.56,.64,1) both`,
         }}>
           {/* viewBox centers the glyph in the button — without it, the raw path coordinates
               render flush to the top-left of the svg's box instead of centered within it. */}
           <svg width="26" height="26" viewBox="0 0 18 19" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
-          <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap" }}>Ask F-Minus Tutor</span>
+          <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap" }}>{viewingBinFileId ? "Ask about this file" : "Ask F-Minus Tutor"}</span>
         </button>
       )}
 
@@ -1584,6 +1613,7 @@ const RARITY_RANK = { common: 0, rare: 1, epic: 2, legendary: 3, mythical: 4 };
 // Top-bar widget: shows your single rarest earned badge; hover reveals all of them.
 function RarestBadge({ earnedBadges, navigate, col, T }) {
   const [open, setOpen] = useState(false);
+  const { rendered, closing } = useExitAnimation(open, 150);
   const earned = BADGES.filter(b => earnedBadges.includes(b.id));
 
   // Keep the middle grid column occupied even with no badges, so the header stays balanced.
@@ -1604,15 +1634,17 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
       <button onClick={() => navigate("badges")} title={`Rarest: ${rarest.name} · ${rarest.rarity}. Hover to see all.`} style={{ width: 36, height: 36, borderRadius: "50%", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, border: `2px solid ${rc}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: rc, padding: 0 }}>
         <BadgeIcon id={rarest.id} color="currentColor" size={20} />
       </button>
-      {open && (
-        <div style={{ position: "absolute", top: "calc(100% + 8px)", left: "50%", transform: "translateX(-50%)", zIndex: 250, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.22)", animation: "slideIn 0.16s ease", width: 236 }}>
-          <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textMuted, marginBottom: 9 }}>Your badges · {earned.length}</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 9 }}>
-            {sorted.map(b => { const c = RARITY_COLORS[b.rarity] || col.primary; return (
-              <div key={b.id} title={`${b.name} · ${b.rarity}`} style={{ width: 36, height: 36, borderRadius: "50%", background: `linear-gradient(135deg, ${c}33, ${c}14)`, border: `1.5px solid ${c}`, display: "flex", alignItems: "center", justifyContent: "center", color: c }}>
-                <BadgeIcon id={b.id} color="currentColor" size={18} />
-              </div>
-            ); })}
+      {rendered && (
+        <div style={{ position: "absolute", top: "calc(100% + 8px)", left: "50%", transform: "translateX(-50%)", zIndex: 250, width: 236 }}>
+          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.22)", transformOrigin: "top center", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
+            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textMuted, marginBottom: 9 }}>Your badges · {earned.length}</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 9 }}>
+              {sorted.map(b => { const c = RARITY_COLORS[b.rarity] || col.primary; return (
+                <div key={b.id} title={`${b.name} · ${b.rarity}`} style={{ width: 36, height: 36, borderRadius: "50%", background: `linear-gradient(135deg, ${c}33, ${c}14)`, border: `1.5px solid ${c}`, display: "flex", alignItems: "center", justifyContent: "center", color: c }}>
+                  <BadgeIcon id={b.id} color="currentColor" size={18} />
+                </div>
+              ); })}
+            </div>
           </div>
         </div>
       )}
@@ -2236,6 +2268,7 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
   const [openMenu, setOpenMenu] = useState(null); // set id whose "..." menu is open
+  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 }); // portaled position (card view only — .rise's transform traps a fixed z-index to its own row)
   useEffect(() => {
     const h = (e) => { if (!e.target.closest("[data-menu-root]")) setOpenMenu(null); };
     document.addEventListener("mousedown", h);
@@ -2332,19 +2365,25 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <Btn col={col} onClick={() => startStudy(s)} style={{ padding: "8px 18px" }}>Start {active.label}</Btn>
-                <div data-menu-root style={{ marginLeft: "auto", position: "relative" }}>
+                <div style={{ marginLeft: "auto", position: "relative" }}>
                   <button
-                    onClick={() => setOpenMenu(m => (m === s.id ? null : s.id))}
+                    onClick={(e) => {
+                      if (openMenu === s.id) { setOpenMenu(null); return; }
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setMenuPos({ top: r.bottom + 4, left: r.right - 120 });
+                      setOpenMenu(s.id);
+                    }}
                     title="More actions"
                     style={{ width: 32, height: 32, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}
                   >
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="8" cy="13" r="1.4" /></svg>
                   </button>
-                  {openMenu === s.id && (
-                    <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 20, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
+                  {openMenu === s.id && createPortal(
+                    <div data-menu-root style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
                       <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
                       <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
-                    </div>
+                    </div>,
+                    document.body
                   )}
                 </div>
               </div>
@@ -2501,7 +2540,7 @@ function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBa
     <div style={{ padding: 20, maxWidth: 720, margin: "0 auto" }}>
       <button onClick={() => navigate("library")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 13, fontWeight: 600, marginBottom: 16, display: "flex", alignItems: "center", gap: 6 }}>
         <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="10,2 4,7 10,12"/></svg>
-        Back to Library
+        Back to Sets
       </button>
       <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 2, color: T.text }}>{set.title}</div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{set.cards.length} cards — {{ flashcards: "Flashcards", test: "Test", match: "Match", learn: "Learn" }[mode] || mode}</div>
@@ -3128,7 +3167,7 @@ function StarIcon({ filled, color, size = 15 }) {
 }
 
 // A small floating textbox anchored next to a mark — star it, write a note, delete it.
-function NotePopover({ mark, onUpdate, onDelete, onClose, style, T, col }) {
+function NotePopover({ mark, onUpdate, onDelete, onClose, onAskAI, style, T, col }) {
   const [text, setText] = useState(mark.note || "");
   return (
     <div onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()} style={{
@@ -3142,18 +3181,29 @@ function NotePopover({ mark, onUpdate, onDelete, onClose, style, T, col }) {
         <button onClick={() => { onDelete(mark.id); onClose(); }} title="Delete" style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 15, lineHeight: 1 }}>×</button>
       </div>
       <textarea autoFocus value={text} onChange={e => setText(e.target.value)} onBlur={() => onUpdate(mark.id, { note: text })} placeholder="Add a note…" style={{ width: "100%", height: 50, fontSize: 12, border: `1px solid ${T.border}`, borderRadius: 6, padding: 6, resize: "none", background: T.inputBg, color: T.inputColor, boxSizing: "border-box" }} />
+      {onAskAI && (
+        <button onClick={() => { onUpdate(mark.id, { note: text }); onAskAI({ ...mark, note: text }); onClose(); }} style={{ marginTop: 6, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, background: "none", border: `1px solid ${col.primary}`, color: col.primary, borderRadius: 6, padding: "5px 0", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+          <svg width="11" height="11" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
+          Ask AI about this
+        </button>
+      )}
       <button onClick={() => { onUpdate(mark.id, { note: text }); onClose(); }} style={{ marginTop: 6, width: "100%", background: col.primary + "22", color: col.primary, border: "none", borderRadius: 6, padding: "5px 0", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>Done</button>
     </div>
   );
 }
 
 // Wraps one image or one rendered PDF-page canvas with a highlight/pin/draw overlay.
-function MarkerLayer({ page, marks, tool, color, onAdd, onUpdate, onDelete, T, col, children }) {
+// Highlight and Draw are both freehand strokes (drag = paint, like a real highlighter/pen) —
+// they only differ in stroke weight/opacity. Both are click-to-select in Select mode via an
+// invisible wide hit-path, so a stroke can always be starred, noted, or deleted afterward.
+function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onDelete, onAskAI, T, col, children }) {
   const containerRef = useRef(null);
-  const [dragStart, setDragStart] = useState(null);
-  const [dragNow, setDragNow] = useState(null);
   const [drawPoints, setDrawPoints] = useState(null);
   const [openNoteId, setOpenNoteId] = useState(null);
+  const [editingTextId, setEditingTextId] = useState(null);
+  const [selStart, setSelStart] = useState(null); // "select" tool dragging a fresh region to ask about
+  const [selNow, setSelNow] = useState(null);
+  const [askBox, setAskBox] = useState(null); // { x, y, w, h } — the finished selection, showing the Ask AI prompt
 
   const toNorm = (e) => {
     const rect = containerRef.current.getBoundingClientRect();
@@ -3161,80 +3211,140 @@ function MarkerLayer({ page, marks, tool, color, onAdd, onUpdate, onDelete, T, c
   };
 
   const handleDown = (e) => {
-    if (tool === "select") return;
     e.preventDefault();
     const p = toNorm(e);
-    if (tool === "pin") {
+    if (tool === "select") {
+      setAskBox(null);
+      setSelStart(p); setSelNow(p);
+    } else if (tool === "pin") {
       const id = "m" + Date.now() + Math.random();
-      onAdd({ id, kind: "pin", page, x: p.x, y: p.y, w: 0, h: 0, color, note: "", starred: false });
+      onAdd({ id, kind: "pin", page, x: p.x, y: p.y, color, note: "", starred: false });
       setOpenNoteId(id);
-    } else if (tool === "highlight") {
-      setDragStart(p); setDragNow(p);
-    } else if (tool === "draw") {
+    } else if (tool === "text") {
+      const id = "m" + Date.now() + Math.random();
+      onAdd({ id, kind: "textbox", page, x: p.x, y: p.y, color, text: "", note: "", starred: false });
+      setEditingTextId(id);
+    } else {
       setDrawPoints([p]);
     }
   };
   const handleMove = (e) => {
-    if (tool === "highlight" && dragStart) setDragNow(toNorm(e));
-    else if (tool === "draw" && drawPoints) setDrawPoints(prev => [...prev, toNorm(e)]);
+    if ((tool === "highlight" || tool === "draw") && drawPoints) setDrawPoints(prev => [...prev, toNorm(e)]);
+    else if (tool === "select" && selStart) setSelNow(toNorm(e));
   };
   const handleUp = () => {
-    if (tool === "highlight" && dragStart && dragNow) {
-      const x = Math.min(dragStart.x, dragNow.x), y = Math.min(dragStart.y, dragNow.y);
-      const w = Math.abs(dragNow.x - dragStart.x), h = Math.abs(dragNow.y - dragStart.y);
-      if (w > 0.01 && h > 0.01) {
-        const id = "m" + Date.now() + Math.random();
-        onAdd({ id, kind: "highlight", page, x, y, w, h, color, note: "", starred: false });
-        setOpenNoteId(id);
-      }
-      setDragStart(null); setDragNow(null);
+    if ((tool === "highlight" || tool === "draw") && drawPoints && drawPoints.length > 1) {
+      onAdd({ id: "m" + Date.now() + Math.random(), kind: tool, page, points: drawPoints, color, width: thickness, note: "", starred: false });
     }
-    if (tool === "draw" && drawPoints && drawPoints.length > 1) {
-      onAdd({ id: "m" + Date.now() + Math.random(), kind: "draw", page, points: drawPoints, color, note: "", starred: false });
+    if (tool === "select" && selStart && selNow) {
+      const x = Math.min(selStart.x, selNow.x), y = Math.min(selStart.y, selNow.y);
+      const w = Math.abs(selNow.x - selStart.x), h = Math.abs(selNow.y - selStart.y);
+      if (w > 0.02 && h > 0.02) setAskBox({ x, y, w, h });
+      setSelStart(null); setSelNow(null);
     }
     setDrawPoints(null);
   };
 
   const pageMarks = marks.filter(m => m.page === page);
+  const strokes = pageMarks.filter(m => m.kind === "draw" || m.kind === "highlight");
+  const pins = pageMarks.filter(m => m.kind === "pin");
+  const textboxes = pageMarks.filter(m => m.kind === "textbox");
   const openMark = openNoteId ? pageMarks.find(m => m.id === openNoteId) : null;
+  const toPts = (pts) => pts.map(p => `${p.x * 100},${p.y * 100}`).join(" ");
+
+  // Rough on-page location, since we can't literally crop pixels here — gives the tutor
+  // something concrete to go on when asked about a boxed region instead of the whole file.
+  const describeRegion = (b) => {
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    const v = cy < 0.33 ? "top" : cy > 0.66 ? "bottom" : "middle";
+    const h = cx < 0.33 ? "left" : cx > 0.66 ? "right" : "center";
+    return `the ${v === "middle" && h === "center" ? "center" : `${v}-${h}`} area${page > 1 ? ` of page ${page}` : ""}`;
+  };
 
   return (
     <div
       ref={containerRef}
       onPointerDown={handleDown} onPointerMove={handleMove} onPointerUp={handleUp}
-      style={{ position: "relative", width: "100%", cursor: tool === "select" ? "default" : "crosshair", touchAction: "none" }}
+      style={{ position: "relative", width: "100%", cursor: tool === "select" ? "crosshair" : "crosshair", touchAction: "none" }}
     >
       {children}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
-        {pageMarks.filter(m => m.kind === "draw").map(m => (
-          <polyline key={m.id} points={m.points.map(p => `${p.x * 100},${p.y * 100}`).join(" ")} fill="none" stroke={m.color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        {strokes.map(m => (
+          <g key={m.id}>
+            <polyline points={toPts(m.points)} fill="none" stroke={m.color} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"
+              strokeWidth={m.width || (m.kind === "highlight" ? 14 : 2.4)} opacity={m.kind === "highlight" ? 0.4 : 1} />
+            {tool === "select" && (
+              <polyline points={toPts(m.points)} fill="none" stroke="transparent" strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"
+                style={{ pointerEvents: "stroke", cursor: "pointer" }} onClick={e => { e.stopPropagation(); setOpenNoteId(m.id); }} />
+            )}
+            {m.starred && <circle cx={m.points[0].x * 100} cy={m.points[0].y * 100} r="1.6" fill="#f59e0b" vectorEffect="non-scaling-stroke" style={{ pointerEvents: "none" }} />}
+          </g>
         ))}
         {drawPoints && drawPoints.length > 1 && (
-          <polyline points={drawPoints.map(p => `${p.x * 100},${p.y * 100}`).join(" ")} fill="none" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" opacity={0.7} />
+          <polyline points={toPts(drawPoints)} fill="none" stroke={color} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"
+            strokeWidth={thickness} opacity={tool === "highlight" ? 0.4 : 0.8} />
+        )}
+        {selStart && selNow && (
+          <rect x={Math.min(selStart.x, selNow.x) * 100} y={Math.min(selStart.y, selNow.y) * 100}
+            width={Math.abs(selNow.x - selStart.x) * 100} height={Math.abs(selNow.y - selStart.y) * 100}
+            fill={col.primary + "22"} stroke={col.primary} strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+        )}
+        {askBox && (
+          <rect x={askBox.x * 100} y={askBox.y * 100} width={askBox.w * 100} height={askBox.h * 100}
+            fill={col.primary + "14"} stroke={col.primary} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         )}
       </svg>
-      {pageMarks.filter(m => m.kind === "highlight").map(m => (
-        <div key={m.id} onClick={e => { if (tool === "select") { e.stopPropagation(); setOpenNoteId(m.id); } }}
-          style={{ position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, width: `${m.w * 100}%`, height: `${m.h * 100}%`, background: m.color + "4d", border: `1.5px solid ${m.color}`, borderRadius: 3, cursor: tool === "select" ? "pointer" : "default", pointerEvents: tool === "select" ? "auto" : "none" }}
-        >
-          {m.starred && <span style={{ position: "absolute", top: -8, right: -8 }}><StarIcon filled color="#f59e0b" size={13} /></span>}
-        </div>
-      ))}
-      {pageMarks.filter(m => m.kind === "pin").map(m => (
+      {pins.map(m => (
         <button key={m.id} onClick={e => { e.stopPropagation(); setOpenNoteId(m.id); }} title={m.note || "Note"}
           style={{ position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, transform: "translate(-50%,-90%)", background: "none", border: "none", cursor: "pointer", padding: 0, pointerEvents: "auto", filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.4))" }}
         >
           <StarIcon filled color={m.color} size={20} />
         </button>
       ))}
-      {dragStart && dragNow && (
-        <div style={{ position: "absolute", left: `${Math.min(dragStart.x, dragNow.x) * 100}%`, top: `${Math.min(dragStart.y, dragNow.y) * 100}%`, width: `${Math.abs(dragNow.x - dragStart.x) * 100}%`, height: `${Math.abs(dragNow.y - dragStart.y) * 100}%`, background: color + "33", border: `1.5px dashed ${color}`, pointerEvents: "none" }} />
-      )}
+      {textboxes.map(m => (
+        editingTextId === m.id ? (
+          <textarea
+            key={m.id} autoFocus value={m.text} onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}
+            onChange={e => onUpdate(m.id, { text: e.target.value })}
+            onBlur={() => { if (!m.text.trim()) onDelete(m.id); setEditingTextId(null); }}
+            style={{
+              position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, minWidth: 100, maxWidth: 220,
+              fontSize: 13, color: m.color, background: "rgba(255,255,255,0.92)", border: `1.5px dashed ${m.color}`,
+              borderRadius: 4, padding: 4, resize: "both", pointerEvents: "auto", zIndex: 5,
+            }}
+          />
+        ) : (
+          <div key={m.id} onClick={e => { if (tool === "select") { e.stopPropagation(); setOpenNoteId(m.id); } else if (tool === "text") { e.stopPropagation(); setEditingTextId(m.id); } }}
+            style={{
+              position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, maxWidth: 220,
+              fontSize: 13, fontWeight: 600, color: m.color, background: "rgba(255,255,255,0.85)", border: `1px solid ${m.color}66`,
+              borderRadius: 4, padding: "2px 5px", cursor: tool === "select" || tool === "text" ? "pointer" : "default",
+              pointerEvents: tool === "select" || tool === "text" ? "auto" : "none", whiteSpace: "pre-wrap",
+            }}
+          >
+            {m.text || "…"}
+          </div>
+        )
+      ))}
       {openMark && (
         <NotePopover
-          mark={openMark} onUpdate={onUpdate} onDelete={onDelete} onClose={() => setOpenNoteId(null)} T={T} col={col}
-          style={{ left: `${Math.min(openMark.x + (openMark.w || 0) + 0.02, 0.65) * 100}%`, top: `${openMark.y * 100}%` }}
+          mark={openMark} onUpdate={onUpdate} onDelete={onDelete} onClose={() => setOpenNoteId(null)} onAskAI={onAskAI} T={T} col={col}
+          style={{ left: `${Math.min((openMark.x ?? openMark.points[0].x) + 0.02, 0.65) * 100}%`, top: `${(openMark.y ?? openMark.points[0].y) * 100}%` }}
         />
+      )}
+      {askBox && onAskAI && (
+        <div onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()} style={{
+          position: "absolute", left: `${Math.min(askBox.x + askBox.w / 2, 0.7) * 100}%`, top: `${(askBox.y + askBox.h) * 100}%`,
+          transform: "translate(-50%,8px)", display: "flex", gap: 6, background: T.surface, border: `1px solid ${T.border}`,
+          borderRadius: 8, padding: 6, boxShadow: "var(--sh-md)", zIndex: 21,
+        }}>
+          <button onClick={() => { onAskAI({ id: "box" + Date.now(), kind: "box", page, note: `(boxed region — ${describeRegion(askBox)})`, starred: false }); setAskBox(null); }}
+            style={{ display: "flex", alignItems: "center", gap: 5, background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>
+            <svg width="12" height="12" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
+            Ask AI about this
+          </button>
+          <button onClick={() => setAskBox(null)} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 14, lineHeight: 1 }}>×</button>
+        </div>
       )}
     </div>
   );
@@ -3242,7 +3352,7 @@ function MarkerLayer({ page, marks, tool, color, onAdd, onUpdate, onDelete, T, c
 
 // Text-preview files (txt/docx/etc.) get real text-selection highlighting instead of
 // coordinate boxes, since the content is plain reflowable text, not a fixed image/page.
-function AnnotatableText({ text, marks, tool, color, onAdd, onUpdate, onDelete, T, col }) {
+function AnnotatableText({ text, marks, tool, color, onAdd, onUpdate, onDelete, onAskAI, T, col }) {
   const wrapRef = useRef(null);
   const containerRef = useRef(null);
   const [openNoteId, setOpenNoteId] = useState(null);
@@ -3290,7 +3400,7 @@ function AnnotatableText({ text, marks, tool, color, onAdd, onUpdate, onDelete, 
         ) : <span key={i}>{s.text}</span>)}
       </div>
       {openMark && (
-        <NotePopover mark={openMark} onUpdate={onUpdate} onDelete={onDelete} onClose={() => setOpenNoteId(null)} T={T} col={col} style={popoverPos} />
+        <NotePopover mark={openMark} onUpdate={onUpdate} onDelete={onDelete} onClose={() => setOpenNoteId(null)} onAskAI={onAskAI} T={T} col={col} style={popoverPos} />
       )}
     </div>
   );
@@ -3298,23 +3408,35 @@ function AnnotatableText({ text, marks, tool, color, onAdd, onUpdate, onDelete, 
 
 // Renders every page of a PDF to a canvas (via pdfjs-dist) so the same highlight/pin/draw
 // overlay used for images also works on PDFs, page by page.
-function PdfAnnotator({ file, marks, tool, color, onAdd, onUpdate, onDelete, T, col }) {
+function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, onDelete, onAskAI, T, col, fullscreen }) {
   const [pages, setPages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [landscape, setLandscape] = useState(false); // slide-deck-shaped pages → presentation mode
+  const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true); setFailed(false); setPages([]);
+    setLoading(true); setFailed(false); setPages([]); setCurrentPage(1);
     (async () => {
       try {
         const pdfjsLib = await loadPdfjs();
-        const doc = await pdfjsLib.getDocument(file.url).promise;
+        // Read the file's bytes directly rather than pointing pdfjs at the blob: URL — pdfjs's
+        // fetch-based loader expects a Content-Length/range-request-capable response, which
+        // blob: URLs don't reliably provide across browsers, causing silent load failures.
+        const buf = await (file.file || file).arrayBuffer();
+        const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+        const firstPage = await doc.getPage(1);
+        const isLandscape = firstPage.getViewport({ scale: 1 }).width > firstPage.getViewport({ scale: 1 }).height;
+        if (!cancelled) setLandscape(isLandscape);
+        // Slide decks get rendered sharper since they're viewed one big page at a time in
+        // fullscreen; regular multi-page docs stay at a lighter scale for a normal reading size.
+        const scale = fullscreen && isLandscape ? 2.6 : 1.4;
         const rendered = [];
         for (let i = 1; i <= doc.numPages; i++) {
           if (cancelled) return;
-          const page = await doc.getPage(i);
-          const viewport = page.getViewport({ scale: 1.4 });
+          const page = i === 1 ? firstPage : await doc.getPage(i);
+          const viewport = page.getViewport({ scale });
           const canvas = document.createElement("canvas");
           canvas.width = viewport.width; canvas.height = viewport.height;
           await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
@@ -3325,17 +3447,58 @@ function PdfAnnotator({ file, marks, tool, color, onAdd, onUpdate, onDelete, T, 
       if (!cancelled) setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [file.url]);
+  }, [file.url, fullscreen]);
+
+  const isPresentation = fullscreen && landscape && pages.length > 0;
+
+  // Arrow-key slide navigation, like a real presentation viewer.
+  useEffect(() => {
+    if (!isPresentation) return;
+    const onKey = (e) => {
+      if (e.key === "ArrowRight") setCurrentPage(p => Math.min(pages.length, p + 1));
+      if (e.key === "ArrowLeft") setCurrentPage(p => Math.max(1, p - 1));
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isPresentation, pages.length]);
 
   if (failed) return <div style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.textMuted }}>Couldn&apos;t render this PDF for annotation — use Download above to open it.</div>;
   if (loading) return <div style={{ padding: "30px 0", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Rendering PDF pages…</div>;
 
+  if (isPresentation) {
+    const p = pages.find(pg => pg.num === currentPage) || pages[0];
+    return (
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 16, marginBottom: 12 }}>
+          <button onClick={() => setCurrentPage(n => Math.max(1, n - 1))} disabled={currentPage <= 1} style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: col.light, color: col.primary, cursor: currentPage <= 1 ? "default" : "pointer", opacity: currentPage <= 1 ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M10 3L5 8l5 5" /></svg>
+          </button>
+          <span className="stat-num" style={{ fontSize: 13, color: T.textMuted }}>Slide {currentPage} of {pages.length}</span>
+          <button onClick={() => setCurrentPage(n => Math.min(pages.length, n + 1))} disabled={currentPage >= pages.length} style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: col.light, color: col.primary, cursor: currentPage >= pages.length ? "default" : "pointer", opacity: currentPage >= pages.length ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 3l5 5-5 5" /></svg>
+          </button>
+        </div>
+        <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} T={T} col={col}>
+          <img src={p.url} alt={`Slide ${p.num}`} style={{ width: "100%", display: "block", borderRadius: 8, border: `1px solid ${T.border}` }} />
+        </MarkerLayer>
+        {/* Filmstrip — jump straight to any slide */}
+        <div style={{ display: "flex", gap: 6, overflowX: "auto", marginTop: 12, paddingBottom: 4 }}>
+          {pages.map(pg => (
+            <button key={pg.num} onClick={() => setCurrentPage(pg.num)} style={{ flexShrink: 0, padding: 0, border: pg.num === currentPage ? `2px solid ${col.primary}` : `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", cursor: "pointer", background: "none", width: 84 }}>
+              <img src={pg.url} alt={`Slide ${pg.num}`} style={{ width: "100%", display: "block" }} />
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, marginBottom: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, marginBottom: 12, maxWidth: 760, marginLeft: "auto", marginRight: "auto" }}>
       {pages.map(p => (
         <div key={p.num}>
           <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 4, fontWeight: 700 }}>Page {p.num}</div>
-          <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} T={T} col={col}>
+          <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} T={T} col={col}>
             <img src={p.url} alt={`Page ${p.num}`} style={{ width: "100%", display: "block", borderRadius: 6, border: `1px solid ${T.border}` }} />
           </MarkerLayer>
         </div>
@@ -3344,28 +3507,40 @@ function PdfAnnotator({ file, marks, tool, color, onAdd, onUpdate, onDelete, T, 
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels }) {
   const minimal = useContext(MinimalModeContext);
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
   const [review, setReview] = useState(null);     // { title, cards, fromImage, mode, fileId }
   const [ready, setReady] = useState(null);       // { fileId, set } once a set is saved — same pattern as Notes
   const [viewFile, setViewFile] = useState(null);
+  useEffect(() => { onViewFileChange && onViewFileChange(viewFile ? viewFile.id : null); }, [viewFile]);
+  const [viewFullscreen, setViewFullscreen] = useState(false);
   const [viewFileText, setViewFileText] = useState(null);
   const [viewFileLoading, setViewFileLoading] = useState(false);
   const [annotation, setAnnotation] = useState("");
   const [marks, setMarks] = useState([]);
   const [markTool, setMarkTool] = useState("select");
   const [markColor, setMarkColor] = useState(MARK_COLORS[0]);
+  const [highlightWidth, setHighlightWidth] = useState(14);
+  const [drawWidth, setDrawWidth] = useState(2.4);
   const addMark = (m) => setMarks(prev => [...prev, m]);
   const updateMark = (id, patch) => setMarks(prev => prev.map(m => m.id === id ? { ...m, ...patch } : m));
   const deleteMark = (id) => setMarks(prev => prev.filter(m => m.id !== id));
+  const undoMark = () => setMarks(prev => prev.slice(0, -1));
+  const handleAskAIAboutMark = askAIAboutMark ? (mark) => {
+    setBinFiles(prev => prev.map(f => f.id === viewFile.id ? { ...f, annotation, marks } : f));
+    askAIAboutMark(viewFile.id, mark);
+  } : undefined;
+  const clearMarks = () => setMarks([]);
   const [renamingFileId, setRenamingFileId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [openGenMenu, setOpenGenMenu] = useState(null);  // file id whose "Generate" dropdown is open
-  const [openFileMenu, setOpenFileMenu] = useState(null); // file id whose "..." overflow menu is open
+  const [genMenuPos, setGenMenuPos] = useState({ top: 0, left: 0 }); // portaled to <body>, so it's positioned in viewport coords
+  const [editingColorCode, setEditingColorCode] = useState(false); // color-code legend popover
+  const [pickingThickness, setPickingThickness] = useState(false); // thickness popover (circle sizes)
   useEffect(() => {
-    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenGenMenu(null); setOpenFileMenu(null); } };
+    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenGenMenu(null); setEditingColorCode(false); setPickingThickness(false); } };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
@@ -3501,7 +3676,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       }
       content = cleanTutor(content); // strip any stray markdown / render real math symbols
       if (!content) throw new Error("empty");
-      const note = { id: "n" + Date.now(), title, content, updated: new Date().toLocaleDateString() };
+      const note = { id: "n" + Date.now(), title, content, subject: "Other", updated: new Date().toLocaleDateString() };
       setNotes(prev => [...prev, note]);
       addXP(20); earnBadge("b16");
       addNotification(`Notes saved to your Notes tab from "${title}"`);
@@ -3592,21 +3767,30 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
               </div>
               <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
-                <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
+                <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); setViewFullscreen(false); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
 
                 {/* Generate — the three "turn this file into study material" actions grouped
-                    under one menu instead of three separate buttons competing for attention. */}
-                <div data-menu-root style={{ position: "relative" }}>
-                  <button onClick={() => setOpenGenMenu(m => m === file.id ? null : file.id)} disabled={!!working} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
+                    under one menu instead of three separate buttons competing for attention.
+                    Portaled to <body>: the row has a CSS animation (.rise) that ends on a
+                    transform, which permanently pins the row to its own stacking context —
+                    without a portal, this dropdown's z-index only wins against elements
+                    inside that same row, so it'd render behind any later row. */}
+                <div style={{ position: "relative" }}>
+                  <button onClick={(e) => {
+                    if (openGenMenu === file.id) { setOpenGenMenu(null); return; }
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setGenMenuPos({ top: r.bottom + 4, left: r.left });
+                    setOpenGenMenu(file.id);
+                  }} disabled={!!working} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
                     {working && working.id === file.id ? `Working (${working.mode})…` : "Generate"}
                     {!(working && working.id === file.id) && <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 3.5L5 6.5L8 3.5" /></svg>}
                   </button>
-                  {openGenMenu === file.id && (
-                    <div style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 20, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 140 }}>
-                      <button onClick={() => { setOpenGenMenu(null); makeCards(file, "flashcards"); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Flashcards</button>
-                      <button onClick={() => { setOpenGenMenu(null); makeCards(file, "quiz"); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Quiz</button>
+                  {openGenMenu === file.id && createPortal(
+                    <div data-menu-root style={{ position: "fixed", top: genMenuPos.top, left: genMenuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 140 }}>
                       <button onClick={() => { setOpenGenMenu(null); makeNotes(file); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Notes</button>
-                    </div>
+                      <button onClick={() => { setOpenGenMenu(null); makeCards(file, "flashcards"); }} title="A study set — usable as flashcards, a test, match, or learn mode" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Sets</button>
+                    </div>,
+                    document.body
                   )}
                 </div>
 
@@ -3616,16 +3800,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                   </button>
                 )}
 
-                <div data-menu-root style={{ position: "relative" }}>
-                  <button onClick={() => setOpenFileMenu(m => m === file.id ? null : file.id)} title="More actions" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="8" cy="13" r="1.4" /></svg>
-                  </button>
-                  {openFileMenu === file.id && (
-                    <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 20, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 110 }}>
-                      <button onClick={() => { setOpenFileMenu(null); if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
-                    </div>
-                  )}
-                </div>
+                <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); }} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
+                </button>
               </div>
             </div>
             {ready && ready.fileId === file.id && (
@@ -3634,7 +3811,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 {studyModes.map(m => (
                   <button key={m.id} onClick={() => { setActiveSet(ready.set); setStudyMode(m.id); navigate("study"); }} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
                 ))}
-                <button onClick={() => navigate("library")} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Library →</button>
+                <button onClick={() => navigate("library")} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Sets →</button>
               </div>
             )}
           </div>
@@ -3671,11 +3848,19 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       )}
 
       {viewFile && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 10 }}>
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: viewFullscreen ? 0 : 20 }}>
+          <div style={viewFullscreen ? { background: T.surface, width: "100%", height: "100%", overflowY: "auto" } : { background: T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 10, padding: viewFullscreen ? "20px 24px 0" : 0 }}>
               <div style={{ fontWeight: 700, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{viewFile.name}</div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                <button onClick={() => setViewFullscreen(f => !f)} title={viewFullscreen ? "Exit fullscreen" : "Fullscreen"} style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>
+                  {viewFullscreen ? (
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 2v3a1 1 0 0 1-1 1H2M10 2v3a1 1 0 0 0 1 1h3M6 14v-3a1 1 0 0 0-1-1H2M10 14v-3a1 1 0 0 1 1-1h3" /></svg>
+                  ) : (
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" /></svg>
+                  )}
+                  {viewFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                </button>
                 {/* Already local (added as an in-browser object URL) — this just saves a copy, it doesn't fetch anything again. */}
                 <a href={viewFile.url} download={viewFile.name} title="Download a copy" style={{ display: "flex", alignItems: "center", gap: 5, color: col.primary, fontSize: 12, fontWeight: 600, textDecoration: "none" }}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 2v8M4.5 7L8 10.5 11.5 7M3 13h10" /></svg>
@@ -3684,46 +3869,131 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 <button onClick={() => setViewFile(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted, lineHeight: 1 }}>×</button>
               </div>
             </div>
+            <div style={viewFullscreen ? { padding: "0 24px 24px", maxWidth: fileKind(viewFile).label === "PDF" ? "none" : 900, margin: "0 auto" } : {}}>
             {(() => {
               const kind = fileKind(viewFile);
               const isImage = kind.image;
               const isPdf = kind.label === "PDF";
               const isTextPreview = !isImage && !isPdf && !viewFileLoading && !!viewFileText;
-              const annotatable = isImage || isPdf || isTextPreview;
+              const noPreview = !isImage && !isPdf && !viewFileLoading && !viewFileText;
+              const annotatable = isImage || isPdf || isTextPreview || noPreview;
               return (
                 <>
                   {annotatable && (
-                    <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
-                      {[{ id: "select", label: "Select" }, { id: "highlight", label: "Highlight" }, ...(isTextPreview ? [] : [{ id: "pin", label: "Note pin" }, { id: "draw", label: "Draw" }])].map(t => (
-                        <button key={t.id} onClick={() => setMarkTool(t.id)} style={{ padding: "6px 11px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: markTool === t.id ? col.primary : (isDark ? col.primary + "1a" : col.light), color: markTool === t.id ? "#fff" : col.primary }}>
-                          {t.label}
-                        </button>
-                      ))}
-                      <div style={{ display: "flex", gap: 4, marginLeft: 4 }}>
-                        {MARK_COLORS.map(c => (
-                          <button key={c} onClick={() => setMarkColor(c)} style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: markColor === c ? `2px solid ${T.text}` : "1px solid transparent", cursor: "pointer" }} />
+                    <div style={{ position: "sticky", top: 0, zIndex: 10, background: T.surface, paddingTop: 4, paddingBottom: 4 }}>
+                    <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", gap: 2, background: T.surface2, borderRadius: 8, padding: 2 }}>
+                        {[
+                          { id: "select", title: "Select — click a mark to star/note/delete/ask AI, or drag to box a new region and ask AI about it", icon: <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2l10 6-4.2 1.1L11 13l-1.8 1-2.2-3.9L4 12z" /></svg> },
+                          { id: "highlight", title: "Highlight — drag like a marker", icon: <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2l4 4-7 7-4.5 1.5L4 10z" /><path d="M2.5 13.5L4 12" /></svg> },
+                          ...(isTextPreview ? [] : [
+                            { id: "pin", title: "Note pin — click to drop a note", icon: <StarIcon filled color="currentColor" size={13} /> },
+                            { id: "draw", title: "Draw — freehand pen", icon: <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11 2.5l2.5 2.5-8 8-3 .5.5-3z" /></svg> },
+                            { id: "text", title: "Text box — click to type directly on the page", icon: <span style={{ fontSize: 12, fontWeight: 800, lineHeight: 1 }}>T</span> },
+                          ]),
+                        ].map(t => (
+                          <button key={t.id} onClick={() => setMarkTool(t.id)} title={t.title} style={{ width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 6, border: "none", cursor: "pointer", background: markTool === t.id ? col.primary : "transparent", color: markTool === t.id ? "#fff" : T.textMuted }}>
+                            {t.icon}
+                          </button>
                         ))}
                       </div>
+                      <div data-menu-root style={{ display: "flex", gap: 3, position: "relative", alignItems: "center" }}>
+                        {MARK_COLORS.map(c => (
+                          <button key={c} onClick={() => setMarkColor(c)} title={markColorLabels[c] || "Color"} style={{ width: 16, height: 16, borderRadius: "50%", background: c, border: markColor === c ? `2px solid ${T.text}` : "1px solid transparent", cursor: "pointer", padding: 0 }} />
+                        ))}
+                        <button onClick={() => setEditingColorCode(o => !o)} title="Color code — see or edit what each color means" style={{ width: 18, height: 18, borderRadius: 5, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center", marginLeft: 2 }}>
+                          <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                        </button>
+                        {editingColorCode && (
+                          <div onClick={e => e.stopPropagation()} style={{ position: "absolute", left: 0, top: "calc(100% + 6px)", zIndex: 25, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", padding: 10, width: 200 }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, marginBottom: 8 }}>Color code — master key</div>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                              {MARK_COLORS.map(c => (
+                                <div key={c} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                  <span style={{ width: 14, height: 14, borderRadius: "50%", background: c, flexShrink: 0 }} />
+                                  <input
+                                    value={markColorLabels[c] || ""}
+                                    onChange={e => setMarkColorLabels(prev => ({ ...prev, [c]: e.target.value }))}
+                                    placeholder="What does this mean?"
+                                    style={{ flex: 1, minWidth: 0, fontSize: 12, border: `1px solid ${T.border}`, borderRadius: 6, padding: "4px 6px", background: T.inputBg, color: T.inputColor, outline: "none" }}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                            <button onClick={() => setEditingColorCode(false)} style={{ marginTop: 8, width: "100%", background: col.primary + "22", color: col.primary, border: "none", borderRadius: 6, padding: "5px 0", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>Done</button>
+                          </div>
+                        )}
+                      </div>
+                      {(markTool === "highlight" || markTool === "draw") && (() => {
+                        const presets = markTool === "highlight" ? [8, 14, 22] : [1.5, 2.4, 4];
+                        const current = markTool === "highlight" ? highlightWidth : drawWidth;
+                        const setCurrent = markTool === "highlight" ? setHighlightWidth : setDrawWidth;
+                        const maxDot = markTool === "highlight" ? 22 : 14;
+                        return (
+                          <div data-menu-root style={{ position: "relative" }}>
+                            <button onClick={() => setPickingThickness(o => !o)} title="Thickness" style={{ width: 28, height: 28, borderRadius: 6, border: "none", background: T.surface2, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                              <span style={{ width: Math.min(current, 14), height: Math.min(current, 14), borderRadius: "50%", background: col.primary }} />
+                            </button>
+                            {pickingThickness && (
+                              <div onClick={e => e.stopPropagation()} style={{ position: "absolute", left: 0, top: "calc(100% + 6px)", zIndex: 25, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", padding: 12, display: "flex", gap: 14, alignItems: "flex-end" }}>
+                                {presets.map((w, i) => (
+                                  <button key={w} onClick={() => { setCurrent(w); setPickingThickness(false); }} title={["Thin", "Medium", "Thick"][i]}
+                                    style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, background: "none", border: "none", cursor: "pointer", padding: 0 }}>
+                                    <div style={{ width: maxDot + 8, height: maxDot + 8, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 8, background: current === w ? (isDark ? col.primary + "33" : col.light) : "transparent" }}>
+                                      <span style={{ width: w, height: w, borderRadius: "50%", background: current === w ? col.primary : T.textMuted }} />
+                                    </div>
+                                    <span style={{ fontSize: 10, color: current === w ? col.primary : T.textMuted, fontWeight: current === w ? 700 : 500 }}>{["Thin", "Medium", "Thick"][i]}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      <div style={{ display: "flex", gap: 2, marginLeft: "auto" }}>
+                        <button onClick={undoMark} disabled={!marks.length} title="Undo last mark" style={{ width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 6, border: "none", background: "none", cursor: marks.length ? "pointer" : "default", color: T.textMuted, opacity: marks.length ? 1 : 0.35 }}>
+                          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4v4h4" /><path d="M4.5 8a5.5 5.5 0 1 1 1.3 5.6" /></svg>
+                        </button>
+                        <button onClick={clearMarks} disabled={!marks.length} title="Clear all marks" style={{ width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 6, border: "none", background: "none", cursor: marks.length ? "pointer" : "default", color: marks.length ? "#ef4444" : T.textMuted, opacity: marks.length ? 1 : 0.35 }}>
+                          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
+                        </button>
+                      </div>
+                    </div>
+                    {Object.values(markColorLabels).some(Boolean) && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingBottom: 4 }}>
+                        {MARK_COLORS.filter(c => markColorLabels[c]).map(c => (
+                          <span key={c} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: T.textMuted }}>
+                            <span style={{ width: 8, height: 8, borderRadius: "50%", background: c, flexShrink: 0 }} />
+                            {markColorLabels[c]}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     </div>
                   )}
                   {isImage && (
-                    <MarkerLayer page={1} marks={marks} tool={markTool} color={markColor} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} T={T} col={col}>
+                    <MarkerLayer page={1} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col}>
                       <img src={viewFile.url} alt={viewFile.name} style={{ width: "100%", borderRadius: 8, display: "block" }} />
                     </MarkerLayer>
                   )}
                   {isPdf && (
-                    <PdfAnnotator file={viewFile} marks={marks} tool={markTool} color={markColor} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} T={T} col={col} />
+                    <PdfAnnotator file={viewFile} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col} fullscreen={viewFullscreen} />
                   )}
                   {!isImage && !isPdf && viewFileLoading && (
                     <div style={{ padding: "30px 0", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Reading this file…</div>
                   )}
                   {isTextPreview && (
-                    <AnnotatableText text={viewFileText} marks={marks} tool={markTool} color={markColor} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} T={T} col={col} />
+                    <AnnotatableText text={viewFileText} marks={marks} tool={markTool} color={markColor} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col} />
                   )}
-                  {!isImage && !isPdf && !viewFileLoading && !viewFileText && (
-                    <div style={{ background: T.surface2, borderRadius: 8, padding: 14, marginBottom: 12, fontSize: 13, color: T.textMuted }}>
-                      Couldn&apos;t read a preview for this file type — use Download above to open it.
-                    </div>
+                  {noPreview && (
+                    <MarkerLayer page={1} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col}>
+                      <div style={{ background: T.surface2, borderRadius: 8, minHeight: 200, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: 24 }}>
+                        <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.04em", color: "#fff", background: kind.color, borderRadius: 8, padding: "6px 10px" }}>{kind.label}</div>
+                        <div style={{ fontSize: 12.5, color: T.textMuted, textAlign: "center", lineHeight: 1.5 }}>
+                          No inline preview for this file type — use Download above to open the original.<br />You can still mark up and annotate it here.
+                        </div>
+                      </div>
+                    </MarkerLayer>
                   )}
                   {marks.length > 0 && (
                     <div style={{ marginBottom: 14 }}>
@@ -3731,8 +4001,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                       <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 130, overflowY: "auto" }}>
                         {marks.map(m => (
                           <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, padding: "5px 9px", borderRadius: 7, background: T.surface2 }}>
-                            <span style={{ width: 8, height: 8, borderRadius: "50%", background: m.color, flexShrink: 0 }} />
+                            <span title={markColorLabels[m.color] || ""} style={{ width: 8, height: 8, borderRadius: "50%", background: m.color, flexShrink: 0 }} />
                             <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: T.text }}>
+                              {markColorLabels[m.color] ? `${markColorLabels[m.color]} — ` : ""}
                               {m.note || (m.kind === "text" ? "Highlighted text" : m.kind === "pin" ? "Note pin" : m.kind === "draw" ? "Drawing" : "Highlight")}
                               {m.page > 1 ? ` — p.${m.page}` : ""}
                             </span>
@@ -3755,6 +4026,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
               {openFileInTutor && (
                 <Btn col={col} variant="ghost" onClick={() => { setBinFiles(prev => prev.map(f => f.id === viewFile.id ? { ...f, annotation, marks } : f)); openFileInTutor(viewFile.id); setViewFile(null); }} style={{ flex: 1 }}>Ask F-Minus Tutor</Btn>
               )}
+            </div>
             </div>
           </div>
         </div>
@@ -4410,8 +4682,8 @@ Formatting rules (important):
         placeholder="Ask anything, or attach a PDF/screenshot..."
         rows={1}
         style={{
-          flex: 1, padding: "10px 14px", borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 13,
-          resize: "none", height: INPUT_MIN_H, maxHeight: INPUT_MAX_H, overflowY: "hidden",
+          flex: 1, padding: "12px 14px", borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 13,
+          resize: "none", height: INPUT_MIN_H, maxHeight: INPUT_MAX_H, overflowY: "hidden", boxSizing: "border-box",
           background: T.inputBg, color: T.inputColor, lineHeight: 1.4,
         }}
       />
@@ -5123,7 +5395,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets }) {
   const minimal = useContext(MinimalModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
@@ -5422,23 +5694,21 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
             {modes.map(m => (
               <button key={m.id} onClick={() => study(ready.set, m.id)} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
             ))}
-            <button onClick={() => navigate("library")} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Library →</button>
+            <button onClick={goToSets} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Sets →</button>
           </div>
         )}
         {activeNote.id && (
           <div style={{ marginTop: 20, padding: 16, borderRadius: 14, background: T.surface, border: `1px solid ${T.border}` }}>
+            <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
+            <div style={{ marginBottom: 16 }}>
+              <SearchableSelect col={col} isDark={isDark} T={T} value={activeNote.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject — helps you and others find it..." />
+            </div>
             <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Share this note</div>
-            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public notes show up for other students in Explore. Private notes stay just for you.</div>
-            <div style={{ display: "flex", gap: 8, marginBottom: activeNote.public ? 12 : 0 }}>
+            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public notes show up for other students in Explore (searchable by the subject above). Private notes stay just for you.</div>
+            <div style={{ display: "flex", gap: 8 }}>
               <button onClick={() => setNotePublic(false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !activeNote.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !activeNote.public ? "#fff" : T.text }}>Private</button>
               <button onClick={() => setNotePublic(true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: activeNote.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: activeNote.public ? "#fff" : T.text }}>Public</button>
             </div>
-            {activeNote.public && (
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
-                <SearchableSelect col={col} isDark={isDark} T={T} value={activeNote.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject..." />
-              </div>
-            )}
           </div>
         )}
         {sel && (
