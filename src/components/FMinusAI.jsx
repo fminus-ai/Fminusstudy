@@ -1058,12 +1058,18 @@ export default function FMinusAI() {
   }, []);
 
   // Save the signed-in account's whole progress to Supabase whenever anything changes.
+  // Debounced — without this, rapid interactions (like flipping through flashcards, where
+  // every "Got it"/"Almost"/"Didn't know" tap updates `sets`) fired a network write on every
+  // single tap, which is what was actually causing the lag during study sessions.
   useEffect(() => {
     if (!bootLoaded || !account) return;
-    saveUserData(account.id, {
-      name: userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
-      streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
-    });
+    const t = setTimeout(() => {
+      saveUserData(account.id, {
+        name: userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
+        streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
+      });
+    }, 600);
+    return () => clearTimeout(t);
   }, [bootLoaded, account, userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
   // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
@@ -1275,6 +1281,7 @@ export default function FMinusAI() {
         @keyframes badgeIn { from { opacity: 0; transform: translateX(90px); } to { opacity: 1; transform: translateX(0); } }
         @keyframes badgeOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(90px); } }
         @keyframes badgePulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+        @keyframes checkPop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
         @keyframes dropIn { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes dropOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-18px); } }
         @keyframes modalIn { from { opacity: 0; transform: scale(0.8) translateY(40px); } to { opacity: 1; transform: scale(1) translateY(0); } }
@@ -2559,6 +2566,7 @@ function FlashcardMode({ set, setSets, addXP, col, isDark, T, soundOn, addNotifi
   const [frontSide, setFrontSide] = useState("term"); // "term" | "def" — which side shows first (def/term cards only)
   const [sessionMarks, setSessionMarks] = useState({}); // cardId -> last confidence marked this session
   const [done, setDone] = useState(false);
+  const [barPct, setBarPct] = useState(0); // animates in on the completion screen — see the effect below
   const card = shuffled[idx];
 
   const mark = (confidence) => {
@@ -2585,35 +2593,46 @@ function FlashcardMode({ set, setSets, addXP, col, isDark, T, soundOn, addNotifi
     setSessionMarks({}); setIdx(0); setFlipped(false); setDone(false);
   };
 
+  const sessionMarksArr = Object.values(sessionMarks);
+  const gotIt = sessionMarksArr.filter(c => c === 2).length;
+  const almost = sessionMarksArr.filter(c => c === 1).length;
+  const didntKnow = sessionMarksArr.filter(c => c === 0).length;
+  const pct = Math.round((gotIt / (sessionMarksArr.length || 1)) * 100);
+
+  // Animate the mastery bar filling in (and the checkmark popping) once the deck is actually
+  // done — without this, the bar rendered already at its final width on mount, so there was
+  // nothing to transition from and the "finished" moment had no motion at all.
+  useEffect(() => {
+    if (!done) { setBarPct(0); return; }
+    setBarPct(0);
+    const t = setTimeout(() => setBarPct(pct), 80);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done]);
+
   if (done) {
-    const marks = Object.values(sessionMarks);
-    const gotIt = marks.filter(c => c === 2).length;
-    const almost = marks.filter(c => c === 1).length;
-    const didntKnow = marks.filter(c => c === 0).length;
-    const total = marks.length || 1;
-    const pct = Math.round((gotIt / total) * 100);
     const hardCount = almost + didntKnow;
-    const stat = (label, value, color, bg) => (
-      <div className="rise" style={{ background: bg, borderRadius: 14, padding: 14, textAlign: "center" }}>
+    const stat = (label, value, color, bg, delay) => (
+      <div className="rise" style={{ background: bg, borderRadius: 14, padding: 14, textAlign: "center", animationDelay: `${delay}ms` }}>
         <div style={{ fontWeight: 800, fontSize: 22, color }}>{value}</div>
         <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{label}</div>
       </div>
     );
     return (
       <div className="rise" style={{ textAlign: "center", padding: "16px 0" }}>
-        <div style={{ width: 64, height: 64, borderRadius: "50%", margin: "0 auto 14px", display: "flex", alignItems: "center", justifyContent: "center", background: isDark ? col.primary + "22" : col.light, color: col.primary }}>
+        <div style={{ width: 64, height: 64, borderRadius: "50%", margin: "0 auto 14px", display: "flex", alignItems: "center", justifyContent: "center", background: isDark ? col.primary + "22" : col.light, color: col.primary, animation: "checkPop 0.5s cubic-bezier(.34,1.56,.64,1) both" }}>
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
         </div>
         <div style={{ fontSize: 20, fontWeight: 800, color: T.text, marginBottom: 4 }}>Deck complete!</div>
-        <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 22 }}>You went through all {marks.length} card{marks.length === 1 ? "" : "s"} in &quot;{set.title}&quot;.</div>
+        <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 22 }}>You went through all {sessionMarksArr.length} card{sessionMarksArr.length === 1 ? "" : "s"} in &quot;{set.title}&quot;.</div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 18 }}>
-          {stat("Got it", gotIt, "#16a34a", isDark ? "#16a34a14" : "#f0fdf4")}
-          {stat("Almost", almost, "#ca8a04", isDark ? "#ca8a0414" : "#fefce8")}
-          {stat("Didn't know", didntKnow, "#ef4444", isDark ? "#ef444414" : "#fef2f2")}
+          {stat("Got it", gotIt, "#16a34a", isDark ? "#16a34a14" : "#f0fdf4", 80)}
+          {stat("Almost", almost, "#ca8a04", isDark ? "#ca8a0414" : "#fefce8", 140)}
+          {stat("Didn't know", didntKnow, "#ef4444", isDark ? "#ef444414" : "#fef2f2", 200)}
         </div>
         <div style={{ background: T.border, borderRadius: 8, height: 10, marginBottom: 24, overflow: "hidden" }}>
-          <div style={{ width: `${pct}%`, background: col.primary, height: 10, borderRadius: 8, transition: "width 0.6s" }} />
+          <div style={{ width: `${barPct}%`, background: col.primary, height: 10, borderRadius: 8, transition: "width 0.7s cubic-bezier(.22,.61,.36,1)" }} />
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 340, margin: "0 auto" }}>
