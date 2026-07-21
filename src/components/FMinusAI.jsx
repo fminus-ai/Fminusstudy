@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useContext, createContext } from "react";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
 import { supabase } from "@/lib/supabase";
@@ -529,6 +529,14 @@ const THEMES = {
   slate:  { primary: "#475569", light: "#e2e8f0" },
 };
 
+// Minimal mode's one accent — deliberately not the app's generic teal-on-cream default.
+// Used for primary buttons, active states, links, progress bars, focus rings — nowhere else.
+const MINIMAL_ACCENT = { primary: "#4F46E5", light: "#EEF0FF", deep: "#4338CA" };
+
+// Minimal mode uses a small emoji per subject instead of a colored dot/stripe — warmer,
+// on-brand for the teen audience, per the reference mockup.
+const SUBJECT_EMOJI = { "Math": "📐", "Science": "🧬", "Social Studies": "🏛️", "Reading & Writing": "📚", "Health & Fitness": "💪", "Other": "📁" };
+
 const BG_OPTIONS = {
   cream:     { hex: "#F0EAD6", dark: false, label: "Cream" },
   white:     { hex: "#ffffff", dark: false, label: "White" },
@@ -583,7 +591,23 @@ function makeTr(language) {
 // ============================================================
 // THEME HELPERS — all dark-aware colors live here
 // ============================================================
-function th(isDark) {
+// Minimal (Notion-style) mode is a toggle in Settings, fully reversible — it swaps this
+// one flat, low-color palette in for the normal theme's tokens. It's deliberately a fixed
+// light palette (not dark-aware) since that's the actual reference being matched; flip the
+// toggle off and every page reverts to its normal look, nothing is lost or rewritten.
+const MINIMAL_T = {
+  bg: "#FFFFFF",
+  surface:   "#FFFFFF",
+  surface2:  "#F7F7F5",
+  border:    "#E9E9E7",
+  text:      "#191919",
+  textMuted: "#787774",
+  header:    "#FBFBFA",
+  inputBg:   "#FFFFFF",
+  inputColor:"#191919",
+};
+function th(isDark, minimal) {
+  if (minimal) return MINIMAL_T;
   return {
     bg:        isDark ? null : null, // set by BG_OPTIONS
     surface:   isDark ? "#ffffff14" : "#FBF8F0",
@@ -596,6 +620,10 @@ function th(isDark) {
     inputColor:isDark ? "#e2e8f0"   : "#333333",
   };
 }
+
+// Lets deeply-nested components (Btn, EmptyState, etc.) read whether Minimal mode is on
+// without threading a new prop through every call site in the file.
+const MinimalModeContext = createContext(false);
 
 // Keeps a popup/modal/dropdown mounted for a bit after it's told to close, so it can play
 // an exit animation instead of just vanishing. `open` drives entrance/exit; `rendered`
@@ -769,6 +797,15 @@ export default function FMinusAI() {
   const [lastActiveDate, setLastActiveDate] = useState(null);
   const [claimedStreakMilestones, setClaimedStreakMilestones] = useState([]);
   const [streakModalOpen, setStreakModalOpen] = useState(false);
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setQuickSearchOpen(o => !o); }
+      if (e.key === "Escape") setQuickSearchOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   const [earnedBadges, setEarnedBadges] = useState(["b1", "b8"]);
   const [badgeEarnedDates, setBadgeEarnedDates] = useState({}); // badgeId -> date string, for the flip-to-see-date view
   const [notifications, setNotifications] = useState([]); // persistent — the bell dropdown; only cleared by hand
@@ -776,11 +813,13 @@ export default function FMinusAI() {
   const [badgePopup, setBadgePopup] = useState(null);
   const [theme, setTheme] = useState("teal");
   const [bgKey, setBgKey] = useState("cream");
+  const [minimalMode, setMinimalMode] = useState(false); // Notion-style flat mode — reversible, see MINIMAL_T
   const [soundOn, setSoundOn] = useState(true);
   const [language, setLanguage] = useState("English");
   const [avatar, setAvatar] = useState("bob");
   const [userName, setUserName] = useState("Student");
   const [activeSet, setActiveSet] = useState(null);
+  const [editingSetId, setEditingSetId] = useState(null); // set id being edited via Create Set page, or null when creating new
   const [studyMode, setStudyMode] = useState(null);
   const [sidebarHovered, setSidebarHovered] = useState(false);
   // Multiple chat threads with F-Minus Tutor, like ChatGPT/Claude's chat history —
@@ -822,10 +861,10 @@ export default function FMinusAI() {
   const [account, setAccount] = useState(null);   // { id, name, email } once signed in
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
 
-  const col = THEMES[theme];
+  const col = minimalMode ? MINIMAL_ACCENT : THEMES[theme];
   const bgOpt = BG_OPTIONS[bgKey];
-  const isDark = bgOpt.dark;
-  const T = th(isDark);
+  const isDark = bgOpt.dark && !minimalMode;
+  const T = th(isDark, minimalMode);
 
   const addXP = useCallback((amount) => {
     setXp(prev => {
@@ -919,7 +958,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
-    avatar: "bob", theme: "teal", bgKey: "cream", language: "English",
+    avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null,
   });
@@ -936,6 +975,7 @@ export default function FMinusAI() {
     setTheme(d.theme || "teal");
     setBgKey(d.bgKey || "cream");
     setLanguage(d.language || "English");
+    setMinimalMode(!!d.minimalMode);
     setUserName(d.name || "Student");
     if (Array.isArray(d.tutorChats) && d.tutorChats.length) {
       setTutorChats(d.tutorChats);
@@ -1017,10 +1057,10 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account) return;
     saveUserData(account.id, {
-      name: userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language,
+      name: userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
     });
-  }, [bootLoaded, account, userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
+  }, [bootLoaded, account, userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
   // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
   const signUp = async (name, email, password) => {
@@ -1098,10 +1138,10 @@ export default function FMinusAI() {
   const { rendered: tutorBubbleRendered, closing: tutorBubbleClosing } = useExitAnimation(tutorBubbleOpen, 150);
 
   const pages = {
-    home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} {...sharedProps} />,
-    library:  <LibraryPage sets={sets} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={() => { setEditingSetId(null); navigate("createSet"); }} {...sharedProps} />,
+    library:  <LibraryPage sets={sets} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={() => { setEditingSetId(null); navigate("createSet"); }} onEditSet={(id) => { setEditingSetId(id); navigate("createSet"); }} {...sharedProps} />,
     study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} {...sharedProps} /> : null,
-    createSet:<CreateSetPage sets={sets} setSets={setSets} {...sharedProps} />,
+    createSet:<CreateSetPage sets={sets} setSets={setSets} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} binFiles={binFiles} testEvents={testEvents} xp={xp} level={level} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
@@ -1109,7 +1149,7 @@ export default function FMinusAI() {
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
+    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -1138,7 +1178,10 @@ export default function FMinusAI() {
 
   // Sidebar: always visible as a thin rail; expands on hover
   // Material Design standard: 256px navigation drawer, 56px collapsed icon rail
-  const sidebarW = sidebarHovered ? 256 : 56;
+  // Minimal mode instead uses a fixed-width, always-labeled sidebar (per the reference
+  // mockup) — normal mode's hover-collapse rail is untouched.
+  const sidebarW = minimalMode ? 220 : (sidebarHovered ? 256 : 56);
+  const sidebarExpanded = minimalMode || sidebarHovered;
 
   // Before the app shows, wait for storage, then require an account.
   if (!bootLoaded || !account) {
@@ -1161,13 +1204,14 @@ export default function FMinusAI() {
   }
 
   return (
+    <MinimalModeContext.Provider value={minimalMode}>
     <div style={{
-      display: "flex", height: "100vh", background: bgOpt.hex, color: T.text,
+      display: "flex", height: "100vh", background: minimalMode ? MINIMAL_T.bg : bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
-      "--sh-sm": isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)",
-      "--sh-md": isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)",
-      "--sh-lg": isDark ? "0 18px 44px rgba(0,0,0,0.55)" : "0 18px 44px rgba(15,23,42,0.16)",
-      "--sh-lift": isDark ? "0 14px 30px rgba(0,0,0,0.55)" : "0 14px 30px rgba(15,23,42,0.14)",
+      "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
+      "--sh-md": minimalMode ? "none" : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
+      "--sh-lg": minimalMode ? "none" : (isDark ? "0 18px 44px rgba(0,0,0,0.55)" : "0 18px 44px rgba(15,23,42,0.16)"),
+      "--sh-lift": minimalMode ? "none" : (isDark ? "0 14px 30px rgba(0,0,0,0.55)" : "0 14px 30px rgba(15,23,42,0.14)"),
       "--hairline": T.border,
     }}>
       <style>{`
@@ -1180,7 +1224,8 @@ export default function FMinusAI() {
         input, textarea, button, select { font-family: inherit; }
         /* Accent face for stat numbers (XP, level, streak) — tabular figures line up
            cleanly as they change, and a monospace face for numbers reads more "considered." */
-        .stat-num { font-family: "JetBrains Mono", ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        .stat-num { font-family: ${minimalMode ? "'Space Grotesk', ui-monospace, sans-serif" : "'JetBrains Mono', ui-monospace, 'SF Mono', monospace"}; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        .display-face { font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif; }
         /* Physical motion: big, transform-driven slides — things arrive FROM somewhere and
            leave TOWARD somewhere, rather than just fading. Opacity is a light finishing
            touch, not the main effect. Backdrops are the one exception (a dimming veil has
@@ -1224,10 +1269,6 @@ export default function FMinusAI() {
         .card-md { box-shadow: var(--sh-md) !important; border-color: transparent !important; }
         .lift { cursor: pointer; }
         .lift:hover { transform: translateY(-4px); box-shadow: var(--sh-lift) !important; border-color: transparent !important; }
-        /* Row hover menu (Notion-style): secondary actions stay out of the way until you
-           actually hover the row, instead of sitting there permanently. */
-        .row-menu-btn { opacity: 0; transition: opacity .15s ease; }
-        .card:hover .row-menu-btn, .row-menu-btn:focus-visible, .row-menu-btn.is-open { opacity: 1; }
         .rise { animation: rise .5s cubic-bezier(.22,.61,.36,1) both; }
         /* Buttons: smooth, and darken under the cursor for clear hover feedback */
         button { transition: transform .12s cubic-bezier(.22,.61,.36,1), box-shadow .2s ease, border-color .2s ease, background .2s ease, opacity .2s ease, filter .15s ease; }
@@ -1247,28 +1288,30 @@ export default function FMinusAI() {
         onMouseLeave={() => setSidebarHovered(false)}
         style={{
           width: sidebarW, flexShrink: 0, flexGrow: 0, willChange: "width",
-          transition: "width 0.24s cubic-bezier(.4,0,.2,1)",
+          transition: minimalMode ? "none" : "width 0.24s cubic-bezier(.4,0,.2,1)",
           background: T.header, borderRight: `1px solid ${T.border}`,
           display: "flex", flexDirection: "column",
           overflow: "hidden", zIndex: 50,
-          backdropFilter: "blur(12px)",
+          backdropFilter: minimalMode ? "none" : "blur(12px)",
         }}>
         {/* Logo */}
-        <div style={{ height: 56, display: "flex", alignItems: "center", padding: "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
-          <div style={{ width: 24, height: 24, borderRadius: 6, background: col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 12, fontWeight: 800 }}>F</div>
-          {sidebarHovered && <span style={{ marginLeft: 10, fontWeight: 800, fontSize: 15, color: col.primary, whiteSpace: "nowrap", animation: "fadeIn 0.15s ease" }}>F-Minus AI</span>}
+        <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
+          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: minimalMode ? T.text : col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode ? T.surface : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
+          {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
         </div>
 
         {/* Nav */}
-        <nav style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "18px 6px 8px", scrollBehavior: "smooth" }}>
+        <nav style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: minimalMode ? "12px 10px 8px" : "18px 6px 8px", scrollBehavior: "smooth" }}>
           {navGroups.map((group, gi) => (
             <div key={gi}>
               {/* Fixed-height group divider — always the same element/height in both hover states
                   (only its content crossfades), so nav buttons below never shift on hover. */}
               {group.label && (
-                <div style={{ height: 24, display: "flex", alignItems: "center", padding: sidebarHovered ? "0 8px" : "0 4px", marginTop: gi > 0 ? 6 : 0 }}>
-                  {sidebarHovered ? (
-                    <span style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", whiteSpace: "nowrap", animation: "fadeIn 0.15s ease" }}>{tr(group.label)}</span>
+                <div style={{ height: minimalMode ? 22 : 24, display: "flex", alignItems: "center", padding: sidebarExpanded ? (minimalMode ? "0 6px" : "0 8px") : "0 4px", marginTop: gi > 0 ? (minimalMode ? 10 : 6) : 0 }}>
+                  {sidebarExpanded ? (
+                    minimalMode
+                      ? <span style={{ fontSize: 12, fontWeight: 400, color: T.textMuted, whiteSpace: "nowrap" }}>{tr(group.label)}</span>
+                      : <span style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", whiteSpace: "nowrap", animation: "fadeIn 0.15s ease" }}>{tr(group.label)}</span>
                   ) : (
                     gi > 0 && <div style={{ height: 1, width: "100%", background: T.border }} />
                   )}
@@ -1276,19 +1319,19 @@ export default function FMinusAI() {
               )}
               {group.items.map(item => (
                 <button key={item.id} onClick={() => navigate(item.id)} title={tr(item.label)} style={{
-                  display: "flex", alignItems: "center", gap: 10, width: "100%",
-                  minHeight: 44, // WCAG minimum touch target
-                  padding: "8px 12px", justifyContent: "flex-start", // constant in both states — the icon never moves
-                  borderRadius: 10, border: "none", cursor: "pointer",
-                  fontSize: 14, fontWeight: page === item.id ? 600 : 400,
-                  background: page === item.id ? (isDark ? col.primary + "33" : col.light) : "transparent",
-                  color: page === item.id ? col.primary : T.textMuted,
-                  transition: "background 0.15s, color 0.15s", marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden",
+                  display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
+                  minHeight: minimalMode ? 30 : 44, // WCAG minimum touch target (normal mode)
+                  padding: minimalMode ? "6px 8px" : "8px 12px", justifyContent: "flex-start", // constant in both states — the icon never moves
+                  borderRadius: minimalMode ? 6 : 10, border: "none", cursor: "pointer",
+                  fontSize: minimalMode ? 13 : 14, fontWeight: page === item.id ? 600 : 400,
+                  background: page === item.id ? (minimalMode ? "#EDEDED" : (isDark ? col.primary + "33" : col.light)) : "transparent",
+                  color: minimalMode ? T.text : (page === item.id ? col.primary : T.textMuted),
+                  transition: "background 0.15s, color 0.15s", marginBottom: minimalMode ? 1 : 4, whiteSpace: "nowrap", overflow: "hidden",
                 }}>
-                  <span style={{ width: 20, display: "flex", justifyContent: "center", flexShrink: 0 }}>
-                    <NavIcon id={item.id} active={page === item.id} col={col} />
+                  <span style={{ width: minimalMode ? 16 : 20, display: "flex", justifyContent: "center", flexShrink: 0 }}>
+                    {minimalMode ? <TablerIcon id={item.id} size={16} color={page === item.id ? T.text : T.textMuted} /> : <NavIcon id={item.id} active={page === item.id} col={col} />}
                   </span>
-                  {sidebarHovered && <span style={{ animation: "fadeIn 0.15s ease" }}>{tr(item.label)}</span>}
+                  {sidebarExpanded && <span style={{ animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{tr(item.label)}</span>}
                 </button>
               ))}
             </div>
@@ -1296,20 +1339,29 @@ export default function FMinusAI() {
         </nav>
 
         {/* Settings at bottom */}
-        <div style={{ padding: "8px 6px", borderTop: `1px solid ${T.border}`, flexShrink: 0 }}>
+        <div style={{ padding: minimalMode ? "8px 10px" : "8px 6px", borderTop: `1px solid ${T.border}`, flexShrink: 0 }}>
+          {/* In Minimal mode, streak/level move down here as a quiet single line (matching
+              the reference mockup) instead of sitting in the header as colorful chips. */}
+          {minimalMode && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px 8px", color: T.textMuted, fontSize: 12 }}>
+              <TablerIcon id="flame" size={13} color={T.textMuted} />
+              <span className="stat-num">{streak} day streak</span>
+              <span className="stat-num" style={{ marginLeft: "auto" }}>Lvl {level}</span>
+            </div>
+          )}
           <button onClick={() => navigate("settings")} title="Settings" style={{
-            display: "flex", alignItems: "center", gap: 10, width: "100%",
-            minHeight: 44,
-            padding: "8px 10px", justifyContent: "flex-start", // constant in both states — the icon never moves
-            borderRadius: 8, border: "none", cursor: "pointer",
-            background: page === "settings" ? (isDark ? col.primary + "33" : col.light) : "transparent",
-            color: page === "settings" ? col.primary : T.textMuted,
+            display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
+            minHeight: minimalMode ? 30 : 44,
+            padding: minimalMode ? "6px 8px" : "8px 10px", justifyContent: "flex-start", // constant in both states — the icon never moves
+            borderRadius: minimalMode ? 6 : 8, border: "none", cursor: "pointer",
+            background: page === "settings" ? (minimalMode ? "#EDEDED" : (isDark ? col.primary + "33" : col.light)) : "transparent",
+            color: minimalMode ? T.text : (page === "settings" ? col.primary : T.textMuted),
             transition: "background 0.15s, color 0.15s", whiteSpace: "nowrap", overflow: "hidden",
           }}>
-            <span style={{ width: 20, display: "flex", justifyContent: "center", flexShrink: 0 }}>
-              <SettingsIcon size={18} color={page === "settings" ? col.primary : T.textMuted} />
+            <span style={{ width: minimalMode ? 16 : 20, display: "flex", justifyContent: "center", flexShrink: 0 }}>
+              {minimalMode ? <TablerIcon id="settings" size={16} color={page === "settings" ? T.text : T.textMuted} /> : <SettingsIcon size={18} color={page === "settings" ? col.primary : T.textMuted} />}
             </span>
-            {sidebarHovered && <span style={{ fontSize: 13, fontWeight: page === "settings" ? 600 : 400, animation: "fadeIn 0.15s ease" }}>{tr("Settings")}</span>}
+            {sidebarExpanded && <span style={{ fontSize: minimalMode ? 13 : 13, fontWeight: page === "settings" ? 600 : 400, animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{tr("Settings")}</span>}
           </button>
         </div>
       </aside>
@@ -1337,7 +1389,7 @@ export default function FMinusAI() {
                   {c.id ? (
                     <button onClick={() => navigate(c.id)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, fontSize: 13, fontWeight: 500, color: T.textMuted }}>{tr(c.label)}</button>
                   ) : (
-                    <span style={{ fontSize: 16, fontWeight: 800, color: col.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tr(c.label)}</span>
+                    <span style={{ fontSize: 16, fontWeight: 800, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tr(c.label)}</span>
                   )}
                 </span>
               );
@@ -1345,11 +1397,14 @@ export default function FMinusAI() {
           </div>
 
           {/* Middle: your rarest earned badge — hover it to reveal every badge you've earned.
-              A dedicated grid column, so it's genuinely centered and never overlaps anything. */}
-          <RarestBadge earnedBadges={earnedBadges} navigate={navigate} col={col} T={T} />
+              A dedicated grid column, so it's genuinely centered and never overlaps anything.
+              Minimal mode moves gamification chrome out of the header entirely (see sidebar). */}
+          {!minimalMode && <RarestBadge earnedBadges={earnedBadges} navigate={navigate} col={col} T={T} />}
+          {minimalMode && <div />}
 
           {/* Right: level, streak, notifications, profile */}
           <div style={{ display: "flex", alignItems: "center", gap: 12, justifyContent: "flex-end", minWidth: 0 }}>
+            {!minimalMode && (<>
             {/* Level + XP — click to see full mastery breakdown on Progress */}
             <button onClick={() => navigate("progress")} title={`Level ${level} — ${xp} XP. Click for your progress.`} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 12px", borderRadius: 20, background: isDark ? col.primary + "1a" : col.light, border: "none", cursor: "pointer", flexShrink: 0 }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 3z" /></svg>
@@ -1364,15 +1419,28 @@ export default function FMinusAI() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f97316" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2c1.2 3.5 4.6 4.9 4.6 8.6a4.6 4.6 0 1 1-9.2 0c0-2 .9-3.4 2.1-4.5.5 2.2 1.3 3.2 2.9 3.4C13 7 11.5 5 12 2z" /></svg>
               <span style={{ fontSize: 12, fontWeight: 700, color: "#f97316", whiteSpace: "nowrap" }}><span className="stat-num">{streak}</span> {tr("day streak")}</span>
             </button>
+            </>)}
+
+            {minimalMode && (
+              <button onClick={() => setQuickSearchOpen(true)} title="Search (⌘K)" style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", borderRadius: 6, background: "transparent", border: `1px solid ${T.border}`, cursor: "pointer", color: T.textMuted, fontSize: 13, flexShrink: 0 }}>
+                <TablerIcon id="search" size={14} color={T.textMuted} />
+                Search
+              </button>
+            )}
 
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
-              <button onClick={() => navigate("settings")} title="Profile" style={{ width: 36, height: 36, borderRadius: "50%", background: "#fff", border: `2.5px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-sm)", overflow: "hidden", padding: 0 }}>
-                <AvatarGlyph id={av.id} size={30} color="#15212e" />
+              <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
+                width: 24, height: 24, borderRadius: "50%", background: "#F7F7F5", border: "none", cursor: "pointer",
+                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 11, fontWeight: 600, color: T.text,
+              } : { width: 36, height: 36, borderRadius: "50%", background: "#fff", border: `2.5px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-sm)", overflow: "hidden", padding: 0 }}>
+                {minimalMode ? (userName || "?").slice(0, 1).toUpperCase() : <AvatarGlyph id={av.id} size={30} color="#15212e" />}
               </button>
             ); })()}
           </div>
         </header>
+
+        <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
         <main style={{ flex: 1, overflowY: "auto", padding: 0 }}>
@@ -1459,6 +1527,7 @@ export default function FMinusAI() {
       <ToastStack notifications={toasts} isDark={isDark} col={col} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
     </div>
+    </MinimalModeContext.Provider>
   );
 }
 
@@ -1470,6 +1539,18 @@ const PAGE_TITLES = {
 };
 
 // ── SVG icons (no emoji) ──
+// Tabler Icons (webfont, loaded in layout.tsx) — Minimal mode's icon set, matching the
+// reference mockup, instead of the hand-drawn inline SVGs the rest of the app uses.
+const TABLER_ICON_MAP = {
+  home: "ti-home", explore: "ti-compass", calendar: "ti-calendar", tutor: "ti-message-circle",
+  library: "ti-books", bin: "ti-folder", notes: "ti-notes", badges: "ti-award",
+  progress: "ti-chart-line", settings: "ti-settings", search: "ti-search", bell: "ti-bell",
+  flame: "ti-flame", flashcards: "ti-cards", plus: "ti-plus", star: "ti-star", chevron: "ti-chevron-right",
+};
+function TablerIcon({ id, size = 16, color = "currentColor", style }) {
+  return <i className={`ti ${TABLER_ICON_MAP[id] || "ti-circle"}`} style={{ fontSize: size, color, lineHeight: 1, ...style }} aria-hidden="true" />;
+}
+
 function NavIcon({ id, active, col }) {
   const c = active ? col.primary : "currentColor";
   const icons = {
@@ -1610,6 +1691,60 @@ function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
 // Streak reward path — a gamified milestone track (think Brawl Stars' Star Park) you can
 // click into from the streak chip in the header. Shows current streak, Streak Freezes
 // (auto-cover one missed day), and progress along STREAK_REWARDS.
+// Minimal mode's Cmd+K trigger — a real filtered jump-to (pages + study sets), not a
+// decorative search box that does nothing.
+function QuickSearch({ open, onClose, navGroups, sets, navigate, setActiveSet, setStudyMode, col, T }) {
+  const [q, setQ] = useState("");
+  const inputRef = useRef(null);
+  useEffect(() => { if (open) { setQ(""); setTimeout(() => inputRef.current?.focus(), 10); } }, [open]);
+  if (!open) return null;
+
+  const query = q.trim().toLowerCase();
+  const pageItems = navGroups.flatMap(g => g.items).filter(it => !query || it.label.toLowerCase().includes(query));
+  const setItems = sets.filter(s => !query || s.title.toLowerCase().includes(query)).slice(0, 6);
+
+  const goPage = (id) => { navigate(id); onClose(); };
+  const goSet = (s) => { setActiveSet(s); setStudyMode(null); navigate("library"); onClose(); };
+
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 500, background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "12vh" }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(480px, 92vw)", background: "#fff", border: "1px solid #E9E9E7", borderRadius: 10, boxShadow: "0 24px 60px rgba(0,0,0,0.18)", overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderBottom: "1px solid #E9E9E7" }}>
+          <TablerIcon id="search" size={16} color="#9B9A97" />
+          <input ref={inputRef} value={q} onChange={e => setQ(e.target.value)} placeholder="Jump to a page or study set..." style={{ flex: 1, border: "none", outline: "none", fontSize: 14, background: "transparent", color: "#191919" }} />
+          <span style={{ fontSize: 11, color: "#9B9A97" }}>Esc</span>
+        </div>
+        <div style={{ maxHeight: "50vh", overflowY: "auto", padding: 6 }}>
+          {pageItems.length > 0 && (
+            <div style={{ padding: "4px 8px", fontSize: 11, color: "#9B9A97", fontWeight: 600 }}>Pages</div>
+          )}
+          {pageItems.map(it => (
+            <button key={it.id} onClick={() => goPage(it.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "none", border: "none", cursor: "pointer", borderRadius: 6, fontSize: 13, color: "#191919", textAlign: "left" }}
+              onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+              <TablerIcon id={it.id} size={15} color="#787774" />
+              {it.label}
+            </button>
+          ))}
+          {setItems.length > 0 && (
+            <div style={{ padding: "8px 8px 4px", fontSize: 11, color: "#9B9A97", fontWeight: 600 }}>Study sets</div>
+          )}
+          {setItems.map(s => (
+            <button key={s.id} onClick={() => goSet(s)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "none", border: "none", cursor: "pointer", borderRadius: 6, fontSize: 13, color: "#191919", textAlign: "left" }}
+              onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+              <TablerIcon id="library" size={15} color="#787774" />
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</span>
+              <span style={{ fontSize: 11, color: "#9B9A97" }}>{s.cards.length} cards</span>
+            </button>
+          ))}
+          {!pageItems.length && !setItems.length && (
+            <div style={{ padding: "16px 10px", fontSize: 13, color: "#9B9A97", textAlign: "center" }}>No matches</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function StreakModal({ open, streak, streakFreezes, col, isDark, T, onClose }) {
   const { rendered, closing } = useExitAnimation(open, 200);
   if (!rendered) return null;
@@ -1706,6 +1841,16 @@ function FeedbackPanel({ col, isDark, T, addNotification }) {
 // Soft gray line-art instead of an icon in a colored circle — reads as "workspace",
 // not "app chrome."
 function EmptyState({ T, col, title, hint }) {
+  const minimal = useContext(MinimalModeContext);
+  // Notion's empty states skip illustration entirely — just quiet text.
+  if (minimal) {
+    return (
+      <div style={{ textAlign: "center", padding: "28px 24px", color: T.textMuted }}>
+        <div style={{ fontSize: 13, color: T.textMuted }}>{title}</div>
+        {hint && <div style={{ fontSize: 12, marginTop: 3, color: "#9B9A97" }}>{hint}</div>}
+      </div>
+    );
+  }
   return (
     <div style={{ textAlign: "center", padding: "48px 24px", color: T.textMuted }}>
       <svg width="72" height="60" viewBox="0 0 72 60" fill="none" style={{ margin: "0 auto 16px" }}>
@@ -1833,12 +1978,17 @@ function Input({ T, style = {}, ...props }) {
   return <input style={{ padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, ...style }} {...props} />;
 }
 function Btn({ col, variant = "primary", style = {}, children, ...props }) {
-  const styles = {
+  const minimal = useContext(MinimalModeContext);
+  const styles = minimal ? {
+    primary: { background: "#191919", color: "#fff", border: "none", boxShadow: "none" },
+    secondary: { background: "transparent", color: "#191919", border: "1px solid #E9E9E7" },
+    ghost: { background: "transparent", color: "#191919", border: "1px solid #E9E9E7" },
+  } : {
     primary: { background: col.primary, color: "#fff", border: "none", boxShadow: "var(--sh-sm)" },
     secondary: { background: "transparent", color: col.primary, border: `1px solid ${col.primary}` },
     ghost: { background: "transparent", color: "inherit", border: "1px solid #e2e8f033" },
   };
-  return <button style={{ minHeight: variant === "primary" ? 48 : 44, padding: "12px 20px", borderRadius: 10, cursor: "pointer", fontSize: 15, fontWeight: 600, ...styles[variant], ...style }} {...props}>{children}</button>;
+  return <button style={{ minHeight: variant === "primary" ? (minimal ? 38 : 48) : (minimal ? 34 : 44), padding: minimal ? "8px 16px" : "12px 20px", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: minimal ? 13 : 15, fontWeight: minimal ? 500 : 600, ...styles[variant], ...style }} {...props}>{children}</button>;
 }
 
 // A dropdown you can type into to filter a long list of options, instead of scrolling one giant <select>.
@@ -1895,7 +2045,11 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 // ============================================================
 // HOME PAGE
 // ============================================================
-function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5 }) {
+function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onNewSet }) {
+  const minimal = useContext(MinimalModeContext);
+  // Best-effort "in progress" signal — a set with at least one card that's been touched
+  // but not yet mastered. No per-set "last studied" timestamp exists to do this precisely.
+  const inProgress = sets.find(s => s.cards.some(c => (c.confidence || 0) > 0 && (c.confidence || 0) < 2));
   const daysUntil = (dateStr) => {
     const d = new Date(dateStr); d.setHours(0, 0, 0, 0);
     const now = new Date(); now.setHours(0, 0, 0, 0);
@@ -1909,15 +2063,33 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
   const whenText = (d) => d === 0 ? "Today" : d === 1 ? "Tomorrow" : `In ${d} days`;
 
   const activities = [
-    { label: "Study Flashcards", id: "library",  accent: "#60a5fa" },
-    { label: "F-Minus Tutor",    id: "tutor",     accent: "#c084fc" },
-    { label: "Calendar",         id: "calendar",  accent: "#f97316" },
-    { label: "Resource Bin",     id: "bin",       accent: "#34d399" },
+    { label: "Study Flashcards", minimalLabel: "Flashcards",   id: "library",  accent: "#60a5fa", tabler: "flashcards" },
+    { label: "F-Minus Tutor",    minimalLabel: "Tutor",        id: "tutor",    accent: "#c084fc", tabler: "tutor" },
+    { label: "Calendar",         minimalLabel: "Calendar",     id: "calendar", accent: "#f97316", tabler: "calendar" },
+    { label: "Resource Bin",     minimalLabel: "Resource bin", id: "bin",      accent: "#34d399", tabler: "bin" },
   ];
 
   return (
-    <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: minimal ? 1100 : 820, margin: "0 auto" }}>
       {/* Hero */}
+      {minimal ? (
+        <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 16 }}>
+          <div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 4 }}>{inProgress ? "Continue where you left off" : "Nothing in progress"}</div>
+            <div className="display-face" style={{ fontSize: 17, fontWeight: 500, color: T.text }}>
+              {inProgress ? inProgress.title : "Ready to study?"}
+            </div>
+            <div style={{ fontSize: 13, color: T.textMuted, marginTop: 2 }}>
+              {inProgress ? `${inProgress.cards.filter(c => (c.confidence || 0) > 0).length} of ${inProgress.cards.length} cards reviewed` : "A 5-question burst on what you're still learning."}
+            </div>
+          </div>
+          {inProgress ? (
+            <Btn col={col} onClick={() => navigate("library")} style={{ flexShrink: 0 }}>Resume</Btn>
+          ) : (
+            <Btn col={col} onClick={onQuick5} style={{ flexShrink: 0 }}>Start Quick 5</Btn>
+          )}
+        </div>
+      ) : (
       <div style={{ background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, borderRadius: 20, padding: "28px 28px", color: "#fff", marginBottom: 32, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
         <div style={{ fontSize: 26, fontWeight: 800 }}>{tr("Welcome back!")}</div>
         <div style={{ flexShrink: 0, background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.4)", borderRadius: 18, padding: "14px 22px", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, minWidth: 92 }}>
@@ -1927,53 +2099,78 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
           <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.95 }}><span className="stat-num">{streak}</span> {tr("day streak")}</div>
         </div>
       </div>
+      )}
 
       {/* Activities */}
-      <div style={{ marginBottom: 24 }}>
-        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>{tr("Activities")}</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 16 }}>
+      <div style={{ marginBottom: minimal ? 20 : 24 }}>
+        {!minimal && <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>{tr("Activities")}</div>}
+        <div style={{ display: "grid", gridTemplateColumns: minimal ? "repeat(4, minmax(0, 1fr))" : "repeat(auto-fill, minmax(140px, 1fr))", gap: minimal ? 10 : 16 }}>
           {activities.map((a, i) => (
-            <button key={a.id} onClick={() => navigate(a.id)} className="card lift rise" style={{
+            <button key={a.id} onClick={() => navigate(a.id)} className={minimal ? "" : "card lift rise"} style={minimal ? {
+              padding: 12, background: "transparent", borderRadius: 8, border: `1px solid ${T.border}`, cursor: "pointer",
+              textAlign: "left",
+            } : {
               padding: "20px 12px", background: T.surface, borderRadius: 16,
               textAlign: "center", animationDelay: `${i * 45}ms`,
             }}>
-              <div style={{ width: 44, height: 44, borderRadius: 13, margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: a.accent + "1f" }}>
-                <NavIcon id={a.id} col={{ primary: a.accent }} active />
-              </div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{a.label}</div>
+              {minimal ? (
+                <>
+                  <TablerIcon id={a.tabler} size={18} color={T.textMuted} />
+                  <div style={{ fontSize: 13, color: T.text, marginTop: 8 }}>{a.minimalLabel}</div>
+                </>
+              ) : (
+                <>
+                  <div style={{ width: 44, height: 44, borderRadius: 13, margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: a.accent + "1f" }}>
+                    <NavIcon id={a.id} col={{ primary: a.accent }} active />
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{a.label}</div>
+                </>
+              )}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Quick 5 — one-tap adaptive burst */}
-      <button onClick={onQuick5} className="lift" style={{ width: "100%", textAlign: "left", cursor: "pointer", border: "none", borderRadius: 18, padding: "18px 22px", color: "#fff", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}cc)`, boxShadow: "var(--sh-md)", display: "flex", alignItems: "center", gap: 14, marginBottom: 32 }}>
-        <div style={{ width: 48, height: 48, borderRadius: 14, background: "rgba(255,255,255,0.2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <svg width="26" height="26" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
+      {/* Quick 5 — one-tap adaptive burst (skip the standalone banner in Minimal mode when
+          it's already the compact header's primary action, so it isn't offered twice) */}
+      {!(minimal && !inProgress) && (
+      <button onClick={onQuick5} className="lift" style={minimal ? {
+        width: "100%", textAlign: "left", cursor: "pointer", border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px",
+        color: T.text, background: T.surface, display: "flex", alignItems: "center", gap: 14, marginBottom: 32,
+      } : {
+        width: "100%", textAlign: "left", cursor: "pointer", border: "none", borderRadius: 18, padding: "18px 22px",
+        color: "#fff", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}cc)`, boxShadow: "var(--sh-md)",
+        display: "flex", alignItems: "center", gap: 14, marginBottom: 32,
+      }}>
+        <div style={{ width: 48, height: 48, borderRadius: minimal ? 8 : 14, background: minimal ? "#F7F7F5" : "rgba(255,255,255,0.2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <svg width="26" height="26" fill="none" stroke={minimal ? T.text : "#fff"} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
         </div>
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Quick 5</div>
-          <div style={{ fontSize: 12.5, opacity: 0.9 }}>A 5-question burst on what you're still learning</div>
+          <div style={{ fontSize: 12.5, opacity: minimal ? 1 : 0.9, color: minimal ? T.textMuted : undefined }}>A 5-question burst on what you're still learning</div>
         </div>
-        <svg width="20" height="20" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.9, flexShrink: 0 }}><path d="M7 4l6 6-6 6" /></svg>
+        <svg width="20" height="20" fill="none" stroke={minimal ? T.textMuted : "#fff"} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.9, flexShrink: 0 }}><path d="M7 4l6 6-6 6" /></svg>
       </button>
+      )}
 
       {/* Next test reminder — or your study sets if no test is coming up */}
       <div style={{ marginBottom: 8 }}>
         {nearest ? (
-          <div className="card rise" style={{ background: T.surface, borderRadius: 18, padding: 18, borderLeft: `5px solid ${nearest.color || col.primary}`, display: "flex", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
-            <div style={{ width: 56, height: 56, borderRadius: 15, flexShrink: 0, background: (nearest.color || col.primary) + "1f", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+          <div className={minimal ? "rise" : "card rise"} style={minimal ? {
+            border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, display: "flex", alignItems: "center", gap: 16,
+          } : { background: T.surface, borderRadius: 18, padding: 18, borderLeft: `5px solid ${nearest.color || col.primary}`, display: "flex", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
+            <div style={{ width: 56, height: 56, borderRadius: minimal ? 8 : 15, flexShrink: 0, background: minimal ? "#F7F7F5" : (nearest.color || col.primary) + "1f", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
               {nearest.days === 0 ? (
                 <div style={{ fontSize: 13, fontWeight: 800, color: "#ef4444" }}>Today</div>
               ) : (<>
-                <div style={{ fontSize: 22, fontWeight: 800, lineHeight: 1, color: nearest.days <= 1 ? "#ef4444" : nearest.days <= 3 ? "#f97316" : col.primary }}>{nearest.days}</div>
+                <div className={minimal ? "display-face" : ""} style={{ fontSize: 22, fontWeight: 800, lineHeight: 1, color: nearest.days <= 1 ? "#ef4444" : nearest.days <= 3 ? "#f97316" : (minimal ? T.text : col.primary) }}>{nearest.days}</div>
                 <div style={{ fontSize: 9, fontWeight: 700, color: T.textMuted, letterSpacing: "0.05em" }}>{nearest.days === 1 ? "DAY" : "DAYS"}</div>
               </>)}
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em" }}>Your next test</div>
+              <div style={{ fontSize: 11, color: T.textMuted, fontWeight: minimal ? 600 : 700, textTransform: minimal ? "none" : "uppercase", letterSpacing: minimal ? "normal" : "0.06em" }}>Next test</div>
               <div style={{ fontSize: 17, fontWeight: 800, color: T.text }}>{nearest.title}</div>
-              <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{whenText(nearest.days)} · {nearest.date}{nearest.days <= 1 ? " — time to study!" : ""}</div>
+              <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{whenText(nearest.days)} · {nearest.date}{nearest.days <= 1 ? " — time to study" : ""}</div>
             </div>
             <Btn col={col} onClick={() => navigate("calendar")} style={{ flexShrink: 0 }}>View</Btn>
           </div>
@@ -1984,6 +2181,27 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
               <button onClick={() => navigate("library")} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{tr("View all")}</button>
             </div>
             {sets.length > 0 ? (
+              minimal ? (
+                <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
+                  {sets.slice(0, 5).map((s, i) => {
+                    const mastPct = Math.round((s.cards.filter(c => (c.confidence || 0) >= 2).length / s.cards.length) * 100);
+                    return (
+                    <div key={s.id} onClick={() => navigate("library")} style={{
+                      display: "flex", alignItems: "center", height: 40, padding: "0 14px", cursor: "pointer",
+                      borderTop: i > 0 ? "1px solid #F1F1EF" : "none",
+                    }}
+                      onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"}
+                      onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+                    >
+                      <span style={{ fontSize: 14, marginRight: 10, flexShrink: 0 }}>{SUBJECT_EMOJI[s.subject] || "📄"}</span>
+                      <span style={{ fontSize: 13, color: T.text, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</span>
+                      <span style={{ fontSize: 12, color: T.textMuted, width: 70, flexShrink: 0 }}>{s.cards.length} cards</span>
+                      <span style={{ fontSize: 12, color: T.textMuted, width: 40, flexShrink: 0 }}>{mastPct}%</span>
+                    </div>
+                    );
+                  })}
+                </div>
+              ) : (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
                 {sets.slice(0, 3).map((s, i) => (
                   <div key={s.id} className="card lift rise" onClick={() => navigate("library")} style={{ background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms` }}>
@@ -1992,6 +2210,11 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
                     <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{s.cards.length} cards</div>
                   </div>
                 ))}
+              </div>
+              )
+            ) : minimal ? (
+              <div style={{ fontSize: 13, color: T.textMuted, padding: "4px 0" }}>
+                No sets yet. <button onClick={onNewSet} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 13, fontWeight: 600, padding: 0 }}>+ New set</button>
               </div>
             ) : (
               <div className="card" style={{ background: T.surface, borderRadius: 16, padding: 20, fontSize: 13, color: T.textMuted, textAlign: "center" }}>
@@ -2008,7 +2231,8 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 // ============================================================
 // LIBRARY PAGE
 // ============================================================
-function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification }) {
+function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet }) {
+  const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
   const [openMenu, setOpenMenu] = useState(null); // set id whose "..." menu is open
@@ -2034,7 +2258,7 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
       <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search sets..." style={{ flex: 1 }} />
-        <Btn col={col} onClick={() => navigate("createSet")}>+ New Set</Btn>
+        <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
       </div>
 
       {/* Study-mode sections */}
@@ -2049,6 +2273,42 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
       </div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{active.desc}</div>
 
+      {minimal ? (
+        <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
+          {filtered.map((s, i) => {
+            const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
+            return (
+              <div key={s.id} data-menu-root style={{
+                display: "flex", alignItems: "center", height: 40, padding: "0 14px",
+                borderTop: i > 0 ? `1px solid #F1F1EF` : "none", cursor: "pointer", position: "relative",
+              }}
+                onClick={() => startStudy(s)}
+                onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"}
+                onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+              >
+                <span style={{ fontSize: 14, marginRight: 10, flexShrink: 0 }}>{SUBJECT_EMOJI[s.subject] || "📄"}</span>
+                <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{s.title}</span>
+                <span style={{ fontSize: 12, color: T.textMuted, width: 70, flexShrink: 0 }}>{s.cards.length} cards</span>
+                <span className="stat-num" style={{ fontSize: 12, color: T.textMuted, flexShrink: 0, width: 40 }}>{mastPct}%</span>
+                <button
+                  onClick={e => { e.stopPropagation(); setOpenMenu(m => (m === s.id ? null : s.id)); }}
+                  title="More actions"
+                  style={{ width: 24, height: 24, borderRadius: 5, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="8" cy="13" r="1.4" /></svg>
+                </button>
+                {openMenu === s.id && (
+                  <div onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 8, top: "calc(100% + 2px)", zIndex: 20, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", minWidth: 110 }}>
+                    <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
+                    <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
+        </div>
+      ) : (
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {filtered.map((s, i) => {
           const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
@@ -2074,7 +2334,6 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
                 <Btn col={col} onClick={() => startStudy(s)} style={{ padding: "8px 18px" }}>Start {active.label}</Btn>
                 <div data-menu-root style={{ marginLeft: "auto", position: "relative" }}>
                   <button
-                    className={`row-menu-btn${openMenu === s.id ? " is-open" : ""}`}
                     onClick={() => setOpenMenu(m => (m === s.id ? null : s.id))}
                     title="More actions"
                     style={{ width: 32, height: 32, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -2083,6 +2342,7 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
                   </button>
                   {openMenu === s.id && (
                     <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 20, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
+                      <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
                       <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
                     </div>
                   )}
@@ -2093,6 +2353,7 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
         })}
         {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
       </div>
+      )}
     </div>
   );
 }
@@ -2100,18 +2361,66 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, col, isDark, T, navigate, earnBadge, addNotification }) {
-  const [title, setTitle] = useState("");
-  const [subject, setSubject] = useState("Science");
-  const [folder, setFolder] = useState("");
-  const [color, setColor] = useState("#60a5fa");
-  const [cards, setCards] = useState([{ term: "", def: "" }, { term: "", def: "" }]);
+function CreateSetPage({ sets, setSets, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit }) {
+  const minimal = useContext(MinimalModeContext);
+  const isEditing = !!editSet;
+  const [title, setTitle] = useState(editSet ? editSet.title : "");
+  const [subject, setSubject] = useState(editSet ? (editSet.subject || "Science") : "Science");
+  const [folder, setFolder] = useState(editSet ? (editSet.folder || "") : "");
+  const [color, setColor] = useState(editSet ? (editSet.color || "#60a5fa") : "#60a5fa");
+  const [cards, setCards] = useState(editSet ? editSet.cards.map(c => ({ ...c })) : [{ term: "", def: "" }, { term: "", def: "" }]);
+  // Re-sync the form whenever a different set is opened for editing (or Create Set is
+  // reopened fresh for a new one) — otherwise the previous set's data would linger.
+  const loadedSetId = useRef(editSet ? editSet.id : null);
+  useEffect(() => {
+    const nextId = editSet ? editSet.id : null;
+    if (nextId === loadedSetId.current) return;
+    loadedSetId.current = nextId;
+    setTitle(editSet ? editSet.title : "");
+    setSubject(editSet ? (editSet.subject || "Science") : "Science");
+    setFolder(editSet ? (editSet.folder || "") : "");
+    setColor(editSet ? (editSet.color || "#60a5fa") : "#60a5fa");
+    setCards(editSet ? editSet.cards.map(c => ({ ...c })) : [{ term: "", def: "" }, { term: "", def: "" }]);
+  }, [editSet]);
+
+  // Generate with AI — a topic in, a starter deck out, still fully editable below before saving.
+  const [mode, setMode] = useState("manual"); // "manual" | "ai"
+  const [topic, setTopic] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const generate = async () => {
+    if (!topic.trim() || generating) return;
+    setGenerating(true);
+    try {
+      const system = "You build a study flashcard deck for a student on the topic they give you. Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text.";
+      const out = await callAI(system, `Build a flashcard deck for: "${topic.trim()}"`, 2000);
+      const parsed = JSON.parse(out.replace(/```json|```/g, "").trim());
+      const built = (Array.isArray(parsed) ? parsed : []).filter(c => c && c.term && c.def).map(c => ({ term: String(c.term), def: String(c.def) }));
+      if (!built.length) throw new Error("empty");
+      setCards(built);
+      if (!title.trim()) setTitle(topic.trim());
+      setMode("manual"); // drop into the normal editable list so they can review/tweak it
+      addNotification(`Generated ${built.length} cards — review them below, then save.`);
+    } catch { addNotification("Couldn't generate a deck for that — try rephrasing, or add cards manually."); }
+    setGenerating(false);
+  };
 
   const save = () => {
     if (!title.trim() || cards.filter(c => c.term.trim()).length === 0) { addNotification("Add a title and at least one card!"); return; }
+    const kept = cards.filter(c => c.term.trim());
+    if (isEditing) {
+      const updatedSet = {
+        ...editSet, title: title.trim(), subject, folder, color,
+        cards: kept.map((c, i) => c.id ? { ...c, term: c.term, def: c.def } : { term: c.term, def: c.def, id: "c" + Date.now() + i, confidence: 0 }),
+      };
+      setSets(prev => prev.map(x => x.id === editSet.id ? updatedSet : x));
+      addNotification("Set updated");
+      onDoneEdit && onDoneEdit();
+      navigate("library");
+      return;
+    }
     const newSet = {
-      id: "s" + Date.now(), title, subject, folder, color,
-      cards: cards.filter(c => c.term.trim()).map((c, i) => ({ ...c, id: "c" + Date.now() + i, confidence: 0 }))
+      id: "s" + Date.now(), title: title.trim(), subject, folder, color,
+      cards: kept.map((c, i) => ({ term: c.term, def: c.def, id: "c" + Date.now() + i, confidence: 0 }))
     };
     setSets(prev => [...prev, newSet]);
     earnBadge("b1");
@@ -2124,7 +2433,31 @@ function CreateSetPage({ sets, setSets, col, isDark, T, navigate, earnBadge, add
 
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 20, color: T.text }}>Create New Set</div>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>{isEditing ? "Edit Set" : "Create New Set"}</div>
+
+      {!isEditing && (
+        <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+          {[{ id: "manual", label: "Write manually" }, { id: "ai", label: "Generate with AI" }].map(t => (
+            <button key={t.id} onClick={() => setMode(t.id)} style={{
+              flex: 1, padding: "9px 14px", borderRadius: minimal ? 6 : 10, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600,
+              background: mode === t.id ? col.primary : (minimal ? "transparent" : (isDark ? col.primary + "1a" : col.light)),
+              color: mode === t.id ? "#fff" : col.primary,
+              ...(minimal && mode !== t.id ? { border: `1px solid ${T.border}`, color: T.textMuted } : {}),
+            }}>{t.label}</button>
+          ))}
+        </div>
+      )}
+
+      {mode === "ai" && !isEditing ? (
+        <div style={{ background: T.surface, borderRadius: 14, padding: 20, border: `1px solid ${T.border}`, marginBottom: 14 }}>
+          <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 10 }}>What do you want to study? Be specific — the more detail, the better the deck.</div>
+          <textarea value={topic} onChange={e => setTopic(e.target.value)} placeholder='e.g. "The Krebs cycle" or "Spanish preterite vs imperfect tense"' rows={3}
+            style={{ width: "100%", padding: 12, borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, resize: "none", marginBottom: 12 }} />
+          <Btn col={col} onClick={generate} style={{ width: "100%", opacity: generating || !topic.trim() ? 0.6 : 1 }}>
+            {generating ? "Generating…" : "Generate deck"}
+          </Btn>
+        </div>
+      ) : (<>
       <div style={{ background: T.surface, borderRadius: 14, padding: 20, border: `1px solid ${T.border}`, marginBottom: 14 }}>
         <Input T={T} value={title} onChange={e => setTitle(e.target.value)} placeholder="Set title..." style={{ width: "100%", marginBottom: 12, fontWeight: 600, fontSize: 15 }} />
         <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
@@ -2153,8 +2486,9 @@ function CreateSetPage({ sets, setSets, col, isDark, T, navigate, earnBadge, add
 
       <div style={{ display: "flex", gap: 10 }}>
         <button onClick={() => setCards(prev => [...prev, { term: "", def: "" }])} style={{ flex: 1, padding: 10, background: T.surface2, border: `1px dashed ${T.border}`, borderRadius: 10, cursor: "pointer", fontSize: 13, color: T.textMuted }}>+ Add Card</button>
-        <Btn col={col} onClick={save} style={{ flex: 1, padding: 10 }}>Save Set</Btn>
+        <Btn col={col} onClick={save} style={{ flex: 1, padding: 10 }}>{isEditing ? "Save Changes" : "Save Set"}</Btn>
       </div>
+      </>)}
     </div>
   );
 }
@@ -3011,6 +3345,7 @@ function PdfAnnotator({ file, marks, tool, color, onAdd, onUpdate, onDelete, T, 
 }
 
 function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor }) {
+  const minimal = useContext(MinimalModeContext);
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
   const [review, setReview] = useState(null);     // { title, cards, fromImage, mode, fileId }
@@ -3027,6 +3362,13 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const deleteMark = (id) => setMarks(prev => prev.filter(m => m.id !== id));
   const [renamingFileId, setRenamingFileId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [openGenMenu, setOpenGenMenu] = useState(null);  // file id whose "Generate" dropdown is open
+  const [openFileMenu, setOpenFileMenu] = useState(null); // file id whose "..." overflow menu is open
+  useEffect(() => {
+    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenGenMenu(null); setOpenFileMenu(null); } };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, []);
   const fileInput = useRef();
   const cameraInput = useRef();
 
@@ -3200,7 +3542,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
   return (
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
-      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 8, color: T.text }}>Resource Bin</div>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 8, color: T.text }}>Resource Bin</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files or snap a photo of your notes. F-Minus reads the content — including PowerPoint, Excel, Word, and images — and turns it into flashcards, a quiz, or ready-made study notes.</p>
 
       <div style={{ display: "flex", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
@@ -3249,23 +3591,41 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 )}
                 <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
               </div>
-              <div style={{ display: "flex", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
                 <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
-                <button onClick={() => makeCards(file, "flashcards")} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
-                  {working && working.id === file.id && working.mode === "flashcards" ? "Working…" : "Flashcards"}
-                </button>
-                <button onClick={() => makeCards(file, "quiz")} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#f59e0b22" : "#fffbeb", color: "#d97706", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
-                  {working && working.id === file.id && working.mode === "quiz" ? "Working…" : "Quiz"}
-                </button>
+
+                {/* Generate — the three "turn this file into study material" actions grouped
+                    under one menu instead of three separate buttons competing for attention. */}
+                <div data-menu-root style={{ position: "relative" }}>
+                  <button onClick={() => setOpenGenMenu(m => m === file.id ? null : file.id)} disabled={!!working} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
+                    {working && working.id === file.id ? `Working (${working.mode})…` : "Generate"}
+                    {!(working && working.id === file.id) && <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 3.5L5 6.5L8 3.5" /></svg>}
+                  </button>
+                  {openGenMenu === file.id && (
+                    <div style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 20, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 140 }}>
+                      <button onClick={() => { setOpenGenMenu(null); makeCards(file, "flashcards"); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Flashcards</button>
+                      <button onClick={() => { setOpenGenMenu(null); makeCards(file, "quiz"); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Quiz</button>
+                      <button onClick={() => { setOpenGenMenu(null); makeNotes(file); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Notes</button>
+                    </div>
+                  )}
+                </div>
+
                 {openFileInTutor && (
                   <button onClick={() => openFileInTutor(file.id)} title="Ask the F-Minus Tutor about this file" style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>
                     Ask Tutor
                   </button>
                 )}
-                <button onClick={() => makeNotes(file)} disabled={!!working} style={{ padding: "6px 12px", background: isDark ? "#8b5cf622" : "#f5f3ff", color: "#7c3aed", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
-                  {working && working.id === file.id && working.mode === "notes" ? "Working…" : "Notes"}
-                </button>
-                <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); }} style={{ padding: "6px 9px", background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11 }}>×</button>
+
+                <div data-menu-root style={{ position: "relative" }}>
+                  <button onClick={() => setOpenFileMenu(m => m === file.id ? null : file.id)} title="More actions" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="8" cy="13" r="1.4" /></svg>
+                  </button>
+                  {openFileMenu === file.id && (
+                    <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 20, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 110 }}>
+                      <button onClick={() => { setOpenFileMenu(null); if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
             {ready && ready.fileId === file.id && (
@@ -3437,6 +3797,7 @@ function getHolidays(year) {
 }
 
 function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, addNotification }) {
+  const minimal = useContext(MinimalModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
   const [newEvent, setNewEvent] = useState({ title: "", date: "", color: "#60a5fa", type: "test", customType: "" });
@@ -3495,7 +3856,7 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
   return (
     <div style={{ padding: 24, maxWidth: 1020, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <div style={{ fontWeight: 700, fontSize: 20, color: T.text }}>Study Calendar</div>
+        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
         <Btn col={col} onClick={() => { setNewEvent(p => ({ ...p, date: todayStr })); setShowAdd(true); }}>+ Add Event</Btn>
       </div>
 
@@ -3540,28 +3901,36 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
                 onTouchEnd={() => setPressedDay(null)}
                 title={[holiday, ...ev.map(e => e.title)].filter(Boolean).join(", ") || "Click to add an event"}
                 style={{
-                  padding: "10px 6px", minHeight: 108, cursor: "pointer",
+                  padding: minimal ? "6px 4px" : "10px 6px", minHeight: minimal ? 76 : 108, cursor: "pointer",
                   borderTop: `1px solid ${T.border}`, borderLeft: col0 !== 0 ? `1px solid ${T.border}` : "none",
-                  background: isToday ? (isDark ? col.primary + "14" : col.light) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
+                  background: isToday ? (minimal ? "#F7F7F5" : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
                   boxShadow: isPressed ? `inset 0 0 0 999px ${isDark ? "#ffffff14" : "#00000010"}` : "none",
                   transition: "background 0.15s, box-shadow 0.08s ease",
                 }}
               >
                 <div style={{
-                  width: 28, height: 28, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
-                  margin: "0 auto 6px", background: isToday ? col.primary : "transparent",
-                  color: isToday ? "#fff" : T.text, fontWeight: isToday ? 800 : 500, fontSize: 13,
-                  boxShadow: isToday ? "var(--sh-sm)" : "none",
+                  width: minimal ? 24 : 28, height: minimal ? 24 : 28, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+                  margin: minimal ? "0 auto 4px" : "0 auto 6px", background: isToday ? col.primary : "transparent",
+                  color: isToday ? "#fff" : T.text, fontWeight: isToday ? 800 : 500, fontSize: minimal ? 12 : 13,
+                  boxShadow: isToday && !minimal ? "var(--sh-sm)" : "none",
                 }}>{day}</div>
-                {holiday && (
+                {holiday && !minimal && (
                   <div style={{ fontSize: 9.5, color: col.primary, fontWeight: 600, textAlign: "center", fontStyle: "italic", marginBottom: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{holiday}</div>
                 )}
+                {minimal ? (
+                  ev.length > 0 && (
+                    <div style={{ display: "flex", justifyContent: "center", gap: 3 }}>
+                      {ev.slice(0, 4).map(e => <span key={e.id} style={{ width: 5, height: 5, borderRadius: "50%", background: col.primary, flexShrink: 0 }} />)}
+                    </div>
+                  )
+                ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                   {ev.slice(0, 3).map(e => (
                     <div key={e.id} style={{ background: e.color, borderRadius: 5, fontSize: 10.5, fontWeight: 600, color: "#fff", padding: "2px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.title}</div>
                   ))}
                   {ev.length > 3 && <div style={{ fontSize: 10, color: T.textMuted, textAlign: "center" }}>+{ev.length - 3} more</div>}
                 </div>
+                )}
               </div>
             );
           })}
@@ -3744,6 +4113,7 @@ function renderAiMessage(text, T, col) {
 }
 
 function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, binFiles, testEvents, xp, level, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+  const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const startRename = (c, currentTitle) => { setRenamingChatId(c.id); setRenameDraft(c.name || currentTitle); };
@@ -4058,10 +4428,14 @@ Formatting rules (important):
       ref={suggTrackRef}
       onWheel={pauseSuggestions}
       onTouchStart={pauseSuggestions}
-      style={{ display: "flex", gap: 6, overflowX: "auto", width: "100%" }}
+      style={{
+        display: "flex", gap: 6, overflowX: "auto", width: "100%",
+        WebkitMaskImage: minimal ? "linear-gradient(to right, black 92%, transparent 100%)" : "none",
+        maskImage: minimal ? "linear-gradient(to right, black 92%, transparent 100%)" : "none",
+      }}
     >
       {repeatedSuggestions.map((s, i) => (
-        <button key={i} onClick={() => { pauseSuggestions(); send(s); }} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 20, cursor: "pointer", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>{s}</button>
+        <button key={i} onClick={() => { pauseSuggestions(); send(s); }} style={{ padding: "5px 10px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 20 : 20, cursor: "pointer", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>{s}</button>
       ))}
     </div>
   );
@@ -4170,18 +4544,18 @@ Formatting rules (important):
         {messages.map((m, i) => (
           <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-end" }}>
             {m.role === "ai" && (
-              <div style={{ width: 28, height: 28, borderRadius: "50%", background: isDark ? col.primary + "33" : col.light, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                <svg width="14" height="14" viewBox="0 0 14 15" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
+              <div style={{ width: 28, height: 28, borderRadius: "50%", background: minimal ? "#F7F7F5" : (isDark ? col.primary + "33" : col.light), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <svg width="14" height="14" viewBox="0 0 14 15" fill="none" stroke={minimal ? T.textMuted : col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
               </div>
             )}
             <div style={{
               maxWidth: "76%", padding: "10px 14px",
-              borderRadius: m.role === "user" ? "18px 18px 4px 18px" : "18px 18px 18px 4px",
-              background: m.role === "user" ? col.primary : T.surface,
+              borderRadius: minimal ? 8 : (m.role === "user" ? "18px 18px 4px 18px" : "18px 18px 18px 4px"),
+              background: m.role === "user" ? col.primary : (minimal ? "#F7F7F5" : T.surface),
               color: m.role === "user" ? "#fff" : T.text,
-              border: m.role === "ai" ? `1px solid ${T.border}` : "none",
+              border: (m.role === "ai" && !minimal) ? `1px solid ${T.border}` : "none",
               fontSize: 13, lineHeight: 1.6, whiteSpace: m.role === "user" ? "pre-wrap" : "normal",
-              boxShadow: isDark ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
+              boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
             }}>
               {m.role === "ai"
                 ? <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
@@ -4255,6 +4629,7 @@ Formatting rules (important):
 // EXPLORE PAGE
 // ============================================================
 function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge, addNotification, addXP }) {
+  const minimal = useContext(MinimalModeContext);
   const [query, setQuery] = useState("");
   const [expandedFolder, setExpandedFolder] = useState(null);
   const [expandedSub, setExpandedSub] = useState(null);
@@ -4285,7 +4660,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
 
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 4, color: T.text }}>Explore</div>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Free pre-made flashcard sets for every subject, plus notes students have made public.</p>
 
       {/* Search — instead of scrolling every folder to find a topic */}
@@ -4298,30 +4673,34 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
         <div style={{ marginBottom: 24 }}>
           <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2, color: T.text }}>Public Notes</div>
           <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10 }}>Notes marked public — visible to other F-Minus students once accounts are connected to the cloud.</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {filteredPublicNotes.map(n => (
-              <div key={n.id} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 14 }}>
+          <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 8 }}>
+            {filteredPublicNotes.map((n, ni) => (
+              <div key={n.id} className={minimal ? "" : "card rise"} style={minimal ? {
+                padding: "10px 12px", borderTop: ni > 0 ? "1px solid #F1F1EF" : "none",
+              } : { background: T.surface, borderRadius: 14, padding: 14 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                  <div style={{ fontWeight: 700, fontSize: 13, color: T.text }}>{n.title}</div>
-                  {n.subject && <span style={{ fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 }}>{n.subject}</span>}
+                  <div style={{ fontWeight: minimal ? 500 : 700, fontSize: 13, color: T.text }}>{n.title}</div>
+                  {n.subject && <span style={minimal ? { fontSize: 11, color: T.textMuted, whiteSpace: "nowrap", flexShrink: 0 } : { fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 }}>{n.subject}</span>}
                 </div>
                 <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{n.content.slice(0, 110)}{n.content.length > 110 ? "…" : ""}</div>
               </div>
             ))}
-            {!filteredPublicNotes.length && <div style={{ fontSize: 12, color: T.textMuted }}>No public notes match &quot;{query}&quot;.</div>}
+            {!filteredPublicNotes.length && <div style={{ fontSize: 12, color: T.textMuted, padding: minimal ? "10px 12px" : 0 }}>No public notes match &quot;{query}&quot;.</div>}
           </div>
         </div>
       )}
 
       <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10, color: T.text }}>Flashcard Sets</div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 10 }}>
         {filteredLibrary.map(([folder, subs], fi) => (
-          <div key={folder} className="card rise" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", position: "relative", animationDelay: `${fi * 45}ms` }}>
-            <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: folderColors[folder] || col.primary }} />
-            <button onClick={() => setExpandedFolder(expandedFolder === folder ? null : folder)} style={{ width: "100%", padding: "14px 16px 14px 20px", display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
-              <span style={{ fontWeight: 700, fontSize: 14, flex: 1, color: T.text }}>{folder}</span>
+          <div key={folder} className={minimal ? "" : "card rise"} style={minimal ? {
+            position: "relative", borderTop: fi > 0 ? "1px solid #F1F1EF" : "none",
+          } : { background: T.surface, borderRadius: 16, overflow: "hidden", position: "relative", animationDelay: `${fi * 45}ms` }}>
+            {!minimal && <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: folderColors[folder] || col.primary }} />}
+            <button onClick={() => setExpandedFolder(expandedFolder === folder ? null : folder)} style={{ width: "100%", padding: minimal ? "10px 12px" : "14px 16px 14px 20px", display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
+              <span style={{ fontWeight: minimal ? 500 : 700, fontSize: minimal ? 14 : 14, flex: 1, color: T.text }}>{folder}</span>
               <span style={{ color: T.textMuted, fontSize: 12 }}>{subs.length} sets</span>
-              <span style={{ color: folderColors[folder] || col.primary, fontSize: 12 }}>{isFolderOpen(folder) ? "▲" : "▼"}</span>
+              <span style={{ color: minimal ? T.textMuted : (folderColors[folder] || col.primary), fontSize: 11 }}>{isFolderOpen(folder) ? "▲" : "▼"}</span>
             </button>
             {isFolderOpen(folder) && (
               <div style={{ padding: "0 16px 14px" }}>
@@ -4745,6 +5124,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
 }
 
 function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn }) {
+  const minimal = useContext(MinimalModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
     const s = window.getSelection && window.getSelection();
@@ -5074,7 +5454,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <div style={{ fontWeight: 700, fontSize: 20, color: T.text }}>Notes</div>
+        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
         <Btn col={col} onClick={newNote}>+ New Note</Btn>
       </div>
 
@@ -5103,9 +5483,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
           </div>
         )}
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 10 }}>
         {notes.map((n, i) => (
-          <div key={n.id} className="card rise" style={{ background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms` }}>
+          <div key={n.id} className={minimal ? "" : "card rise"} style={minimal ? {
+            padding: 14, borderTop: i > 0 ? "1px solid #F1F1EF" : "none",
+          } : { background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms` }}>
             {renamingNoteId === n.id ? (
               <input
                 autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
@@ -5135,7 +5517,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
                   ))}
                 </>
               ) : (
-                <button onClick={() => makeCards(n)} disabled={!!working} style={{ padding: "8px 16px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
+                <button onClick={() => makeCards(n)} disabled={!!working} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
                   {working === n.id ? "Making cards…" : "Make Flashcards"}
                 </button>
               )}
@@ -5158,6 +5540,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
 // PROGRESS PAGE
 // ============================================================
 function ProgressPage({ sets, xp, level, xpInLevel, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T }) {
+  const minimal = useContext(MinimalModeContext);
   const stats = [
     { label: "Level", value: level },
     { label: "Total XP", value: xp },
@@ -5199,23 +5582,33 @@ function ProgressPage({ sets, xp, level, xpInLevel, streak, lastActiveDate, earn
 
   return (
     <div style={{ padding: 24, maxWidth: 760, margin: "0 auto" }}>
-      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 20, color: T.text }}>Progress</div>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>Progress</div>
 
-      <div className="card card-md" style={panel}>
+      {minimal && (
+        <div className="card" style={{ background: T.surface, borderRadius: 8, padding: 24, marginBottom: 16, textAlign: "center" }}>
+          <div className="stat-num display-face" style={{ fontWeight: 700, fontSize: 44, color: T.text, lineHeight: 1 }}>{masteryPct}%</div>
+          <div style={{ fontSize: 13, color: T.textMuted, marginTop: 6 }}>Mastery across {totalCards} card{totalCards === 1 ? "" : "s"}</div>
+          <div style={{ ...barTrack, height: 6, marginTop: 14, maxWidth: 320, marginLeft: "auto", marginRight: "auto" }}>
+            <div style={{ width: `${masteryPct}%`, background: col.primary, height: 6, borderRadius: 8, transition: "width 0.5s" }} />
+          </div>
+        </div>
+      )}
+
+      <div className={minimal ? "card" : "card card-md"} style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
           <div style={{ fontWeight: 700, color: T.text }}>Level {level}</div>
           <div style={{ fontSize: 13, color: T.textMuted }}>{xpInLevel}/100 XP</div>
         </div>
         <div style={{ ...barTrack, height: 10 }}>
-          <div style={{ width: `${xpInLevel}%`, background: `linear-gradient(90deg, ${THEMES.sage.gold}, #E8C97A)`, height: 10, borderRadius: 8, transition: "width 0.5s" }} />
+          <div style={{ width: `${xpInLevel}%`, background: minimal ? col.primary : `linear-gradient(90deg, ${THEMES.sage.gold}, #E8C97A)`, height: 10, borderRadius: 8, transition: "width 0.5s" }} />
         </div>
         <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6 }}>{100 - xpInLevel} XP to Level {level + 1}</div>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 12, marginBottom: 16 }}>
         {stats.map((s, i) => (
-          <div key={i} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` }}>
-            <div className="stat-num" style={{ fontWeight: 800, fontSize: 22, color: col.primary }}>{s.value}</div>
+          <div key={i} className={minimal ? "rise" : "card rise"} style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` } : { background: T.surface, borderRadius: 14, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` }}>
+            <div className="stat-num" style={{ fontWeight: 700, fontSize: 20, color: minimal ? T.text : col.primary }}>{s.value}</div>
             <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{s.label}</div>
           </div>
         ))}
@@ -5312,8 +5705,65 @@ function nextTierFor(badgeId, earnedBadges) {
 
 // Click an earned badge to flip it over and see when you earned it.
 function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge }) {
+  const minimal = useContext(MinimalModeContext);
   const [flipped, setFlipped] = useState(false);
   const canFlip = earned && !hidden;
+
+  if (minimal) {
+    // Single-accent system: unlocked badges get the app's one accent color, locked
+    // badges are grayscale outlines at reduced opacity — no rainbow rarity tiers.
+    return (
+      <div className="flip-scene rise" style={{ animationDelay: `${i * 30}ms` }}>
+        <div
+          className={`flip-card${flipped ? " is-flipped" : ""}`}
+          onClick={() => canFlip && setFlipped(f => !f)}
+          style={{ minHeight: 160, cursor: canFlip ? "pointer" : "default" }}
+        >
+          <div className="flip-face" style={{
+            background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8,
+            padding: 16, textAlign: "center", opacity: earned ? 1 : 0.45,
+          }}>
+            <div>
+              <div style={{
+                width: 44, height: 44, borderRadius: "50%", margin: "0 auto 10px",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                background: earned ? col.light : "transparent",
+                border: earned ? "none" : `1.5px solid ${T.textMuted}`,
+                color: earned ? col.primary : T.textMuted,
+              }}>
+                <BadgeIcon id={hidden ? "mystery" : b.id} color="currentColor" size={22} />
+              </div>
+              <div style={{ fontWeight: 600, fontSize: 12, color: T.text }}>{hidden ? "???" : b.name}</div>
+              <div style={{ fontSize: 10, color: T.textMuted, marginTop: 2, lineHeight: 1.3 }}>{hidden ? "Hidden — unlock to reveal" : b.desc}</div>
+              <div style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}>
+                <span style={{ width: 5, height: 5, borderRadius: "50%", background: earned ? col.primary : T.textMuted }} />
+                <span style={{ fontSize: 10, color: T.textMuted }}>{hidden ? "+??? XP" : `+${b.xp} XP`}</span>
+              </div>
+              {canFlip && <div style={{ marginTop: 4, fontSize: 10, color: col.primary, fontWeight: 600 }}>Earned — tap to flip</div>}
+            </div>
+          </div>
+          {canFlip && (
+            <div className="flip-face flip-back" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center" }}>
+              <div>
+                <div style={{ width: 40, height: 40, borderRadius: "50%", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: col.light, color: col.primary }}>
+                  <BadgeIcon id={b.id} color="currentColor" size={20} />
+                </div>
+                <div style={{ fontWeight: 600, fontSize: 12, color: T.text }}>{b.name}</div>
+                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>Earned on</div>
+                <div className="stat-num" style={{ fontWeight: 700, fontSize: 13, color: T.text, marginTop: 2 }}>{earnedDate || "—"}</div>
+                {nextTierBadge && (
+                  <div style={{ marginTop: 10, fontSize: 10, color: T.textMuted, lineHeight: 1.4 }}>
+                    Next tier: <strong style={{ color: T.text }}>{nextTierBadge.name}</strong> — {nextTierBadge.desc}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flip-scene rise" style={{ animationDelay: `${i * 30}ms` }}>
       <div
@@ -5369,6 +5819,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
 }
 
 function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
+  const minimal = useContext(MinimalModeContext);
   const [open, setOpen] = useState({});
   const rarityColor = RARITY_COLORS;
   const tiers = [
@@ -5381,13 +5832,13 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
 
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 4, color: T.text }}>Badges</div>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Badges</div>
       <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked — tap an earned badge to flip it and see when you got it.</div>
 
       {tiers.map(tier => {
         const list = BADGES.filter(b => b.rarity === tier.id);
         if (!list.length) return null;
-        const rc = rarityColor[tier.id];
+        const rc = minimal ? col.primary : rarityColor[tier.id];
         const unlocked = list.filter(b => earnedBadges.includes(b.id));
         const locked = list.filter(b => !earnedBadges.includes(b.id));
         const isOpen = !!open[tier.id];
@@ -5431,13 +5882,13 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, tr }) {
+function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, tr }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 20, marginBottom: 14 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
   return (
     <div style={{ padding: 24, maxWidth: 620, margin: "0 auto" }}>
-      <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
+      <div className={minimalMode ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimalMode ? 28 : 20, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
 
       {account && (
         <div className="card rise" style={panel}>
@@ -5536,6 +5987,18 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
           ))}
         </div>
         <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Hover over a color to see its name. Dark backgrounds are marked with a dot.</div>
+      </div>
+
+      <div className="card rise" style={panel}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Minimal Mode</div>
+            <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>A flatter, quieter look — hairline borders instead of shadows, list rows instead of cards, one accent color. Fully reversible, flip it off anytime.</div>
+          </div>
+          <button onClick={() => setMinimalMode(!minimalMode)} style={{ width: 48, height: 26, borderRadius: 13, background: minimalMode ? "#191919" : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
+            <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: minimalMode ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
+          </button>
+        </div>
       </div>
 
       <div className="card rise" style={panel}>
