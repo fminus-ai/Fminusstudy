@@ -5946,10 +5946,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
         <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
         {editing
-          ? <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <Btn col={col} onClick={save}>Save</Btn>
-              <Btn col={col} variant="secondary" onClick={() => setShareTarget(activeNote)}>Share</Btn>
-            </div>
+          ? <Btn col={col} onClick={save}>Save</Btn>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>F-Minus Tutor</Btn>}
               {activeNote.id && !(ready && ready.noteId === activeNote.id) && (
@@ -5957,8 +5954,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
                   {working === activeNote.id ? "Making cards…" : "Make Flashcards"}
                 </Btn>
               )}
-              <Btn col={col} variant="secondary" onClick={() => setEditing(true)}>Edit</Btn>
-              <Btn col={col} variant="secondary" onClick={() => setShareTarget(activeNote)}>Share</Btn>
             </div>}
       </div>
       {editing ? (<>
@@ -6049,13 +6044,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
             ) : (
               <div onClick={() => openNote(n)} style={{ cursor: "pointer" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{n.title}</div>
-                  <button onClick={e => { e.stopPropagation(); startRenameNote(n); }} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
-                    <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
-                  </button>
-                  {n.public && <span style={{ fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px" }}>Public{n.subject ? ` · ${n.subject}` : ""}</span>}
+                  {/* Title truncates to "…" once it passes half the card width, so a very long
+                      title stays a clean one-line preview instead of wrapping. */}
+                  <div style={{ fontWeight: 700, fontSize: 14, color: T.text, maxWidth: "50%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.title}</div>
+                  {n.public && <span style={{ fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", flexShrink: 0 }}>Public{n.subject ? ` · ${n.subject}` : ""}</span>}
                 </div>
-                <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{n.updated} — {n.content.substring(0, 90)}...</div>
+                <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{n.updated}</div>
               </div>
             )}
             <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.border}`, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
