@@ -1296,6 +1296,12 @@ export default function FMinusAI() {
         @keyframes panelOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(120%); } }
         @keyframes bubbleIn { from { opacity: 0; transform: translateY(50px) scale(0.4); } to { opacity: 1; transform: translateY(0) scale(1); } }
         @keyframes bubbleOut { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(50px) scale(0.4); } }
+        /* Suggestion-chip marquee. The track holds two identical copies, so translating it
+           left by exactly half its width lands copy #2 pixel-for-pixel where copy #1 began —
+           the loop point is invisible. Uses translate3d (GPU-composited, sub-pixel) rather
+           than nudging scrollLeft, which snaps to whole pixels and judders. */
+        @keyframes suggMarquee { from { transform: translate3d(0,0,0); } to { transform: translate3d(-50%,0,0); } }
+        @media (prefers-reduced-motion: reduce) { .sugg-track { animation: none !important; } }
         .caret { display: inline-block; width: 7px; height: 1.05em; transform: translateY(2px); margin-left: 1px; border-radius: 2px; background: currentColor; animation: blink 1s steps(1) infinite; }
         /* Depth system: cards lead with shadow, not borders */
         /* Notion-style restraint: flat cards with a hairline border, not a shadow, by
@@ -4871,41 +4877,30 @@ Formatting rules (important):
     "Help me plan today's studying",
   ];
 
-  // Suggestion chips crawl by themselves (like ChatGPT's), continuously, and stop for good
-  // the moment you click one or scroll them yourself. The list is repeated enough times
-  // (~50 chips) that it always overflows and can loop seamlessly: once the track has
-  // scrolled past one full repeat, we subtract that repeat's width instead of jumping back
-  // to 0, so the wrap is invisible (the next chip in view is identical either way).
-  const suggRepeatCount = Math.max(3, Math.ceil(50 / suggestions.length));
-  const repeatedSuggestions = Array.from({ length: suggRepeatCount }, () => suggestions).flat();
+  // Suggestion chips crawl by themselves (like ChatGPT's) on a seamless CSS loop, and pause
+  // while you're hovering (so a chip doesn't slide out from under your cursor) or right after
+  // you touch them on mobile. The track is exactly TWO copies of the list; the @keyframes
+  // slides it left by 50% — one whole copy — so the reset is pixel-identical and invisible.
+  const suggLoop = [...suggestions, ...suggestions];
   const suggTrackRef = useRef(null);
   const [suggPaused, setSuggPaused] = useState(false);
-  const suggResumeTimer = useRef(null);
-  // Pause on interaction, then resume the crawl after a short break — not paused forever.
-  const pauseSuggestions = () => {
-    setSuggPaused(true);
-    clearTimeout(suggResumeTimer.current);
-    suggResumeTimer.current = setTimeout(() => setSuggPaused(false), 4000);
-  };
-  useEffect(() => () => clearTimeout(suggResumeTimer.current), []);
+  // Duration set from the measured copy width so the crawl speed stays constant (~40px/s)
+  // no matter how many chips are in the list.
+  const [suggDuration, setSuggDuration] = useState(0);
+  const suggTouchTimer = useRef(null);
   useEffect(() => {
-    if (suggPaused) return;
     const el = suggTrackRef.current;
     if (!el) return;
-    let raf;
-    const step = () => {
-      if (!el) return;
-      const oneSetWidth = el.scrollWidth / suggRepeatCount;
-      if (oneSetWidth > 0) {
-        let next = el.scrollLeft + 0.6;
-        if (next >= oneSetWidth) next -= oneSetWidth;
-        el.scrollLeft = next;
-      }
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [suggPaused, suggestions, suggRepeatCount]);
+    const oneCopy = el.scrollWidth / 2; // two identical copies → exactly the loop distance
+    setSuggDuration(oneCopy > 0 ? oneCopy / 40 : 0);
+  }, [suggestions, minimal]);
+  useEffect(() => () => clearTimeout(suggTouchTimer.current), []);
+  // Touch has no hover, so pause briefly on tap, then resume the crawl.
+  const pauseSuggestionsBriefly = () => {
+    setSuggPaused(true);
+    clearTimeout(suggTouchTimer.current);
+    suggTouchTimer.current = setTimeout(() => setSuggPaused(false), 4000);
+  };
 
   // The message input row — identical whether it's centered (empty state) or docked at the
   // bottom (once a conversation has started), so it's one function instead of two copies.
@@ -4938,18 +4933,41 @@ Formatting rules (important):
   // view below — one function so they can't drift out of sync with each other.
   const renderSuggestions = () => (
     <div
-      ref={suggTrackRef}
-      onWheel={pauseSuggestions}
-      onTouchStart={pauseSuggestions}
+      onMouseEnter={() => setSuggPaused(true)}
+      onMouseLeave={() => setSuggPaused(false)}
+      onTouchStart={pauseSuggestionsBriefly}
       style={{
-        display: "flex", gap: 6, overflowX: "auto", width: "100%",
+        overflow: "hidden", width: "100%",
         WebkitMaskImage: minimal ? "linear-gradient(to right, black 92%, transparent 100%)" : "none",
         maskImage: minimal ? "linear-gradient(to right, black 92%, transparent 100%)" : "none",
       }}
     >
-      {repeatedSuggestions.map((s, i) => (
-        <button key={i} onClick={() => { pauseSuggestions(); send(s); }} style={{ padding: "5px 10px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 20 : 20, cursor: "pointer", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>{s}</button>
-      ))}
+      <div
+        ref={suggTrackRef}
+        className="sugg-track"
+        style={{
+          display: "flex", width: "max-content",
+          // Spacing lives in each chip's marginRight (not flex gap) so two copies tile with
+          // an even gap at the seam — that's what makes the -50% loop pixel-seamless.
+          animation: suggDuration ? `suggMarquee ${suggDuration}s linear infinite` : "none",
+          animationPlayState: suggPaused ? "paused" : "running",
+        }}
+      >
+        {suggLoop.map((s, i) => {
+          // The second copy exists only to fill the loop — hide it from tab order and
+          // screen readers so the row isn't announced as a wall of duplicate buttons.
+          const isDupe = i >= suggestions.length;
+          return (
+            <button
+              key={i}
+              onClick={() => { pauseSuggestionsBriefly(); send(s); }}
+              aria-hidden={isDupe || undefined}
+              tabIndex={isDupe ? -1 : undefined}
+              style={{ padding: "5px 10px", marginRight: 6, background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: 20, cursor: "pointer", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}
+            >{s}</button>
+          );
+        })}
+      </div>
     </div>
   );
 
@@ -5826,7 +5844,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
     setTranscribing(false);
   };
 
-  const openNote = (n) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(false); };
+  // Clicking a note drops you straight into edit mode (Save + Share sit top-right there);
+  // the card's "View" button passes edit=false to open the read-only view instead.
+  const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit); };
   const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); };
   const closeNote = () => { setActiveNote(null); setShareTarget(null); };
   const save = () => {
@@ -5924,7 +5944,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   if (activeNote !== null) return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
-        <button onClick={() => setActiveNote(null)} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
+        <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
         {editing
           ? <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <Btn col={col} onClick={save}>Save</Btn>
@@ -6048,7 +6068,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
                 </>
               ) : (
                 <>
-                  <button onClick={() => openNote(n)} style={{ padding: "8px 16px", background: minimal ? "#191919" : col.primary, border: "none", color: "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
+                  <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? "#191919" : col.primary, border: "none", color: "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
                   <button onClick={() => makeCards(n)} disabled={!!working} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
                     {working === n.id ? "Generating terms…" : "Generate Terms"}
                   </button>
