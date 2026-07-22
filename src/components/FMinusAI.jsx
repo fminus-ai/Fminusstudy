@@ -1145,7 +1145,11 @@ export default function FMinusAI() {
   const askAIAboutMark = (fileId, mark) => {
     setTutorFileId(fileId);
     let q;
-    if (mark.kind === "box") {
+    const selected = mark.selectedText && mark.selectedText.trim();
+    if (selected) {
+      const userNote = mark.kind !== "box" && mark.note && mark.note.trim();
+      q = `Can you help me understand this exact part of the file — "${selected}"?${userNote ? ` My note on it: "${userNote}".` : ""}`;
+    } else if (mark.kind === "box") {
       q = `Can you look at ${mark.note ? mark.note.replace(/^\(|\)$/g, "").replace(/^boxed region — /, "") : "the part of this file I selected"} and help me understand it?`;
     } else if (mark.note && mark.note.trim()) {
       q = `About what I marked on this file — "${mark.note.trim()}" — can you help me understand or expand on this?`;
@@ -1643,7 +1647,7 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
       </button>
       {rendered && (
         <div style={{ position: "absolute", top: "calc(100% + 8px)", left: "50%", transform: "translateX(-50%)", zIndex: 250, width: 236 }}>
-          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.22)", transformOrigin: "top center", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
+          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.22)", transformOrigin: "top center", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both`, userSelect: "none", WebkitUserSelect: "none" }}>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textMuted, marginBottom: 9 }}>Your badges · {earned.length}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 9 }}>
               {sorted.map(b => { const c = RARITY_COLORS[b.rarity] || col.primary; return (
@@ -1709,7 +1713,7 @@ function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
   const rc = { common: "#94a3b8", rare: "#3b82f6", epic: "#a855f7", legendary: "#f59e0b", mythical: "#db2777" }[b.rarity] || col.primary;
   return (
     <div style={{ position: "fixed", right: 20, top: 80, zIndex: 60, width: 300, maxWidth: "calc(100vw - 40px)", animation: `${closing ? "badgeOut" : "badgeIn"} ${closing ? "0.3s" : "0.5s"} cubic-bezier(.16,1,.3,1) both` }}>
-      <div className="card" style={{ background: T.surface, borderRadius: 16, padding: 14, display: "flex", alignItems: "center", gap: 13, boxShadow: `0 16px 44px ${rc}44, 0 6px 18px rgba(0,0,0,0.18)`, border: `1px solid ${rc}55` }}>
+      <div className="card" style={{ background: T.surface, borderRadius: 16, padding: 14, display: "flex", alignItems: "center", gap: 13, boxShadow: `0 16px 44px ${rc}44, 0 6px 18px rgba(0,0,0,0.18)`, border: `1px solid ${rc}55`, userSelect: "none", WebkitUserSelect: "none" }}>
         <div style={{ width: 48, height: 48, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, boxShadow: `0 0 0 3px ${rc}22`, color: rc, animation: "badgePulse 1.4s ease-in-out infinite" }}>
           <BadgeIcon id={b.id} color="currentColor" size={26} />
         </div>
@@ -2276,6 +2280,7 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
   const [section, setSection] = useState("flashcards");
   const [openMenu, setOpenMenu] = useState(null); // set id whose "..." menu is open
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0 }); // portaled position (card view only — .rise's transform traps a fixed z-index to its own row)
+  const [expandedFolder, setExpandedFolder] = useState(null);
   useEffect(() => {
     const h = (e) => { if (!e.target.closest("[data-menu-root]")) setOpenMenu(null); };
     document.addEventListener("mousedown", h);
@@ -2290,7 +2295,12 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
   ];
   const active = sections.find(s => s.id === section);
 
-  const filtered = sets.filter(s => s.title.toLowerCase().includes(search.toLowerCase()) || s.subject?.toLowerCase().includes(search.toLowerCase()));
+  const filtered = sets.filter(s => s.title.toLowerCase().includes(search.toLowerCase()) || s.subject?.toLowerCase().includes(search.toLowerCase()) || (s.folder || "").toLowerCase().includes(search.toLowerCase()));
+  // Sets already carry a `folder` label (set on create/edit) — group by it here so it's
+  // actually something you can browse, instead of just trailing text on the card.
+  const folderNames = [...new Set(filtered.map(s => (s.folder || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const unfiled = filtered.filter(s => !(s.folder || "").trim());
+  const isFolderOpen = (f) => (search.trim() ? true : expandedFolder === f);
 
   const startStudy = (set) => { setActiveSet(set); setStudyMode(section); navigate("study"); };
 
@@ -2313,44 +2323,65 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
       </div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{active.desc}</div>
 
-      {minimal ? (
-        <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
-          {filtered.map((s, i) => {
-            const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
-            return (
-              <div key={s.id} data-menu-root style={{
-                display: "flex", alignItems: "center", height: 40, padding: "0 14px",
-                borderTop: i > 0 ? `1px solid #F1F1EF` : "none", cursor: "pointer", position: "relative",
-              }}
-                onClick={() => startStudy(s)}
-                onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"}
-                onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+      {minimal ? (() => {
+        const row = (s, i, borderTop) => {
+          const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
+          return (
+            <div key={s.id} data-menu-root style={{
+              display: "flex", alignItems: "center", height: 40, padding: "0 14px",
+              borderTop: borderTop ? `1px solid #F1F1EF` : "none", cursor: "pointer", position: "relative",
+            }}
+              onClick={() => startStudy(s)}
+              onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"}
+              onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+            >
+              <span style={{ fontSize: 14, marginRight: 10, flexShrink: 0 }}>{SUBJECT_EMOJI[s.subject] || "📄"}</span>
+              <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{s.title}</span>
+              <span style={{ fontSize: 12, color: T.textMuted, width: 70, flexShrink: 0 }}>{s.cards.length} cards</span>
+              <span className="stat-num" style={{ fontSize: 12, color: T.textMuted, flexShrink: 0, width: 40 }}>{mastPct}%</span>
+              <button
+                onClick={e => { e.stopPropagation(); setOpenMenu(m => (m === s.id ? null : s.id)); }}
+                title="More actions"
+                style={{ width: 24, height: 24, borderRadius: 5, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
               >
-                <span style={{ fontSize: 14, marginRight: 10, flexShrink: 0 }}>{SUBJECT_EMOJI[s.subject] || "📄"}</span>
-                <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{s.title}</span>
-                <span style={{ fontSize: 12, color: T.textMuted, width: 70, flexShrink: 0 }}>{s.cards.length} cards</span>
-                <span className="stat-num" style={{ fontSize: 12, color: T.textMuted, flexShrink: 0, width: 40 }}>{mastPct}%</span>
-                <button
-                  onClick={e => { e.stopPropagation(); setOpenMenu(m => (m === s.id ? null : s.id)); }}
-                  title="More actions"
-                  style={{ width: 24, height: 24, borderRadius: 5, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
-                >
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="8" cy="13" r="1.4" /></svg>
-                </button>
-                {openMenu === s.id && (
-                  <div onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 8, top: "calc(100% + 2px)", zIndex: 20, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", minWidth: 110 }}>
-                    <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
-                    <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
-                  </div>
-                )}
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="8" cy="13" r="1.4" /></svg>
+              </button>
+              {openMenu === s.id && (
+                <div onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 8, top: "calc(100% + 2px)", zIndex: 20, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", minWidth: 110 }}>
+                  <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
+                  <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
+                </div>
+              )}
+            </div>
+          );
+        };
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {folderNames.map(f => {
+              const items = filtered.filter(s => (s.folder || "").trim() === f);
+              const open = isFolderOpen(f);
+              return (
+                <div key={f} style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
+                  <button onClick={() => setExpandedFolder(o => o === f ? null : f)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 14px", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
+                    <TablerIcon id="bin" size={14} color={T.textMuted} />
+                    <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1 }}>{f}</span>
+                    <span style={{ fontSize: 12, color: T.textMuted }}>{items.length}</span>
+                    <span style={{ fontSize: 10, color: T.textMuted }}>{open ? "▲" : "▼"}</span>
+                  </button>
+                  {open && <div style={{ borderTop: `1px solid ${T.border}` }}>{items.map((s, i) => row(s, i, i > 0))}</div>}
+                </div>
+              );
+            })}
+            {unfiled.length > 0 && (
+              <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
+                {unfiled.map((s, i) => row(s, i, i > 0))}
               </div>
-            );
-          })}
-          {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
-        </div>
-      ) : (
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {filtered.map((s, i) => {
+            )}
+            {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
+          </div>
+        );
+      })() : (() => {
+        const card = (s, i) => {
           const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
           return (
             <div key={s.id} className="card rise" style={{ background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms` }}>
@@ -2362,7 +2393,7 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 15, color: T.text }}>{s.title}</div>
-                    <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{s.cards.length} cards — {s.folder} — {s.subject}</div>
+                    <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{s.cards.length} cards{s.folder ? ` — ${s.folder}` : ""} — {s.subject}</div>
                   </div>
                 </div>
                 <div className="stat-num" style={{ fontSize: 13, color: "#16a34a", fontWeight: 700, flexShrink: 0 }}>{mastPct}%</div>
@@ -2396,10 +2427,31 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
               </div>
             </div>
           );
-        })}
-        {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
-      </div>
-      )}
+        };
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {folderNames.map(f => {
+              const items = filtered.filter(s => (s.folder || "").trim() === f);
+              const open = isFolderOpen(f);
+              return (
+                <div key={f} className="card" style={{ borderRadius: 16, overflow: "hidden" }}>
+                  <button onClick={() => setExpandedFolder(o => o === f ? null : f)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
+                    <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: col.light, color: col.primary }}>
+                      <TablerIcon id="bin" size={16} color={col.primary} />
+                    </div>
+                    <span style={{ fontWeight: 700, fontSize: 15, color: T.text, flex: 1 }}>{f}</span>
+                    <span style={{ fontSize: 12, color: T.textMuted }}>{items.length} set{items.length !== 1 ? "s" : ""}</span>
+                    <span style={{ fontSize: 11, color: T.textMuted }}>{open ? "▲" : "▼"}</span>
+                  </button>
+                  {open && <div style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12 }}>{items.map((s, i) => card(s, i))}</div>}
+                </div>
+              );
+            })}
+            {unfiled.map((s, i) => card(s, i))}
+            {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -3215,7 +3267,7 @@ function NotePopover({ mark, onUpdate, onDelete, onClose, onAskAI, style, T, col
 // Highlight and Draw are both freehand strokes (drag = paint, like a real highlighter/pen) —
 // they only differ in stroke weight/opacity. Both are click-to-select in Select mode via an
 // invisible wide hit-path, so a stroke can always be starred, noted, or deleted afterward.
-function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onDelete, onAskAI, T, col, children }) {
+function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onDelete, onAskAI, pageText, T, col, children }) {
   const containerRef = useRef(null);
   const [drawPoints, setDrawPoints] = useState(null);
   const [openNoteId, setOpenNoteId] = useState(null);
@@ -3271,13 +3323,27 @@ function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onD
   const openMark = openNoteId ? pageMarks.find(m => m.id === openNoteId) : null;
   const toPts = (pts) => pts.map(p => `${p.x * 100},${p.y * 100}`).join(" ");
 
-  // Rough on-page location, since we can't literally crop pixels here — gives the tutor
-  // something concrete to go on when asked about a boxed region instead of the whole file.
+  // Rough on-page location — only used as a fallback when there's no text layer to read
+  // from (plain images, or a box drawn where pdf.js found no text).
   const describeRegion = (b) => {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     const v = cy < 0.33 ? "top" : cy > 0.66 ? "bottom" : "middle";
     const h = cx < 0.33 ? "left" : cx > 0.66 ? "right" : "center";
     return `the ${v === "middle" && h === "center" ? "center" : `${v}-${h}`} area${page > 1 ? ` of page ${page}` : ""}`;
+  };
+  // The actual words inside a boxed region, read back from pdf.js's text layer — this is
+  // what lets "ask AI about this" quote the real selected text instead of guessing a location.
+  const extractBoxText = (b) => {
+    if (!pageText || !pageText.length) return "";
+    return pageText
+      .filter(it => {
+        const cx = it.nx + it.nw / 2, cy = it.ny + it.nh / 2;
+        return cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h;
+      })
+      .map(it => it.str)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
   };
 
   return (
@@ -3357,7 +3423,15 @@ function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onD
           transform: "translate(-50%,8px)", display: "flex", gap: 6, background: T.surface, border: `1px solid ${T.border}`,
           borderRadius: 8, padding: 6, boxShadow: "var(--sh-md)", zIndex: 21,
         }}>
-          <button onClick={() => { onAskAI({ id: "box" + Date.now(), kind: "box", page, note: `(boxed region — ${describeRegion(askBox)})`, starred: false }); setAskBox(null); }}
+          <button onClick={() => {
+            const selectedText = extractBoxText(askBox);
+            onAskAI({
+              id: "box" + Date.now(), kind: "box", page, selectedText: selectedText || undefined,
+              note: selectedText ? `(selected text: "${selectedText.length > 300 ? selectedText.slice(0, 300) + "…" : selectedText}")` : `(boxed region — ${describeRegion(askBox)})`,
+              starred: false,
+            });
+            setAskBox(null);
+          }}
             style={{ display: "flex", alignItems: "center", gap: 5, background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>
             <svg width="12" height="12" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
             Ask AI about this
@@ -3392,7 +3466,7 @@ function AnnotatableText({ text, marks, tool, color, onAdd, onUpdate, onDelete, 
     const rect = range.getBoundingClientRect();
     const wrapRect = wrapRef.current.getBoundingClientRect();
     const id = "m" + Date.now() + Math.random();
-    onAdd({ id, kind: "text", page: 1, start, end: start + len, color, note: "", starred: false });
+    onAdd({ id, kind: "text", page: 1, start, end: start + len, selectedText: String(sel), color, note: "", starred: false });
     setOpenNoteId(id);
     setPopoverPos({ left: Math.min(rect.right - wrapRect.left, wrapRect.width - 200), top: rect.bottom - wrapRect.top + 4 });
     sel.removeAllRanges();
@@ -3459,7 +3533,31 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
           const canvas = document.createElement("canvas");
           canvas.width = viewport.width; canvas.height = viewport.height;
           await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-          rendered.push({ num: i, url: canvas.toDataURL() });
+          // Build a real (invisible) pdf.js text layer just to read back each word's on-page
+          // position via getBoundingClientRect — reusing pdf.js's own layout math instead of
+          // hand-rolling the glyph transform matrices ourselves. This lets a boxed selection
+          // resolve to the exact words inside it instead of a vague "top-left area" guess.
+          let textItems = [];
+          const probe = document.createElement("div");
+          probe.style.cssText = `position:absolute; left:-99999px; top:0; width:${viewport.width}px; height:${viewport.height}px; visibility:hidden;`;
+          document.body.appendChild(probe);
+          try {
+            const textContent = await page.getTextContent();
+            await new pdfjsLib.TextLayer({ textContentSource: textContent, container: probe, viewport }).render();
+            const containerRect = probe.getBoundingClientRect();
+            textItems = Array.from(probe.querySelectorAll("span")).map(span => {
+              const r = span.getBoundingClientRect();
+              return {
+                str: span.textContent,
+                nx: (r.left - containerRect.left) / containerRect.width,
+                ny: (r.top - containerRect.top) / containerRect.height,
+                nw: r.width / containerRect.width,
+                nh: r.height / containerRect.height,
+              };
+            }).filter(it => it.str && it.str.trim());
+          } catch { /* text layer is a best-effort enhancement — box-select still works without it */ }
+          finally { probe.remove(); }
+          rendered.push({ num: i, url: canvas.toDataURL(), textItems });
         }
         if (!cancelled) setPages(rendered);
       } catch { if (!cancelled) setFailed(true); }
@@ -3497,7 +3595,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 3l5 5-5 5" /></svg>
           </button>
         </div>
-        <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} T={T} col={col}>
+        <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} pageText={p.textItems} T={T} col={col}>
           <img src={p.url} alt={`Slide ${p.num}`} style={{ width: "100%", display: "block", borderRadius: 8, border: `1px solid ${T.border}` }} />
         </MarkerLayer>
         {/* Filmstrip — jump straight to any slide */}
@@ -3517,7 +3615,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
       {pages.map(p => (
         <div key={p.num}>
           <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 4, fontWeight: 700 }}>Page {p.num}</div>
-          <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} T={T} col={col}>
+          <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} pageText={p.textItems} T={T} col={col}>
             <img src={p.url} alt={`Page ${p.num}`} style={{ width: "100%", display: "block", borderRadius: 6, border: `1px solid ${T.border}` }} />
           </MarkerLayer>
         </div>
@@ -3622,8 +3720,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       if (isImage && file.file) {
         const base64 = await readBase64(file.file);
         const system = isQuiz
-          ? "You turn the study material in an image into a quiz. Read EVERYTHING in the image and test the key facts, terms, definitions, dates, formulas, and concepts. " + quizSchema
-          : "You turn study material in an image into a thorough study deck. Read EVERYTHING in the image and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. " + flashSchema;
+          ? "You turn the study material in an image into a quiz. Read EVERYTHING in the image and test the key facts, terms, definitions, dates, formulas, and concepts. Only test what is actually shown in the image — do not add outside facts, examples, or context the image doesn't contain, even if they're commonly known or seem helpful. " + quizSchema
+          : "You turn study material in an image into a thorough study deck. Read EVERYTHING in the image and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. Only include what is actually shown in the image — do not add outside facts, examples, or context the image doesn't contain, even if they're commonly known or seem helpful. " + flashSchema;
         const resp = await fetch(AI_ENDPOINT, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -3640,8 +3738,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         if (content && content.trim().length > 40) {
           // We have the real text — build from the actual content.
           const system = isQuiz
-            ? "You are a teacher writing a quiz from the student's own study material. Use ONLY the provided content. " + quizSchema
-            : "You build a study deck from the student's own study material. Use ONLY the provided content; include the small details, not just the headlines. " + flashSchema;
+            ? "You are a teacher writing a quiz from the student's own study material. Use ONLY the provided content — do not add outside facts, examples, or context that aren't in it, even if they're commonly known or seem helpful. If the content doesn't mention something, don't test it. " + quizSchema
+            : "You build a study deck from the student's own study material. Use ONLY the provided content — include the small details, not just the headlines, but do not add outside facts, examples, or context that aren't in the material, even if they're commonly known or seem helpful. If the content doesn't mention something, leave it out. " + flashSchema;
           const aiText = await callAI(system, `Material title: "${file.name}"\n\nContent:\n${content}`, 3000);
           cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
         } else {
@@ -3674,7 +3772,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     setWorking({ id: file.id, mode: "notes" });
     const isImage = fileKind(file).image;
     const title = file.name.replace(/\.[^/.]+$/, "");
-    const guide = "Write clear, well-organized study notes a student can revise from. Use plain text only (no bold markers like ** and no markdown tables). Put each section heading on its own line starting with \"## \" in normal Title Case (not all capitals) — for example \"## Causes of the War\". Under each heading use concise bullet points starting with \"• \". Cover the key concepts, definitions, dates, formulas, names, and facts — the important details, not just the big ideas. Start with a one-line overview at the very top (no heading), and end with a section titled exactly \"## Key Takeaways\". Keep it focused and skimmable.";
+    const guide = "Write clear, well-organized study notes a student can revise from. Use plain text only (no bold markers like ** and no markdown tables). Put each section heading on its own line starting with \"## \" in normal Title Case (not all capitals) — for example \"## Causes of the War\". Under each heading use concise bullet points starting with \"• \". Cover the key concepts, definitions, dates, formulas, names, and facts — the important details, not just the big ideas — but stick strictly to what's actually in the material given to you. Do not add outside facts, examples, or context that aren't there, even if they're commonly known or seem helpful — if it's not in the material, leave it out. Start with a one-line overview at the very top (no heading), and end with a section titled exactly \"## Key Takeaways\" that only recaps points already covered above.";
     let content = "";
     try {
       if (isImage && file.file) {
@@ -4162,16 +4260,26 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
     setShowAdd(false); setNewEvent(blankEvent);
   };
 
-  const generatePlan = async (event) => {
-    setSelectedEvent(event); setLoadingPlan(true);
+  // Step 1: open the modal and ask how much time / what time of day, instead of
+  // generating right away — a plan is only actually useful if it fits the time you have.
+  const [planTime, setPlanTime] = useState({ amount: "", when: "" });
+  const generatePlan = (event) => { setSelectedEvent(event); setPlan(""); setPlanTime({ amount: "", when: "" }); };
+  // Step 2: fired once the student fills in (or skips) the time fields.
+  const runPlan = async () => {
+    const event = selectedEvent;
+    setLoadingPlan(true);
     const days = Math.ceil((new Date(event.date) - new Date()) / 86400000);
     try {
-      const details = event.description ? ` Details from the student: "${event.description}".` : "";
+      const details = [
+        event.description ? `Details from the student: "${event.description}".` : "",
+        planTime.amount.trim() ? `They have about ${planTime.amount.trim()} available to study, in total — pace the plan to actually fit that, don't just assume unlimited time.` : "",
+        planTime.when.trim() ? `They'd prefer to study ${planTime.when.trim()} — schedule the plan's sessions around that.` : "",
+      ].filter(Boolean).join(" ");
       const text = await callAI(
         "You create concise, actionable study plans for students. Return plain text only, no markdown headers or bullets — just clean paragraphs or numbered steps.",
         days <= 1
-          ? `Create a crunch-mode emergency study plan for a student who has "${event.title}" tomorrow.${details} Give 4-5 specific hourly tasks for the day, tips for retaining information fast, and what to prioritize.`
-          : `Create a ${days}-day study plan for a student preparing for "${event.title}" in ${days} days.${details} Break it into daily tasks with time estimates, and include advice on spaced repetition and what to do the night before.`
+          ? `Create a crunch-mode emergency study plan for a student who has "${event.title}" tomorrow. ${details} Give 4-5 specific hourly tasks for the day, tips for retaining information fast, and what to prioritize.`
+          : `Create a ${days}-day study plan for a student preparing for "${event.title}" in ${days} days. ${details} Break it into daily tasks with time estimates, and include advice on spaced repetition and what to do the night before.`
       );
       setPlan(text);
     } catch { setPlan("Could not generate plan — check your connection."); }
@@ -4385,11 +4493,25 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 500, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
             <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: T.text }}>Study Plan: {selectedEvent.title}</div>
-            {loadingPlan
-              ? <div style={{ textAlign: "center", padding: 32, color: T.textMuted }}>Generating your plan...</div>
-              : <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.7, color: T.text, background: T.surface2, borderRadius: 10, padding: 16 }}>{plan}</div>
-            }
-            <Btn col={col} onClick={() => { setSelectedEvent(null); setPlan(""); }} style={{ marginTop: 12, width: "100%" }}>Got it</Btn>
+            {!plan && !loadingPlan ? (
+              <>
+                <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Optional — tell the tutor how much time you actually have, so the plan fits it instead of assuming you have all day.</div>
+                <Input T={T} value={planTime.amount} onChange={e => setPlanTime(p => ({ ...p, amount: e.target.value }))} placeholder="How much time do you have? (e.g. 2 hours a day)" style={{ width: "100%", marginBottom: 10 }} />
+                <Input T={T} value={planTime.when} onChange={e => setPlanTime(p => ({ ...p, when: e.target.value }))} placeholder="What time works best? (e.g. evenings after 6)" style={{ width: "100%", marginBottom: 16 }} />
+                <div style={{ display: "flex", gap: 10 }}>
+                  <Btn col={col} variant="ghost" onClick={() => setSelectedEvent(null)} style={{ flex: 1 }}>Cancel</Btn>
+                  <Btn col={col} onClick={runPlan} style={{ flex: 2 }}>Generate plan</Btn>
+                </div>
+              </>
+            ) : (
+              <>
+                {loadingPlan
+                  ? <div style={{ textAlign: "center", padding: 32, color: T.textMuted }}>Generating your plan...</div>
+                  : <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.7, color: T.text, background: T.surface2, borderRadius: 10, padding: 16 }}>{plan}</div>
+                }
+                <Btn col={col} onClick={() => { setSelectedEvent(null); setPlan(""); }} style={{ marginTop: 12, width: "100%" }}>Got it</Btn>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -5906,9 +6028,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
                   ))}
                 </>
               ) : (
-                <button onClick={() => makeCards(n)} disabled={!!working} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
-                  {working === n.id ? "Making cards…" : "Make Flashcards"}
-                </button>
+                <>
+                  <button onClick={() => openNote(n)} style={{ padding: "8px 16px", background: minimal ? "#191919" : col.primary, border: "none", color: "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
+                  <button onClick={() => makeCards(n)} disabled={!!working} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
+                    {working === n.id ? "Generating terms…" : "Generate Terms"}
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -6220,7 +6345,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
   ];
 
   return (
-    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Badges</div>
       <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked — tap an earned badge to flip it and see when you got it.</div>
 
