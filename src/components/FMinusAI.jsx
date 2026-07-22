@@ -1292,12 +1292,6 @@ export default function FMinusAI() {
         @keyframes panelOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(120%); } }
         @keyframes bubbleIn { from { opacity: 0; transform: translateY(50px) scale(0.4); } to { opacity: 1; transform: translateY(0) scale(1); } }
         @keyframes bubbleOut { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(50px) scale(0.4); } }
-        /* Suggestion-chip marquee. The track holds two identical copies, so translating it
-           left by exactly half its width lands copy #2 pixel-for-pixel where copy #1 began —
-           the loop point is invisible. Uses translate3d (GPU-composited, sub-pixel) rather
-           than nudging scrollLeft, which snaps to whole pixels and judders. */
-        @keyframes suggMarquee { from { transform: translate3d(0,0,0); } to { transform: translate3d(-50%,0,0); } }
-        @media (prefers-reduced-motion: reduce) { .sugg-track { animation: none !important; } }
         .caret { display: inline-block; width: 7px; height: 1.05em; transform: translateY(2px); margin-left: 1px; border-radius: 2px; background: currentColor; animation: blink 1s steps(1) infinite; }
         /* Depth system: cards lead with shadow, not borders */
         /* Notion-style restraint: flat cards with a hairline border, not a shadow, by
@@ -4078,18 +4072,47 @@ function getHolidays(year) {
     return new Date(y, month, day);
   };
   const fmt = (d) => d.toISOString().split("T")[0];
+  // Meeus/Jones/Butcher algorithm — Gregorian Easter Sunday.
+  const easter = (y) => {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d2 = Math.floor(b / 4), e = b % 4;
+    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d2 - g + 15) % 30;
+    const i = Math.floor(c / 4), k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31) - 1;
+    const day = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(y, month, day);
+  };
+  const thanksgiving = nthWeekday(year, 10, 4, 4);
+  const firstMonNov = nthWeekday(year, 10, 1, 1);
+  const electionDay = new Date(firstMonNov.getFullYear(), firstMonNov.getMonth(), firstMonNov.getDate() + 1);
   return [
     { date: fmt(new Date(year, 0, 1)), name: "New Year's Day" },
+    { date: fmt(new Date(year, 1, 2)), name: "Groundhog Day" },
+    { date: fmt(new Date(year, 1, 14)), name: "Valentine's Day" },
     { date: fmt(nthWeekday(year, 0, 1, 3)), name: "MLK Jr. Day" },
     { date: fmt(nthWeekday(year, 1, 1, 3)), name: "Presidents' Day" },
+    { date: fmt(new Date(year, 2, 17)), name: "St. Patrick's Day" },
+    { date: fmt(new Date(year, 3, 1)), name: "April Fools' Day" },
+    { date: fmt(easter(year)), name: "Easter Sunday" },
+    { date: fmt(new Date(year, 3, 15)), name: "Tax Day" },
+    { date: fmt(new Date(year, 4, 5)), name: "Cinco de Mayo" },
+    { date: fmt(nthWeekday(year, 4, 0, 2)), name: "Mother's Day" },
     { date: fmt(lastWeekday(year, 4, 1)), name: "Memorial Day" },
+    { date: fmt(new Date(year, 5, 14)), name: "Flag Day" },
     { date: fmt(new Date(year, 5, 19)), name: "Juneteenth" },
+    { date: fmt(nthWeekday(year, 5, 0, 3)), name: "Father's Day" },
     { date: fmt(new Date(year, 6, 4)), name: "Independence Day" },
     { date: fmt(nthWeekday(year, 8, 1, 1)), name: "Labor Day" },
     { date: fmt(nthWeekday(year, 9, 1, 2)), name: "Columbus Day" },
+    { date: fmt(new Date(year, 9, 31)), name: "Halloween" },
     { date: fmt(new Date(year, 10, 11)), name: "Veterans Day" },
-    { date: fmt(nthWeekday(year, 10, 4, 4)), name: "Thanksgiving" },
+    { date: fmt(electionDay), name: "Election Day" },
+    { date: fmt(thanksgiving), name: "Thanksgiving" },
+    { date: fmt(new Date(thanksgiving.getFullYear(), thanksgiving.getMonth(), thanksgiving.getDate() + 1)), name: "Black Friday" },
     { date: fmt(new Date(year, 11, 25)), name: "Christmas Day" },
+    { date: fmt(new Date(year, 11, 31)), name: "New Year's Eve" },
   ];
 }
 
@@ -4097,7 +4120,8 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
   const minimal = useContext(MinimalModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
-  const [newEvent, setNewEvent] = useState({ title: "", date: "", color: "#60a5fa", type: "test", customType: "" });
+  const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", description: "", color: "#60a5fa", type: "test", customType: "" });
+  const [dayView, setDayView] = useState(null); // dateStr whose "Day" detail modal is open
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [plan, setPlan] = useState("");
   const [loadingPlan, setLoadingPlan] = useState(false);
@@ -4114,24 +4138,40 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
   const holidayMap = {};
   getHolidays(year).forEach(h => { holidayMap[h.date] = h.name; });
 
-  const addEvent = () => {
+  const blankEvent = { id: null, title: "", date: "", description: "", color: "#60a5fa", type: "test", customType: "" };
+  const startAddEvent = (dateStr) => { setNewEvent({ ...blankEvent, date: dateStr }); setShowAdd(true); };
+  const startEditEvent = (event) => {
+    setNewEvent({
+      id: event.id, title: event.title, date: event.date, description: event.description || "", color: event.color,
+      type: ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"].includes(event.type) ? event.type : "other",
+      customType: ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"].includes(event.type) ? "" : event.type,
+    });
+    setShowAdd(true);
+  };
+  const saveEvent = () => {
     if (!newEvent.title || !newEvent.date) return;
     const type = newEvent.type === "other" ? (newEvent.customType.trim() || "other") : newEvent.type;
-    setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, color: newEvent.color, type, id: "e" + Date.now() }]);
-    if (testEvents.length >= 2) earnBadge("b11");
-    addNotification(`${newEvent.title} added to calendar!`);
-    setShowAdd(false); setNewEvent({ title: "", date: "", color: "#60a5fa", type: "test", customType: "" });
+    if (newEvent.id) {
+      setTestEvents(prev => prev.map(x => x.id === newEvent.id ? { ...x, title: newEvent.title, date: newEvent.date, description: newEvent.description, color: newEvent.color, type } : x));
+      addNotification(`${newEvent.title} updated`);
+    } else {
+      setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, description: newEvent.description, color: newEvent.color, type, id: "e" + Date.now() }]);
+      if (testEvents.length >= 2) earnBadge("b11");
+      addNotification(`${newEvent.title} added to calendar!`);
+    }
+    setShowAdd(false); setNewEvent(blankEvent);
   };
 
   const generatePlan = async (event) => {
     setSelectedEvent(event); setLoadingPlan(true);
     const days = Math.ceil((new Date(event.date) - new Date()) / 86400000);
     try {
+      const details = event.description ? ` Details from the student: "${event.description}".` : "";
       const text = await callAI(
         "You create concise, actionable study plans for students. Return plain text only, no markdown headers or bullets — just clean paragraphs or numbered steps.",
         days <= 1
-          ? `Create a crunch-mode emergency study plan for a student who has "${event.title}" tomorrow. Give 4-5 specific hourly tasks for the day, tips for retaining information fast, and what to prioritize.`
-          : `Create a ${days}-day study plan for a student preparing for "${event.title}" in ${days} days. Break it into daily tasks with time estimates, and include advice on spaced repetition and what to do the night before.`
+          ? `Create a crunch-mode emergency study plan for a student who has "${event.title}" tomorrow.${details} Give 4-5 specific hourly tasks for the day, tips for retaining information fast, and what to prioritize.`
+          : `Create a ${days}-day study plan for a student preparing for "${event.title}" in ${days} days.${details} Break it into daily tasks with time estimates, and include advice on spaced repetition and what to do the night before.`
       );
       setPlan(text);
     } catch { setPlan("Could not generate plan — check your connection."); }
@@ -4143,10 +4183,10 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
   const todayStr = new Date().toISOString().split("T")[0];
   const isCurrentMonth = new Date().getFullYear() === year && new Date().getMonth() === month;
 
-  const openDay = (dateStr, ev) => {
-    if (ev.length > 0) generatePlan(ev[0]);
-    else { setNewEvent(p => ({ ...p, date: dateStr })); setShowAdd(true); }
-  };
+  // Always opens the day's own detail view — add more events, edit/delete existing ones,
+  // or generate a plan for any of them — instead of jumping straight into a plan for
+  // whichever event happened to be first, with no way to add another or edit it.
+  const openDay = (dateStr) => setDayView(dateStr);
 
   const navBtn = { width: 34, height: 34, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
 
@@ -4154,7 +4194,7 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
     <div style={{ padding: 24, maxWidth: 1020, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
-        <Btn col={col} onClick={() => { setNewEvent(p => ({ ...p, date: todayStr })); setShowAdd(true); }}>+ Add Event</Btn>
+        <Btn col={col} onClick={() => startAddEvent(todayStr)}>+ Add Event</Btn>
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
@@ -4190,7 +4230,7 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
             return (
               <div
                 key={day}
-                onClick={() => openDay(dateStr, ev)}
+                onClick={() => openDay(dateStr)}
                 onMouseDown={() => setPressedDay(dateStr)}
                 onMouseUp={() => setPressedDay(null)}
                 onMouseLeave={() => setPressedDay(null)}
@@ -4273,27 +4313,73 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
       {showAdd && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 400, width: "100%", border: `1px solid ${T.border}` }}>
-            <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 14, color: T.text }}>Add Event</div>
+            <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 14, color: T.text }}>{newEvent.id ? "Edit Event" : "Add Event"}</div>
             <Input T={T} value={newEvent.title} onChange={e => setNewEvent(p => ({ ...p, title: e.target.value }))} placeholder="Event title" style={{ width: "100%", marginBottom: 10 }} />
             <input type="date" value={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, date: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} />
-            <select value={newEvent.type} onChange={e => setNewEvent(p => ({ ...p, type: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: newEvent.type === "other" ? 8 : 12 }}>
+            <select value={newEvent.type} onChange={e => setNewEvent(p => ({ ...p, type: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: newEvent.type === "other" ? 8 : 10 }}>
               {["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out", "other"].map(t => <option key={t}>{t}</option>)}
             </select>
             {newEvent.type === "other" && (
-              <Input T={T} autoFocus value={newEvent.customType} onChange={e => setNewEvent(p => ({ ...p, customType: e.target.value }))} placeholder="What kind of event is it?" style={{ width: "100%", marginBottom: 12 }} />
+              <Input T={T} autoFocus value={newEvent.customType} onChange={e => setNewEvent(p => ({ ...p, customType: e.target.value }))} placeholder="What kind of event is it?" style={{ width: "100%", marginBottom: 10 }} />
             )}
+            <textarea value={newEvent.description} onChange={e => setNewEvent(p => ({ ...p, description: e.target.value }))} placeholder="Description — details for the F-Minus Tutor to use (chapters, topics, format, anything worth knowing)" rows={3}
+              style={{ width: "100%", padding: "9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, resize: "none", marginBottom: 12, fontFamily: "inherit" }} />
             <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
               {["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#ef4444"].map(c => (
                 <button key={c} onClick={() => setNewEvent(p => ({ ...p, color: c }))} style={{ width: 28, height: 28, borderRadius: "50%", background: c, border: newEvent.color === c ? "3px solid #1e293b" : "none", cursor: "pointer" }} />
               ))}
             </div>
             <div style={{ display: "flex", gap: 10 }}>
-              <Btn col={col} variant="ghost" onClick={() => setShowAdd(false)} style={{ flex: 1 }}>Cancel</Btn>
-              <Btn col={col} onClick={addEvent} style={{ flex: 1 }}>Add</Btn>
+              <Btn col={col} variant="ghost" onClick={() => { setShowAdd(false); setNewEvent(blankEvent); }} style={{ flex: 1 }}>Cancel</Btn>
+              <Btn col={col} onClick={saveEvent} style={{ flex: 1 }}>{newEvent.id ? "Save" : "Add"}</Btn>
             </div>
           </div>
         </div>
       )}
+
+      {dayView && (() => {
+        const dayEvents = eventsMap[dayView] || [];
+        const holiday = holidayMap[dayView];
+        const niceDate = new Date(dayView + "T00:00:00").toLocaleDateString("default", { weekday: "long", month: "long", day: "numeric" });
+        return (
+          <div onClick={() => setDayView(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 440, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: holiday ? 2 : 14 }}>
+                <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>{niceDate}</div>
+                <button onClick={() => setDayView(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted, lineHeight: 1 }}>×</button>
+              </div>
+              {holiday && <div style={{ fontSize: 12, color: col.primary, fontStyle: "italic", marginBottom: 14 }}>{holiday}</div>}
+
+              {dayEvents.length > 0 ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
+                  {dayEvents.map(e => (
+                    <div key={e.id} style={{ background: T.surface2, borderRadius: 10, padding: 12, borderLeft: `4px solid ${e.color}` }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 13, color: T.text }}>{e.title}</div>
+                          <div style={{ fontSize: 11, color: T.textMuted, textTransform: "capitalize" }}>{e.type}</div>
+                        </div>
+                        <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                          <button onClick={() => startEditEvent(e)} title="Edit" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, padding: 4, display: "flex" }}>
+                            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                          </button>
+                          <button onClick={() => setTestEvents(prev => prev.filter(x => x.id !== e.id))} title="Delete" style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 15, lineHeight: 1, padding: "0 4px" }}>×</button>
+                        </div>
+                      </div>
+                      {e.description && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6, lineHeight: 1.5 }}>{e.description}</div>}
+                      <button onClick={() => generatePlan(e)} style={{ marginTop: 8, background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11, fontWeight: 700, padding: 0 }}>Generate a study plan →</button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 14 }}>Nothing on the calendar for this day yet.</div>
+              )}
+
+              <Btn col={col} variant="secondary" onClick={() => { setDayView(null); startAddEvent(dayView); }} style={{ width: "100%" }}>+ Add event</Btn>
+            </div>
+          </div>
+        );
+      })()}
 
       {selectedEvent && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
@@ -4429,6 +4515,14 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   }, [attachedNoteId]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  // ChatGPT-style: don't flash the thinking dots for fast replies — only show them
+  // once a response has actually taken a beat (1s) to come back.
+  const [showThinking, setShowThinking] = useState(false);
+  useEffect(() => {
+    if (!loading) { setShowThinking(false); return; }
+    const t = setTimeout(() => setShowThinking(true), 1000);
+    return () => clearTimeout(t);
+  }, [loading]);
   const [streaming, setStreaming] = useState(false);
   const [doc, setDoc] = useState(null); // { name, text, image, mediaType } attached document/screenshot
   const [quizzing, setQuizzing] = useState(false);
@@ -4510,7 +4604,7 @@ Student context:
 - Currently on: ${currentContext || "Home"}
 - Level ${level}, ${xp} XP
 - Weak cards: ${weakCards.map(c => c.term).join(", ") || "none"}
-- Upcoming tests: ${upcoming.map(e => e.title).join(", ") || "none"}
+- Upcoming tests: ${upcoming.map(e => e.description ? `${e.title} (${e.description})` : e.title).join(", ") || "none"}
 - Study sets: ${sets.map(s => s.title).join(", ") || "none"}
 - Files the student uploaded to their Resource Bin: ${binFiles.length ? binFiles.map(f => `"${f.name}"`).join(", ") : "none"}
 
@@ -4655,30 +4749,41 @@ Formatting rules (important):
     "Help me plan today's studying",
   ];
 
-  // Suggestion chips crawl by themselves (like ChatGPT's) on a seamless CSS loop, and pause
-  // while you're hovering (so a chip doesn't slide out from under your cursor) or right after
-  // you touch them on mobile. The track is exactly TWO copies of the list; the @keyframes
-  // slides it left by 50% — one whole copy — so the reset is pixel-identical and invisible.
-  const suggLoop = [...suggestions, ...suggestions];
+  // Suggestion chips crawl by themselves (like ChatGPT's), continuously, and stop for good
+  // the moment you click one or scroll them yourself. The list is repeated enough times
+  // (~50 chips) that it always overflows and can loop seamlessly: once the track has
+  // scrolled past one full repeat, we subtract that repeat's width instead of jumping back
+  // to 0, so the wrap is invisible (the next chip in view is identical either way).
+  const suggRepeatCount = Math.max(3, Math.ceil(50 / suggestions.length));
+  const repeatedSuggestions = Array.from({ length: suggRepeatCount }, () => suggestions).flat();
   const suggTrackRef = useRef(null);
   const [suggPaused, setSuggPaused] = useState(false);
-  // Duration set from the measured copy width so the crawl speed stays constant (~40px/s)
-  // no matter how many chips are in the list.
-  const [suggDuration, setSuggDuration] = useState(0);
-  const suggTouchTimer = useRef(null);
+  const suggResumeTimer = useRef(null);
+  // Pause on interaction, then resume the crawl after a short break — not paused forever.
+  const pauseSuggestions = () => {
+    setSuggPaused(true);
+    clearTimeout(suggResumeTimer.current);
+    suggResumeTimer.current = setTimeout(() => setSuggPaused(false), 4000);
+  };
+  useEffect(() => () => clearTimeout(suggResumeTimer.current), []);
   useEffect(() => {
+    if (suggPaused) return;
     const el = suggTrackRef.current;
     if (!el) return;
-    const oneCopy = el.scrollWidth / 2; // two identical copies → exactly the loop distance
-    setSuggDuration(oneCopy > 0 ? oneCopy / 40 : 0);
-  }, [suggestions, minimal]);
-  useEffect(() => () => clearTimeout(suggTouchTimer.current), []);
-  // Touch has no hover, so pause briefly on tap, then resume the crawl.
-  const pauseSuggestionsBriefly = () => {
-    setSuggPaused(true);
-    clearTimeout(suggTouchTimer.current);
-    suggTouchTimer.current = setTimeout(() => setSuggPaused(false), 4000);
-  };
+    let raf;
+    const step = () => {
+      if (!el) return;
+      const oneSetWidth = el.scrollWidth / suggRepeatCount;
+      if (oneSetWidth > 0) {
+        let next = el.scrollLeft + 0.6;
+        if (next >= oneSetWidth) next -= oneSetWidth;
+        el.scrollLeft = next;
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [suggPaused, suggestions, suggRepeatCount]);
 
   // The message input row — identical whether it's centered (empty state) or docked at the
   // bottom (once a conversation has started), so it's one function instead of two copies.
@@ -4711,41 +4816,18 @@ Formatting rules (important):
   // view below — one function so they can't drift out of sync with each other.
   const renderSuggestions = () => (
     <div
-      onMouseEnter={() => setSuggPaused(true)}
-      onMouseLeave={() => setSuggPaused(false)}
-      onTouchStart={pauseSuggestionsBriefly}
+      ref={suggTrackRef}
+      onWheel={pauseSuggestions}
+      onTouchStart={pauseSuggestions}
       style={{
-        overflow: "hidden", width: "100%",
+        display: "flex", gap: 6, overflowX: "auto", width: "100%",
         WebkitMaskImage: minimal ? "linear-gradient(to right, black 92%, transparent 100%)" : "none",
         maskImage: minimal ? "linear-gradient(to right, black 92%, transparent 100%)" : "none",
       }}
     >
-      <div
-        ref={suggTrackRef}
-        className="sugg-track"
-        style={{
-          display: "flex", width: "max-content",
-          // Spacing lives in each chip's marginRight (not flex gap) so two copies tile with
-          // an even gap at the seam — that's what makes the -50% loop pixel-seamless.
-          animation: suggDuration ? `suggMarquee ${suggDuration}s linear infinite` : "none",
-          animationPlayState: suggPaused ? "paused" : "running",
-        }}
-      >
-        {suggLoop.map((s, i) => {
-          // The second copy exists only to fill the loop — hide it from tab order and
-          // screen readers so the row isn't announced as a wall of duplicate buttons.
-          const isDupe = i >= suggestions.length;
-          return (
-            <button
-              key={i}
-              onClick={() => { pauseSuggestionsBriefly(); send(s); }}
-              aria-hidden={isDupe || undefined}
-              tabIndex={isDupe ? -1 : undefined}
-              style={{ padding: "5px 10px", marginRight: 6, background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: 20, cursor: "pointer", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}
-            >{s}</button>
-          );
-        })}
-      </div>
+      {repeatedSuggestions.map((s, i) => (
+        <button key={i} onClick={() => { pauseSuggestions(); send(s); }} style={{ padding: "5px 10px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 20 : 20, cursor: "pointer", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>{s}</button>
+      ))}
     </div>
   );
 
@@ -4875,7 +4957,7 @@ Formatting rules (important):
             )}
           </div>
         ))}
-        {loading && (
+        {loading && showThinking && (
           <div style={{ display: "flex", justifyContent: "flex-start", gap: 8, alignItems: "flex-end" }}>
             <div style={{ width: 28, height: 28, borderRadius: "50%", background: isDark ? col.primary + "33" : col.light, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="14" height="14" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
@@ -5452,8 +5534,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   const [transcribing, setTranscribing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
-  const [showShare, setShowShare] = useState(false); // share menu (subject + public/private) overlay
-  const shareMenu = useExitAnimation(showShare, 200);
   const [renamingNoteId, setRenamingNoteId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const startRenameNote = (n) => { setRenamingNoteId(n.id); setRenameDraft(n.title); };
@@ -5620,11 +5700,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
     setTranscribing(false);
   };
 
-  // Clicking a note drops you straight into edit mode (Save + Share sit top-right there),
-  // rather than a separate read-only view you'd have to hit "Edit" to leave.
-  const openNote = (n) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(true); };
+  const openNote = (n) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(false); };
   const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); };
-  const closeNote = () => { setActiveNote(null); setShowShare(false); };
   const save = () => {
     if (!title.trim()) { addNotification("Give your note a title first."); return; }
     const stamp = new Date().toLocaleDateString();
@@ -5652,28 +5729,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
     setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, subject } : n));
     setActiveNote(prev => ({ ...prev, subject }));
   };
-
-  // The share menu's contents — a subject picker plus the public/private toggle. One
-  // helper so the edit-mode Share modal and any read-view panel can't drift apart.
-  const renderShareControls = () => (
-    <>
-      {!activeNote?.id && (
-        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12, lineHeight: 1.5 }}>
-          Save this note first (the Save button) to give it a subject or make it public.
-        </div>
-      )}
-      <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
-      <div style={{ marginBottom: 16 }}>
-        <SearchableSelect col={col} isDark={isDark} T={T} value={activeNote?.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject — helps you and others find it..." />
-      </div>
-      <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Share this note</div>
-      <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public notes show up for other students in Explore (searchable by the subject above). Private notes stay just for you.</div>
-      <div style={{ display: "flex", gap: 8 }}>
-        <button onClick={() => setNotePublic(false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !activeNote?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !activeNote?.public ? "#fff" : T.text }}>Private</button>
-        <button onClick={() => setNotePublic(true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: activeNote?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: activeNote?.public ? "#fff" : T.text }}>Public</button>
-      </div>
-    </>
-  );
 
   // Turn a note into an appropriately-sized flashcard set (count scales with the notes).
   const makeCards = async (note) => {
@@ -5711,12 +5766,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   if (activeNote !== null) return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
-        <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
+        <button onClick={() => setActiveNote(null)} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
         {editing
-          ? <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <Btn col={col} onClick={save}>Save</Btn>
-              <Btn col={col} variant="secondary" onClick={() => setShowShare(true)}>Share</Btn>
-            </div>
+          ? <Btn col={col} onClick={save}>Save</Btn>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>F-Minus Tutor</Btn>}
               {activeNote.id && !(ready && ready.noteId === activeNote.id) && (
@@ -5766,7 +5818,16 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
         )}
         {activeNote.id && (
           <div style={{ marginTop: 20, padding: 16, borderRadius: 14, background: T.surface, border: `1px solid ${T.border}` }}>
-            {renderShareControls()}
+            <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
+            <div style={{ marginBottom: 16 }}>
+              <SearchableSelect col={col} isDark={isDark} T={T} value={activeNote.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject — helps you and others find it..." />
+            </div>
+            <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Share this note</div>
+            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public notes show up for other students in Explore (searchable by the subject above). Private notes stay just for you.</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={() => setNotePublic(false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !activeNote.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !activeNote.public ? "#fff" : T.text }}>Private</button>
+              <button onClick={() => setNotePublic(true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: activeNote.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: activeNote.public ? "#fff" : T.text }}>Public</button>
+            </div>
           </div>
         )}
         {sel && (
@@ -5776,20 +5837,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
           </div>
         )}
       </>)}
-
-      {/* Share menu — opened by the Share button in the edit header. Same controls as the
-          read-view panel, in an overlay so it works without leaving what you're writing. */}
-      {shareMenu.rendered && (
-        <div onClick={() => setShowShare(false)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
-          <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", maxHeight: "85vh", overflowY: "auto", background: T.surface, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
-              <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Share note</div>
-              <button onClick={() => setShowShare(false)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
-            </div>
-            {renderShareControls()}
-          </div>
-        </div>
-      )}
     </div>
   );
 
