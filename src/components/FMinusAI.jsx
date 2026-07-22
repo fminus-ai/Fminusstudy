@@ -5949,11 +5949,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
           ? <Btn col={col} onClick={save}>Save</Btn>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>F-Minus Tutor</Btn>}
-              {activeNote.id && !(ready && ready.noteId === activeNote.id) && (
-                <Btn col={col} variant="secondary" onClick={() => makeCards(activeNote)} disabled={working === activeNote.id}>
-                  {working === activeNote.id ? "Making cards…" : "Make Flashcards"}
-                </Btn>
-              )}
+              <Btn col={col} variant="secondary" onClick={() => setEditing(true)}>Edit</Btn>
             </div>}
       </div>
       {editing ? (<>
