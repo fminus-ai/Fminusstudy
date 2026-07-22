@@ -5656,6 +5656,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   const [transcribing, setTranscribing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
+  // The note whose share menu (subject + public/private) is open — openable from the note
+  // list, the read view, or the editor. {} means an unsaved draft (menu says "save first").
+  const [shareTarget, setShareTarget] = useState(null);
+  const shareMenu = useExitAnimation(!!shareTarget, 200);
   const [renamingNoteId, setRenamingNoteId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const startRenameNote = (n) => { setRenamingNoteId(n.id); setRenameDraft(n.title); };
@@ -5824,6 +5828,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
 
   const openNote = (n) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(false); };
   const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); };
+  const closeNote = () => { setActiveNote(null); setShareTarget(null); };
   const save = () => {
     if (!title.trim()) { addNotification("Give your note a title first."); return; }
     const stamp = new Date().toLocaleDateString();
@@ -5839,18 +5844,49 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
     setEditing(false); if (soundOn) playSound("save"); addNotification("Note saved!");
   };
 
-  // Publish/unpublish this note and tag its subject — applies immediately, no separate Save step.
+  // Publish/unpublish the share menu's note and tag its subject — applies immediately, no
+  // separate Save step. Also keeps activeNote in sync when it's the same note.
   const setNotePublic = (isPublic) => {
-    if (!activeNote?.id) { addNotification("Save the note first before publishing it."); return; }
-    setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, public: isPublic } : n));
-    setActiveNote(prev => ({ ...prev, public: isPublic }));
+    if (!shareTarget?.id) { addNotification("Save the note first before publishing it."); return; }
+    setNotes(prev => prev.map(n => n.id === shareTarget.id ? { ...n, public: isPublic } : n));
+    setShareTarget(prev => ({ ...prev, public: isPublic }));
+    if (activeNote?.id === shareTarget.id) setActiveNote(prev => ({ ...prev, public: isPublic }));
     addNotification(isPublic ? "Note is now public — visible to others in Explore." : "Note set to private.");
   };
   const setNoteSubject = (subject) => {
-    if (!activeNote?.id) return;
-    setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, subject } : n));
-    setActiveNote(prev => ({ ...prev, subject }));
+    if (!shareTarget?.id) return;
+    setNotes(prev => prev.map(n => n.id === shareTarget.id ? { ...n, subject } : n));
+    setShareTarget(prev => ({ ...prev, subject }));
+    if (activeNote?.id === shareTarget.id) setActiveNote(prev => ({ ...prev, subject }));
   };
+
+  // The share menu overlay — a subject picker plus the public/private toggle for whichever
+  // note setShareTarget was called with. Rendered by both the list and the note views.
+  const renderShareMenu = () => shareMenu.rendered && (
+    <div onClick={() => setShareTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", maxHeight: "85vh", overflowY: "auto", background: T.surface, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+          <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Share note</div>
+          <button onClick={() => setShareTarget(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
+        </div>
+        {!shareTarget?.id && (
+          <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12, lineHeight: 1.5 }}>
+            Save this note first (the Save button) to give it a subject or make it public.
+          </div>
+        )}
+        <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
+        <div style={{ marginBottom: 16 }}>
+          <SearchableSelect col={col} isDark={isDark} T={T} value={shareTarget?.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject — helps you and others find it..." />
+        </div>
+        <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Share this note</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public notes show up for other students in Explore (searchable by the subject above). Private notes stay just for you.</div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button onClick={() => setNotePublic(false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !shareTarget?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !shareTarget?.public ? "#fff" : T.text }}>Private</button>
+          <button onClick={() => setNotePublic(true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: shareTarget?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: shareTarget?.public ? "#fff" : T.text }}>Public</button>
+        </div>
+      </div>
+    </div>
+  );
 
   // Turn a note into an appropriately-sized flashcard set (count scales with the notes).
   const makeCards = async (note) => {
@@ -5870,7 +5906,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
       setSets(prev => [...prev, set]);
       addXP(20);
       setReady({ noteId: note.id, set });
-      addNotification(`Made ${set.cards.length} cards from "${note.title}" — pick a study mode below.`);
+      addNotification(`Made ${set.cards.length} cards from "${note.title}" — pick a study mode on its card in Notes, or find it in Sets.`);
     } catch {
       addNotification("Couldn't turn that note into cards — try adding more detail.");
     }
@@ -5890,7 +5926,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
         <button onClick={() => setActiveNote(null)} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
         {editing
-          ? <Btn col={col} onClick={save}>Save</Btn>
+          ? <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <Btn col={col} onClick={save}>Save</Btn>
+              <Btn col={col} variant="secondary" onClick={() => setShareTarget(activeNote)}>Share</Btn>
+            </div>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>F-Minus Tutor</Btn>}
               {activeNote.id && !(ready && ready.noteId === activeNote.id) && (
@@ -5899,6 +5938,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
                 </Btn>
               )}
               <Btn col={col} variant="secondary" onClick={() => setEditing(true)}>Edit</Btn>
+              <Btn col={col} variant="secondary" onClick={() => setShareTarget(activeNote)}>Share</Btn>
             </div>}
       </div>
       {editing ? (<>
@@ -5929,29 +5969,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
             : <div style={{ fontSize: 14, color: T.textMuted }}>This note is empty. Tap Edit to add something.</div>}
         </div>
         <div style={{ fontSize: 11, color: T.textMuted, marginTop: 18, fontStyle: "italic" }}>Tip: highlight any part of this note to ask the F-Minus Tutor about it or turn it into a diagram.</div>
-        {activeNote.id && ready && ready.noteId === activeNote.id && (
-          <div style={{ marginTop: 20, padding: 16, borderRadius: 14, background: T.surface, border: `1px solid ${T.border}`, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <span style={{ fontSize: 12, color: T.textMuted, marginRight: 2 }}>Study as:</span>
-            {modes.map(m => (
-              <button key={m.id} onClick={() => study(ready.set, m.id)} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
-            ))}
-            <button onClick={goToSets} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Sets →</button>
-          </div>
-        )}
-        {activeNote.id && (
-          <div style={{ marginTop: 20, padding: 16, borderRadius: 14, background: T.surface, border: `1px solid ${T.border}` }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
-            <div style={{ marginBottom: 16 }}>
-              <SearchableSelect col={col} isDark={isDark} T={T} value={activeNote.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject — helps you and others find it..." />
-            </div>
-            <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Share this note</div>
-            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public notes show up for other students in Explore (searchable by the subject above). Private notes stay just for you.</div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button onClick={() => setNotePublic(false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !activeNote.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !activeNote.public ? "#fff" : T.text }}>Private</button>
-              <button onClick={() => setNotePublic(true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: activeNote.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: activeNote.public ? "#fff" : T.text }}>Public</button>
-            </div>
-          </div>
-        )}
         {sel && (
           <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 90), (typeof window !== "undefined" ? window.innerWidth : 400) - 90), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", gap: 6, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: 6, boxShadow: "var(--sh-md)" }}>
             <button onClick={() => { sendToTutor(sel.text, "explain"); setSel(null); }} style={{ padding: "6px 12px", background: col.primary, color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Ask F-Minus Tutor</button>
@@ -5959,6 +5976,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
           </div>
         )}
       </>)}
+
+      {renderShareMenu()}
     </div>
   );
 
@@ -6035,6 +6054,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
                   </button>
                 </>
               )}
+              <button onClick={() => setShareTarget(n)} style={{ marginLeft: "auto", padding: "6px 14px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Share</button>
             </div>
           </div>
         ))}
@@ -6046,6 +6066,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
         onClose={() => setShowCamera(false)}
         onCapture={(file) => { setShowCamera(false); transcribeFiles([file]); }}
       />
+      {renderShareMenu()}
     </div>
   );
 }
