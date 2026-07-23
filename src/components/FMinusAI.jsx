@@ -985,6 +985,27 @@ export default function FMinusAI() {
     navigate("library");
     setTutorOpen(true);
   };
+  // "Go to the calendar" / "open my sets" — lets the Tutor actually switch pages instead of
+  // just telling the student where to click. Restricted to a fixed allowlist matching what's
+  // offered in the system prompt, since this string comes straight from the model's reply.
+  const navigateFromTutor = (pageId) => {
+    const valid = ["home", "library", "bin", "calendar", "explore", "notes", "progress", "badges", "settings"];
+    if (!valid.includes(pageId)) return;
+    navigate(pageId);
+    setTutorOpen(true);
+  };
+  // "Make an event today called poop" — same idea, for creating a calendar event directly.
+  const createEventFromTutor = (evt) => {
+    const title = String(evt.title || "").trim();
+    const date = String(evt.date || "").trim();
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const id = "e" + Date.now();
+    setTestEvents(prev => [...prev, { id, title, date, description: String(evt.description || "").trim(), color: "#60a5fa" }]);
+    if (testEvents.length >= 4) earnBadge("b11"); // Planner — 5 events (this is the 5th once added)
+    addNotification(`${title} added to calendar!`);
+    navigate("calendar");
+    setTutorOpen(true);
+  };
 
   const earnBadge = (badgeId) => {
     if (!earnedBadges.includes(badgeId)) {
@@ -1307,7 +1328,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -1662,7 +1683,7 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor}
+              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
@@ -4575,7 +4596,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
       addNotification(`${newEvent.title} updated`);
     } else {
       setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, description: newEvent.description, color: newEvent.color, type, id: "e" + Date.now() }]);
-      if (testEvents.length >= 2) earnBadge("b11");
+      if (testEvents.length >= 4) earnBadge("b11"); // Planner — 5 events (this is the 5th once added)
       addNotification(`${newEvent.title} added to calendar!`);
     }
     setShowAdd(false); setNewEvent(blankEvent);
@@ -4960,7 +4981,7 @@ function renderAiMessage(text, T, col) {
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -5088,6 +5109,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
 
 Full app context — you can see everything the student has in F-Minus, not just what's on screen right now, so when they say "my X" or reference something by name, you already know what they mean:
 - Name: ${userName || "Student"}
+- Today's date: ${new Date().toISOString().split("T")[0]} — use this to resolve relative dates like "today", "tomorrow", or "next Friday" into an exact date.
 - Currently on: ${currentContext || "Home"}
 - Level ${level}, ${xp} XP, ${streak || 0}-day streak (${streakFreezes || 0} Streak Freeze${streakFreezes === 1 ? "" : "s"} in reserve)
 - Badges earned (${earnedBadgeNames.length}/${BADGES.length}): ${earnedBadgeNames.join(", ") || "none yet"}
@@ -5102,6 +5124,10 @@ Full app context — you can see everything the student has in F-Minus, not just
 You can see the names AND colors of the student's folders, plus their sets, notes, and Resource Bin files (listed above) — when they mention "my [folder] folder", "my green folder", a set or note by name, or ask what's in a folder or what color it is, you already know, so answer directly instead of saying you can't see it. You cannot see the inside contents of a Bin file or a set's individual flashcards beyond what's listed above, unless the student pastes the text, attaches it, or it's the set/note currently open with you. When the student mentions "my file", "my notes", "my PowerPoint", "my worksheet", or asks what they should study, refer to these by name, help them decide which to focus on, and remind them they can turn any file into flashcards, a quiz, or notes from the Resource Bin.
 
 Opening a folder: when the student asks you to open, show, go to, or take them to a folder — by its exact name ("open my Biology folder") or by color ("open the green thing", "show me the green folder") — resolve which folder they mean using the Folders list above (matching name or color), then reply with ONE short confirming sentence and end your reply with this exact tag using the folder's real name: <open_folder>ExactFolderName</open_folder>. Only do this once you're confident which folder they mean — if the color matches more than one folder and their message doesn't make it obvious which, ask which one instead of guessing.
+
+Navigating the app: when the student asks you to go to, open, show, or take them to a page or tab of the app, reply with ONE short confirming sentence and end with this exact tag, where pageId is EXACTLY one of: home, library, bin, calendar, explore, notes, progress, badges, settings — <navigate>pageId</navigate>. Match what they say to the closest page: "sets"/"flashcards"/"my sets" → library, "resource bin"/"files"/"bin" → bin, "calendar"/"schedule" → calendar, "explore"/"premade sets" → explore, "notes" → notes, "progress"/"stats"/"analytics" → progress, "badges"/"achievements" → badges, "settings" → settings. Do this immediately when they ask — don't ask for confirmation first.
+
+Creating a calendar event: when the student asks you to add, create, or schedule a calendar event or test date (e.g. "make an event today called poop", "add a test next Friday"), resolve any relative date using Today's date above into an exact date, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event> — description is optional; omit it or use "" if they didn't give one. Do this immediately when they've clearly stated a title and a date — don't ask for confirmation first. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. Don't restate what page they're on unless it's useful context for your answer.
 
@@ -5152,9 +5178,10 @@ Formatting rules (important):
           reply = (summary ? summary + "\n\n" : "") + `Done — I've saved the changes to your note "${anote.title}". Open it in Notes to see the new version.`;
         }
       }
-      // Proactive action: "open the green folder" — strip the tag out of the visible reply
-      // now, but hold off on actually navigating until the reply's fully revealed below, so
-      // the page doesn't swap out from under a still-streaming message.
+      // Proactive actions ("open the green folder", "go to the calendar", "make an event
+      // today called poop") — strip the tags out of the visible reply now, but hold off on
+      // actually acting until the reply's fully revealed below, so the page doesn't swap out
+      // from under a still-streaming message.
       let folderToOpen = null;
       if (reply && reply.includes("<open_folder>")) {
         const fm = reply.match(/<open_folder>\s*([\s\S]*?)\s*<\/open_folder>/);
@@ -5163,10 +5190,28 @@ Formatting rules (important):
           reply = reply.replace(fm[0], "").trim();
         }
       }
+      let pageToOpen = null;
+      if (reply && reply.includes("<navigate>")) {
+        const nm = reply.match(/<navigate>\s*([\s\S]*?)\s*<\/navigate>/);
+        if (nm && nm[1].trim()) {
+          pageToOpen = nm[1].trim();
+          reply = reply.replace(nm[0], "").trim();
+        }
+      }
+      let eventToCreate = null;
+      if (reply && reply.includes("<create_event>")) {
+        const em = reply.match(/<create_event>\s*([\s\S]*?)\s*<\/create_event>/);
+        if (em && em[1].trim()) {
+          try { eventToCreate = JSON.parse(em[1].trim()); } catch { eventToCreate = null; }
+          reply = reply.replace(em[0], "").trim();
+        }
+      }
       if (soundOn) playSound("receive");
       setLoading(false);
       await revealReply(reply || "I'm not sure how to answer that — try rephrasing?");
       if (folderToOpen) onOpenFolder && onOpenFolder(folderToOpen);
+      if (pageToOpen) onNavigate && onNavigate(pageToOpen);
+      if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
     } catch {
       setLoading(false);
       await revealReply("Having trouble connecting right now. Check your connection and try again.");
