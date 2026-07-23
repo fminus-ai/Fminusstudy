@@ -908,6 +908,19 @@ export default function FMinusAI() {
   const isDark = bgOpt.dark;
   const T = th(isDark, minimalMode);
 
+  // Sidebar rows: resting fill (highlighted when it's the current page) and the slightly
+  // darker fill they take on hover, so it's obvious which row the cursor is over.
+  const navBg = (active) => active
+    ? (minimalMode ? (isDark ? "#ffffff1f" : "#EDEDED") : (isDark ? col.primary + "33" : col.light))
+    : "transparent";
+  const navHoverBg = (active) => active
+    ? (minimalMode ? (isDark ? "#ffffff2e" : "#E2E2E2") : (isDark ? col.primary + "4d" : col.primary + "33"))
+    : (minimalMode ? (isDark ? "#ffffff12" : "#F1F1EF") : (isDark ? "#ffffff14" : col.primary + "14"));
+  const navHover = (active) => ({
+    onMouseEnter: e => { e.currentTarget.style.background = navHoverBg(active); },
+    onMouseLeave: e => { e.currentTarget.style.background = navBg(active); },
+  });
+
   const addXP = useCallback((amount) => {
     setXp(prev => {
       const next = prev + amount;
@@ -1510,13 +1523,13 @@ export default function FMinusAI() {
                 </div>
               )}
               {group.items.map(item => (
-                <button key={item.id} onClick={() => navigate(item.id)} title={tr(item.label)} style={{
+                <button key={item.id} onClick={() => navigate(item.id)} title={tr(item.label)} {...navHover(page === item.id)} style={{
                   display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
                   minHeight: minimalMode ? 30 : 44, // WCAG minimum touch target (normal mode)
                   padding: minimalMode ? "6px 8px" : "8px 12px", justifyContent: "flex-start", // constant in both states — the icon never moves
                   borderRadius: minimalMode ? 6 : 10, border: "none", cursor: "pointer",
                   fontSize: minimalMode ? 13 : 14, fontWeight: page === item.id ? 600 : 400,
-                  background: page === item.id ? (minimalMode ? (isDark ? "#ffffff1f" : "#EDEDED") : (isDark ? col.primary + "33" : col.light)) : "transparent",
+                  background: navBg(page === item.id),
                   color: minimalMode ? T.text : (page === item.id ? col.primary : T.textMuted),
                   transition: "background 0.15s, color 0.15s", marginBottom: minimalMode ? 1 : 4, whiteSpace: "nowrap", overflow: "hidden",
                 }}>
@@ -1541,12 +1554,12 @@ export default function FMinusAI() {
               <span className="stat-num" style={{ marginLeft: "auto" }}>Lvl {level}</span>
             </div>
           )}
-          <button onClick={() => navigate("settings")} title="Settings" style={{
+          <button onClick={() => navigate("settings")} title="Settings" {...navHover(page === "settings")} style={{
             display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
             minHeight: minimalMode ? 30 : 44,
             padding: minimalMode ? "6px 8px" : "8px 10px", justifyContent: "flex-start", // constant in both states — the icon never moves
             borderRadius: minimalMode ? 6 : 8, border: "none", cursor: "pointer",
-            background: page === "settings" ? (minimalMode ? (isDark ? "#ffffff1f" : "#EDEDED") : (isDark ? col.primary + "33" : col.light)) : "transparent",
+            background: navBg(page === "settings"),
             color: minimalMode ? T.text : (page === "settings" ? col.primary : T.textMuted),
             transition: "background 0.15s, color 0.15s", whiteSpace: "nowrap", overflow: "hidden",
           }}>
