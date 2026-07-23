@@ -1026,6 +1026,16 @@ export default function FMinusAI() {
     navigate("calendar");
     setTutorOpen(true);
   };
+  // "Open the flashcards" — jumps straight into a study session for a specific set and mode,
+  // instead of leaving the student on the Library list to click into it themselves.
+  const startStudyFromTutor = (setId, mode) => {
+    const target = sets.find(s => s.id === setId);
+    if (!target || !["flashcards", "test", "match", "learn"].includes(mode)) return;
+    setActiveSet(target);
+    setStudyMode(mode);
+    navigate("study");
+    setTutorOpen(true);
+  };
 
   const earnBadge = (badgeId) => {
     if (!earnedBadges.includes(badgeId)) {
@@ -1348,7 +1358,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -1703,7 +1713,7 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor}
+              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
@@ -5030,8 +5040,28 @@ function detectNavigateIntent(text) {
   }
   return null;
 }
+// "Open the flashcards" should land IN a study session, not just on the Library list — this
+// resolves both the mode (flashcards/test/match/learn) and which set, so the app can jump
+// straight there instead of making the student click through one more time. When no set is
+// named, defaults to the most recently created one rather than asking, per "make it autonomous."
+const STUDY_ACTION_VERBS = /\b(open|start|do|play|begin|study|take|quiz me|test me|go(?:\s+back)?\s+to|take me to|show me|switch to|navigate to|pull up|flip to)\b/;
+function detectStudyIntent(text, sets) {
+  const t = String(text || "").toLowerCase();
+  let mode = null;
+  if (/\bflash\s*cards?\b/.test(t)) mode = "flashcards";
+  else if (/\b(test|quiz)\b/.test(t)) mode = "test";
+  else if (/\bmatch(?:ing)?\b/.test(t)) mode = "match";
+  else if (/\blearn(?:ing)?\s+mode\b/.test(t)) mode = "learn";
+  if (!mode || !STUDY_ACTION_VERBS.test(t) || !sets || !sets.length) return null;
+  // Match on individual significant words ("biology" in "quiz me on biology"), not the whole
+  // title — requiring the full title as a substring missed almost every real phrasing.
+  const hasWord = (haystack, phrase) => String(phrase || "").toLowerCase().split(/\W+/).filter(w => w.length > 3).some(w => new RegExp(`\\b${w}\\b`).test(haystack));
+  const named = sets.find(s => hasWord(t, s.title)) || sets.find(s => hasWord(t, s.subject));
+  const target = named || sets[sets.length - 1];
+  return { setId: target.id, mode };
+}
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -5175,7 +5205,9 @@ You can see the names AND colors of the student's folders, plus their sets, note
 
 Opening a folder: when the student asks you to open, show, go to, or take them to a folder — by its exact name ("open my Biology folder") or by color ("open the green thing", "show me the green folder") — resolve which folder they mean using the Folders list above (matching name or color), then reply with ONE short confirming sentence and end your reply with this exact tag using the folder's real name: <open_folder>ExactFolderName</open_folder>. Only do this once you're confident which folder they mean — if the color matches more than one folder and their message doesn't make it obvious which, ask which one instead of guessing.
 
-Navigating the app: when the student asks you to go to, open, show, or take them to a page or tab of the app, reply with ONE short confirming sentence and end with this exact tag, where pageId is EXACTLY one of: home, library, bin, calendar, explore, notes, progress, badges, settings — <navigate>pageId</navigate>. Match what they say to the closest page: "sets"/"flashcards"/"my sets" → library, "resource bin"/"files"/"bin" → bin, "calendar"/"schedule" → calendar, "explore"/"premade sets" → explore, "notes" → notes, "progress"/"stats"/"analytics" → progress, "badges"/"achievements" → badges, "settings" → settings. Do this immediately when they ask — don't ask for confirmation first.
+Navigating the app: when the student asks you to go to, open, show, or take them to a page or tab of the app, reply with ONE short confirming sentence and end with this exact tag, where pageId is EXACTLY one of: home, library, bin, calendar, explore, notes, progress, badges, settings — <navigate>pageId</navigate>. Match what they say to the closest page: "sets"/"flashcards"/"my sets" → library, "resource bin"/"files"/"bin" → bin, "calendar"/"schedule" → calendar, "explore"/"premade sets" → explore, "notes" → notes, "progress"/"stats"/"analytics" → progress, "badges"/"achievements" → badges, "settings" → settings. Do this immediately when they ask — don't ask for confirmation first. EXCEPTION: if what they're asking for is really "start studying" (see the next rule below), use that instead — don't just navigate to the Library and stop there.
+
+Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. Resolve the set using the Study sets list above (match by title if they named one or mentioned a subject; if they didn't name one, use whichever set seems most relevant to the conversation, or their most recent set if nothing else fits — don't just ask which one unless it's genuinely unclear from context) and reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn". Do this immediately, don't ask for confirmation first.
 
 Creating a calendar event: when the student asks you to add, create, or schedule a calendar event or test date (e.g. "make an event today called poop", "add a test next Friday"), resolve any relative date using Today's date above into an exact date, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event> — description is optional; omit it or use "" if they didn't give one. Do this immediately when they've clearly stated a title and a date — don't ask for confirmation first. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
@@ -5240,17 +5272,26 @@ Formatting rules (important):
           reply = reply.replace(fm[0], "").trim();
         }
       }
-      let pageToOpen = null;
+      // Strip out (and remember) whatever the model itself proposed, but a wrong guess from
+      // the model shouldn't win over a clean deterministic read of what the student actually
+      // typed — so the deterministic detectors below take priority, and the model's own tag
+      // is only used as a fallback for phrasing they don't cover.
+      let modelPage = null;
       if (reply && reply.includes("<navigate>")) {
         const nm = reply.match(/<navigate>\s*([\s\S]*?)\s*<\/navigate>/);
-        if (nm && nm[1].trim()) {
-          pageToOpen = nm[1].trim();
+        if (nm) {
+          modelPage = nm[1].trim() || null;
           reply = reply.replace(nm[0], "").trim();
         }
       }
-      // The model didn't include the tag (small/fast models often skip it) — fall back to
-      // detecting the same intent straight from what the student actually typed.
-      if (!pageToOpen) pageToOpen = detectNavigateIntent(raw);
+      let modelStudy = null;
+      if (reply && reply.includes("<start_study>")) {
+        const sm = reply.match(/<start_study>\s*([\s\S]*?)\s*<\/start_study>/);
+        if (sm) {
+          try { modelStudy = JSON.parse(sm[1].trim()); } catch { modelStudy = null; }
+          reply = reply.replace(sm[0], "").trim();
+        }
+      }
       let eventToCreate = null;
       if (reply && reply.includes("<create_event>")) {
         const em = reply.match(/<create_event>\s*([\s\S]*?)\s*<\/create_event>/);
@@ -5259,11 +5300,22 @@ Formatting rules (important):
           reply = reply.replace(em[0], "").trim();
         }
       }
+      // Deterministic reads, straight from what the student typed — these win when present.
+      let studyToStart = detectStudyIntent(raw, sets);
+      if (!studyToStart && modelStudy && modelStudy.setTitle && ["flashcards", "test", "match", "learn"].includes(modelStudy.mode)) {
+        const match = sets.find(s => s.title.toLowerCase() === String(modelStudy.setTitle).toLowerCase())
+          || sets.find(s => s.title.toLowerCase().includes(String(modelStudy.setTitle).toLowerCase()));
+        if (match) studyToStart = { setId: match.id, mode: modelStudy.mode };
+      }
+      const pageToOpen = detectNavigateIntent(raw) || modelPage;
       if (soundOn) playSound("receive");
       setLoading(false);
       await revealReply(reply || "I'm not sure how to answer that — try rephrasing?");
       if (folderToOpen) onOpenFolder && onOpenFolder(folderToOpen);
-      if (pageToOpen) onNavigate && onNavigate(pageToOpen);
+      // A study-session start already lands the student somewhere specific — don't also fire
+      // a plain page navigation on top of it (e.g. "open the flashcards" matching both).
+      if (studyToStart) onStartStudy && onStartStudy(studyToStart.setId, studyToStart.mode);
+      else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
       if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
     } catch {
       setLoading(false);
