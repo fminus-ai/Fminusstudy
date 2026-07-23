@@ -2363,6 +2363,9 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 // LIBRARY PAGE
 // ============================================================
 const FOLDER_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399", "#94a3b8"];
+// Lets the Library search box double as a color filter — typing "green" surfaces every
+// folder you've colored green, not just ones whose name/subject literally says "green".
+const FOLDER_COLOR_NAMES = { "#60a5fa": "blue", "#4ade80": "green", "#f97316": "orange", "#c084fc": "purple", "#fb7185": "pink", "#34d399": "teal", "#94a3b8": "gray" };
 function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet }) {
   const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
@@ -2392,13 +2395,17 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   ];
   const active = sections.find(s => s.id === section);
 
-  const filtered = sets.filter(s => s.title.toLowerCase().includes(search.toLowerCase()) || s.subject?.toLowerCase().includes(search.toLowerCase()) || (s.folder || "").toLowerCase().includes(search.toLowerCase()));
+  const searchLower = search.trim().toLowerCase();
+  const folderColorName = (f) => FOLDER_COLOR_NAMES[folderColors[f]] || "";
+  const filtered = sets.filter(s => s.title.toLowerCase().includes(searchLower) || s.subject?.toLowerCase().includes(searchLower) || (s.folder || "").toLowerCase().includes(searchLower) || folderColorName((s.folder || "").trim()).includes(searchLower));
   // Sets carry a `folder` label (set on create/edit), but folders also exist in their own
   // right via `folders` state — that's what lets an empty folder still show up, and be renamed.
-  // While searching, only show folders that actually have a matching set in them.
-  const searching = !!search.trim();
+  // While searching, only show folders that actually have a matching set in them, or — since
+  // the search box doubles as a color filter — an empty folder whose own color matches (e.g.
+  // typing "green" surfaces every folder colored green, not just ones with "green" in the name).
+  const searching = !!searchLower;
   const folderNames = [...new Set([
-    ...(searching ? [] : folders),
+    ...(searching ? folders.filter(f => folderColorName(f).includes(searchLower)) : folders),
     ...filtered.map(s => (s.folder || "").trim()).filter(Boolean),
   ])].sort((a, b) => a.localeCompare(b));
   const unfiled = filtered.filter(s => !(s.folder || "").trim());
@@ -2409,7 +2416,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   return (
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
       <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
-        <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search sets..." style={{ flex: 1 }} />
+        <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ flex: 1 }} />
         <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
         <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
       </div>
