@@ -4594,21 +4594,24 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
       // Ground the plan in the student's own material for this subject — without this, the AI
       // has nothing but a short title to go on, and every plan converges on the same generic
       // "review your notes, take a practice quiz" filler no matter what the event actually is.
+      // But the description (when the student wrote one) is what they actually typed on
+      // purpose — it has to win over a guessed subject match, not get silently overridden by
+      // whatever study set happens to share a word with the title.
       const t = event.title.toLowerCase();
       const matchingSets = sets.filter(s => {
         const subj = (s.subject || "").toLowerCase(), title = s.title.toLowerCase();
         return (subj && (t.includes(subj) || subj.includes(t))) || t.includes(title) || title.includes(t);
       });
       const materialNote = matchingSets.length
-        ? `The student has these existing study sets that match this — build the plan around their REAL terms/topics below, not vague categories:\n${matchingSets.map(s => `"${s.title}" (${s.cards.length} cards): ${s.cards.slice(0, 15).map(c => c.term).join(", ")}`).join("\n")}`
-        : `The student has no matching study set for this yet, so base the plan on the event's own title/description only — don't invent specifics you don't have, and suggest building a set for it as the first task.`;
+        ? `The student also has these existing study sets that share a word with the event title: ${matchingSets.map(s => `"${s.title}" (${s.cards.length} cards): ${s.cards.slice(0, 15).map(c => c.term).join(", ")}`).join(" | ")} — use their real terms ONLY if they actually match what the description above says the plan is about. If the description points somewhere else entirely, ignore these sets completely and follow the description instead.`
+        : `The student has no matching study set for this yet, so base the plan on the event's title/description only — don't invent specifics you don't have.`;
       const details = [
-        event.description ? `Details from the student: "${event.description}".` : "",
+        event.description ? `The event's DESCRIPTION is: "${event.description}". This is what the student actually wrote on purpose — it is the definitive statement of what the plan is about, even if it has nothing to do with the event's title or any matched study set below. Never substitute a guessed "real" subject in its place.` : "",
         planTime.amount.trim() ? `They have ${planTime.amount.trim()} available, TOTAL — this is a hard constraint, not a suggestion. Scale the entire plan to actually fit inside it: if that's only a few minutes, the whole plan is ONE tiny concrete task, not a multi-step schedule padded out to look bigger.` : "",
         planTime.when.trim() ? `They'd prefer to study ${planTime.when.trim()} — schedule the plan's sessions around that.` : "",
       ].filter(Boolean).join(" ");
       const text = await callAI(
-        "You create study plans for students that are genuinely specific to the subject and material given — never generic, interchangeable advice like \"review your notes\" or \"take a practice quiz\" without saying which notes or quizzing on what. Two plans for two different subjects, or two different amounts of time, should never come out looking like the same template with the title swapped. Return plain text only, no markdown headers or bullets — just clean paragraphs or numbered steps.",
+        "You create study plans for students that are genuinely specific to the subject and material given — never generic, interchangeable advice like \"review your notes\" or \"take a practice quiz\" without saying which notes or quizzing on what. Two plans for two different subjects, or two different amounts of time, should never come out looking like the same template with the title swapped. If the student wrote a description, that description is what the plan is actually about — full stop — even if it doesn't match the event's title or looks nothing like a normal school subject. Never quietly swap in a more \"sensible\" or guessed subject instead of what they actually described. Return plain text only, no markdown headers or bullets — just clean paragraphs or numbered steps.",
         days <= 1
           ? `Create a crunch-mode study plan for a student who has "${event.title}" tomorrow. ${details} ${materialNote} Match the number and length of tasks to the time actually available — do not default to a full day's worth of hourly tasks if they don't have a full day.`
           : `Create a ${days}-day study plan for a student preparing for "${event.title}" in ${days} days. ${details} ${materialNote} Break it into daily tasks with time estimates that fit what they told you they have, naming real topics/terms from the material. Include advice on spaced repetition and what to do the night before.`
