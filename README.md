@@ -1,3 +1,2 @@
 # F-minus
-F-minus.ai is a study tool newly developed in the summer of 2026. Made by 2 people.
-hi
+F-Minus AI is a study app that turns your notes into everything you need to actually learn them. Write or paste your notes, and F-Minus can instantly generate flashcards and study terms from them, quiz you in multiple study modes, or hand them off to the built-in F-Minus Tutor — an AI that answers questions about your specific notes, not just generic textbook answers. You can highlight any confusing passage and ask the tutor about it directly, organize your material by subject, share notes publicly with other students, and track everything in one place. Built with Next.js and React, powered by Google Gemini for AI features and Supabase for accounts and storage. Study smarter, even if your last test grade says otherwise.
