@@ -825,6 +825,9 @@ export default function FMinusAI() {
   // Set when the Tutor is asked to open a folder ("open the green folder") — the Library
   // reads and clears this once, so it can jump straight to (and expand) that folder.
   const [openFolderRequest, setOpenFolderRequest] = useState(null);
+  // The single most recent Tutor-driven action, kept just long enough to undo it — typing
+  // "undo" in the chat reverses whichever of the four actions below fired last.
+  const [lastTutorAction, setLastTutorAction] = useState(null);
   // Lifetime counters that exist purely to back badges too infrequent to derive from a single
   // live total — appended/incremented at the moment the underlying action happens.
   const [studiedSetIds, setStudiedSetIds] = useState([]); // every set id ever opened for a study session — Bookworm
@@ -1001,6 +1004,7 @@ export default function FMinusAI() {
   // jumps to the Library with that folder queued to auto-expand, and makes sure the floating
   // chat panel is (still) open so the conversation keeps going right alongside it.
   const openFolderFromTutor = (folderName) => {
+    setLastTutorAction({ type: "navigate", fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     setOpenFolderRequest(folderName);
     navigate("library");
     setTutorOpen(true);
@@ -1011,6 +1015,7 @@ export default function FMinusAI() {
   const navigateFromTutor = (pageId) => {
     const valid = ["home", "library", "bin", "calendar", "explore", "notes", "progress", "badges", "settings"];
     if (!valid.includes(pageId)) return;
+    setLastTutorAction({ type: "navigate", fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     navigate(pageId);
     setTutorOpen(true);
   };
@@ -1023,6 +1028,7 @@ export default function FMinusAI() {
     setTestEvents(prev => [...prev, { id, title, date, description: String(evt.description || "").trim(), color: "#60a5fa" }]);
     if (testEvents.length >= 4) earnBadge("b11"); // Planner — 5 events (this is the 5th once added)
     addNotification(`${title} added to calendar!`);
+    setLastTutorAction({ type: "create_event", eventId: id, title, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     navigate("calendar");
     setTutorOpen(true);
   };
@@ -1031,10 +1037,30 @@ export default function FMinusAI() {
   const startStudyFromTutor = (setId, mode) => {
     const target = sets.find(s => s.id === setId);
     if (!target || !["flashcards", "test", "match", "learn"].includes(mode)) return;
+    setLastTutorAction({ type: "navigate", fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     setActiveSet(target);
     setStudyMode(mode);
     navigate("study");
     setTutorOpen(true);
+  };
+  // Reverses whichever of the four Tutor actions above fired most recently — a data-creating
+  // action (create_event) gets its data removed too, everything else just goes back to
+  // wherever the student was right before the action happened. Single-level: only the last
+  // action is remembered, not a full history.
+  const undoLastTutorAction = () => {
+    const a = lastTutorAction;
+    if (!a) return null;
+    let label = "that";
+    if (a.type === "create_event") {
+      setTestEvents(prev => prev.filter(e => e.id !== a.eventId));
+      label = `adding "${a.title}" to your calendar`;
+    }
+    setActiveSet(a.fromActiveSet ?? null);
+    setStudyMode(a.fromStudyMode ?? null);
+    navigate(a.fromPage || "home");
+    setTutorOpen(true);
+    setLastTutorAction(null);
+    return label;
   };
 
   const earnBadge = (badgeId) => {
@@ -1358,7 +1384,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -1713,7 +1739,7 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor}
+              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
@@ -5061,7 +5087,7 @@ function detectStudyIntent(text, sets) {
   return { setId: target.id, mode };
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, onUndo, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -5160,6 +5186,16 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     setInput("");
     setMessages(prev => [...prev, { role: "user", text: raw }]);
     if (soundOn) playSound("send");
+
+    // "Undo" is handled instantly, without a round-trip to the AI — it needs to be immediate
+    // and 100% reliable, not dependent on the model recognizing the intent.
+    if (/^(undo(\s+(that|it|the\s+last\s+action|last\s+action))?|revert(\s+that)?|go\s+back)[.!]?$/i.test(raw)) {
+      const undone = onUndo && onUndo();
+      if (soundOn) playSound(undone ? "receive" : "click");
+      setMessages(prev => [...prev, { role: "ai", text: undone ? `Undid ${undone} — you're back where you were.` : "There's nothing to undo right now." }]);
+      return;
+    }
+
     setLoading(true);
     msgCount.current++;
     if (msgCount.current >= 10) earnBadge("b9");
