@@ -1296,7 +1296,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -1651,8 +1651,9 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets}
+              sets={sets} setSets={setSets} folders={folders}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
+              streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
               notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)}
               attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)}
@@ -4926,7 +4927,7 @@ function renderAiMessage(text, T, col) {
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -5031,6 +5032,13 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
 
     const weakCards = sets.flatMap(s => s.cards.filter(c => c.confidence === 0));
     const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
+    // Every set already carries its own folder name — group here just to describe it, same
+    // logic the Library page itself uses to show folders (including empty ones from `folders`).
+    const folderSummary = [...new Set([...(folders || []), ...sets.map(s => (s.folder || "").trim()).filter(Boolean)])]
+      .map(f => `"${f}" (${sets.filter(s => (s.folder || "").trim() === f).length} sets: ${sets.filter(s => (s.folder || "").trim() === f).map(s => s.title).join(", ") || "empty"})`)
+      .join("; ");
+    const unfiledCount = sets.filter(s => !(s.folder || "").trim()).length;
+    const earnedBadgeNames = (earnedBadges || []).map(id => BADGES.find(b => b.id === id)?.name).filter(Boolean);
     const systemPrompt = `You are the F-Minus Tutor — a brilliant, friendly academic tutor for students. You can:
 - Solve math problems step by step (algebra, geometry, calculus, statistics)
 - Identify themes, motifs, symbolism, and literary devices in texts
@@ -5039,15 +5047,20 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
 - Build personalized study plans
 - Explain concepts clearly with analogies and examples
 
-Student context:
+Full app context — you can see everything the student has in F-Minus, not just what's on screen right now, so when they say "my X" or reference something by name, you already know what they mean:
+- Name: ${userName || "Student"}
 - Currently on: ${currentContext || "Home"}
-- Level ${level}, ${xp} XP
+- Level ${level}, ${xp} XP, ${streak || 0}-day streak (${streakFreezes || 0} Streak Freeze${streakFreezes === 1 ? "" : "s"} in reserve)
+- Badges earned (${earnedBadgeNames.length}/${BADGES.length}): ${earnedBadgeNames.join(", ") || "none yet"}
 - Weak cards: ${weakCards.map(c => c.term).join(", ") || "none"}
-- Upcoming tests: ${upcoming.map(e => e.description ? `${e.title} (${e.description})` : e.title).join(", ") || "none"}
-- Study sets: ${sets.map(s => s.title).join(", ") || "none"}
+- Upcoming tests (next 7 days): ${upcoming.map(e => e.description ? `${e.title} (${e.description})` : e.title).join(", ") || "none"}
+- All calendar events: ${testEvents.length ? testEvents.map(e => `${e.title} on ${e.date}${e.description ? ` (${e.description})` : ""}`).join("; ") : "none"}
+- Study sets: ${sets.length ? sets.map(s => `"${s.title}" (${s.subject}, ${s.cards.length} cards${s.folder ? `, in folder "${s.folder}"` : ""})`).join("; ") : "none"}
+- Folders: ${folderSummary || "none"}${unfiledCount ? ` — plus ${unfiledCount} set${unfiledCount === 1 ? "" : "s"} not in any folder` : ""}
+- Notes: ${notes.length ? notes.map(n => `"${n.title}"`).join(", ") : "none"}
 - Files the student uploaded to their Resource Bin: ${binFiles.length ? binFiles.map(f => `"${f.name}"`).join(", ") : "none"}
 
-You can see the names of the files in the student's Resource Bin. When the student mentions "my file", "my notes", "my PowerPoint", "my worksheet", or asks what they should study, refer to these files by name, help them decide which to focus on, and remind them they can turn any file into flashcards, a quiz, or notes from the Resource Bin. You cannot see the inside contents of a Bin file unless the student pastes the text or attaches it here.
+You can see the names of the student's folders, sets, notes, and Resource Bin files (listed above) — when they mention "my [folder] folder", a set or note by name, or ask what's in a folder, you already know, so answer directly instead of saying you can't see it. You cannot see the inside contents of a Bin file or a set's individual flashcards beyond what's listed above, unless the student pastes the text, attaches it, or it's the set/note currently open with you. When the student mentions "my file", "my notes", "my PowerPoint", "my worksheet", or asks what they should study, refer to these by name, help them decide which to focus on, and remind them they can turn any file into flashcards, a quiz, or notes from the Resource Bin.
 
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. Don't restate what page they're on unless it's useful context for your answer.
 
