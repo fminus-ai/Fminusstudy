@@ -6447,28 +6447,25 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
 // ============================================================
 function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, tr }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
-  const panel = { background: T.surface, borderRadius: 16, padding: 20, marginBottom: 14 };
+  const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
-  // Tabs keep each settings section on one screen instead of one long scroll.
+  // Two tabs keep settings on one screen instead of one long scroll.
   const [tab, setTab] = useState("account");
   const TABS = [
     { id: "account", label: "Account Details" },
-    { id: "language", label: "Language" },
     { id: "thematics", label: "Thematics" },
-    { id: "prefs", label: "Personal Preferences" },
-    { id: "feedback", label: "Feedback" },
   ];
   return (
-    <div style={{ padding: 24, maxWidth: 620, margin: "0 auto" }}>
-      <div className={minimalMode ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimalMode ? 28 : 20, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
+    <div style={{ padding: 24, maxWidth: 860, margin: "0 auto" }}>
+      <div className={minimalMode ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimalMode ? 30 : 24, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
 
-      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", borderBottom: `1px solid ${T.border}`, marginBottom: 18 }}>
+      <div style={{ display: "flex", gap: 8, borderBottom: `1px solid ${T.border}`, marginBottom: 22 }}>
         {TABS.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)} style={{
-            padding: "9px 14px", background: "transparent", border: "none", cursor: "pointer",
-            fontSize: 13, fontWeight: tab === t.id ? 700 : 500, whiteSpace: "nowrap",
+            padding: "13px 26px", background: "transparent", border: "none", cursor: "pointer",
+            fontSize: 16, fontWeight: tab === t.id ? 700 : 500, whiteSpace: "nowrap",
             color: tab === t.id ? (minimalMode ? T.text : col.primary) : T.textMuted,
-            borderBottom: `2px solid ${tab === t.id ? (minimalMode ? T.text : col.primary) : "transparent"}`,
+            borderBottom: `2.5px solid ${tab === t.id ? (minimalMode ? T.text : col.primary) : "transparent"}`,
             marginBottom: -1, transition: "color 0.15s, border-color 0.15s",
           }}>{t.label}</button>
         ))}
@@ -6529,7 +6526,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
       </div>
       </>}
 
-      {tab === "language" && (
+      {tab === "account" && (
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Language</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -6579,7 +6576,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
       </div>
       </>}
 
-      {tab === "prefs" && <>
+      {tab === "thematics" && <>
       <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
@@ -6605,7 +6602,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
       </div>
       </>}
 
-      {tab === "feedback" && (
+      {tab === "account" && (
       <div className="card rise" style={{ ...panel, marginBottom: 0 }}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Send Feedback</div>
         <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Ideas, bugs, or praise — goes straight to the team.</div>
