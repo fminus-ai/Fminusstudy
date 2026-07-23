@@ -803,6 +803,10 @@ export default function FMinusAI() {
   // kept as their own list so a folder can exist (and be renamed) even with zero sets in it.
   const [folders, setFolders] = useState([]);
   const [folderColors, setFolderColors] = useState({}); // { folderName: "#hex" } — absent = default neutral
+  // Upcoming-test event ids the student has already acknowledged in the Tutor's heads-up
+  // banner — once dismissed, that test stops being surfaced there (and the AI stops being
+  // told to bring it up), instead of the old behavior of the AI re-nagging about it in chat.
+  const [dismissedTestReminders, setDismissedTestReminders] = useState([]);
   const [binFiles, setBinFiles] = useState([]);
   const [testEvents, setTestEvents] = useState([
     { id: "e1", title: "Biology Midterm", date: new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0], color: "#4ade80" },
@@ -951,6 +955,9 @@ export default function FMinusAI() {
       return { ...prev, [name]: color };
     });
   };
+  const dismissTestReminder = (eventId) => {
+    setDismissedTestReminders(prev => prev.includes(eventId) ? prev : [...prev, eventId]);
+  };
 
   const earnBadge = (badgeId) => {
     if (!earnedBadges.includes(badgeId)) {
@@ -1028,7 +1035,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
+    name, sets: [], folders: [], folderColors: {}, dismissedTestReminders: [], xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null,
@@ -1039,6 +1046,7 @@ export default function FMinusAI() {
     setSets(Array.isArray(d.sets) ? d.sets : INITIAL_SETS);
     setFolders(Array.isArray(d.folders) ? d.folders : []);
     setFolderColors(d.folderColors && typeof d.folderColors === "object" ? d.folderColors : {});
+    setDismissedTestReminders(Array.isArray(d.dismissedTestReminders) ? d.dismissedTestReminders : []);
     setXp(Number.isFinite(d.xp) ? d.xp : 0);
     setEarnedBadges(Array.isArray(d.earnedBadges) ? d.earnedBadges : []);
     setBadgeEarnedDates(d.badgeEarnedDates && typeof d.badgeEarnedDates === "object" ? d.badgeEarnedDates : {});
@@ -1135,12 +1143,12 @@ export default function FMinusAI() {
     if (!bootLoaded || !account) return;
     const t = setTimeout(() => {
       saveUserData(account.id, {
-        name: userName, sets, folders, folderColors, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
+        name: userName, sets, folders, folderColors, dismissedTestReminders, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
         streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
       });
     }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
   // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
   const signUp = async (name, email, password) => {
@@ -1250,7 +1258,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} binFiles={binFiles} testEvents={testEvents} xp={xp} level={level} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -1606,7 +1614,7 @@ export default function FMinusAI() {
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
               sets={sets} setSets={setSets}
-              binFiles={binFiles} testEvents={testEvents} xp={xp} level={level}
+              binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
               notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)}
               attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)}
@@ -4851,7 +4859,7 @@ function renderAiMessage(text, T, col) {
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, binFiles, testEvents, xp, level, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -4881,6 +4889,14 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   }, [loading]);
   const [streaming, setStreaming] = useState(false);
   const [doc, setDoc] = useState(null); // { name, text, image, mediaType } attached document/screenshot
+
+  // A one-time heads-up instead of the AI re-nagging about the same upcoming test on every
+  // reply: shown once per test until thumbs-upped, then it's gone for good (dismissedTestReminders).
+  const soonestTest = testEvents
+    .filter(e => !dismissedTestReminders.includes(e.id))
+    .map(e => ({ ...e, daysAway: Math.ceil((new Date(e.date) - new Date()) / 86400000) }))
+    .filter(e => e.daysAway >= 0 && e.daysAway <= 7)
+    .sort((a, b) => a.daysAway - b.daysAway)[0];
   const [quizzing, setQuizzing] = useState(false);
   const bottomRef = useRef();
   // Input box grows with what you type (like ChatGPT's) instead of scrolling internally,
@@ -4967,6 +4983,8 @@ Student context:
 You can see the names of the files in the student's Resource Bin. When the student mentions "my file", "my notes", "my PowerPoint", "my worksheet", or asks what they should study, refer to these files by name, help them decide which to focus on, and remind them they can turn any file into flashcards, a quiz, or notes from the Resource Bin. You cannot see the inside contents of a Bin file unless the student pastes the text or attaches it here.
 
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. Don't restate what page they're on unless it's useful context for your answer.
+
+Answer what was actually asked. Fully answer the student's actual question first — that's always the priority. The "Upcoming tests" and "Weak cards" context above is background for you to draw on IF they ask what to study, ask for a study plan, or their question is already about that test or material. Never use it to redirect an unrelated question toward "you should study X instead" — that's not what they asked, and the app already gives them a one-time heads-up about upcoming tests on its own, so you don't need to.
 
 ${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : " It is an image/screenshot — read it visually to answer."}${doc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${doc.annotation}` : ""}` : ""}
 
@@ -5277,6 +5295,16 @@ Formatting rules (important):
           <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h10M2.5 7.5h10M2.5 11.5h6" /></svg>
           </button>
+        </div>
+      )}
+
+      {soonestTest && (
+        <div style={{ flexShrink: 0, margin: "10px 12px 0", padding: "10px 12px", borderRadius: 10, background: isDark ? col.primary + "1a" : col.light, border: `1px solid ${col.primary}33`, display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 16, flexShrink: 0 }}>📅</span>
+          <span style={{ fontSize: 12.5, color: T.text, flex: 1 }}>
+            <strong>{soonestTest.title}</strong> is {soonestTest.daysAway === 0 ? "today" : soonestTest.daysAway === 1 ? "tomorrow" : `in ${soonestTest.daysAway} days`} — just a heads up.
+          </span>
+          <button onClick={() => onDismissTestReminder(soonestTest.id)} title="Got it, don't remind me again" style={{ width: 26, height: 26, borderRadius: 7, background: "none", border: `1px solid ${col.primary}55`, cursor: "pointer", color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 13 }}>👍</button>
         </div>
       )}
 
