@@ -4805,7 +4805,9 @@ function mathify(input) {
   return s;
 }
 
-// Strip markdown bold/asterisks and any LaTeX delimiters; normalize bullets; render real math symbols.
+// Strip markdown bold/asterisks and any LaTeX delimiters; normalize bullets; render real math
+// symbols. Also a backstop for two prompt rules the model can still slip on: dropping any
+// generic "Hey there!" opener, and stripping emoji — the app uses real icons, not emoji.
 function cleanTutor(t) {
   return mathify((t || "")
     .replace(/\*\*/g, "")
@@ -4813,7 +4815,13 @@ function cleanTutor(t) {
     .replace(/\\\(|\\\)|\\\[|\\\]/g, "")
     .replace(/\$\$?/g, "")
     .replace(/`{1,3}/g, "")
-    .replace(/^\s*[-*]\s+/gm, "• "));
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .replace(/^\s*(hey|hi|hello|hiya)\b(\s+there)?\s*[!.,]?\s*\n*/i, "")
+    .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu, "")
+    .replace(/[‍️⃣]/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+([.,!?;:])/g, "$1")
+    .trim());
 }
 // Is this line a header like "Step 4", "Step 4:", a markdown heading, or a short ALL-CAPS title?
 function isHeaderLine(line) {
@@ -5002,7 +5010,9 @@ Formatting rules (important):
 - Write in plain, human-readable text. Do NOT use LaTeX or any math markup — no \\( \\), \\[ \\], or $ signs.
 - Use real math symbols directly when helpful: √ for square roots, ² ³ ⁿ for exponents, × ÷ · for operations, π θ for constants, ≤ ≥ ≠ ± → for relations, and a/b for fractions. For example write "x²", "√9", "πr²", not "x^2", "sqrt(9)", or "\\frac".
 - Do NOT use markdown bold or asterisks (no ** **). Do not use markdown tables.
-- When you work through steps, label them on their own line like "Step 1:", "Step 2:", and so on.`;
+- When you work through steps, label them on their own line like "Step 1:", "Step 2:", and so on.
+- Do NOT open every reply with a generic greeting like "Hey there!", "Hi!", or "Hey!" — that gets repetitive fast in an ongoing chat. Just get straight into the actual answer. A greeting is only fine in the very first message of a brand-new conversation.
+- Do NOT use emoji anywhere in your responses (no 🎉, 😊, ✅, etc.) — plain text only. Any icons in the app's UI are handled by the app itself, not by you.`;
 
     try {
       let reply;
