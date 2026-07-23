@@ -934,8 +934,14 @@ export default function FMinusAI() {
     if (sets.length >= 50) earnBadge("b15"); // The Architect — 50 sets
     if (level >= 10) earnBadge("b7");     // Legend — Level 10
     if (xp >= 1000) earnBadge("b26");     // Centurion — 1,000 XP
+    // Polymath — every card in every (non-empty) set mastered, across 2+ subjects at once.
+    // Mastered = confidence >= 2, same bar the library's mastery % uses. Requiring two
+    // subjects keeps one lucky single-subject set from unlocking a mythical.
+    const nonEmpty = sets.filter(s => s.cards.length > 0);
+    const subjects = new Set(nonEmpty.map(s => s.subject || "Other"));
+    if (subjects.size >= 2 && nonEmpty.every(s => s.cards.every(c => (c.confidence || 0) >= 2))) earnBadge("b13");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streak, sets.length, level, xp, bootLoaded, account]);
+  }, [streak, sets, level, xp, bootLoaded, account]);
   const xpInLevel = xp % 100;
 
   // The sidebar/home "F-Minus Tutor" entry still opens the full page, same as any other
