@@ -489,33 +489,41 @@ const RARITY_COLORS = { common: "#94a3b8", rare: "#3b82f6", epic: "#a855f7", leg
 
 const BADGES = [
   { id: "b1", name: "First Card", desc: "Create your first flashcard", icon: "C", xp: 10, rarity: "common", cat: "Getting Started" },
-  { id: "b2", name: "Scholar", desc: "Study for 7 days in a row", icon: "S", xp: 50, rarity: "rare", cat: "Streaks" },
+  { id: "b2", name: "Scholar", desc: "Study for 10 days in a row", icon: "S", xp: 60, rarity: "rare", cat: "Streaks" },
   { id: "b3", name: "Quiz Master", desc: "Score 100% on a quiz", icon: "Q", xp: 30, rarity: "rare", cat: "Mastery" },
   { id: "b4", name: "Night Owl", desc: "Study after 11 PM", icon: "N", xp: 15, rarity: "common", cat: "Special" },
-  { id: "b5", name: "Collector", desc: "Create 5 study sets", icon: "5", xp: 40, rarity: "rare", cat: "Collector" },
-  { id: "b6", name: "Speed Demon", desc: "Finish Match game in under 30s", icon: "SD", xp: 35, rarity: "epic", cat: "Mastery" },
-  { id: "b7", name: "Legend", desc: "Reach Level 10", icon: "L", xp: 200, rarity: "legendary", cat: "Mastery" },
+  { id: "b5", name: "Collector", desc: "Create 7 study sets", icon: "5", xp: 45, rarity: "rare", cat: "Collector" },
+  { id: "b6", name: "Speed Demon", desc: "Finish Match game in under 20s", icon: "SD", xp: 40, rarity: "epic", cat: "Mastery" },
+  { id: "b7", name: "Legend", desc: "Reach Level 15", icon: "L", xp: 250, rarity: "legendary", cat: "Mastery" },
   { id: "b8", name: "Uploaded", desc: "Add your first file to the bin", icon: "U", xp: 10, rarity: "common", cat: "Getting Started" },
-  { id: "b9", name: "AI Whisperer", desc: "Use the F-Minus Tutor 10 times", icon: "AI", xp: 25, rarity: "rare", cat: "Special" },
+  { id: "b9", name: "AI Whisperer", desc: "Use the F-Minus Tutor 15 times in one conversation", icon: "AI", xp: 30, rarity: "rare", cat: "Special" },
   { id: "b10", name: "Snapper", desc: "Create flashcards from a photo", icon: "Ph", xp: 20, rarity: "common", cat: "Getting Started" },
-  { id: "b11", name: "Planner", desc: "Add 3 test dates to the calendar", icon: "Pl", xp: 20, rarity: "common", cat: "Getting Started" },
-  { id: "b12", name: "Unstoppable", desc: "Complete a 30-day study streak", icon: "30", xp: 150, rarity: "legendary", cat: "Streaks" },
-  { id: "b13", name: "Polymath", desc: "Reach 100% mastery in every subject at once", icon: "PM", xp: 300, rarity: "mythical", cat: "Mastery" },
-  { id: "b14", name: "Eternal Flame", desc: "Hold a 100-day study streak", icon: "EF", xp: 400, rarity: "mythical", cat: "Streaks" },
-  { id: "b15", name: "The Architect", desc: "Build 50 study sets of your own", icon: "AR", xp: 350, rarity: "mythical", cat: "Collector" },
+  { id: "b11", name: "Planner", desc: "Add 5 test dates to the calendar", icon: "Pl", xp: 25, rarity: "common", cat: "Getting Started" },
+  { id: "b12", name: "Unstoppable", desc: "Complete a 45-day study streak", icon: "30", xp: 180, rarity: "legendary", cat: "Streaks" },
+  { id: "b13", name: "Polymath", desc: "Reach 100% mastery across 3 subjects at once", icon: "PM", xp: 320, rarity: "mythical", cat: "Mastery" },
+  { id: "b14", name: "Eternal Flame", desc: "Hold a 150-day study streak", icon: "EF", xp: 450, rarity: "mythical", cat: "Streaks" },
+  { id: "b15", name: "The Architect", desc: "Build 75 study sets of your own", icon: "AR", xp: 400, rarity: "mythical", cat: "Collector" },
   { id: "b16", name: "Note Taker", desc: "Write your first note", icon: "NT", xp: 10, rarity: "common", cat: "Getting Started" },
-  { id: "b17", name: "Shuffler", desc: "Shuffle a flashcard deck", icon: "SF", xp: 10, rarity: "common", cat: "Special" },
-  { id: "b18", name: "Focused", desc: "Finish a focus session", icon: "FO", xp: 15, rarity: "common", cat: "Getting Started" },
+  { id: "b17", name: "Shuffler", desc: "Reshuffle a flashcard deck", icon: "SF", xp: 10, rarity: "common", cat: "Special" },
+  { id: "b18", name: "Focused", desc: "Complete a Test or Match", icon: "FO", xp: 15, rarity: "common", cat: "Getting Started" },
   { id: "b19", name: "Customizer", desc: "Pick a profile character", icon: "CU", xp: 10, rarity: "common", cat: "Special" },
-  { id: "b20", name: "Bin Diver", desc: "Add 5 files to the bin", icon: "BD", xp: 20, rarity: "common", cat: "Collector" },
+  { id: "b20", name: "Bin Diver", desc: "Add 15 files to the bin", icon: "BD", xp: 30, rarity: "rare", cat: "Collector" },
   { id: "b21", name: "True Believer", desc: "Ace a true/false question", icon: "TF", xp: 15, rarity: "common", cat: "Mastery" },
-  { id: "b22", name: "Quiz Whiz", desc: "Score 80% or higher on a test", icon: "QW", xp: 45, rarity: "rare", cat: "Mastery" },
+  { id: "b22", name: "Quiz Whiz", desc: "Score 90% or higher on a test", icon: "QW", xp: 55, rarity: "rare", cat: "Mastery" },
   { id: "b23", name: "Linguist", desc: "Switch the app to another language", icon: "LG", xp: 30, rarity: "rare", cat: "Special" },
-  { id: "b24", name: "Bookworm", desc: "Study 10 different sets", icon: "BW", xp: 50, rarity: "rare", cat: "Collector" },
+  { id: "b24", name: "Bookworm", desc: "Study 20 different sets", icon: "BW", xp: 60, rarity: "rare", cat: "Collector" },
   { id: "b25", name: "Deep Diver", desc: "Make a set from a PowerPoint or Excel file", icon: "DD", xp: 70, rarity: "epic", cat: "Mastery" },
-  { id: "b26", name: "Centurion", desc: "Earn 1,000 total XP", icon: "1K", xp: 90, rarity: "epic", cat: "Mastery" },
-  { id: "b27", name: "Flawless", desc: "Get a perfect score on 5 tests", icon: "FL", xp: 100, rarity: "epic", cat: "Mastery" },
-  { id: "b28", name: "Marathoner", desc: "Study for 60 minutes in one focus session", icon: "MA", xp: 80, rarity: "epic", cat: "Streaks" },
+  { id: "b26", name: "Centurion", desc: "Earn 2,500 total XP", icon: "CN", xp: 110, rarity: "epic", cat: "Mastery" },
+  { id: "b27", name: "Flawless", desc: "Get a perfect score on 10 tests", icon: "FL", xp: 130, rarity: "epic", cat: "Mastery" },
+  { id: "b28", name: "Marathoner", desc: "Complete 25 Tests or Matches total", icon: "MA", xp: 100, rarity: "epic", cat: "Streaks" },
+  { id: "b29", name: "Iron Will", desc: "Hold a 250-day study streak", icon: "IW", xp: 550, rarity: "mythical", cat: "Streaks" },
+  { id: "b30", name: "Set Machine", desc: "Build 150 study sets of your own", icon: "SM", xp: 500, rarity: "mythical", cat: "Collector" },
+  { id: "b31", name: "10K Club", desc: "Earn 10,000 total XP", icon: "10K", xp: 300, rarity: "legendary", cat: "Mastery" },
+  { id: "b32", name: "Archivist", desc: "Add 50 files to the bin", icon: "AC", xp: 90, rarity: "epic", cat: "Collector" },
+  { id: "b33", name: "Tutor's Pet", desc: "Send 100 messages to F-Minus Tutor, lifetime", icon: "TP", xp: 120, rarity: "epic", cat: "Special" },
+  { id: "b34", name: "Wordsmith", desc: "Write 25 notes", icon: "WS", xp: 60, rarity: "rare", cat: "Collector" },
+  { id: "b35", name: "Perfect Storm", desc: "Reach 100% mastery across 4 subjects at once", icon: "PS", xp: 600, rarity: "mythical", cat: "Mastery" },
+  { id: "b36", name: "Grandmaster", desc: "Earn every other badge", icon: "GM", xp: 1000, rarity: "mythical", cat: "Special" },
 ];
 
 const THEMES = {
@@ -807,6 +815,11 @@ export default function FMinusAI() {
   // banner — once dismissed, that test stops being surfaced there (and the AI stops being
   // told to bring it up), instead of the old behavior of the AI re-nagging about it in chat.
   const [dismissedTestReminders, setDismissedTestReminders] = useState([]);
+  // Lifetime counters that exist purely to back badges too infrequent to derive from a single
+  // live total — appended/incremented at the moment the underlying action happens.
+  const [studiedSetIds, setStudiedSetIds] = useState([]); // every set id ever opened for a study session — Bookworm
+  const [perfectQuizCount, setPerfectQuizCount] = useState(0); // total 100% Test scores — Flawless
+  const [sessionsCompleted, setSessionsCompleted] = useState(0); // total finished Tests/Matches — Focused, Marathoner
   const [binFiles, setBinFiles] = useState([]);
   const [testEvents, setTestEvents] = useState([
     { id: "e1", title: "Biology Midterm", date: new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0], color: "#4ade80" },
@@ -958,6 +971,9 @@ export default function FMinusAI() {
   const dismissTestReminder = (eventId) => {
     setDismissedTestReminders(prev => prev.includes(eventId) ? prev : [...prev, eventId]);
   };
+  const trackStudySession = (setId) => {
+    setStudiedSetIds(prev => prev.includes(setId) ? prev : [...prev, setId]);
+  };
 
   const earnBadge = (badgeId) => {
     if (!earnedBadges.includes(badgeId)) {
@@ -977,26 +993,45 @@ export default function FMinusAI() {
 
   // Stat-based badges — checked centrally against live totals, rather than each one needing
   // its own scattered trigger. Several form tiers of the same underlying stat (Scholar →
-  // Unstoppable → Eternal Flame for streak length; Collector → The Architect for sets
-  // built): crossing one threshold immediately also unlocks the next, harder one once you
-  // get there. earnBadge() is idempotent, so re-running this on every relevant change is safe.
+  // Unstoppable → Eternal Flame → Iron Will for streak length; Collector → The Architect →
+  // Set Machine for sets built; Centurion → 10K Club for XP; Bin Diver → Archivist for bin
+  // files; Polymath → Perfect Storm for mastery breadth): crossing one threshold immediately
+  // also unlocks the next, harder one once you get there. earnBadge() is idempotent, so
+  // re-running this on every relevant change is safe.
   useEffect(() => {
     if (!bootLoaded || !account) return;
-    if (streak >= 7) earnBadge("b2");     // Scholar — 7-day streak
-    if (streak >= 30) earnBadge("b12");   // Unstoppable — 30-day streak
-    if (streak >= 100) earnBadge("b14");  // Eternal Flame — 100-day streak
-    if (sets.length >= 5) earnBadge("b5");   // Collector — 5 sets
-    if (sets.length >= 50) earnBadge("b15"); // The Architect — 50 sets
-    if (level >= 10) earnBadge("b7");     // Legend — Level 10
-    if (xp >= 1000) earnBadge("b26");     // Centurion — 1,000 XP
-    // Polymath — every card in every (non-empty) set mastered, across 2+ subjects at once.
-    // Mastered = confidence >= 2, same bar the library's mastery % uses. Requiring two
-    // subjects keeps one lucky single-subject set from unlocking a mythical.
+    if (streak >= 10) earnBadge("b2");     // Scholar — 10-day streak
+    if (streak >= 45) earnBadge("b12");    // Unstoppable — 45-day streak
+    if (streak >= 150) earnBadge("b14");   // Eternal Flame — 150-day streak
+    if (streak >= 250) earnBadge("b29");   // Iron Will — 250-day streak
+    if (sets.length >= 7) earnBadge("b5");     // Collector — 7 sets
+    if (sets.length >= 75) earnBadge("b15");   // The Architect — 75 sets
+    if (sets.length >= 150) earnBadge("b30");  // Set Machine — 150 sets
+    if (level >= 15) earnBadge("b7");      // Legend — Level 15
+    if (xp >= 2500) earnBadge("b26");      // Centurion — 2,500 XP
+    if (xp >= 10000) earnBadge("b31");     // 10K Club — 10,000 XP
+    if (binFiles.length >= 15) earnBadge("b20"); // Bin Diver — 15 files
+    if (binFiles.length >= 50) earnBadge("b32"); // Archivist — 50 files
+    if (notes.length >= 25) earnBadge("b34");    // Wordsmith — 25 notes
+    if (studiedSetIds.length >= 20) earnBadge("b24"); // Bookworm — 20 distinct sets studied
+    if (perfectQuizCount >= 10) earnBadge("b27");     // Flawless — 10 perfect tests
+    if (sessionsCompleted >= 1) earnBadge("b18");     // Focused — 1 finished Test/Match
+    if (sessionsCompleted >= 25) earnBadge("b28");    // Marathoner — 25 finished Tests/Matches
+    const totalTutorMessages = tutorChats.reduce((n, c) => n + c.messages.filter(m => m.role === "user").length, 0);
+    if (totalTutorMessages >= 100) earnBadge("b33"); // Tutor's Pet — 100 messages, lifetime
+    // Mastery breadth — every card in every (non-empty) set mastered at once, across enough
+    // subjects that one lucky single-subject set can't unlock it. Mastered = confidence >= 2,
+    // same bar the library's mastery % uses.
     const nonEmpty = sets.filter(s => s.cards.length > 0);
     const subjects = new Set(nonEmpty.map(s => s.subject || "Other"));
-    if (subjects.size >= 2 && nonEmpty.every(s => s.cards.every(c => (c.confidence || 0) >= 2))) earnBadge("b13");
+    const allMastered = nonEmpty.length > 0 && nonEmpty.every(s => s.cards.every(c => (c.confidence || 0) >= 2));
+    if (subjects.size >= 3 && allMastered) earnBadge("b13"); // Polymath
+    if (subjects.size >= 4 && allMastered) earnBadge("b35"); // Perfect Storm
+    // Grandmaster — the capstone: every other badge already earned.
+    const otherBadgeIds = BADGES.filter(b => b.id !== "b36").map(b => b.id);
+    if (otherBadgeIds.every(id => earnedBadges.includes(id))) earnBadge("b36");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streak, sets, level, xp, bootLoaded, account]);
+  }, [streak, sets, level, xp, bootLoaded, account, binFiles, notes, studiedSetIds, perfectQuizCount, sessionsCompleted, tutorChats, earnedBadges]);
   const xpInLevel = xp % 100;
 
   // The sidebar/home "F-Minus Tutor" entry still opens the full page, same as any other
@@ -1035,7 +1070,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, dismissedTestReminders: [], xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
+    name, sets: [], folders: [], folderColors: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null,
@@ -1047,6 +1082,9 @@ export default function FMinusAI() {
     setFolders(Array.isArray(d.folders) ? d.folders : []);
     setFolderColors(d.folderColors && typeof d.folderColors === "object" ? d.folderColors : {});
     setDismissedTestReminders(Array.isArray(d.dismissedTestReminders) ? d.dismissedTestReminders : []);
+    setStudiedSetIds(Array.isArray(d.studiedSetIds) ? d.studiedSetIds : []);
+    setPerfectQuizCount(Number.isFinite(d.perfectQuizCount) ? d.perfectQuizCount : 0);
+    setSessionsCompleted(Number.isFinite(d.sessionsCompleted) ? d.sessionsCompleted : 0);
     setXp(Number.isFinite(d.xp) ? d.xp : 0);
     setEarnedBadges(Array.isArray(d.earnedBadges) ? d.earnedBadges : []);
     setBadgeEarnedDates(d.badgeEarnedDates && typeof d.badgeEarnedDates === "object" ? d.badgeEarnedDates : {});
@@ -1143,12 +1181,12 @@ export default function FMinusAI() {
     if (!bootLoaded || !account) return;
     const t = setTimeout(() => {
       saveUserData(account.id, {
-        name: userName, sets, folders, folderColors, dismissedTestReminders, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
+        name: userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
         streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
       });
     }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
   // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
   const signUp = async (name, email, password) => {
@@ -1252,7 +1290,7 @@ export default function FMinusAI() {
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} {...sharedProps} />,
     library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
-    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} {...sharedProps} /> : null,
+    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
@@ -2746,7 +2784,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     };
     setSets(prev => [...prev, newSet]);
     earnBadge("b1");
-    if (sets.length >= 4) earnBadge("b5");
+    if (sets.length >= 6) earnBadge("b5");
     addNotification("Set created! +15 XP");
     navigate("library");
   };
@@ -2845,7 +2883,16 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
 // ============================================================
 // STUDY PAGE
 // ============================================================
-function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification }) {
+function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted }) {
+  // Fires once per study session (not per card/question): records the set as studied — for
+  // Bookworm — and checks Night Owl, which only makes sense to test right as a session opens.
+  useEffect(() => {
+    onSessionStart && onSessionStart(set.id);
+    const hour = new Date().getHours();
+    if (hour >= 23 || hour < 4) earnBadge("b4"); // Night Owl
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [set.id]);
+
   return (
     <div style={{ padding: 20, maxWidth: 720, margin: "0 auto" }}>
       <button onClick={() => navigate("library")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 13, fontWeight: 600, marginBottom: 16, display: "flex", alignItems: "center", gap: 6 }}>
@@ -2854,15 +2901,15 @@ function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBa
       </button>
       <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 2, color: T.text }}>{set.title}</div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{set.cards.length} cards — {{ flashcards: "Flashcards", test: "Test", match: "Match", learn: "Learn" }[mode] || mode}</div>
-      {mode === "flashcards" && <FlashcardMode set={set} setSets={setSets} addXP={addXP} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "test"       && <QuizMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "match"      && <MatchMode set={set} addXP={addXP} earnBadge={earnBadge} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "flashcards" && <FlashcardMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "test"       && <QuizMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "match"      && <MatchMode set={set} addXP={addXP} earnBadge={earnBadge} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "learn"      && <LearnMode set={set} setSets={setSets} addXP={addXP} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
     </div>
   );
 }
 
-function FlashcardMode({ set, setSets, addXP, col, isDark, T, soundOn, addNotification }) {
+function FlashcardMode({ set, setSets, addXP, earnBadge, col, isDark, T, soundOn, addNotification }) {
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [shuffled, setShuffled] = useState([...set.cards]);
@@ -2887,6 +2934,7 @@ function FlashcardMode({ set, setSets, addXP, col, isDark, T, soundOn, addNotifi
   const restartAll = () => {
     setShuffled([...set.cards].sort(() => Math.random() - 0.5));
     setSessionMarks({}); setIdx(0); setFlipped(false); setDone(false);
+    earnBadge("b17"); // Shuffler
   };
   const studyHardOnes = () => {
     const hardIds = new Set(Object.entries(sessionMarks).filter(([, c]) => c < 2).map(([id]) => id));
@@ -3015,7 +3063,7 @@ function FlashcardMode({ set, setSets, addXP, col, isDark, T, soundOn, addNotifi
   );
 }
 
-function QuizMode({ set, setSets, addXP, earnBadge, col, isDark, T, soundOn, addNotification }) {
+function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSessionsCompleted, col, isDark, T, soundOn, addNotification }) {
   const tfVal = (s) => /^\s*t(rue)?\b/i.test(String(s || "")) ? "True" : "False";
 
   // Fallback distractors: other cards' answers from this set (used if AI is unavailable).
@@ -3101,8 +3149,9 @@ function QuizMode({ set, setSets, addXP, earnBadge, col, isDark, T, soundOn, add
       setDone(true);
       const finalScore = score + bonus;
       if (soundOn) playSound("complete");
-      if (finalScore === questions.length) earnBadge("b3");
-      if (finalScore / questions.length >= 0.8) earnBadge("b22");
+      setSessionsCompleted(n => n + 1);
+      if (finalScore === questions.length) { earnBadge("b3"); setPerfectQuizCount(n => n + 1); }
+      if (finalScore / questions.length >= 0.9) earnBadge("b22");
     } else { setQi(i => i + 1); setSelected(null); setExplanation(""); setExplaining(false); }
   };
 
@@ -3182,7 +3231,7 @@ function QuizMode({ set, setSets, addXP, earnBadge, col, isDark, T, soundOn, add
   );
 }
 
-function MatchMode({ set, addXP, earnBadge, col, isDark, T, soundOn, addNotification }) {
+function MatchMode({ set, addXP, earnBadge, setSessionsCompleted, col, isDark, T, soundOn, addNotification }) {
   const cards = set.cards.slice(0, 6);
   const [pairs] = useState(() => ({
     terms: cards.map((c, i) => ({ id: "t" + i, text: c.term, pairId: i, type: "term" })),
@@ -3207,7 +3256,7 @@ function MatchMode({ set, addXP, earnBadge, col, isDark, T, soundOn, addNotifica
     if (selected.pairId === item.pairId && selected.type !== item.type) {
       const nm = [...matched, item.pairId];
       setMatched(nm); setSelected(null); addXP(15); if (soundOn) playSound("correct");
-      if (nm.length === cards.length) { setRunning(false); setDone(true); if (elapsed < 30) earnBadge("b6"); addNotification(`Match complete in ${elapsed}s!`); }
+      if (nm.length === cards.length) { setRunning(false); setDone(true); setSessionsCompleted(n => n + 1); if (elapsed < 20) earnBadge("b6"); addNotification(`Match complete in ${elapsed}s!`); }
     } else { if (soundOn) playSound("wrong"); setSelected(null); }
   };
 
@@ -3993,6 +4042,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
             : "You build a study deck from the student's own study material. Use ONLY the provided content — include the small details, not just the headlines, but do not add outside facts, examples, or context that aren't in the material, even if they're commonly known or seem helpful. If the content doesn't mention something, leave it out. " + flashSchema;
           const aiText = await callAI(system, `Material title: "${file.name}"\n\nContent:\n${content}`, 3000);
           cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
+          if (["PPT", "XLS"].includes(fileKind(file).label)) earnBadge("b25"); // Deep Diver
         } else {
           // Couldn't read text (e.g. image-only slides) — fall back to the topic in the filename.
           const system = isQuiz
@@ -6512,8 +6562,11 @@ function ProgressPage({ sets, xp, level, xpInLevel, streak, lastActiveDate, earn
 // ============================================================
 // Tier chains: earning one badge in a chain reveals the next, harder one as the active goal.
 const BADGE_TIER_CHAINS = [
-  ["b2", "b12", "b14"],  // streak length: Scholar -> Unstoppable -> Eternal Flame
-  ["b5", "b15"],         // sets built: Collector -> The Architect
+  ["b2", "b12", "b14", "b29"],  // streak length: Scholar -> Unstoppable -> Eternal Flame -> Iron Will
+  ["b5", "b15", "b30"],         // sets built: Collector -> The Architect -> Set Machine
+  ["b26", "b31"],               // total XP: Centurion -> 10K Club
+  ["b20", "b32"],                // bin files: Bin Diver -> Archivist
+  ["b13", "b35"],                // mastery breadth: Polymath -> Perfect Storm
 ];
 function nextTierFor(badgeId, earnedBadges) {
   for (const chain of BADGE_TIER_CHAINS) {
@@ -6704,7 +6757,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, tr }) {
+function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -6771,7 +6824,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
         <div style={{ marginTop: 16, fontSize: 12, fontWeight: 600, color: T.textMuted, marginBottom: 8 }}>Choose your character</div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {AVATARS.map(a => (
-            <button key={a.id} onClick={() => setAvatar(a.id)} title={a.id} style={{
+            <button key={a.id} onClick={() => { setAvatar(a.id); earnBadge("b19"); }} title={a.id} style={{
               width: 50, height: 50, borderRadius: "50%", background: "#fff", cursor: "pointer", padding: 0, overflow: "hidden",
               display: "flex", alignItems: "center", justifyContent: "center",
               border: `${avatar === a.id ? 3 : 2}px solid ${a.color}`,
@@ -6790,7 +6843,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Language</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {languages.map(lang => (
-            <button key={lang} onClick={() => { setLanguage(lang); addNotification(`Language set to ${lang}`); }} style={{
+            <button key={lang} onClick={() => { setLanguage(lang); addNotification(`Language set to ${lang}`); if (lang !== "English") earnBadge("b23"); }} style={{
               padding: "8px 14px", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600,
               border: "none",
               background: language === lang ? col.primary : (isDark ? col.primary + "1f" : T.surface2),
