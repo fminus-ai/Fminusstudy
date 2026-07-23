@@ -4981,6 +4981,30 @@ function renderAiMessage(text, T, col) {
   );
 }
 
+// Deterministic fallback for "go to my sets" style requests. The AI is also asked to emit a
+// <navigate> tag for these, but gemini-3.5-flash-lite (chosen for tutor-chat speed) doesn't
+// reliably comply with a bespoke tag instruction buried in a big system prompt — a tab flip
+// is simple enough to detect for certain without needing the model's judgment at all.
+const NAV_KEYWORDS = [
+  ["library", ["my sets", "flashcards", "library", "sets"]],
+  ["bin", ["resource bin", "bin", "files"]],
+  ["calendar", ["calendar", "schedule"]],
+  ["explore", ["explore", "premade sets", "premade"]],
+  ["notes", ["notes"]],
+  ["progress", ["progress", "stats", "analytics"]],
+  ["badges", ["badges", "achievements"]],
+  ["settings", ["settings"]],
+  ["home", ["home"]],
+];
+function detectNavigateIntent(text) {
+  const t = String(text || "").toLowerCase();
+  if (!/\b(go(?:\s+back)?\s+to|take me to|show me|open|switch to|navigate to|pull up|flip to)\b/.test(t)) return null;
+  for (const [page, keywords] of NAV_KEYWORDS) {
+    if (keywords.some(k => new RegExp(`\\b${k.replace(/\s+/g, "\\s+")}\\b`).test(t))) return page;
+  }
+  return null;
+}
+
 function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -5198,6 +5222,9 @@ Formatting rules (important):
           reply = reply.replace(nm[0], "").trim();
         }
       }
+      // The model didn't include the tag (small/fast models often skip it) — fall back to
+      // detecting the same intent straight from what the student actually typed.
+      if (!pageToOpen) pageToOpen = detectNavigateIntent(raw);
       let eventToCreate = null;
       if (reply && reply.includes("<create_event>")) {
         const em = reply.match(/<create_event>\s*([\s\S]*?)\s*<\/create_event>/);
