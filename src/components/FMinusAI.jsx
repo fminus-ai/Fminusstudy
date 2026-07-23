@@ -5308,6 +5308,25 @@ Formatting rules (important):
         if (match) studyToStart = { setId: match.id, mode: modelStudy.mode };
       }
       const pageToOpen = detectNavigateIntent(raw) || modelPage;
+      // The model is asked for a confirming sentence alongside every action tag, but a fast
+      // model asked to juggle four different tag formats often just emits the bare tag and
+      // nothing else — which used to leave `reply` empty and fall through to a generic "I'm
+      // not sure how to answer that," even though something DID happen. Say what actually
+      // happened instead, whenever the reply itself came back empty.
+      if (!reply.trim()) {
+        const said = [];
+        if (folderToOpen) said.push(`Opened your "${folderToOpen}" folder.`);
+        if (studyToStart) {
+          const target = sets.find(s => s.id === studyToStart.setId);
+          const modeLabel = { flashcards: "flashcards", test: "a test", match: "a match game", learn: "learn mode" }[studyToStart.mode] || "a study session";
+          said.push(`Started ${modeLabel}${target ? ` for "${target.title}"` : ""}.`);
+        } else if (pageToOpen) {
+          const pageLabel = { home: "Home", library: "your Sets", bin: "the Resource Bin", calendar: "the Calendar", explore: "Explore", notes: "Notes", progress: "Progress", badges: "Badges", settings: "Settings" }[pageToOpen] || pageToOpen;
+          said.push(`Opened ${pageLabel} for you.`);
+        }
+        if (eventToCreate && eventToCreate.title && eventToCreate.date) said.push(`Added "${eventToCreate.title}" to your calendar for ${eventToCreate.date}.`);
+        if (said.length) reply = said.join(" ");
+      }
       if (soundOn) playSound("receive");
       setLoading(false);
       await revealReply(reply || "I'm not sure how to answer that — try rephrasing?");
