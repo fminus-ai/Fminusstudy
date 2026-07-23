@@ -798,6 +798,9 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword }) {
 export default function FMinusAI() {
   const [page, setPage] = useState("home");
   const [sets, setSets] = useState(INITIAL_SETS);
+  // Folders are user-defined labels for sorting sets (by subject or however they like) —
+  // kept as their own list so a folder can exist (and be renamed) even with zero sets in it.
+  const [folders, setFolders] = useState([]);
   const [binFiles, setBinFiles] = useState([]);
   const [testEvents, setTestEvents] = useState([
     { id: "e1", title: "Biology Midterm", date: new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0], color: "#4ade80" },
@@ -904,6 +907,33 @@ export default function FMinusAI() {
     setTimeout(() => setToasts(prev => prev.filter(n => n.id !== id)), 4000);
   };
 
+  // Folders are just user-defined sort labels for sets — subjects or anything else. `folders`
+  // holds the list itself (so an empty one still exists to file sets into); each set separately
+  // carries the folder name it's currently filed under.
+  const createFolder = (name, opts = {}) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const exists = folders.some(f => f.toLowerCase() === trimmed.toLowerCase());
+    if (exists) return;
+    setFolders(prev => [...prev, trimmed]);
+    if (!opts.silent) addNotification(`Folder "${trimmed}" created`);
+  };
+  const renameFolder = (oldName, newName) => {
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === oldName) return;
+    setFolders(prev => {
+      const without = prev.filter(f => f !== oldName);
+      return without.some(f => f.toLowerCase() === trimmed.toLowerCase()) ? without : [...without, trimmed];
+    });
+    setSets(prev => prev.map(s => (s.folder || "").trim() === oldName ? { ...s, folder: trimmed } : s));
+    addNotification(`Folder renamed to "${trimmed}"`);
+  };
+  const deleteFolder = (name) => {
+    setFolders(prev => prev.filter(f => f !== name));
+    setSets(prev => prev.map(s => (s.folder || "").trim() === name ? { ...s, folder: "" } : s));
+    addNotification(`Folder "${name}" deleted`);
+  };
+
   const earnBadge = (badgeId) => {
     if (!earnedBadges.includes(badgeId)) {
       setEarnedBadges(prev => [...prev, badgeId]);
@@ -980,7 +1010,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
+    name, sets: [], folders: [], xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null,
@@ -989,6 +1019,7 @@ export default function FMinusAI() {
   // Push a saved (or fresh) data blob into the live app state.
   const applyData = (d) => {
     setSets(Array.isArray(d.sets) ? d.sets : INITIAL_SETS);
+    setFolders(Array.isArray(d.folders) ? d.folders : []);
     setXp(Number.isFinite(d.xp) ? d.xp : 0);
     setEarnedBadges(Array.isArray(d.earnedBadges) ? d.earnedBadges : []);
     setBadgeEarnedDates(d.badgeEarnedDates && typeof d.badgeEarnedDates === "object" ? d.badgeEarnedDates : {});
@@ -1085,12 +1116,12 @@ export default function FMinusAI() {
     if (!bootLoaded || !account) return;
     const t = setTimeout(() => {
       saveUserData(account.id, {
-        name: userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
+        name: userName, sets, folders, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
         streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
       });
     }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
+  }, [bootLoaded, account, userName, sets, folders, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
   // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
   const signUp = async (name, email, password) => {
@@ -1193,9 +1224,9 @@ export default function FMinusAI() {
   const goToEditSet = (id) => { setEditingSetId(id); navigate("createSet"); };
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} {...sharedProps} />,
-    library:  <LibraryPage sets={sets} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
+    library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
     study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} {...sharedProps} /> : null,
-    createSet:<CreateSetPage sets={sets} setSets={setSets} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
+    createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
@@ -2304,13 +2335,20 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 // ============================================================
 // LIBRARY PAGE
 // ============================================================
-function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet }) {
+function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet }) {
   const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
   const [openMenu, setOpenMenu] = useState(null); // set id whose "..." menu is open
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0 }); // portaled position (card view only — .rise's transform traps a fixed z-index to its own row)
   const [expandedFolder, setExpandedFolder] = useState(null);
+  const [renamingFolder, setRenamingFolder] = useState(null); // folder name currently being renamed, or null
+  const [folderRenameDraft, setFolderRenameDraft] = useState("");
+  const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(f); };
+  const commitRenameFolder = (f) => { renameFolder(f, folderRenameDraft); setRenamingFolder(null); };
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
   useEffect(() => {
     const h = (e) => { if (!e.target.closest("[data-menu-root]")) setOpenMenu(null); };
     document.addEventListener("mousedown", h);
@@ -2326,9 +2364,14 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
   const active = sections.find(s => s.id === section);
 
   const filtered = sets.filter(s => s.title.toLowerCase().includes(search.toLowerCase()) || s.subject?.toLowerCase().includes(search.toLowerCase()) || (s.folder || "").toLowerCase().includes(search.toLowerCase()));
-  // Sets already carry a `folder` label (set on create/edit) — group by it here so it's
-  // actually something you can browse, instead of just trailing text on the card.
-  const folderNames = [...new Set(filtered.map(s => (s.folder || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // Sets carry a `folder` label (set on create/edit), but folders also exist in their own
+  // right via `folders` state — that's what lets an empty folder still show up, and be renamed.
+  // While searching, only show folders that actually have a matching set in them.
+  const searching = !!search.trim();
+  const folderNames = [...new Set([
+    ...(searching ? [] : folders),
+    ...filtered.map(s => (s.folder || "").trim()).filter(Boolean),
+  ])].sort((a, b) => a.localeCompare(b));
   const unfiled = filtered.filter(s => !(s.folder || "").trim());
   const isFolderOpen = (f) => (search.trim() ? true : expandedFolder === f);
 
@@ -2338,8 +2381,22 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
       <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search sets..." style={{ flex: 1 }} />
+        <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
         <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
       </div>
+
+      {addingFolder && (
+        <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+          <Input
+            T={T} autoFocus value={newFolderName} onChange={e => setNewFolderName(e.target.value)}
+            placeholder="Folder name (e.g. a subject)"
+            onKeyDown={e => { if (e.key === "Enter") commitNewFolder(); if (e.key === "Escape") { setAddingFolder(false); setNewFolderName(""); } }}
+            style={{ flex: 1 }}
+          />
+          <Btn col={col} onClick={commitNewFolder}>Add</Btn>
+          <Btn col={col} variant="ghost" onClick={() => { setAddingFolder(false); setNewFolderName(""); }}>Cancel</Btn>
+        </div>
+      )}
 
       {/* Study-mode sections */}
       <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
@@ -2390,14 +2447,35 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
             {folderNames.map(f => {
               const items = filtered.filter(s => (s.folder || "").trim() === f);
               const open = isFolderOpen(f);
+              const isRenaming = renamingFolder === f;
               return (
                 <div key={f} style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
-                  <button onClick={() => setExpandedFolder(o => o === f ? null : f)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 14px", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
-                    <TablerIcon id="bin" size={14} color={T.textMuted} />
-                    <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1 }}>{f}</span>
-                    <span style={{ fontSize: 12, color: T.textMuted }}>{items.length}</span>
-                    <span style={{ fontSize: 10, color: T.textMuted }}>{open ? "▲" : "▼"}</span>
-                  </button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4, height: 40, padding: "0 8px 0 14px" }}>
+                    <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
+                      <TablerIcon id="bin" size={14} color={T.textMuted} />
+                      {isRenaming ? (
+                        <input
+                          autoFocus value={folderRenameDraft} onChange={e => setFolderRenameDraft(e.target.value)}
+                          onClick={e => e.stopPropagation()}
+                          onKeyDown={e => { if (e.key === "Enter") commitRenameFolder(f); if (e.key === "Escape") setRenamingFolder(null); }}
+                          onBlur={() => commitRenameFolder(f)}
+                          style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none" }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+                      )}
+                      {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted }}>{items.length}</span>}
+                      {!isRenaming && <span style={{ fontSize: 10, color: T.textMuted }}>{open ? "▲" : "▼"}</span>}
+                    </button>
+                    {!isRenaming && (
+                      <button onClick={() => startRenameFolder(f)} title="Rename folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 4, display: "flex" }}>
+                        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                      </button>
+                    )}
+                    {!isRenaming && (
+                      <button onClick={() => deleteFolder(f)} title="Delete folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: "0 4px" }}>×</button>
+                    )}
+                  </div>
                   {open && <div style={{ borderTop: `1px solid ${T.border}` }}>{items.map((s, i) => row(s, i, i > 0))}</div>}
                 </div>
               );
@@ -2463,16 +2541,37 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
             {folderNames.map(f => {
               const items = filtered.filter(s => (s.folder || "").trim() === f);
               const open = isFolderOpen(f);
+              const isRenaming = renamingFolder === f;
               return (
                 <div key={f} className="card" style={{ borderRadius: 16, overflow: "hidden" }}>
-                  <button onClick={() => setExpandedFolder(o => o === f ? null : f)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
-                    <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: col.light, color: col.primary }}>
-                      <TablerIcon id="bin" size={16} color={col.primary} />
-                    </div>
-                    <span style={{ fontWeight: 700, fontSize: 15, color: T.text, flex: 1 }}>{f}</span>
-                    <span style={{ fontSize: 12, color: T.textMuted }}>{items.length} set{items.length !== 1 ? "s" : ""}</span>
-                    <span style={{ fontSize: 11, color: T.textMuted }}>{open ? "▲" : "▼"}</span>
-                  </button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 12px 10px 16px" }}>
+                    <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
+                      <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: col.light, color: col.primary }}>
+                        <TablerIcon id="bin" size={16} color={col.primary} />
+                      </div>
+                      {isRenaming ? (
+                        <input
+                          autoFocus value={folderRenameDraft} onChange={e => setFolderRenameDraft(e.target.value)}
+                          onClick={e => e.stopPropagation()}
+                          onKeyDown={e => { if (e.key === "Enter") commitRenameFolder(f); if (e.key === "Escape") setRenamingFolder(null); }}
+                          onBlur={() => commitRenameFolder(f)}
+                          style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "4px 8px", outline: "none" }}
+                        />
+                      ) : (
+                        <span style={{ fontWeight: 700, fontSize: 15, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+                      )}
+                      {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted, flexShrink: 0 }}>{items.length} set{items.length !== 1 ? "s" : ""}</span>}
+                      {!isRenaming && <span style={{ fontSize: 11, color: T.textMuted, flexShrink: 0 }}>{open ? "▲" : "▼"}</span>}
+                    </button>
+                    {!isRenaming && (
+                      <button onClick={() => startRenameFolder(f)} title="Rename folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 6, display: "flex" }}>
+                        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                      </button>
+                    )}
+                    {!isRenaming && (
+                      <button onClick={() => deleteFolder(f)} title="Delete folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 18, lineHeight: 1, flexShrink: 0, padding: "0 6px" }}>×</button>
+                    )}
+                  </div>
                   {open && <div style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12 }}>{items.map((s, i) => card(s, i))}</div>}
                 </div>
               );
@@ -2489,7 +2588,7 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit }) {
+function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit }) {
   const minimal = useContext(MinimalModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
@@ -2534,6 +2633,7 @@ function CreateSetPage({ sets, setSets, col, isDark, T, navigate, earnBadge, add
 
   const save = () => {
     if (!title.trim() || cards.filter(c => c.term.trim()).length === 0) { addNotification("Add a title and at least one card!"); return; }
+    if (folder.trim()) createFolder(folder, { silent: true }); // typing a new folder name here registers it, same as using "+ Folder" in the Library
     const kept = cards.filter(c => c.term.trim());
     if (isEditing) {
       const updatedSet = {
@@ -2592,7 +2692,10 @@ function CreateSetPage({ sets, setSets, col, isDark, T, navigate, earnBadge, add
           <select value={subject} onChange={e => setSubject(e.target.value)} style={{ ...selStyle, flex: 1 }}>
             {["Math", "Science", "Social Studies", "Reading & Writing", "Health & Fitness", "Other"].map(s => <option key={s}>{s}</option>)}
           </select>
-          <Input T={T} value={folder} onChange={e => setFolder(e.target.value)} placeholder="Folder" style={{ flex: 1 }} />
+          <Input T={T} value={folder} onChange={e => setFolder(e.target.value)} placeholder="Folder (subject, or anything else)" list="folder-options" style={{ flex: 1 }} />
+          <datalist id="folder-options">
+            {folders.map(f => <option key={f} value={f} />)}
+          </datalist>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           {["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"].map(c => (
