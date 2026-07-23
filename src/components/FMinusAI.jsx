@@ -1306,7 +1306,7 @@ export default function FMinusAI() {
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
-    calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} {...sharedProps} />,
+    calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} {...sharedProps} />,
@@ -4535,7 +4535,7 @@ function getHolidays(year) {
   ];
 }
 
-function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, addNotification }) {
+function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification }) {
   const minimal = useContext(MinimalModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
@@ -4591,16 +4591,27 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
     setLoadingPlan(true);
     const days = Math.ceil((new Date(event.date) - new Date()) / 86400000);
     try {
+      // Ground the plan in the student's own material for this subject — without this, the AI
+      // has nothing but a short title to go on, and every plan converges on the same generic
+      // "review your notes, take a practice quiz" filler no matter what the event actually is.
+      const t = event.title.toLowerCase();
+      const matchingSets = sets.filter(s => {
+        const subj = (s.subject || "").toLowerCase(), title = s.title.toLowerCase();
+        return (subj && (t.includes(subj) || subj.includes(t))) || t.includes(title) || title.includes(t);
+      });
+      const materialNote = matchingSets.length
+        ? `The student has these existing study sets that match this — build the plan around their REAL terms/topics below, not vague categories:\n${matchingSets.map(s => `"${s.title}" (${s.cards.length} cards): ${s.cards.slice(0, 15).map(c => c.term).join(", ")}`).join("\n")}`
+        : `The student has no matching study set for this yet, so base the plan on the event's own title/description only — don't invent specifics you don't have, and suggest building a set for it as the first task.`;
       const details = [
         event.description ? `Details from the student: "${event.description}".` : "",
-        planTime.amount.trim() ? `They have about ${planTime.amount.trim()} available to study, in total — pace the plan to actually fit that, don't just assume unlimited time.` : "",
+        planTime.amount.trim() ? `They have ${planTime.amount.trim()} available, TOTAL — this is a hard constraint, not a suggestion. Scale the entire plan to actually fit inside it: if that's only a few minutes, the whole plan is ONE tiny concrete task, not a multi-step schedule padded out to look bigger.` : "",
         planTime.when.trim() ? `They'd prefer to study ${planTime.when.trim()} — schedule the plan's sessions around that.` : "",
       ].filter(Boolean).join(" ");
       const text = await callAI(
-        "You create concise, actionable study plans for students. Return plain text only, no markdown headers or bullets — just clean paragraphs or numbered steps.",
+        "You create study plans for students that are genuinely specific to the subject and material given — never generic, interchangeable advice like \"review your notes\" or \"take a practice quiz\" without saying which notes or quizzing on what. Two plans for two different subjects, or two different amounts of time, should never come out looking like the same template with the title swapped. Return plain text only, no markdown headers or bullets — just clean paragraphs or numbered steps.",
         days <= 1
-          ? `Create a crunch-mode emergency study plan for a student who has "${event.title}" tomorrow. ${details} Give 4-5 specific hourly tasks for the day, tips for retaining information fast, and what to prioritize.`
-          : `Create a ${days}-day study plan for a student preparing for "${event.title}" in ${days} days. ${details} Break it into daily tasks with time estimates, and include advice on spaced repetition and what to do the night before.`
+          ? `Create a crunch-mode study plan for a student who has "${event.title}" tomorrow. ${details} ${materialNote} Match the number and length of tasks to the time actually available — do not default to a full day's worth of hourly tasks if they don't have a full day.`
+          : `Create a ${days}-day study plan for a student preparing for "${event.title}" in ${days} days. ${details} ${materialNote} Break it into daily tasks with time estimates that fit what they told you they have, naming real topics/terms from the material. Include advice on spaced repetition and what to do the night before.`
       );
       setPlan(text);
     } catch { setPlan("Could not generate plan — check your connection."); }
