@@ -103,6 +103,13 @@ async function callAI(systemPrompt, userMessage, maxTokens = 1000) {
     }),
   });
   const data = await resp.json();
+  // Every caller wraps this in try/catch expecting a real failure to surface as one — without
+  // this check, a server error (missing API key, rate limit, bad request) came back as `data
+  // = { error: {...} }` with no `content`, so this silently returned "" as if the AI had just
+  // replied with nothing, and callers went on to fail confusingly later (JSON.parse on an
+  // empty string, or a chat reply of "I'm not sure how to answer that") instead of reporting
+  // the real cause.
+  if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
   return data.content?.[0]?.text || "";
 }
 
@@ -2794,6 +2801,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             }),
           });
           const data = await resp.json();
+          if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
           built = JSON.parse((data.content?.[0]?.text || "").replace(/```json|```/g, "").trim());
         } else {
           const content = await extractFileText(uploadedFile);
@@ -2813,7 +2821,12 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       if (!title.trim()) setTitle(derivedTitle);
       setMode("manual"); // drop into the normal editable list so they can review/tweak it
       addNotification(`Generated ${built.length} cards — review them below, then save.`);
-    } catch { addNotification(uploadedFile ? "Couldn't read that file — try another, or add cards manually." : "Couldn't generate a deck for that — try rephrasing, or add cards manually."); }
+    } catch (err) {
+      // A real server/API error (bad key, rate limit) has an actual message worth showing —
+      // "try rephrasing" is actively misleading if rephrasing was never going to help.
+      const msg = err?.message && err.message !== "empty" && err.message !== "unreadable file" ? err.message : null;
+      addNotification(msg || (uploadedFile ? "Couldn't read that file — try another, or add cards manually." : "Couldn't generate a deck for that — try rephrasing, or add cards manually."));
+    }
     setGenerating(false);
   };
 
