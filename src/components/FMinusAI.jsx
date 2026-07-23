@@ -801,6 +801,7 @@ export default function FMinusAI() {
   // Folders are user-defined labels for sorting sets (by subject or however they like) —
   // kept as their own list so a folder can exist (and be renamed) even with zero sets in it.
   const [folders, setFolders] = useState([]);
+  const [folderColors, setFolderColors] = useState({}); // { folderName: "#hex" } — absent = default neutral
   const [binFiles, setBinFiles] = useState([]);
   const [testEvents, setTestEvents] = useState([
     { id: "e1", title: "Biology Midterm", date: new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0], color: "#4ade80" },
@@ -926,12 +927,28 @@ export default function FMinusAI() {
       return without.some(f => f.toLowerCase() === trimmed.toLowerCase()) ? without : [...without, trimmed];
     });
     setSets(prev => prev.map(s => (s.folder || "").trim() === oldName ? { ...s, folder: trimmed } : s));
+    setFolderColors(prev => {
+      if (!(oldName in prev)) return prev;
+      const { [oldName]: color, ...rest } = prev;
+      return { ...rest, [trimmed]: color };
+    });
     addNotification(`Folder renamed to "${trimmed}"`);
   };
   const deleteFolder = (name) => {
     setFolders(prev => prev.filter(f => f !== name));
     setSets(prev => prev.map(s => (s.folder || "").trim() === name ? { ...s, folder: "" } : s));
+    setFolderColors(prev => {
+      if (!(name in prev)) return prev;
+      const { [name]: _, ...rest } = prev;
+      return rest;
+    });
     addNotification(`Folder "${name}" deleted`);
+  };
+  const setFolderColor = (name, color) => {
+    setFolderColors(prev => {
+      if (!color) { const { [name]: _, ...rest } = prev; return rest; }
+      return { ...prev, [name]: color };
+    });
   };
 
   const earnBadge = (badgeId) => {
@@ -1010,7 +1027,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
+    name, sets: [], folders: [], folderColors: {}, xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null,
@@ -1020,6 +1037,7 @@ export default function FMinusAI() {
   const applyData = (d) => {
     setSets(Array.isArray(d.sets) ? d.sets : INITIAL_SETS);
     setFolders(Array.isArray(d.folders) ? d.folders : []);
+    setFolderColors(d.folderColors && typeof d.folderColors === "object" ? d.folderColors : {});
     setXp(Number.isFinite(d.xp) ? d.xp : 0);
     setEarnedBadges(Array.isArray(d.earnedBadges) ? d.earnedBadges : []);
     setBadgeEarnedDates(d.badgeEarnedDates && typeof d.badgeEarnedDates === "object" ? d.badgeEarnedDates : {});
@@ -1116,12 +1134,12 @@ export default function FMinusAI() {
     if (!bootLoaded || !account) return;
     const t = setTimeout(() => {
       saveUserData(account.id, {
-        name: userName, sets, folders, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
+        name: userName, sets, folders, folderColors, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
         streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
       });
     }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
   // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
   const signUp = async (name, email, password) => {
@@ -1224,7 +1242,7 @@ export default function FMinusAI() {
   const goToEditSet = (id) => { setEditingSetId(id); navigate("createSet"); };
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} {...sharedProps} />,
-    library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
+    library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
     study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
@@ -2335,7 +2353,8 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 // ============================================================
 // LIBRARY PAGE
 // ============================================================
-function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet }) {
+const FOLDER_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399", "#94a3b8"];
+function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet }) {
   const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
@@ -2349,6 +2368,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
+  const [colorPickerFolder, setColorPickerFolder] = useState(null); // folder name whose color swatch row is open
   useEffect(() => {
     const h = (e) => { if (!e.target.closest("[data-menu-root]")) setOpenMenu(null); };
     document.addEventListener("mousedown", h);
@@ -2452,7 +2472,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                 <div key={f} style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 4, height: 40, padding: "0 8px 0 14px" }}>
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
-                      <TablerIcon id="bin" size={14} color={T.textMuted} />
+                      <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                       {isRenaming ? (
                         <input
                           autoFocus value={folderRenameDraft} onChange={e => setFolderRenameDraft(e.target.value)}
@@ -2468,6 +2488,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       {!isRenaming && <span style={{ fontSize: 10, color: T.textMuted }}>{open ? "▲" : "▼"}</span>}
                     </button>
                     {!isRenaming && (
+                      <button onClick={() => setColorPickerFolder(o => o === f ? null : f)} title="Folder color" style={{ width: 14, height: 14, borderRadius: "50%", background: folderColors[f] || "transparent", border: `1.5px solid ${folderColors[f] || T.textMuted}`, cursor: "pointer", flexShrink: 0, padding: 0 }} />
+                    )}
+                    {!isRenaming && (
                       <button onClick={() => startRenameFolder(f)} title="Rename folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 4, display: "flex" }}>
                         <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
                       </button>
@@ -2476,6 +2499,13 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       <button onClick={() => deleteFolder(f)} title="Delete folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: "0 4px" }}>×</button>
                     )}
                   </div>
+                  {colorPickerFolder === f && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px 10px", borderTop: `1px solid ${T.border}`, paddingTop: 10 }}>
+                      {FOLDER_COLORS.map(c => (
+                        <button key={c} onClick={() => { setFolderColor(f, folderColors[f] === c ? null : c); setColorPickerFolder(null); }} style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: folderColors[f] === c ? "2px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
+                      ))}
+                    </div>
+                  )}
                   {open && <div style={{ borderTop: `1px solid ${T.border}` }}>{items.map((s, i) => row(s, i, i > 0))}</div>}
                 </div>
               );
@@ -2546,8 +2576,8 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                 <div key={f} className="card" style={{ borderRadius: 16, overflow: "hidden" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 12px 10px 16px" }}>
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
-                      <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: col.light, color: col.primary }}>
-                        <TablerIcon id="bin" size={16} color={col.primary} />
+                      <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: folderColors[f] ? folderColors[f] + "22" : col.light, color: folderColors[f] || col.primary }}>
+                        <TablerIcon id="bin" size={16} color={folderColors[f] || col.primary} />
                       </div>
                       {isRenaming ? (
                         <input
@@ -2564,6 +2594,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       {!isRenaming && <span style={{ fontSize: 11, color: T.textMuted, flexShrink: 0 }}>{open ? "▲" : "▼"}</span>}
                     </button>
                     {!isRenaming && (
+                      <button onClick={() => setColorPickerFolder(o => o === f ? null : f)} title="Folder color" style={{ width: 16, height: 16, borderRadius: "50%", background: folderColors[f] || "transparent", border: `1.5px solid ${folderColors[f] || T.textMuted}`, cursor: "pointer", flexShrink: 0, padding: 0 }} />
+                    )}
+                    {!isRenaming && (
                       <button onClick={() => startRenameFolder(f)} title="Rename folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 6, display: "flex" }}>
                         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
                       </button>
@@ -2572,6 +2605,13 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       <button onClick={() => deleteFolder(f)} title="Delete folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 18, lineHeight: 1, flexShrink: 0, padding: "0 6px" }}>×</button>
                     )}
                   </div>
+                  {colorPickerFolder === f && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 16px 14px" }}>
+                      {FOLDER_COLORS.map(c => (
+                        <button key={c} onClick={() => { setFolderColor(f, folderColors[f] === c ? null : c); setColorPickerFolder(null); }} style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: folderColors[f] === c ? "2px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
+                      ))}
+                    </div>
+                  )}
                   {open && <div style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12 }}>{items.map((s, i) => card(s, i))}</div>}
                 </div>
               );
