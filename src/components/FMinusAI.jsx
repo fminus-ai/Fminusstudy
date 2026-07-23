@@ -2650,24 +2650,62 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     setCards(editSet ? editSet.cards.map(c => ({ ...c })) : [{ term: "", def: "" }, { term: "", def: "" }]);
   }, [editSet]);
 
-  // Generate with AI — a topic in, a starter deck out, still fully editable below before saving.
+  // Generate with AI — either a typed topic or an uploaded file goes in, a starter deck
+  // comes out, still fully editable below before saving. The two are mutually exclusive:
+  // picking a file clears the topic and vice versa.
   const [mode, setMode] = useState("manual"); // "manual" | "ai"
   const [topic, setTopic] = useState("");
+  const [uploadedFile, setUploadedFile] = useState(null); // raw File, when generating from an upload instead
   const [generating, setGenerating] = useState(false);
+  const fileInputRef = useRef(null);
+  const readBase64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
+  const pickFile = (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file later
+    if (!f) return;
+    setUploadedFile(f);
+    setTopic("");
+  };
+  const DECK_SCHEMA = "Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text.";
   const generate = async () => {
-    if (!topic.trim() || generating) return;
+    if ((!topic.trim() && !uploadedFile) || generating) return;
     setGenerating(true);
     try {
-      const system = "You build a study flashcard deck for a student on the topic they give you. Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text.";
-      const out = await callAI(system, `Build a flashcard deck for: "${topic.trim()}"`, 2000);
-      const parsed = JSON.parse(out.replace(/```json|```/g, "").trim());
-      const built = (Array.isArray(parsed) ? parsed : []).filter(c => c && c.term && c.def).map(c => ({ term: String(c.term), def: String(c.def) }));
+      let built;
+      let derivedTitle = topic.trim();
+      if (uploadedFile) {
+        derivedTitle = uploadedFile.name.replace(/\.[^/.]+$/, "");
+        if (fileKind(uploadedFile).image) {
+          const base64 = await readBase64(uploadedFile);
+          const resp = await fetch(AI_ENDPOINT, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "claude-sonnet-4-6", max_tokens: 2000,
+              system: "You build a study flashcard deck from the study material in an image. Read everything in the image and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. Only use what's actually shown in the image. " + DECK_SCHEMA,
+              messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: uploadedFile.type, data: base64 } }, { type: "text", text: "Build a flashcard deck from this image." }] }],
+            }),
+          });
+          const data = await resp.json();
+          built = JSON.parse((data.content?.[0]?.text || "").replace(/```json|```/g, "").trim());
+        } else {
+          const content = await extractFileText(uploadedFile);
+          if (!content || content.trim().length < 20) throw new Error("unreadable file");
+          const system = "You build a study flashcard deck from the student's own study material. Use ONLY the provided content — cover the small details, not just the headlines, and don't add outside facts, examples, or context that aren't in it. " + DECK_SCHEMA;
+          const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 3000);
+          built = JSON.parse(out.replace(/```json|```/g, "").trim());
+        }
+      } else {
+        const system = "You build a study flashcard deck for a student on the topic they give you. " + DECK_SCHEMA;
+        const out = await callAI(system, `Build a flashcard deck for: "${topic.trim()}"`, 2000);
+        built = JSON.parse(out.replace(/```json|```/g, "").trim());
+      }
+      built = (Array.isArray(built) ? built : []).filter(c => c && c.term && c.def).map(c => ({ term: String(c.term), def: String(c.def) }));
       if (!built.length) throw new Error("empty");
       setCards(built);
-      if (!title.trim()) setTitle(topic.trim());
+      if (!title.trim()) setTitle(derivedTitle);
       setMode("manual"); // drop into the normal editable list so they can review/tweak it
       addNotification(`Generated ${built.length} cards — review them below, then save.`);
-    } catch { addNotification("Couldn't generate a deck for that — try rephrasing, or add cards manually."); }
+    } catch { addNotification(uploadedFile ? "Couldn't read that file — try another, or add cards manually." : "Couldn't generate a deck for that — try rephrasing, or add cards manually."); }
     setGenerating(false);
   };
 
@@ -2719,9 +2757,27 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       {mode === "ai" && !isEditing ? (
         <div style={{ background: T.surface, borderRadius: 14, padding: 20, border: `1px solid ${T.border}`, marginBottom: 14 }}>
           <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 10 }}>What do you want to study? Be specific — the more detail, the better the deck.</div>
-          <textarea value={topic} onChange={e => setTopic(e.target.value)} placeholder='e.g. "The Krebs cycle" or "Spanish preterite vs imperfect tense"' rows={3}
-            style={{ width: "100%", padding: 12, borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, resize: "none", marginBottom: 12 }} />
-          <Btn col={col} onClick={generate} style={{ width: "100%", opacity: generating || !topic.trim() ? 0.6 : 1 }}>
+          <textarea value={topic} onChange={e => { setTopic(e.target.value); if (uploadedFile) setUploadedFile(null); }} placeholder='e.g. "The Krebs cycle" or "Spanish preterite vs imperfect tense"' rows={3} disabled={!!uploadedFile}
+            style={{ width: "100%", padding: 12, borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, resize: "none", marginBottom: 12, opacity: uploadedFile ? 0.5 : 1 }} />
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+            <div style={{ flex: 1, height: 1, background: T.border }} />
+            <span style={{ fontSize: 11, color: T.textMuted, fontWeight: 600 }}>OR</span>
+            <div style={{ flex: 1, height: 1, background: T.border }} />
+          </div>
+
+          <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.tsv,.xls,.xlsx" onChange={pickFile} style={{ display: "none" }} />
+          {uploadedFile ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, marginBottom: 12 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: fileKind(uploadedFile).color, flexShrink: 0 }}>{fileKind(uploadedFile).label}</span>
+              <span style={{ fontSize: 13, color: T.text, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{uploadedFile.name}</span>
+              <button onClick={() => setUploadedFile(null)} title="Remove file" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 16, lineHeight: 1, flexShrink: 0 }}>×</button>
+            </div>
+          ) : (
+            <Btn col={col} variant="secondary" onClick={() => fileInputRef.current?.click()} style={{ width: "100%", marginBottom: 12 }}>Upload a file instead — notes, slides, a photo of a page…</Btn>
+          )}
+
+          <Btn col={col} onClick={generate} style={{ width: "100%", opacity: generating || (!topic.trim() && !uploadedFile) ? 0.6 : 1 }}>
             {generating ? "Generating…" : "Generate deck"}
           </Btn>
         </div>
