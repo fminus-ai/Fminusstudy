@@ -536,6 +536,7 @@ const THEMES = {
 // Minimal mode uses a small emoji per subject instead of a colored dot/stripe — warmer,
 // on-brand for the teen audience, per the reference mockup.
 const SUBJECT_EMOJI = { "Math": "📐", "Science": "🧬", "Social Studies": "🏛️", "Reading & Writing": "📚", "Health & Fitness": "💪", "Other": "📁" };
+const STANDARD_SUBJECTS = Object.keys(SUBJECT_EMOJI).filter(s => s !== "Other");
 
 const BG_OPTIONS = {
   cream:     { hex: "#F0EAD6", dark: false, label: "Cream" },
@@ -2784,15 +2785,19 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       ) : (<>
       <div style={{ background: T.surface, borderRadius: 14, padding: 20, border: `1px solid ${T.border}`, marginBottom: 14 }}>
         <Input T={T} value={title} onChange={e => setTitle(e.target.value)} placeholder="Set title..." style={{ width: "100%", marginBottom: 12, fontWeight: 600, fontSize: 15 }} />
-        <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
-          <select value={subject} onChange={e => setSubject(e.target.value)} style={{ ...selStyle, flex: 1 }}>
-            {["Math", "Science", "Social Studies", "Reading & Writing", "Health & Fitness", "Other"].map(s => <option key={s}>{s}</option>)}
+        <div style={{ display: "flex", gap: 10, marginBottom: STANDARD_SUBJECTS.includes(subject) ? 12 : 8 }}>
+          <select value={STANDARD_SUBJECTS.includes(subject) ? subject : "Other"} onChange={e => setSubject(e.target.value === "Other" ? "" : e.target.value)} style={{ ...selStyle, flex: 1 }}>
+            {STANDARD_SUBJECTS.map(s => <option key={s}>{s}</option>)}
+            <option value="Other">Other</option>
           </select>
           <Input T={T} value={folder} onChange={e => setFolder(e.target.value)} placeholder="Folder (subject, or anything else)" list="folder-options" style={{ flex: 1 }} />
           <datalist id="folder-options">
             {folders.map(f => <option key={f} value={f} />)}
           </datalist>
         </div>
+        {!STANDARD_SUBJECTS.includes(subject) && (
+          <Input T={T} autoFocus value={subject} onChange={e => setSubject(e.target.value)} placeholder="Enter subject" style={{ width: "100%", marginBottom: 12 }} />
+        )}
         <div style={{ display: "flex", gap: 8 }}>
           {["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"].map(c => (
             <button key={c} onClick={() => setColor(c)} style={{ width: 28, height: 28, borderRadius: "50%", background: c, border: color === c ? "3px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
