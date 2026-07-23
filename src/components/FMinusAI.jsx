@@ -6431,10 +6431,32 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 20, marginBottom: 14 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
+  // Tabs keep each settings section on one screen instead of one long scroll.
+  const [tab, setTab] = useState("account");
+  const TABS = [
+    { id: "account", label: "Account Details" },
+    { id: "language", label: "Language" },
+    { id: "thematics", label: "Thematics" },
+    { id: "prefs", label: "Personal Preferences" },
+    { id: "feedback", label: "Feedback" },
+  ];
   return (
     <div style={{ padding: 24, maxWidth: 620, margin: "0 auto" }}>
       <div className={minimalMode ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimalMode ? 28 : 20, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
 
+      <div style={{ display: "flex", gap: 4, borderBottom: `1px solid ${T.border}`, marginBottom: 18, overflowX: "auto" }}>
+        {TABS.map(t => (
+          <button key={t.id} onClick={() => setTab(t.id)} style={{
+            padding: "9px 14px", background: "transparent", border: "none", cursor: "pointer",
+            fontSize: 13, fontWeight: tab === t.id ? 700 : 500, whiteSpace: "nowrap",
+            color: tab === t.id ? (minimalMode ? T.text : col.primary) : T.textMuted,
+            borderBottom: `2px solid ${tab === t.id ? (minimalMode ? T.text : col.primary) : "transparent"}`,
+            marginBottom: -1, transition: "color 0.15s, border-color 0.15s",
+          }}>{t.label}</button>
+        ))}
+      </div>
+
+      {tab === "account" && <>
       {account && (
         <div className="card rise" style={panel}>
           <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Account</div>
@@ -6487,7 +6509,9 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
           ))}
         </div>
       </div>
+      </>}
 
+      {tab === "language" && (
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Language</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -6512,7 +6536,9 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
           Navigation and titles switch instantly. Your choice is saved, so reload anytime to refresh the whole app.
         </div>
       </div>
+      )}
 
+      {tab === "thematics" && <>
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Color Theme</div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -6533,7 +6559,9 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
         </div>
         <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Hover over a color to see its name. Dark backgrounds are marked with a dot.</div>
       </div>
+      </>}
 
+      {tab === "prefs" && <>
       <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
@@ -6557,12 +6585,15 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
           </button>
         </div>
       </div>
+      </>}
 
+      {tab === "feedback" && (
       <div className="card rise" style={{ ...panel, marginBottom: 0 }}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Send Feedback</div>
         <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Ideas, bugs, or praise — goes straight to the team.</div>
         <FeedbackPanel col={col} isDark={isDark} T={T} addNotification={addNotification} />
       </div>
+      )}
     </div>
   );
 }
