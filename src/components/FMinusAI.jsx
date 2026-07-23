@@ -532,7 +532,6 @@ const THEMES = {
 
 // Minimal mode's one accent — deliberately not the app's generic teal-on-cream default.
 // Used for primary buttons, active states, links, progress bars, focus rings — nowhere else.
-const MINIMAL_ACCENT = { primary: "#4F46E5", light: "#EEF0FF", deep: "#4338CA" };
 
 // Minimal mode uses a small emoji per subject instead of a colored dot/stripe — warmer,
 // on-brand for the teen audience, per the reference mockup.
@@ -593,9 +592,9 @@ function makeTr(language) {
 // THEME HELPERS — all dark-aware colors live here
 // ============================================================
 // Minimal (Notion-style) mode is a toggle in Settings, fully reversible — it swaps this
-// one flat, low-color palette in for the normal theme's tokens. It's deliberately a fixed
-// light palette (not dark-aware) since that's the actual reference being matched; flip the
-// toggle off and every page reverts to its normal look, nothing is lost or rewritten.
+// flat, low-color palette in for the normal theme's tokens. The user's chosen theme accent
+// and background color still apply in minimal mode (dark backgrounds get the dark variant);
+// flip the toggle off and every page reverts to its normal look, nothing is lost or rewritten.
 const MINIMAL_T = {
   bg: "#FFFFFF",
   surface:   "#FFFFFF",
@@ -607,8 +606,19 @@ const MINIMAL_T = {
   inputBg:   "#FFFFFF",
   inputColor:"#191919",
 };
+const MINIMAL_T_DARK = {
+  bg: "#191919",
+  surface:   "#ffffff0a",
+  surface2:  "#ffffff10",
+  border:    "#ffffff1f",
+  text:      "#e6e6e4",
+  textMuted: "#9a9a97",
+  header:    "#ffffff08",
+  inputBg:   "#ffffff10",
+  inputColor:"#e6e6e4",
+};
 function th(isDark, minimal) {
-  if (minimal) return MINIMAL_T;
+  if (minimal) return isDark ? MINIMAL_T_DARK : MINIMAL_T;
   return {
     bg:        isDark ? null : null, // set by BG_OPTIONS
     surface:   isDark ? "#ffffff14" : "#FBF8F0",
@@ -625,6 +635,8 @@ function th(isDark, minimal) {
 // Lets deeply-nested components (Btn, EmptyState, etc.) read whether Minimal mode is on
 // without threading a new prop through every call site in the file.
 const MinimalModeContext = createContext(false);
+// Same idea for dark backgrounds — minimal mode needs it to pick light-vs-dark flat styles.
+const DarkModeContext = createContext(false);
 
 // Keeps a popup/modal/dropdown mounted for a bit after it's told to close, so it can play
 // an exit animation instead of just vanishing. `open` drives entrance/exit; `rendered`
@@ -864,9 +876,11 @@ export default function FMinusAI() {
   const [account, setAccount] = useState(null);   // { id, name, email } once signed in
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
 
-  const col = minimalMode ? MINIMAL_ACCENT : THEMES[theme];
+  // Theme accent and background color apply in minimal mode too — minimal only flattens
+  // the surfaces/shadows, it doesn't lock the user out of Thematics.
+  const col = THEMES[theme];
   const bgOpt = BG_OPTIONS[bgKey];
-  const isDark = bgOpt.dark && !minimalMode;
+  const isDark = bgOpt.dark;
   const T = th(isDark, minimalMode);
 
   const addXP = useCallback((amount) => {
@@ -1241,8 +1255,9 @@ export default function FMinusAI() {
 
   return (
     <MinimalModeContext.Provider value={minimalMode}>
+    <DarkModeContext.Provider value={isDark}>
     <div style={{
-      display: "flex", height: "100vh", background: minimalMode ? MINIMAL_T.bg : bgOpt.hex, color: T.text,
+      display: "flex", height: "100vh", background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
       "--sh-md": minimalMode ? "none" : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
@@ -1367,7 +1382,7 @@ export default function FMinusAI() {
                   padding: minimalMode ? "6px 8px" : "8px 12px", justifyContent: "flex-start", // constant in both states — the icon never moves
                   borderRadius: minimalMode ? 6 : 10, border: "none", cursor: "pointer",
                   fontSize: minimalMode ? 13 : 14, fontWeight: page === item.id ? 600 : 400,
-                  background: page === item.id ? (minimalMode ? "#EDEDED" : (isDark ? col.primary + "33" : col.light)) : "transparent",
+                  background: page === item.id ? (minimalMode ? (isDark ? "#ffffff1f" : "#EDEDED") : (isDark ? col.primary + "33" : col.light)) : "transparent",
                   color: minimalMode ? T.text : (page === item.id ? col.primary : T.textMuted),
                   transition: "background 0.15s, color 0.15s", marginBottom: minimalMode ? 1 : 4, whiteSpace: "nowrap", overflow: "hidden",
                 }}>
@@ -1397,7 +1412,7 @@ export default function FMinusAI() {
             minHeight: minimalMode ? 30 : 44,
             padding: minimalMode ? "6px 8px" : "8px 10px", justifyContent: "flex-start", // constant in both states — the icon never moves
             borderRadius: minimalMode ? 6 : 8, border: "none", cursor: "pointer",
-            background: page === "settings" ? (minimalMode ? "#EDEDED" : (isDark ? col.primary + "33" : col.light)) : "transparent",
+            background: page === "settings" ? (minimalMode ? (isDark ? "#ffffff1f" : "#EDEDED") : (isDark ? col.primary + "33" : col.light)) : "transparent",
             color: minimalMode ? T.text : (page === "settings" ? col.primary : T.textMuted),
             transition: "background 0.15s, color 0.15s", whiteSpace: "nowrap", overflow: "hidden",
           }}>
@@ -1474,7 +1489,7 @@ export default function FMinusAI() {
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
-                width: 24, height: 24, borderRadius: "50%", background: "#F7F7F5", border: "none", cursor: "pointer",
+                width: 24, height: 24, borderRadius: "50%", background: isDark ? "#ffffff14" : "#F7F7F5", border: "none", cursor: "pointer",
                 display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 11, fontWeight: 600, color: T.text,
               } : { width: 36, height: 36, borderRadius: "50%", background: "#fff", border: `2.5px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-sm)", overflow: "hidden", padding: 0 }}>
                 {minimalMode ? (userName || "?").slice(0, 1).toUpperCase() : <AvatarGlyph id={av.id} size={30} color="#15212e" />}
@@ -1573,6 +1588,7 @@ export default function FMinusAI() {
       <ToastStack notifications={toasts} isDark={isDark} col={col} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
     </div>
+    </DarkModeContext.Provider>
     </MinimalModeContext.Provider>
   );
 }
@@ -2028,10 +2044,12 @@ function Input({ T, style = {}, ...props }) {
 }
 function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   const minimal = useContext(MinimalModeContext);
+  const dark = useContext(DarkModeContext);
   const styles = minimal ? {
-    primary: { background: "#191919", color: "#fff", border: "none", boxShadow: "none" },
-    secondary: { background: "transparent", color: "#191919", border: "1px solid #E9E9E7" },
-    ghost: { background: "transparent", color: "#191919", border: "1px solid #E9E9E7" },
+    // Flat buttons invert on dark backgrounds so they stay visible.
+    primary: { background: dark ? "#e6e6e4" : "#191919", color: dark ? "#191919" : "#fff", border: "none", boxShadow: "none" },
+    secondary: { background: "transparent", color: dark ? "#e6e6e4" : "#191919", border: `1px solid ${dark ? "#ffffff2b" : "#E9E9E7"}` },
+    ghost: { background: "transparent", color: dark ? "#e6e6e4" : "#191919", border: `1px solid ${dark ? "#ffffff2b" : "#E9E9E7"}` },
   } : {
     primary: { background: col.primary, color: "#fff", border: "none", boxShadow: "var(--sh-sm)" },
     secondary: { background: "transparent", color: col.primary, border: `1px solid ${col.primary}` },
@@ -2191,7 +2209,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
         color: "#fff", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}cc)`, boxShadow: "var(--sh-md)",
         display: "flex", alignItems: "center", gap: 14, marginBottom: 32,
       }}>
-        <div style={{ width: 48, height: 48, borderRadius: minimal ? 8 : 14, background: minimal ? "#F7F7F5" : "rgba(255,255,255,0.2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+        <div style={{ width: 48, height: 48, borderRadius: minimal ? 8 : 14, background: minimal ? T.surface2 : "rgba(255,255,255,0.2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <svg width="26" height="26" fill="none" stroke={minimal ? T.text : "#fff"} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
         </div>
         <div style={{ flex: 1 }}>
@@ -2208,7 +2226,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
           <div className={minimal ? "rise" : "card rise"} style={minimal ? {
             border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, display: "flex", alignItems: "center", gap: 16,
           } : { background: T.surface, borderRadius: 18, padding: 18, borderLeft: `5px solid ${nearest.color || col.primary}`, display: "flex", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
-            <div style={{ width: 56, height: 56, borderRadius: minimal ? 8 : 15, flexShrink: 0, background: minimal ? "#F7F7F5" : (nearest.color || col.primary) + "1f", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ width: 56, height: 56, borderRadius: minimal ? 8 : 15, flexShrink: 0, background: minimal ? T.surface2 : (nearest.color || col.primary) + "1f", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
               {nearest.days === 0 ? (
                 <div style={{ fontSize: 13, fontWeight: 800, color: "#ef4444" }}>Today</div>
               ) : (<>
@@ -2237,9 +2255,9 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
                     return (
                     <div key={s.id} onClick={() => navigate("library")} style={{
                       display: "flex", alignItems: "center", height: 40, padding: "0 14px", cursor: "pointer",
-                      borderTop: i > 0 ? "1px solid #F1F1EF" : "none",
+                      borderTop: i > 0 ? `1px solid ${T.border}` : "none",
                     }}
-                      onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"}
+                      onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                       onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                     >
                       <span style={{ fontSize: 14, marginRight: 10, flexShrink: 0 }}>{SUBJECT_EMOJI[s.subject] || "📄"}</span>
@@ -2335,10 +2353,10 @@ function LibraryPage({ sets, setSets, col, isDark, T, navigate, setActiveSet, se
           return (
             <div key={s.id} data-menu-root style={{
               display: "flex", alignItems: "center", height: 40, padding: "0 14px",
-              borderTop: borderTop ? `1px solid #F1F1EF` : "none", cursor: "pointer", position: "relative",
+              borderTop: borderTop ? `1px solid ${T.border}` : "none", cursor: "pointer", position: "relative",
             }}
               onClick={() => startStudy(s)}
-              onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"}
+              onMouseEnter={e => e.currentTarget.style.background = T.surface2}
               onMouseLeave={e => e.currentTarget.style.background = "transparent"}
             >
               <span style={{ fontSize: 14, marginRight: 10, flexShrink: 0 }}>{SUBJECT_EMOJI[s.subject] || "📄"}</span>
@@ -4354,7 +4372,7 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
                 style={{
                   padding: minimal ? "6px 4px" : "10px 6px", minHeight: minimal ? 76 : 108, cursor: "pointer",
                   borderTop: `1px solid ${T.border}`, borderLeft: col0 !== 0 ? `1px solid ${T.border}` : "none",
-                  background: isToday ? (minimal ? "#F7F7F5" : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
+                  background: isToday ? (minimal ? T.surface2 : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
                   boxShadow: isPressed ? `inset 0 0 0 999px ${isDark ? "#ffffff14" : "#00000010"}` : "none",
                   transition: "background 0.15s, box-shadow 0.08s ease",
                 }}
@@ -5075,14 +5093,14 @@ Formatting rules (important):
         {messages.map((m, i) => (
           <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-end" }}>
             {m.role === "ai" && (
-              <div style={{ width: 28, height: 28, borderRadius: "50%", background: minimal ? "#F7F7F5" : (isDark ? col.primary + "33" : col.light), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <div style={{ width: 28, height: 28, borderRadius: "50%", background: minimal ? T.surface2 : (isDark ? col.primary + "33" : col.light), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <svg width="14" height="14" viewBox="0 0 14 15" fill="none" stroke={minimal ? T.textMuted : col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
               </div>
             )}
             <div style={{
               maxWidth: "76%", padding: "10px 14px",
               borderRadius: minimal ? 8 : (m.role === "user" ? "18px 18px 4px 18px" : "18px 18px 18px 4px"),
-              background: m.role === "user" ? col.primary : (minimal ? "#F7F7F5" : T.surface),
+              background: m.role === "user" ? col.primary : (minimal ? T.surface2 : T.surface),
               color: m.role === "user" ? "#fff" : T.text,
               border: (m.role === "ai" && !minimal) ? `1px solid ${T.border}` : "none",
               fontSize: 13, lineHeight: 1.6, whiteSpace: m.role === "user" ? "pre-wrap" : "normal",
@@ -5207,7 +5225,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
           <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 8 }}>
             {filteredPublicNotes.map((n, ni) => (
               <div key={n.id} className={minimal ? "" : "card rise"} style={minimal ? {
-                padding: "10px 12px", borderTop: ni > 0 ? "1px solid #F1F1EF" : "none",
+                padding: "10px 12px", borderTop: ni > 0 ? `1px solid ${T.border}` : "none",
               } : { background: T.surface, borderRadius: 14, padding: 14 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
                   <div style={{ fontWeight: minimal ? 500 : 700, fontSize: 13, color: T.text }}>{n.title}</div>
@@ -5225,7 +5243,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
       <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 10 }}>
         {filteredLibrary.map(([folder, subs], fi) => (
           <div key={folder} className={minimal ? "" : "card rise"} style={minimal ? {
-            position: "relative", borderTop: fi > 0 ? "1px solid #F1F1EF" : "none",
+            position: "relative", borderTop: fi > 0 ? `1px solid ${T.border}` : "none",
           } : { background: T.surface, borderRadius: 16, overflow: "hidden", position: "relative", animationDelay: `${fi * 45}ms` }}>
             {!minimal && <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: folderColors[folder] || col.primary }} />}
             <button onClick={() => setExpandedFolder(expandedFolder === folder ? null : folder)} style={{ width: "100%", padding: minimal ? "10px 12px" : "14px 16px 14px 20px", display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
@@ -6027,7 +6045,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
       <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 10 }}>
         {notes.map((n, i) => (
           <div key={n.id} className={minimal ? "" : "card rise"} style={minimal ? {
-            padding: 14, borderTop: i > 0 ? "1px solid #F1F1EF" : "none",
+            padding: 14, borderTop: i > 0 ? `1px solid ${T.border}` : "none",
           } : { background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms` }}>
             {renamingNoteId === n.id ? (
               <input
@@ -6058,7 +6076,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
                 </>
               ) : (
                 <>
-                  <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? "#191919" : col.primary, border: "none", color: "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
+                  <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
                   <button onClick={() => makeCards(n)} disabled={!!working} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
                     {working === n.id ? "Generating terms…" : "Generate Terms"}
                   </button>
@@ -6444,7 +6462,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
     <div style={{ padding: 24, maxWidth: 620, margin: "0 auto" }}>
       <div className={minimalMode ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimalMode ? 28 : 20, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
 
-      <div style={{ display: "flex", gap: 4, borderBottom: `1px solid ${T.border}`, marginBottom: 18, overflowX: "auto" }}>
+      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", borderBottom: `1px solid ${T.border}`, marginBottom: 18 }}>
         {TABS.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)} style={{
             padding: "9px 14px", background: "transparent", border: "none", cursor: "pointer",
@@ -6568,7 +6586,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
             <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Minimal Mode</div>
             <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>A flatter, quieter look — hairline borders instead of shadows, list rows instead of cards, one accent color. Fully reversible, flip it off anytime.</div>
           </div>
-          <button onClick={() => setMinimalMode(!minimalMode)} style={{ width: 48, height: 26, borderRadius: 13, background: minimalMode ? "#191919" : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
+          <button onClick={() => setMinimalMode(!minimalMode)} style={{ width: 48, height: 26, borderRadius: 13, background: minimalMode ? (isDark ? "#e6e6e4" : "#191919") : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: minimalMode ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
         </div>
