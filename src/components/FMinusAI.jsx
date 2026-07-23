@@ -4737,12 +4737,12 @@ function CalendarPage({ testEvents, setTestEvents, col, isDark, T, earnBadge, ad
             <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: T.text }}>Study Plan: {selectedEvent.title}</div>
             {!plan && !loadingPlan ? (
               <>
-                <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Optional — tell the tutor how much time you actually have, so the plan fits it instead of assuming you have all day.</div>
-                <Input T={T} value={planTime.amount} onChange={e => setPlanTime(p => ({ ...p, amount: e.target.value }))} placeholder="How much time do you have? (e.g. 2 hours a day)" style={{ width: "100%", marginBottom: 10 }} />
-                <Input T={T} value={planTime.when} onChange={e => setPlanTime(p => ({ ...p, when: e.target.value }))} placeholder="What time works best? (e.g. evenings after 6)" style={{ width: "100%", marginBottom: 16 }} />
+                <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>How much time do you actually have? The plan gets paced to that instead of assuming you have all day.</div>
+                <Input T={T} value={planTime.amount} onChange={e => setPlanTime(p => ({ ...p, amount: e.target.value }))} placeholder="How much time do you have? (e.g. 2 hours a day) — required" style={{ width: "100%", marginBottom: 10 }} />
+                <Input T={T} value={planTime.when} onChange={e => setPlanTime(p => ({ ...p, when: e.target.value }))} placeholder="What time works best? (e.g. evenings after 6) — optional" style={{ width: "100%", marginBottom: 16 }} />
                 <div style={{ display: "flex", gap: 10 }}>
                   <Btn col={col} variant="ghost" onClick={() => setSelectedEvent(null)} style={{ flex: 1 }}>Cancel</Btn>
-                  <Btn col={col} onClick={runPlan} style={{ flex: 2 }}>Generate plan</Btn>
+                  <Btn col={col} onClick={runPlan} style={{ flex: 2, opacity: planTime.amount.trim() ? 1 : 0.6 }} disabled={!planTime.amount.trim()}>Generate plan</Btn>
                 </div>
               </>
             ) : (
@@ -4985,6 +4985,8 @@ You can see the names of the files in the student's Resource Bin. When the stude
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. Don't restate what page they're on unless it's useful context for your answer.
 
 Answer what was actually asked. Fully answer the student's actual question first — that's always the priority. The "Upcoming tests" and "Weak cards" context above is background for you to draw on IF they ask what to study, ask for a study plan, or their question is already about that test or material. Never use it to redirect an unrelated question toward "you should study X instead" — that's not what they asked, and the app already gives them a one-time heads-up about upcoming tests on its own, so you don't need to.
+
+Study plans: when the student asks you to build a study plan (in chat, not the Calendar's own "Generate a study plan" flow, which already asks this itself), don't assume they have hours of free time. If they haven't already told you how much time they actually have and when, ask first — one short question — before writing the plan. Once you know, pace it realistically to that: a plan for "45 minutes tonight" should look nothing like a plan for "all weekend."
 
 ${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : " It is an image/screenshot — read it visually to answer."}${doc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${doc.annotation}` : ""}` : ""}
 
