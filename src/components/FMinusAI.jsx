@@ -5490,6 +5490,39 @@ Formatting rules (important):
     suggTouchTimer.current = setTimeout(() => setSuggPaused(false), 4000);
   };
 
+  // The "attached note"/"attached document" chips — shown right above the composer so
+  // attaching a file gives real, persistent confirmation instead of just a toast that's easy
+  // to miss. Previously only rendered once a conversation had started, so attaching a file
+  // before typing a first message looked like it silently did nothing.
+  const renderAttachments = () => (
+    <>
+      {anote && (
+        <div style={{ padding: "8px 16px 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 6, background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontWeight: 600 }}>
+            <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 2h8v10H2z" /><path d="M4 5h4M4 7.5h4" /></svg>
+            Reading your note: {anote.title}
+            <button onClick={clearAttachedNote} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 13, padding: 0, marginLeft: 2 }}>×</button>
+          </span>
+        </div>
+      )}
+      {doc && (
+        <div style={{ padding: "8px 16px 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 6, background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontWeight: 600 }}>
+            <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 2v6M4 5h6" /></svg>
+            {doc.name}
+            <button onClick={() => { setDoc(null); announcedFile.current = null; clearAttachedFile && clearAttachedFile(); }} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 13, padding: 0, marginLeft: 2 }}>×</button>
+          </span>
+          {doc.annotation && (
+            <span style={{ display: "flex", alignItems: "center", gap: 6, background: T.surface2, color: T.textMuted, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontStyle: "italic", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={doc.annotation}>
+              &quot;{doc.annotation}&quot;
+            </span>
+          )}
+          <button onClick={makeCitedQuiz} disabled={quizzing} style={{ padding: "5px 12px", background: quizzing ? T.border : col.primary, color: "#fff", border: "none", borderRadius: 20, cursor: quizzing ? "default" : "pointer", fontSize: 12, fontWeight: 700 }}>{quizzing ? "Building quiz…" : "Make a cited quiz"}</button>
+        </div>
+      )}
+    </>
+  );
+
   // The message input row — identical whether it's centered (empty state) or docked at the
   // bottom (once a conversation has started), so it's one function instead of two copies.
   const renderComposer = () => (
@@ -5659,6 +5692,10 @@ Formatting rules (important):
           </div>
           <div style={{ fontSize: inPanel ? 19 : 26, fontWeight: 800, color: T.text, textAlign: "center" }}>What can I help you study?</div>
 
+          <div style={{ width: "100%", maxWidth: 560 }}>
+            {renderAttachments()}
+          </div>
+
           <div style={{ width: "100%", maxWidth: 560, display: "flex", gap: 8, alignItems: "flex-end" }}>
             {renderComposer()}
           </div>
@@ -5710,33 +5747,7 @@ Formatting rules (important):
         <div ref={bottomRef} />
       </div>
 
-      {/* Note the tutor is looking at */}
-      {anote && (
-        <div style={{ padding: "8px 16px 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 6, background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontWeight: 600 }}>
-            <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 2h8v10H2z" /><path d="M4 5h4M4 7.5h4" /></svg>
-            Reading your note: {anote.title}
-            <button onClick={clearAttachedNote} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 13, padding: 0, marginLeft: 2 }}>×</button>
-          </span>
-        </div>
-      )}
-
-      {/* Attached document chip + make-cited-quiz */}
-      {doc && (
-        <div style={{ padding: "8px 16px 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 6, background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontWeight: 600 }}>
-            <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 2v6M4 5h6" /></svg>
-            {doc.name}
-            <button onClick={() => { setDoc(null); announcedFile.current = null; clearAttachedFile && clearAttachedFile(); }} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 13, padding: 0, marginLeft: 2 }}>×</button>
-          </span>
-          {doc.annotation && (
-            <span style={{ display: "flex", alignItems: "center", gap: 6, background: T.surface2, color: T.textMuted, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontStyle: "italic", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={doc.annotation}>
-              &quot;{doc.annotation}&quot;
-            </span>
-          )}
-          <button onClick={makeCitedQuiz} disabled={quizzing} style={{ padding: "5px 12px", background: quizzing ? T.border : col.primary, color: "#fff", border: "none", borderRadius: 20, cursor: quizzing ? "default" : "pointer", fontSize: 12, fontWeight: 700 }}>{quizzing ? "Building quiz…" : "Make a cited quiz"}</button>
-        </div>
-      )}
+      {renderAttachments()}
 
       {/* Suggestions — auto-scrolls, pausing for 4s after you click one or scroll it yourself */}
       <div style={{ padding: "8px 16px", borderTop: `1px solid ${T.border}`, flexShrink: 0 }}>
