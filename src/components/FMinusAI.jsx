@@ -773,8 +773,8 @@ function validatePassword(pw, name, email) {
   return null;
 }
 
-function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword }) {
-  const [mode, setMode] = useState("signup");   // "signup" | "signin" | "forgot"
+function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initialMode, onBack }) {
+  const [mode, setMode] = useState(initialMode === "signin" ? "signin" : "signup");   // "signup" | "signin" | "forgot"
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -885,6 +885,297 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword }) {
       </div>
       <div style={{ fontSize: 11, color: T.textMuted, marginTop: 12, lineHeight: 1.5, textAlign: "center" }}>
         Your account and progress are saved to your F-Minus account and sync across devices.
+      </div>
+      {onBack && (
+        <div style={{ textAlign: "center", marginTop: 14 }}>
+          <button onClick={onBack} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>← Back to home</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A marketing "teaser" shown before the sign-in form the very first time someone
+// lands on F-Minus (i.e. when there's no logged-in account). It sells what the app
+// does, then hands off to <AuthScreen> via onGetStarted / onSignIn. Theme-aware:
+// every colour is driven off the same `col` / `T` / `bg` tokens the rest of the app
+// uses, threaded through CSS custom properties so the scoped <style> (hovers,
+// keyframes, glows) tracks the active theme and accent without hard-coding either.
+function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
+  const deep = col.deep || col.primary;
+  const goTo = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const stroke = { fill: "none", stroke: col.primary, strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" };
+  const wstroke = { fill: "none", stroke: "#fff", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" };
+
+  const features = [
+    {
+      title: "AI tutor on call",
+      desc: "Stuck on something? Ask your built-in tutor. It explains concepts, checks your work, and turns any topic into practice.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>,
+    },
+    {
+      title: "Never miss a test",
+      desc: "Add your tests and assignments to the calendar. F-Minus counts down the days and helps you plan your studying around them.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>,
+    },
+    {
+      title: "Flashcards, made fast",
+      desc: "Build your own study sets or grab ready-made ones from Explore. Flip, quiz, and drill until it sticks.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>,
+    },
+    {
+      title: "Notes & resource bin",
+      desc: "Keep your notes and drop in files, links, and images so your whole study stash lives in one tidy place.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13h6M9 17h6"/></svg>,
+    },
+    {
+      title: "Make it a habit",
+      desc: "Earn XP, unlock badges, and build a daily streak that keeps you coming back — studying that actually feels rewarding.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M12 2c1.4 3.9 5 5.4 5 9.4a5 5 0 1 1-10 0c0-2.2 1-3.7 2.3-4.9.5 2.4 1.4 3.5 3.1 3.7C13.2 7.7 11.5 5.3 12 2z"/></svg>,
+    },
+    {
+      title: "Your call, your way",
+      desc: "Themes, dark mode, and a minimal layout let you set F-Minus up so studying feels like your space, not a chore.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 6.6 19l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3 12.6H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 5.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V1a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V6a1.6 1.6 0 0 0 1.5 1H23a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>,
+    },
+  ];
+
+  // Mini tool tiles for the floating product preview — teases the real UI at a glance.
+  const previewTools = [
+    { label: "Tutor",      icon: <svg width="17" height="17" viewBox="0 0 24 24" {...stroke}><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg> },
+    { label: "Calendar",   icon: <svg width="17" height="17" viewBox="0 0 24 24" {...stroke}><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> },
+    { label: "Flashcards", icon: <svg width="17" height="17" viewBox="0 0 24 24" {...stroke}><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/></svg> },
+    { label: "Notes",      icon: <svg width="17" height="17" viewBox="0 0 24 24" {...stroke}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg> },
+  ];
+
+  const steps = [
+    { n: "1", title: "Create your free account", desc: "Sign up in seconds — no card, no download. Your progress saves automatically." },
+    { n: "2", title: "Add tests & build study sets", desc: "Drop your tests on the calendar and make flashcard sets, or grab ready-made ones from Explore." },
+    { n: "3", title: "Study daily, level up", desc: "Do quick sessions, ask the tutor when you're stuck, and keep your streak alive." },
+  ];
+  const faqs = [
+    { q: "Is F-Minus really free?", a: "Yes — creating an account and using the study tools is completely free." },
+    { q: "Do I need to download anything?", a: "No. F-Minus runs in your browser and syncs across your devices automatically." },
+    { q: "Is my progress saved?", a: "Everything — your sets, notes, calendar, and XP — saves to your account as you go." },
+    { q: "What subjects does it work for?", a: "Any of them. Build sets on any topic and ask the AI tutor about anything you're studying." },
+  ];
+
+  const flame = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#f97316" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2c1.4 3.9 5 5.4 5 9.4a5 5 0 1 1-10 0c0-2.2 1-3.7 2.3-4.9.5 2.4 1.4 3.5 3.1 3.7C13.2 7.7 11.5 5.3 12 2z"/></svg>;
+  const star  = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 3z"/></svg>;
+
+  // Theme + accent piped into the scoped stylesheet as custom properties.
+  const vars = {
+    "--lp-p": col.primary,
+    "--lp-pd": deep,
+    "--lp-surface": T.surface,
+    "--lp-border": T.border,
+    "--lp-text": T.text,
+    "--lp-muted": T.textMuted,
+    "--lp-glow": col.primary + (isDark ? "2e" : "24"),
+    "--lp-grid": isDark ? "#ffffff0a" : "#0000000a",
+    "--lp-navbg": isDark ? "rgba(14,15,17,0.62)" : "rgba(255,255,255,0.62)",
+    "--lp-cardhi": isDark ? col.primary + "55" : col.primary + "66",
+  };
+
+  const iconTile = { width: 46, height: 46, borderRadius: 13, background: `linear-gradient(140deg, ${col.primary}, ${deep})`, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 8px 18px ${col.primary}33` };
+
+  const css = `
+    .lp-root { --lp-ease: cubic-bezier(.22,.61,.36,1); }
+    .lp-root *, .lp-root *::before, .lp-root *::after { box-sizing: border-box; }
+    @keyframes lpFade { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes lpFloat { 0%,100% { transform: translate(0,0); } 50% { transform: translate(0,-26px); } }
+    @keyframes lpFloat2 { 0%,100% { transform: translate(0,0); } 50% { transform: translate(0,24px); } }
+    .lp-in { opacity: 0; animation: lpFade .8s var(--lp-ease) both; }
+    .lp-glow { position: absolute; border-radius: 50%; filter: blur(70px); pointer-events: none; z-index: 0; }
+    .lp-glow-a { animation: lpFloat 13s ease-in-out infinite; }
+    .lp-glow-b { animation: lpFloat2 16s ease-in-out infinite; }
+    .lp-nav { position: sticky; top: 0; z-index: 30; background: var(--lp-navbg); backdrop-filter: saturate(1.5) blur(14px); -webkit-backdrop-filter: saturate(1.5) blur(14px); border-bottom: 1px solid var(--lp-border); }
+    .lp-cta { position: relative; border: none; cursor: pointer; color: #fff; font-weight: 700; background: linear-gradient(135deg, var(--lp-p), var(--lp-pd)); box-shadow: 0 10px 30px var(--lp-glow), inset 0 1px 0 rgba(255,255,255,.22); transition: transform .18s var(--lp-ease), box-shadow .25s ease, filter .18s ease; }
+    .lp-cta:hover { transform: translateY(-2px); box-shadow: 0 16px 40px var(--lp-glow), inset 0 1px 0 rgba(255,255,255,.28); filter: brightness(1.04); }
+    .lp-cta:active { transform: translateY(0); }
+    .lp-ghost { background: var(--lp-surface); color: var(--lp-text); border: 1px solid var(--lp-border); cursor: pointer; font-weight: 700; transition: transform .18s var(--lp-ease), border-color .2s ease; }
+    .lp-ghost:hover { transform: translateY(-2px); border-color: var(--lp-cardhi); }
+    .lp-card { position: relative; background: var(--lp-surface); border: 1px solid var(--lp-border); border-radius: 20px; padding: 26px; transition: transform .28s var(--lp-ease), border-color .22s ease, box-shadow .28s ease; }
+    .lp-card:hover { transform: translateY(-6px); border-color: var(--lp-cardhi); box-shadow: 0 22px 46px ${isDark ? "rgba(0,0,0,.4)" : "rgba(15,23,42,.12)"}; }
+    .lp-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: var(--lp-surface); border: 1px solid var(--lp-border); font-size: 13px; font-weight: 600; color: var(--lp-muted); }
+    .lp-navlinks { display: flex; gap: 26px; }
+    .lp-navlink { background: none; border: none; cursor: pointer; font-family: inherit; font-size: 14.5px; font-weight: 600; color: var(--lp-muted); padding: 6px 2px; transition: color .18s ease; }
+    .lp-navlink:hover { color: var(--lp-p); }
+    @media (max-width: 860px) { .lp-navlinks { display: none; } }
+    .lp-faq { border: 1px solid var(--lp-border); border-radius: 16px; background: var(--lp-surface); overflow: hidden; }
+    .lp-faq + .lp-faq { margin-top: 12px; }
+    .lp-preview { animation: lpFloat 15s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .lp-in, .lp-glow-a, .lp-glow-b, .lp-preview { animation: none !important; opacity: 1 !important; }
+      .lp-cta, .lp-ghost, .lp-card { transition: none !important; }
+    }
+  `;
+
+  const brandMark = (
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg, ${col.primary}, ${deep})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 17, boxShadow: `0 6px 16px ${col.primary}44` }}>F</div>
+      <div style={{ fontWeight: 800, fontSize: 18, color: T.text, letterSpacing: "-0.01em" }}>F-Minus AI</div>
+    </div>
+  );
+
+  return (
+    <div className="lp-root" style={{ ...vars, minHeight: "100vh", width: "100%", background: bg, color: T.text, overflowX: "hidden", overflowY: "auto", fontFamily: "'Inter', system-ui, sans-serif", position: "relative" }}>
+      <style>{css}</style>
+
+      {/* ambient background: two brand glows over a faint grid */}
+      <div className="lp-glow lp-glow-a" style={{ top: -120, left: "-8%", width: 420, height: 420, background: col.primary, opacity: isDark ? 0.28 : 0.16 }} />
+      <div className="lp-glow lp-glow-b" style={{ top: 220, right: "-10%", width: 460, height: 460, background: deep, opacity: isDark ? 0.24 : 0.13 }} />
+      <div style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(var(--lp-grid) 1px, transparent 1px)", backgroundSize: "26px 26px", maskImage: "radial-gradient(ellipse 80% 55% at 50% 20%, #000 40%, transparent 100%)", WebkitMaskImage: "radial-gradient(ellipse 80% 55% at 50% 20%, #000 40%, transparent 100%)", pointerEvents: "none", zIndex: 0 }} />
+
+      <div style={{ position: "relative", zIndex: 1 }}>
+        {/* nav — logo left, section links center, sign in / sign up right */}
+        <div className="lp-nav">
+          <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "14px clamp(12px, 4vw, 48px)", maxWidth: 1120, margin: "0 auto" }}>
+            {brandMark}
+            <nav className="lp-navlinks" style={{ flex: 1, justifyContent: "center" }}>
+              <button className="lp-navlink" onClick={() => goTo("features")}>Features</button>
+              <button className="lp-navlink" onClick={() => goTo("how")}>How it works</button>
+              <button className="lp-navlink" onClick={() => goTo("faq")}>FAQ</button>
+            </nav>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
+              <button onClick={onSignIn} className="lp-ghost" style={{ padding: "9px 18px", borderRadius: 10, fontSize: 14 }}>Sign in</button>
+              <button onClick={onGetStarted} className="lp-cta" style={{ padding: "9px 18px", borderRadius: 10, fontSize: 14 }}>Sign up</button>
+            </div>
+          </div>
+        </div>
+
+        {/* hero */}
+        <div style={{ textAlign: "center", padding: "clamp(48px, 9vw, 96px) clamp(16px, 5vw, 48px) 8px", maxWidth: 840, margin: "0 auto" }}>
+          <div className="lp-in" style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 8px 6px 14px", borderRadius: 999, background: isDark ? col.primary + "1c" : col.light, color: isDark ? col.primary : deep, fontSize: 12.5, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", marginBottom: 26, border: `1px solid ${isDark ? col.primary + "33" : "transparent"}` }}>
+            Your studying, leveled up
+            <span style={{ fontSize: 11, background: col.primary, color: "#fff", borderRadius: 999, padding: "2px 8px", letterSpacing: 0 }}>Free</span>
+          </div>
+          <h1 className="lp-in" style={{ fontSize: "clamp(38px, 7vw, 66px)", fontWeight: 800, lineHeight: 1.04, margin: 0, letterSpacing: "-0.03em", textWrap: "balance", animationDelay: ".05s" }}>
+            Everything you need to{" "}
+            <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>actually study</span>
+          </h1>
+          <p className="lp-in" style={{ fontSize: "clamp(16px, 2.4vw, 20px)", color: T.textMuted, lineHeight: 1.55, maxWidth: 600, margin: "24px auto 0", textWrap: "balance", animationDelay: ".12s" }}>
+            Your tutor, calendar, flashcards, and notes in one place — so you spend less time organizing and more time learning.
+          </p>
+          <div className="lp-in" style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 36, animationDelay: ".19s" }}>
+            <button onClick={onGetStarted} className="lp-cta" style={{ padding: "14px 28px", borderRadius: 13, fontSize: 15.5 }}>Get started — it's free</button>
+            <button onClick={onSignIn} className="lp-ghost" style={{ padding: "14px 26px", borderRadius: 13, fontSize: 15.5 }}>I already have an account</button>
+          </div>
+          <div className="lp-in" style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 26, animationDelay: ".26s" }}>
+            <span className="lp-chip">{star} 6 study tools, one app</span>
+            <span className="lp-chip">{flame} Streaks &amp; XP</span>
+            <span className="lp-chip">Syncs across devices</span>
+          </div>
+        </div>
+
+        {/* floating product preview */}
+        <div className="lp-in" style={{ maxWidth: 760, margin: "clamp(36px, 6vw, 64px) auto 0", padding: "0 clamp(16px, 5vw, 48px)", animationDelay: ".34s" }}>
+          <div className="lp-preview" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 22, overflow: "hidden", boxShadow: `0 40px 90px ${isDark ? "rgba(0,0,0,.55)" : "rgba(15,23,42,.20)"}, 0 0 0 1px ${col.primary}12` }}>
+            {/* window bar */}
+            <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "12px 16px", borderBottom: `1px solid ${T.border}`, background: isDark ? "#ffffff08" : "#00000004" }}>
+              <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#ff5f57" }} />
+              <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#febc2e" }} />
+              <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#28c840" }} />
+              <span style={{ marginLeft: 10, fontSize: 12, color: T.textMuted, fontWeight: 600 }}>F-Minus AI · Home</span>
+            </div>
+            {/* window body */}
+            <div style={{ padding: "clamp(18px, 4vw, 26px)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <div style={{ fontSize: "clamp(17px, 3vw, 21px)", fontWeight: 800 }}>Welcome back, Alex 👋</div>
+                  <div style={{ fontSize: 13, color: T.textMuted, marginTop: 2 }}>Let's keep the streak going.</div>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 11px", borderRadius: 999, background: isDark ? "#f9731622" : "#fff7ed", fontSize: 13, fontWeight: 700, color: "#f97316" }}>{flame} 12</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 11px", borderRadius: 999, background: isDark ? col.primary + "22" : col.light, fontSize: 13, fontWeight: 700, color: isDark ? col.primary : deep }}>{star} Lvl 5</span>
+                </div>
+              </div>
+              {/* XP bar */}
+              <div style={{ marginTop: 18 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: T.textMuted, fontWeight: 600, marginBottom: 7 }}>
+                  <span>Level 5</span><span>720 / 1000 XP</span>
+                </div>
+                <div style={{ height: 9, borderRadius: 999, background: isDark ? "#ffffff14" : "#00000010", overflow: "hidden" }}>
+                  <div style={{ width: "72%", height: "100%", borderRadius: 999, background: `linear-gradient(90deg, ${col.primary}, ${deep})` }} />
+                </div>
+              </div>
+              {/* tool tiles */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 10, marginTop: 18 }}>
+                {previewTools.map((t, i) => (
+                  <div key={i} style={{ display: "flex", flexDirection: "column", gap: 9, padding: "13px 14px", borderRadius: 13, background: isDark ? "#ffffff08" : "#00000004", border: `1px solid ${T.border}` }}>
+                    <span style={{ width: 30, height: 30, borderRadius: 9, background: isDark ? col.primary + "1f" : col.light, display: "flex", alignItems: "center", justifyContent: "center" }}>{t.icon}</span>
+                    <span style={{ fontSize: 13, fontWeight: 700 }}>{t.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* how it works */}
+        <div id="how" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 8px", scrollMarginTop: 80 }}>
+          <div style={{ textAlign: "center", marginBottom: 40 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>How it works</div>
+            <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Up and running in three steps</h2>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 18 }}>
+            {steps.map((s, i) => (
+              <div key={i} style={{ position: "relative", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 26 }}>
+                <div style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 17, color: "#fff", background: `linear-gradient(140deg, ${col.primary}, ${deep})`, boxShadow: `0 8px 18px ${col.primary}33`, marginBottom: 16 }}>{s.n}</div>
+                <div style={{ fontWeight: 800, fontSize: 17, marginBottom: 7 }}>{s.title}</div>
+                <div style={{ fontSize: 14.5, color: T.textMuted, lineHeight: 1.55 }}>{s.desc}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* features */}
+        <div id="features" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 40px", scrollMarginTop: 80 }}>
+          <div style={{ textAlign: "center", marginBottom: 40 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>What's inside</div>
+            <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Six tools that work together</h2>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: 18 }}>
+            {features.map((f, i) => (
+              <div key={i} className="lp-card">
+                <div style={iconTile}>{f.icon}</div>
+                <div style={{ fontWeight: 800, fontSize: 18, margin: "18px 0 8px" }}>{f.title}</div>
+                <div style={{ fontSize: 14.5, color: T.textMuted, lineHeight: 1.55 }}>{f.desc}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* faq */}
+        <div id="faq" style={{ maxWidth: 760, margin: "0 auto", padding: "8px clamp(16px, 5vw, 48px) 40px", scrollMarginTop: 80 }}>
+          <div style={{ textAlign: "center", marginBottom: 36 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>FAQ</div>
+            <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Questions, answered</h2>
+          </div>
+          {faqs.map((f, i) => (
+            <div key={i} className="lp-faq" style={{ padding: "18px 22px" }}>
+              <div style={{ fontWeight: 700, fontSize: 15.5, marginBottom: 6 }}>{f.q}</div>
+              <div style={{ fontSize: 14.5, color: T.textMuted, lineHeight: 1.55 }}>{f.a}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* closing CTA */}
+        <div style={{ maxWidth: 1040, margin: "0 auto", padding: "0 clamp(16px, 5vw, 48px) 40px" }}>
+          <div style={{ position: "relative", overflow: "hidden", marginTop: 56, borderRadius: 26, padding: "clamp(40px, 7vw, 68px) 24px", textAlign: "center", background: `linear-gradient(135deg, ${col.primary}, ${deep})`, boxShadow: `0 30px 70px ${col.primary}3a` }}>
+            <div style={{ position: "absolute", top: -80, right: -40, width: 260, height: 260, borderRadius: "50%", background: "#ffffff", opacity: 0.12, filter: "blur(20px)", pointerEvents: "none" }} />
+            <div style={{ position: "relative" }}>
+              <div style={{ fontSize: "clamp(24px, 4.5vw, 34px)", fontWeight: 800, color: "#fff", letterSpacing: "-0.02em", textWrap: "balance" }}>Ready to raise your grade?</div>
+              <div style={{ fontSize: 15.5, color: "rgba(255,255,255,0.9)", marginTop: 10, marginBottom: 26 }}>Create a free account — your progress saves and syncs across devices.</div>
+              <button onClick={onGetStarted} style={{ padding: "14px 30px", borderRadius: 13, background: "#fff", color: deep, border: "none", cursor: "pointer", fontWeight: 800, fontSize: 15.5, boxShadow: "0 10px 30px rgba(0,0,0,0.18)" }}>Get started — it's free</button>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", maxWidth: 1040, margin: "0 auto", padding: "22px clamp(16px, 5vw, 48px) 44px", borderTop: `1px solid ${T.border}`, fontSize: 12.5, color: T.textMuted }}>
+          {brandMark}
+          <span>© F-Minus AI · Made for students</span>
+        </div>
       </div>
     </div>
   );
@@ -1002,6 +1293,10 @@ export default function FMinusAI() {
   const [tourIndex, setTourIndex] = useState(null);
   const [tourDone, setTourDone] = useState(true);
   const [tourIntro, setTourIntro] = useState(false); // the "want a tour?" welcome gate
+  // Before any account exists we first show the marketing LandingScreen; clicking a
+  // CTA flips this to reveal the AuthScreen (in signup or signin mode).
+  const [showAuth, setShowAuth] = useState(false);
+  const [authMode, setAuthMode] = useState("signup"); // which mode AuthScreen opens in
 
   // Theme accent and background color apply in minimal mode too — minimal only flattens
   // the surfaces/shadows, it doesn't lock the user out of Thematics.
@@ -1584,22 +1879,41 @@ export default function FMinusAI() {
   const sidebarW = minimalMode ? 220 : (sidebarHovered ? 256 : 56);
   const sidebarExpanded = minimalMode || sidebarHovered;
 
-  // Before the app shows, wait for storage, then require an account.
+  // Before the app shows, wait for storage, then require an account. A first-time
+  // visitor sees the marketing LandingScreen; a CTA there reveals the AuthScreen.
   if (!bootLoaded || !account) {
+    const sharedStyle = (
+      <style>{`
+        @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+        input, textarea, button, select { font-family: inherit; }
+        .rise { animation: rise .5s cubic-bezier(.22,.61,.36,1) both; }
+        button { transition: filter .15s ease, transform .12s ease; }
+        button:hover:not(:disabled) { filter: brightness(0.93); }
+        button:active:not(:disabled) { transform: translateY(1px); }
+        input { color-scheme: ${isDark ? "dark" : "light"}; }
+      `}</style>
+    );
+
+    // Landing teaser — only once storage has loaded and the visitor hasn't chosen a CTA yet.
+    if (bootLoaded && !showAuth) {
+      return (
+        <>
+          {sharedStyle}
+          <LandingScreen
+            col={col} isDark={isDark} T={T} bg={bgOpt.hex}
+            onGetStarted={() => { setAuthMode("signup"); setShowAuth(true); }}
+            onSignIn={() => { setAuthMode("signin"); setShowAuth(true); }}
+          />
+        </>
+      );
+    }
+
     return (
       <div style={{ minHeight: "100vh", background: bgOpt.hex, color: T.text, fontFamily: "'Inter', system-ui, sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-        <style>{`
-          @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
-          input, textarea, button, select { font-family: inherit; }
-          .rise { animation: rise .5s cubic-bezier(.22,.61,.36,1) both; }
-          button { transition: filter .15s ease, transform .12s ease; }
-          button:hover:not(:disabled) { filter: brightness(0.93); }
-          button:active:not(:disabled) { transform: translateY(1px); }
-          input { color-scheme: ${isDark ? "dark" : "light"}; }
-        `}</style>
+        {sharedStyle}
         {!bootLoaded
           ? <div style={{ color: T.textMuted, fontSize: 14 }}>Loading your account…</div>
-          : <AuthScreen col={col} isDark={isDark} T={T} onSignUp={signUp} onSignIn={signInExisting} onResetPassword={resetPassword} />}
+          : <AuthScreen col={col} isDark={isDark} T={T} onSignUp={signUp} onSignIn={signInExisting} onResetPassword={resetPassword} initialMode={authMode} onBack={() => setShowAuth(false)} />}
       </div>
     );
   }
