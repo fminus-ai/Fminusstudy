@@ -3059,7 +3059,7 @@ function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBa
       {mode === "flashcards" && <FlashcardMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "test"       && <QuizMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "match"      && <MatchMode set={set} addXP={addXP} earnBadge={earnBadge} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "learn"      && <LearnMode set={set} setSets={setSets} addXP={addXP} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "learn"      && <LearnMode set={set} setSets={setSets} addXP={addXP} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
     </div>
   );
 }
@@ -3481,7 +3481,7 @@ function MatchMode({ set, addXP, earnBadge, setSessionsCompleted, col, isDark, T
   );
 }
 
-function LearnMode({ set, setSets, addXP, sendToTutor, onCardContextChange, col, isDark, T, soundOn, addNotification }) {
+function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, soundOn, addNotification }) {
   const STOP = new Set("the a an and or of to in on for with that this these those is are was were be as by from at it its into their than then them they which who whose whom your you our can may will more most such very also using used use over under between within about across each both any all some many few".split(" "));
   const buildQuestion = (card, idx) => {
     const def = card.def || "";
@@ -3573,12 +3573,6 @@ function LearnMode({ set, setSets, addXP, sendToTutor, onCardContextChange, col,
       <div style={{ background: T.surface, borderRadius: 16, padding: 24, border: `1px solid ${T.border}`, marginBottom: 14 }}>
         <div style={{ fontSize: q.kind === "blank" ? 18 : 22, fontWeight: 700, color: T.text, lineHeight: 1.5 }}>{mathify(q.prompt)}</div>
         {q.kind === "blank" && q.hint && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 8 }}>Topic: {q.hint}</div>}
-      </div>
-      <div style={{ textAlign: "center", marginBottom: 12 }}>
-        <button onClick={() => sendToTutor && sendToTutor(`Term: "${q.card.term}"\nDefinition: "${q.card.def}"`, "explain")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
-          <svg width="13" height="13" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
-          Ask Tutor about this
-        </button>
       </div>
       {result ? (
         <div>
