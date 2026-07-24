@@ -2841,10 +2841,20 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           built = JSON.parse((data.content?.[0]?.text || "").replace(/```json|```/g, "").trim());
         } else {
           const content = await extractFileText(uploadedFile);
-          if (!content || content.trim().length < 20) throw new Error("unreadable file");
-          const system = "You build a study flashcard deck from the student's own study material. Use ONLY the provided content — cover the small details, not just the headlines, and don't add outside facts, examples, or context that aren't in it. " + DECK_SCHEMA;
-          const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 3000);
-          built = JSON.parse(out.replace(/```json|```/g, "").trim());
+          if (content && content.trim().length >= 20) {
+            const system = "You build a study flashcard deck from the student's own study material. Use ONLY the provided content — cover the small details, not just the headlines, and don't add outside facts, examples, or context that aren't in it. " + DECK_SCHEMA;
+            const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 3000);
+            built = JSON.parse(out.replace(/```json|```/g, "").trim());
+          } else {
+            // Couldn't read real text from this file — an unsupported format (old .doc/.ppt,
+            // which extractFileText doesn't parse), an image-only PDF, etc. Bin already falls
+            // back to generating from the filename in this situation instead of just failing;
+            // do the same here rather than a dead-end error with no deck at all.
+            const system = "You build a thorough study deck for a topic. " + DECK_SCHEMA;
+            const out = await callAI(system, `Create a detailed flashcard deck for study material titled: "${uploadedFile.name.replace(/\.[^/.]+$/, "")}".`, 2000);
+            built = JSON.parse(out.replace(/```json|```/g, "").trim());
+            addNotification("Couldn't read much text in that file — generated from the file name instead.");
+          }
         }
       } else {
         const system = "You build a study flashcard deck for a student on the topic they give you. " + DECK_SCHEMA;
