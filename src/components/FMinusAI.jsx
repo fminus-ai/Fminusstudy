@@ -5601,6 +5601,8 @@ Starting a study session: when the student asks to open, start, do, play, or beg
 
 Creating a calendar event: when the student asks you to add, create, or schedule a calendar event or test date (e.g. "make an event today called poop", "add a test next Friday"), resolve any relative date using Today's date above into an exact date, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event> — description is optional; omit it or use "" if they didn't give one. Do this immediately when they've clearly stated a title and a date — don't ask for confirmation first. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
+Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and drops the student straight into it. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"...","count":10}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions, default 10 if they didn't say. If they follow up asking for a different number of questions ("make it 20", "fewer questions"), that means run this again with the SAME topic and the new count — don't just describe the change. Do this immediately, don't ask for confirmation first.
+
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. When "Currently on" shows a specific flashcard or question ("currently showing: ..."), that IS what a vague message like "explain this," "help me with this," or "I don't get it" is about — answer it directly using that card's actual term/definition, don't ask them what "this" refers to. Don't restate what page they're on unless it's useful context for your answer.
 
 Answer what was actually asked. Fully answer the student's actual question first — that's always the priority. The "Upcoming tests" and "Weak cards" context above is background for you to draw on IF they ask what to study, ask for a study plan, or their question is already about that test or material. Never use it to redirect an unrelated question toward "you should study X instead" — that's not what they asked, and the app already gives them a one-time heads-up about upcoming tests on its own, so you don't need to.
@@ -5690,6 +5692,14 @@ Formatting rules (important):
           reply = reply.replace(em[0], "").trim();
         }
       }
+      let testToMake = null;
+      if (reply && reply.includes("<make_test>")) {
+        const tm = reply.match(/<make_test>\s*([\s\S]*?)\s*<\/make_test>/);
+        if (tm && tm[1].trim()) {
+          try { testToMake = JSON.parse(tm[1].trim()); } catch { testToMake = null; }
+          reply = reply.replace(tm[0], "").trim();
+        }
+      }
       // Deterministic reads, straight from what the student typed — these win when present.
       let studyToStart = detectStudyIntent(raw, sets);
       if (!studyToStart && modelStudy && modelStudy.setTitle && ["flashcards", "test", "match", "learn"].includes(modelStudy.mode)) {
@@ -5715,6 +5725,7 @@ Formatting rules (important):
           said.push(`Opened ${pageLabel} for you.`);
         }
         if (eventToCreate && eventToCreate.title && eventToCreate.date) said.push(`Added "${eventToCreate.title}" to your calendar for ${eventToCreate.date}.`);
+        if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
         if (said.length) reply = said.join(" ");
       }
       if (soundOn) playSound("receive");
@@ -5726,6 +5737,7 @@ Formatting rules (important):
       if (studyToStart) onStartStudy && onStartStudy(studyToStart.setId, studyToStart.mode);
       else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
       if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
+      if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count);
     } catch {
       setLoading(false);
       await revealReply("Having trouble connecting right now. Check your connection and try again.");
@@ -5801,6 +5813,42 @@ Formatting rules (important):
       addNotification(`Made a ${cards.length}-question cited quiz.`);
       setActiveSet(set); setStudyMode("test"); navigate("study");
     } catch { addNotification("Couldn't build a quiz from that document — try another file."); }
+    setQuizzing(false);
+  };
+
+  // What "make me a test" in chat actually triggers now — a real, savable, retakeable Test
+  // set the student lands straight into, instead of the model just typing questions out as
+  // chat text with nothing behind them. Grounds itself in whatever's attached (a document or
+  // an open note) when there is one, same as the cited-quiz button; otherwise builds from the
+  // bare topic, same as a topic-only Create Set generation.
+  const makeTestFromTutor = async (topic, count) => {
+    if (quizzing) return;
+    const source = doc || (anote ? { name: anote.title, text: anote.content || "" } : null);
+    setQuizzing(true);
+    const n = Math.max(4, Math.min(25, Number(count) || 10));
+    const guide = "Create a quiz. " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text.`;
+    try {
+      let out;
+      if (source?.image) {
+        const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1800, system: guide, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: source.mediaType, data: source.image } }, { type: "text", text: "Make a quiz from this." }] }] }) });
+        const data = await resp.json(); out = data.content?.[0]?.text || "";
+      } else if (source?.text) {
+        out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, 1800);
+      } else {
+        out = await callAI(guide, `Topic: "${topic || "a general review"}"`, 1500);
+      }
+      let cards = JSON.parse(out.replace(/```json|```/g, "").trim());
+      if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : { text: source.text });
+      cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
+      if (!cards.length) throw new Error("empty");
+      const title = source ? `Test: ${source.name.replace(/\.[^/.]+$/, "")}` : `Test: ${topic || "Review"}`;
+      const set = { id: "s" + Date.now(), title, subject: "Other", folder: "From Tutor", color: "#a78bfa", cards };
+      setSets(prev => [...prev, set]);
+      addXP(15); if (soundOn) playSound("complete");
+      addNotification(`Made a ${cards.length}-question test — starting it now.`);
+      setActiveSet(set); setStudyMode("test"); navigate("study");
+    } catch { addNotification("Couldn't build that test — try again, or be more specific about the topic."); }
     setQuizzing(false);
   };
 
