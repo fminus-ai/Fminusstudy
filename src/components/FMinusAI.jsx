@@ -2846,17 +2846,19 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
           built = JSON.parse((data.content?.[0]?.text || "").replace(/```json|```/g, "").trim());
         } else {
-          const content = await extractFileText(uploadedFile);
+          const unsupported = unsupportedFormatReason(uploadedFile);
+          const content = unsupported ? "" : await extractFileText(uploadedFile);
           if (content && content.trim().length >= 20) {
             const system = "You build a study flashcard deck from the student's own study material — cover the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
             const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 3000);
             built = JSON.parse(out.replace(/```json|```/g, "").trim());
           } else {
-            // Couldn't read real text from this file — an unsupported format (old .doc/.ppt,
-            // an image-only PDF, etc). Generating from just the filename/topic here would mean
+            // Couldn't read real text from this file — either a format with no real parser
+            // (unsupported ? explains exactly which and what to do) or something else (an
+            // image-only PDF, etc). Generating from just the filename/topic here would mean
             // inventing content with zero grounding in what the student actually uploaded —
             // exactly the hallucination risk they don't want. Fail honestly instead.
-            throw new Error(`Couldn't read the actual content of "${uploadedFile.name}" — try re-exporting it (e.g. save as .pptx/.docx/.pdf with real text, not a scan), or add cards manually so nothing gets invented.`);
+            throw new Error(unsupported || `Couldn't read the actual content of "${uploadedFile.name}" — try re-exporting it (e.g. save as .pptx/.docx/.pdf with real text, not a scan), or add cards manually so nothing gets invented.`);
           }
         }
       } else {
@@ -3639,6 +3641,23 @@ async function extractPdfText(file) {
   return out.trim();
 }
 
+// Formats the app RECOGNIZES (file picker accepts them, fileKind labels them) but has no
+// actual parser for — old binary Office formats, Keynote, Pages, RTF. Without this check,
+// uploading one of these silently produces zero extracted text every single time (not an
+// occasional failure), which used to either get papered over by generating from just the
+// filename (removed — that's how the "Protists" hallucination happened) or show a generic
+// "couldn't read that" message that doesn't explain there's a real, fixable reason: the file
+// needs to be re-exported in a format the app can actually read.
+function unsupportedFormatReason(file) {
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (ext === "ppt") return `"${file.name}" is the old PowerPoint format (.ppt) — open it in PowerPoint or Google Slides and re-save/export it as .pptx, then upload that instead.`;
+  if (ext === "doc") return `"${file.name}" is the old Word format (.doc) — open it in Word or Google Docs and re-save/export it as .docx, then upload that instead.`;
+  if (ext === "key") return `"${file.name}" is a Keynote file — export it as .pptx or .pdf from Keynote, then upload that instead.`;
+  if (ext === "pages") return `"${file.name}" is a Pages file — export it as .docx or .pdf from Pages, then upload that instead.`;
+  if (ext === "rtf") return `"${file.name}" is Rich Text (.rtf) — open it and re-save as .docx or .txt, then upload that instead.`;
+  return null;
+}
+
 async function extractFileText(file) {
   const ext = (file.name.split(".").pop() || "").toLowerCase();
   const cap = (s) => (s || "").slice(0, 12000);
@@ -4171,7 +4190,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         cards = JSON.parse((data.content?.[0]?.text || "[]").replace(/```json|```/g, "").trim());
         earnBadge("b10");
       } else {
-        const content = await extractFileText(file.file || file);
+        const unsupported = unsupportedFormatReason(file.file || file);
+        const content = unsupported ? "" : await extractFileText(file.file || file);
         if (content && content.trim().length > 40) {
           // We have the real text — build from the actual content.
           const system = isQuiz
@@ -4185,7 +4205,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           // Generating from just the filename/topic here would mean inventing content with
           // zero grounding in what the student actually uploaded — the exact hallucination
           // risk they don't want. Fail honestly with blank cards to fill in, not a guess.
-          addNotification(`Couldn't read the actual content of "${file.name}" — add cards manually so nothing gets invented.`);
+          addNotification(unsupported || `Couldn't read the actual content of "${file.name}" — add cards manually so nothing gets invented.`);
           setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], fromImage: isImage, mode, fileId: file.id });
           setWorking(null);
           return;
@@ -6522,7 +6542,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
           content = (data.content?.[0]?.text || "").trim();
         } else {
           // Text-based files: the extracted text IS the transcription — keep it verbatim.
-          content = (await extractFileText(file.file || file) || "").trim();
+          const unsupported = unsupportedFormatReason(file.file || file);
+          content = unsupported ? "" : (await extractFileText(file.file || file) || "").trim();
+          if (unsupported) { addNotification(unsupported); continue; }
         }
         if (!content) { addNotification(`Couldn't read text from "${file.name}"`); continue; }
         const note = { id: "n" + Date.now() + made, title, content, updated: new Date().toLocaleDateString() };
