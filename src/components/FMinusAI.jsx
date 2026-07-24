@@ -1171,16 +1171,6 @@ export default function FMinusAI() {
     if (!userId) return;
     try { await supabase.from("profiles").upsert({ id: userId, data: blob }); } catch (e) {}
   };
-  // Delete a user's saved-data row entirely. Used for throwaway test accounts so they
-  // don't pile up storage — RLS lets a user delete only their own row (auth.uid() = id),
-  // so this needs the matching DELETE policy on the `profiles` table in Supabase.
-  const deleteUserData = async (userId) => {
-    if (!userId) return;
-    try { await supabase.from("profiles").delete().eq("id", userId); } catch (e) {}
-  };
-  // The current session's access token, kept in a ref so the tab-close handler below can
-  // fire an authenticated DELETE synchronously as the page unloads (no async getSession).
-  const accessTokenRef = useRef(null);
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
@@ -1284,7 +1274,7 @@ export default function FMinusAI() {
     (async () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
-        if (active && session && session.user) { accessTokenRef.current = session.access_token; await hydrateFromUser(session.user); }
+        if (active && session && session.user) await hydrateFromUser(session.user);
       } catch (e) {}
       if (active) setBootLoaded(true);
     })();
@@ -1321,7 +1311,6 @@ export default function FMinusAI() {
       // Email confirmation is turned on — the user must confirm before a session exists.
       return "Account created — check your email to confirm, then sign in.";
     }
-    accessTokenRef.current = data.session.access_token;
     const fresh = freshData(name.trim());
     applyData(fresh);
     await saveUserData(data.user.id, fresh);
@@ -1336,7 +1325,6 @@ export default function FMinusAI() {
   const signInExisting = async (email, password) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (error) return error.message === "Invalid login credentials" ? "Incorrect email or password." : error.message;
-    accessTokenRef.current = data.session?.access_token || null;
     await hydrateFromUser(data.user);
     addNotification("Welcome back!");
     return null;
@@ -1352,35 +1340,11 @@ export default function FMinusAI() {
   };
 
   const signOut = async () => {
-    // Throwaway-account cleanup: wipe this account's saved data before signing out
-    // (must happen while the session is still valid — RLS checks the live token).
-    try { if (account?.id) await deleteUserData(account.id); } catch (e) {}
     try { await supabase.auth.signOut(); } catch (e) {}
-    accessTokenRef.current = null;
     setAccount(null);
     setPage("home");
     applyData(freshData("Student"));
   };
-
-  // Also wipe the account's saved data when the tab/app closes, so nothing lingers in
-  // Supabase between sessions. keepalive keeps the DELETE alive as the page unloads —
-  // sendBeacon can't send the apikey/Authorization headers that RLS requires. Note this
-  // fires on refresh too, so a reload starts the account fresh (by design).
-  useEffect(() => {
-    const wipe = () => {
-      const id = account?.id, token = accessTokenRef.current;
-      if (!id || !token) return;
-      try {
-        fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/profiles?id=eq.${id}`, {
-          method: "DELETE",
-          keepalive: true,
-          headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
-        });
-      } catch (e) {}
-    };
-    window.addEventListener("pagehide", wipe);
-    return () => window.removeEventListener("pagehide", wipe);
-  }, [account]);
 
   // Drop a demo test onto tomorrow so the calendar step has something real to point at.
   // Idempotent (fixed id) and clearly labelled so the student can delete it in one tap.
