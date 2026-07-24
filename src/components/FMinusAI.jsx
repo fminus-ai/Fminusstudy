@@ -1528,8 +1528,10 @@ export default function FMinusAI() {
         button { transition: transform .12s cubic-bezier(.22,.61,.36,1), box-shadow .2s ease, border-color .2s ease, background .2s ease, opacity .2s ease, filter .15s ease; }
         button:hover:not(:disabled) { filter: brightness(0.92); }
         button:active:not(:disabled) { transform: translateY(1px); filter: brightness(0.86); }
-        /* 3D flashcard flip */
-        .flip-scene { perspective: 1400px; }
+        /* 3D flashcard flip — user-select: none because clicking to flip (badges use the same
+           flip mechanic) otherwise catches the term/definition text in a selection highlight
+           if the click drags even slightly, which reads as broken on every single flip. */
+        .flip-scene { perspective: 1400px; user-select: none; -webkit-user-select: none; }
         .flip-card { position: relative; transform-style: preserve-3d; transition: transform .6s cubic-bezier(.22,.68,.28,1); }
         .flip-card.is-flipped { transform: rotateY(180deg); }
         .flip-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; display: flex; align-items: center; justify-content: center; }
