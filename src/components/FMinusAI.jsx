@@ -2876,6 +2876,18 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     setGenerating(false);
   };
 
+  // Wipes the whole draft — title, subject, folder, color, every card, and whatever's in the
+  // AI panel — so a generated deck that missed the mark can be thrown out and started over
+  // instead of clearing each field or deleting cards one at a time. Creating a new set only;
+  // deleting an already-saved one is a separate action from the Library's own menu.
+  const hasDraftContent = title.trim() || topic.trim() || uploadedFile || cards.some(c => c.term.trim() || c.def.trim());
+  const clearDraft = () => {
+    setTitle(""); setSubject("Science"); setFolder(""); setColor("#60a5fa");
+    setCards([{ term: "", def: "" }, { term: "", def: "" }]);
+    setTopic(""); setUploadedFile(null); setMode("manual");
+    addNotification("Cleared — start fresh whenever you're ready.");
+  };
+
   const save = () => {
     if (!title.trim() || cards.filter(c => c.term.trim()).length === 0) { addNotification("Add a title and at least one card!"); return; }
     if (folder.trim()) createFolder(folder, { silent: true }); // typing a new folder name here registers it, same as using "+ Folder" in the Library
@@ -2906,7 +2918,12 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
 
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>{isEditing ? "Edit Set" : "Create New Set"}</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 12 }}>
+        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{isEditing ? "Edit Set" : "Create New Set"}</div>
+        {!isEditing && hasDraftContent && (
+          <button onClick={clearDraft} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 12, fontWeight: 600, flexShrink: 0 }}>Clear everything</button>
+        )}
+      </div>
 
       {!isEditing && (
         <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
