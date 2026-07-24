@@ -3578,7 +3578,11 @@ async function extractPptxText(file) {
         xml = await new Response(stream).text();
       } else continue;
     } catch (err) { continue; }
-    const runs = (xml.match(/<a:t>([\s\S]*?)<\/a:t>/g) || []).map(m => unent(m.replace(/<\/?a:t>/g, "")));
+    // <a:t> almost always carries attributes in real PowerPoint output (xml:space="preserve"
+    // on nearly every run with leading/trailing whitespace, which is most of them) — a bare
+    // `<a:t>` match silently dropped the majority of a real deck's actual text, which is why
+    // extraction was coming back too short/empty and falling back to filename-only generation.
+    const runs = (xml.match(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g) || []).map(m => unent(m.replace(/<a:t(?:\s[^>]*)?>|<\/a:t>/g, "")));
     const slideText = runs.join(" ").trim();
     if (slideText) out += slideText + "\n\n";
   }
