@@ -31,6 +31,71 @@ const AI_ENDPOINT = "/api/ai";
 // everywhere rather than several hand-tweaked variants, so it's actually uniform.
 const NO_HALLUCINATION_RULE = "Follow the source material EXACTLY. Do not add, invent, infer, or supplement with any fact, example, context, or detail that isn't explicitly present in what was given — even if it's commonly known, even if it seems obviously true, even to fill in what feels like an incomplete detail. Zero tolerance for going beyond exactly what's provided. If the material doesn't cover something, leave it out entirely rather than filling the gap.";
 
+// Second-pass audit, run every time something is generated FROM real source material: hands the
+// AI its own draft back next to the ORIGINAL source and has it strip anything not actually
+// grounded there. The first generation call can still slip in a plausible-sounding detail even
+// with NO_HALLUCINATION_RULE in the prompt — this catches it before the student ever sees it,
+// rather than trusting one pass. `source` is { text } for real text, or { image, mediaType } for
+// a base64 image. Falls back to the original draft (never blocks) if the check itself fails.
+async function factCheckAgainstSource(draftItems, source) {
+  if (!Array.isArray(draftItems) || !draftItems.length) return draftItems;
+  const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and a DRAFT JSON array of study items generated from it. Check each item one by one: keep it ONLY if its content is explicitly present in the source — not commonly true, not a reasonable guess, not something usually associated with the topic. Return ONLY the corrected JSON array, same shape and field names as the draft, with any item that isn't actually grounded in the source removed entirely. Don't rewrite items that pass — return them exactly as given, unchanged. If every item is grounded, return the draft unchanged.";
+  const draftJson = JSON.stringify(draftItems);
+  try {
+    let raw;
+    if (source.image) {
+      const resp = await fetch(AI_ENDPOINT, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6", max_tokens: 2500, system,
+          messages: [{ role: "user", content: [
+            { type: "image", source: { type: "base64", media_type: source.mediaType, data: source.image } },
+            { type: "text", text: "The attached image is the ORIGINAL source.\n\nDRAFT:\n" + draftJson },
+          ] }],
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
+      raw = data.content?.[0]?.text || "";
+    } else {
+      raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT:\n${draftJson}`, 2500);
+    }
+    const checked = JSON.parse(raw.replace(/```json|```/g, "").trim());
+    return Array.isArray(checked) && checked.length ? checked : draftItems;
+  } catch {
+    return draftItems;
+  }
+}
+
+// Same idea as factCheckAgainstSource, for prose study notes instead of a JSON item array.
+async function factCheckNotesAgainstSource(notesText, source) {
+  if (!notesText) return notesText;
+  const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and DRAFT study notes generated from it. Rewrite the notes, keeping the exact same formatting (## headings, • bullets), but remove any statement, detail, or example that isn't explicitly present in the source — not commonly true, not a reasonable inference, not filling an incomplete detail. Return ONLY the corrected notes text, nothing else. If everything is already grounded, return the notes unchanged.";
+  try {
+    let raw;
+    if (source.image) {
+      const resp = await fetch(AI_ENDPOINT, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6", max_tokens: 1600, system,
+          messages: [{ role: "user", content: [
+            { type: "image", source: { type: "base64", media_type: source.mediaType, data: source.image } },
+            { type: "text", text: "The attached image is the ORIGINAL source.\n\nDRAFT NOTES:\n" + notesText },
+          ] }],
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
+      raw = data.content?.[0]?.text || "";
+    } else {
+      raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT NOTES:\n${notesText}`, 1600);
+    }
+    return raw.trim() || notesText;
+  } catch {
+    return notesText;
+  }
+}
+
 // ============================================================
 // SOUND ENGINE
 // ============================================================
@@ -2857,6 +2922,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           const data = await resp.json();
           if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
           built = JSON.parse((data.content?.[0]?.text || "").replace(/```json|```/g, "").trim());
+          built = await factCheckAgainstSource(built, { image: base64, mediaType: uploadedFile.type });
         } else {
           const unsupported = unsupportedFormatReason(uploadedFile);
           const content = unsupported ? "" : await extractFileText(uploadedFile);
@@ -2864,6 +2930,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             const system = "You build a study flashcard deck from the student's own study material — cover the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
             const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 3000);
             built = JSON.parse(out.replace(/```json|```/g, "").trim());
+            built = await factCheckAgainstSource(built, { text: content });
           } else {
             // Couldn't read real text from this file — either a format with no real parser
             // (unsupported explains exactly which and what to do) or something else (an
@@ -4282,6 +4349,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         });
         const data = await resp.json();
         cards = JSON.parse((data.content?.[0]?.text || "[]").replace(/```json|```/g, "").trim());
+        cards = await factCheckAgainstSource(cards, { image: base64, mediaType: file.type });
         earnBadge("b10");
       } else {
         const unsupported = unsupportedFormatReason(file.file || file);
@@ -4293,6 +4361,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
             : "You build a study deck from the student's own study material — include the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + flashSchema;
           const aiText = await callAI(system, `Material title: "${file.name}"\n\nContent:\n${content}`, 3000);
           cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
+          cards = await factCheckAgainstSource(cards, { text: content });
           if (["PPT", "XLS"].includes(fileKind(file).label)) earnBadge("b25"); // Deep Diver
         } else {
           // Couldn't read real text (e.g. image-only slides, or an unsupported format).
@@ -4337,12 +4406,14 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         });
         const data = await resp.json();
         content = (data.content?.[0]?.text || "").trim();
+        content = await factCheckNotesAgainstSource(content, { image: base64, mediaType: file.type });
       } else {
         const text = await extractFileText(file.file || file);
         const prompt = text && text.trim().length > 40
           ? `Material title: "${file.name}"\n\nContent:\n${text}\n\nWrite study notes from this content.`
           : `Write study notes for study material titled: "${file.name}".`;
         content = (await callAI(guide, prompt, 1600)).trim();
+        if (text && text.trim().length > 40) content = await factCheckNotesAgainstSource(content, { text });
       }
       content = cleanTutor(content); // strip any stray markdown / render real math symbols
       if (!content) throw new Error("empty");
@@ -5589,6 +5660,7 @@ Formatting rules (important):
         out = await callAI(guide, `Material: "${doc.name}"\n\n${doc.text}`, 1500);
       }
       let cards = JSON.parse(out.replace(/```json|```/g, "").trim());
+      cards = await factCheckAgainstSource(cards, doc.image ? { image: doc.image, mediaType: doc.mediaType } : { text: doc.text });
       cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
       const set = { id: "s" + Date.now(), title: `Quiz: ${doc.name.replace(/\.[^/.]+$/, "")}`, subject: "Other", folder: "From Documents", color: "#a78bfa", cards };
@@ -6725,7 +6797,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
         `Title: "${note.title}"\n\nNotes:\n${note.content || "(no body text)"}\n\nTurn these notes into an appropriately sized flashcard deck.`,
         2000
       );
-      const cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
+      let cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
+      cards = await factCheckAgainstSource(cards, { text: note.content || "(no body text)" });
       if (!cards.length) throw new Error("no cards");
       const set = {
         id: "s" + Date.now(), title: note.title, subject: "Other", folder: "From Notes", color: "#a78bfa",
