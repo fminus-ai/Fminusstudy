@@ -96,6 +96,17 @@ async function factCheckNotesAgainstSource(notesText, source) {
   }
 }
 
+// Quizlet-style tiered praise for an end-of-session score (0-100), reused across
+// Flashcards/Quiz/Learn completion screens so a finished session always feels congratulated,
+// not just reported on.
+function praiseFor(pct) {
+  if (pct >= 100) return "Perfect score! 🎉";
+  if (pct >= 85) return "Amazing work! 🌟";
+  if (pct >= 70) return "Great job!";
+  if (pct >= 50) return "Nice effort — keep going!";
+  return "Good start — let's keep practicing!";
+}
+
 // ============================================================
 // SOUND ENGINE
 // ============================================================
@@ -3192,6 +3203,8 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
 
   if (done) {
     const hardCount = almost + didntKnow;
+    const hardIds = new Set(Object.entries(sessionMarks).filter(([, c]) => c < 2).map(([id]) => id));
+    const hardTerms = set.cards.filter(c => hardIds.has(c.id)).map(c => c.term);
     const stat = (label, value, color, bg, delay) => (
       <div className="rise" style={{ background: bg, borderRadius: 14, padding: 14, textAlign: "center", animationDelay: `${delay}ms` }}>
         <div style={{ fontWeight: 800, fontSize: 22, color }}>{value}</div>
@@ -3203,7 +3216,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
         <div style={{ width: 64, height: 64, borderRadius: "50%", margin: "0 auto 14px", display: "flex", alignItems: "center", justifyContent: "center", background: isDark ? col.primary + "22" : col.light, color: col.primary, animation: "checkPop 0.5s cubic-bezier(.34,1.56,.64,1) both" }}>
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
         </div>
-        <div style={{ fontSize: 20, fontWeight: 800, color: T.text, marginBottom: 4 }}>Deck complete!</div>
+        <div style={{ fontSize: 20, fontWeight: 800, color: T.text, marginBottom: 4 }}>{praiseFor(pct)}</div>
         <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 22 }}>You went through all {sessionMarksArr.length} card{sessionMarksArr.length === 1 ? "" : "s"} in &quot;{set.title}&quot;.</div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 18 }}>
@@ -3214,6 +3227,16 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
         <div style={{ background: T.border, borderRadius: 8, height: 10, marginBottom: 24, overflow: "hidden" }}>
           <div style={{ width: `${barPct}%`, background: col.primary, height: 10, borderRadius: 8, transition: "width 0.7s cubic-bezier(.22,.61,.36,1)" }} />
         </div>
+
+        {hardTerms.length > 0 && (
+          <div style={{ textAlign: "left", background: T.surface2, borderRadius: 12, padding: 14, marginBottom: 18, maxWidth: 340, marginLeft: "auto", marginRight: "auto" }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>What to work on</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {hardTerms.slice(0, 8).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}>{mathify(t)}</span>)}
+              {hardTerms.length > 8 && <span style={{ fontSize: 12, color: T.textMuted, alignSelf: "center" }}>+{hardTerms.length - 8} more</span>}
+            </div>
+          </div>
+        )}
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 340, margin: "0 auto" }}>
           {hardCount > 0 && (
@@ -3355,6 +3378,7 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   const [done, setDone] = useState(false);
   const [explaining, setExplaining] = useState(false);
   const [explanation, setExplanation] = useState("");
+  const [missed, setMissed] = useState([]); // terms gotten wrong this session, for the results screen
 
   const q = questions ? questions[qi] : null;
 
@@ -3408,6 +3432,7 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
       setTimeout(() => goNext(1), 900);
     } else {
       // Wrong: no auto-advance. Read the answer, ask for an explanation, move on when ready.
+      setMissed(m => [...m, q.card.term]);
       if (soundOn) playSound("wrong");
     }
   };
@@ -3422,13 +3447,26 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     </div>
   );
 
-  if (done) return (
-    <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
-      <div style={{ fontSize: 24, fontWeight: 800, color: T.text }}>{score}/{questions.length}</div>
-      <div style={{ color: T.textMuted, marginTop: 6 }}>{score === questions.length ? "Perfect score!" : "Keep practicing! Missed cards will come back sooner next time."}</div>
-      <Btn col={col} onClick={() => { setQi(0); setSelected(null); setScore(0); setDone(false); setExplanation(""); setExplaining(false); }} style={{ marginTop: 20 }}>Try Again</Btn>
-    </div>
-  );
+  if (done) {
+    const uniqueMissed = [...new Set(missed)];
+    return (
+      <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
+        <div style={{ fontSize: 24, fontWeight: 800, color: T.text }}>{score}/{questions.length}</div>
+        <div style={{ fontSize: 17, fontWeight: 700, color: col.primary, marginTop: 8 }}>{praiseFor(Math.round((score / questions.length) * 100))}</div>
+        <div style={{ color: T.textMuted, marginTop: 6 }}>{score === questions.length ? "Every question, right on the first try." : "Missed ones will come back sooner next time."}</div>
+        {uniqueMissed.length > 0 && (
+          <div style={{ textAlign: "left", background: T.surface2, borderRadius: 12, padding: 14, marginTop: 20, maxWidth: 340, marginLeft: "auto", marginRight: "auto" }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>What to work on</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {uniqueMissed.slice(0, 8).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}>{mathify(t)}</span>)}
+              {uniqueMissed.length > 8 && <span style={{ fontSize: 12, color: T.textMuted, alignSelf: "center" }}>+{uniqueMissed.length - 8} more</span>}
+            </div>
+          </div>
+        )}
+        <Btn col={col} onClick={() => { setQi(0); setSelected(null); setScore(0); setDone(false); setExplanation(""); setExplaining(false); setMissed([]); }} style={{ marginTop: 20 }}>Try Again</Btn>
+      </div>
+    );
+  }
 
   const isTF = q.kind === "tf";
   const isWrong = selected && selected !== q.answer;
@@ -3577,6 +3615,7 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
   const [explaining, setExplaining] = useState(false);
   const [result, setResult] = useState(null); // { verdict, feedback }
   const [extraFeedback, setExtraFeedback] = useState("");
+  const [sessionResults, setSessionResults] = useState([]); // { term, verdict } per question, for the results screen
 
   const resetQuestion = () => { setInput(""); setReasoning(""); setResult(null); setExtraFeedback(""); };
 
@@ -3585,13 +3624,40 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
       <div style={{ fontSize: 20, fontWeight: 800, color: T.text }}>Nothing to study here yet.</div>
     </div>
   );
-  if (qi >= questions.length) return (
-    <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
-      <div style={{ fontSize: 22, fontWeight: 800, color: T.text }}>Session complete! 🎉</div>
-      <div style={{ color: T.textMuted, marginTop: 6 }}>Great work — the ones you missed will come back sooner next time.</div>
-      <Btn col={col} onClick={() => { setQi(0); resetQuestion(); }} style={{ marginTop: 20 }}>Go again</Btn>
-    </div>
-  );
+  if (qi >= questions.length) {
+    const numCorrect = sessionResults.filter(r => r.verdict === "correct").length;
+    const numClose = sessionResults.filter(r => r.verdict === "close").length;
+    const numMissed = sessionResults.filter(r => r.verdict === "incorrect").length;
+    const pct = Math.round((numCorrect / (sessionResults.length || 1)) * 100);
+    const toWorkOn = [...new Set(sessionResults.filter(r => r.verdict !== "correct").map(r => r.term))];
+    const stat = (label, value, color, bg) => (
+      <div style={{ background: bg, borderRadius: 14, padding: 14, textAlign: "center" }}>
+        <div style={{ fontWeight: 800, fontSize: 22, color }}>{value}</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{label}</div>
+      </div>
+    );
+    return (
+      <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
+        <div style={{ fontSize: 22, fontWeight: 800, color: T.text }}>{praiseFor(pct)}</div>
+        <div style={{ color: T.textMuted, marginTop: 6 }}>You got {numCorrect} of {sessionResults.length} right — the ones you missed will come back sooner next time.</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, margin: "18px 0" }}>
+          {stat("Correct", numCorrect, "#16a34a", isDark ? "#16a34a14" : "#f0fdf4")}
+          {stat("Close", numClose, "#ca8a04", isDark ? "#ca8a0414" : "#fefce8")}
+          {stat("Missed", numMissed, "#ef4444", isDark ? "#ef444414" : "#fef2f2")}
+        </div>
+        {toWorkOn.length > 0 && (
+          <div style={{ textAlign: "left", background: T.surface2, borderRadius: 12, padding: 14, marginBottom: 4 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>What to work on</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {toWorkOn.slice(0, 8).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}>{mathify(t)}</span>)}
+              {toWorkOn.length > 8 && <span style={{ fontSize: 12, color: T.textMuted, alignSelf: "center" }}>+{toWorkOn.length - 8} more</span>}
+            </div>
+          </div>
+        )}
+        <Btn col={col} onClick={() => { setQi(0); resetQuestion(); setSessionResults([]); }} style={{ marginTop: 20 }}>Go again</Btn>
+      </div>
+    );
+  }
 
   const q = questions[qi];
 
@@ -3603,6 +3669,7 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
 
   const applyResult = (verdict, feedback) => {
     setResult({ verdict, feedback });
+    setSessionResults(prev => [...prev, { term: q.card.term, verdict }]);
     const up = verdict === "correct" ? 1 : verdict === "close" ? 0 : -99;
     setSets(prev => prev.map(s => s.id === set.id ? { ...s, cards: s.cards.map(c => c.id === q.card.id ? { ...c, confidence: verdict === "incorrect" ? 0 : Math.min(2, (c.confidence || 0) + (up > 0 ? 1 : 0)) } : c) } : s));
     if (verdict === "correct") { addXP(8); if (soundOn) playSound("correct"); }
