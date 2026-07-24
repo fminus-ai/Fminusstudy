@@ -926,7 +926,6 @@ export default function FMinusAI() {
   const [tourIndex, setTourIndex] = useState(null);
   const [tourDone, setTourDone] = useState(true);
   const [tourIntro, setTourIntro] = useState(false); // the "want a tour?" welcome gate
-  const tourPrevPage = useRef(null);                  // last page seen, to detect nav-step clicks
 
   // Theme accent and background color apply in minimal mode too — minimal only flattens
   // the surfaces/shadows, it doesn't lock the user out of Thematics.
@@ -1392,35 +1391,22 @@ export default function FMinusAI() {
       : [...prev, { id: "tour-sample", title: "Sample Test (tap to delete)", date, description: "Added by the tour — delete it whenever you like.", color: "#f59e0b" }]);
   };
 
-  // Tour step machine. Unlike the old version, the tour does NOT teleport between pages:
-  // "nav" steps wait for the student to actually click the spotlit sidebar button, and we
-  // advance only when that click lands them on the step's page (a real page transition, so
-  // stepping Back onto a nav step doesn't instantly skip forward again).
+  // Tour step machine. The tour drives the app itself — each step names the page it wants,
+  // and we jump straight there so the student never has to hunt for a button. A step can
+  // also seed a demo calendar entry the first time it opens.
   useEffect(() => {
-    if (tourIndex === null) { tourPrevPage.current = page; return; }
+    if (tourIndex === null) return;
     const step = TOUR_STEPS[tourIndex];
     if (!step) return;
+    if (step.page && page !== step.page) setPage(step.page);
     if (step.action === "sampleEvent") seedTourEvent();
-    if (step.kind === "nav" && page === step.page && tourPrevPage.current !== step.page) {
-      setTourIndex(i => Math.min(i + 1, TOUR_STEPS.length - 1));
-    }
-    tourPrevPage.current = page;
-  }, [tourIndex, page]);
+  }, [tourIndex]);
 
   // Start (or restart) the guided walkthrough from the welcome gate.
-  const beginTour = () => { setTourIntro(false); setPage("home"); tourPrevPage.current = "home"; setTourIndex(0); };
+  const beginTour = () => { setTourIntro(false); setPage("home"); setTourIndex(0); };
   const declineTour = () => { setTourIntro(false); setTourDone(true); };
-  // Next only fires on "spot" steps; the following step may be a nav step that then waits.
   const tourNext = () => setTourIndex(i => Math.min(i + 1, TOUR_STEPS.length - 1));
-  // Back skips over nav steps (you can't "un-click" a button) and returns you to that page.
-  const tourBack = () => setTourIndex(i => {
-    let n = i - 1;
-    while (n > 0 && TOUR_STEPS[n].kind === "nav") n--;
-    n = Math.max(n, 0);
-    const s = TOUR_STEPS[n];
-    if (s) { setPage(s.page); tourPrevPage.current = s.page; }
-    return n;
-  });
+  const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
   const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr };
@@ -1583,7 +1569,6 @@ export default function FMinusAI() {
         @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
         @keyframes bounceDot { 0%, 80%, 100% { transform: translateY(0); opacity: .45; } 40% { transform: translateY(-6px); opacity: 1; } }
-        @keyframes nudgeLeft { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-4px); } }
         /* A gentler, organic drift for the Tutor "thinking" dots — small movement
            in both axes plus a light scale pulse, not a rigid up-down bounce. */
         @keyframes floatDot {
@@ -5795,7 +5780,12 @@ Formatting rules (important):
           display: "flex", width: "max-content",
           // Spacing lives in each chip's marginRight (not flex gap) so two copies tile with
           // an even gap at the seam — that's what makes the -50% loop pixel-seamless.
-          animation: suggDuration ? `suggMarquee ${suggDuration}s linear infinite` : "none",
+          // Longhand (not the `animation` shorthand) so it never conflicts with the
+          // animationPlayState we toggle on hover — mixing the two warns in React.
+          animationName: suggDuration ? "suggMarquee" : "none",
+          animationDuration: suggDuration ? `${suggDuration}s` : "0s",
+          animationTimingFunction: "linear",
+          animationIterationCount: "infinite",
           animationPlayState: suggPaused ? "paused" : "running",
         }}
       >
@@ -7330,64 +7320,31 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
 // ============================================================
 // FIRST-RUN TOUR
 // ============================================================
-// A guided walkthrough shown once, right after someone creates their account. The tour
-// alternates two kinds of step:
-//   kind "nav"  — spotlights a sidebar button and waits for the student to CLICK it, so
-//                 they learn how to reach each page instead of being teleported there.
-//   kind "spot" — once they're on the page, spotlights the one thing that matters there
-//                 (never the page title) and explains it, with a plain Next button.
-// A step can carry action:"sampleEvent" to seed a demo calendar entry when it opens.
+// A guided walkthrough shown once, right after someone creates their account. Each step
+// names a page and the one thing on it worth pointing at (never the page title); the tour
+// jumps the app to that page itself so the student doesn't have to click around. A step can
+// carry action:"sampleEvent" to seed a demo calendar entry when it opens. Order and pages
+// are deliberately trimmed to the six essentials — Home, Calendar, Tutor, Bin, Notes, Explore.
 const TOUR_STEPS = [
-  { kind: "spot", page: "home", target: "streak", title: "This is your streak",
+  { page: "home", target: "streak", title: "This is your streak",
     body: "Study any day and your streak grows. Keep it alive for bonus XP, Streak Freezes to cover a missed day, and some of the rarest badges in the app." },
-  { kind: "spot", page: "home", target: "activities", title: "Jump straight into anything",
+  { page: "home", target: "activities", title: "Jump straight into anything",
     body: "These shortcuts drop you straight into flashcards, the Tutor, your calendar, and the resource bin. Home is always one click from whatever you need." },
-
-  { kind: "nav", page: "calendar", nav: "calendar", title: "Open your calendar",
-    body: "Click Calendar in the sidebar — this is where your tests and due dates live." },
-  { kind: "spot", page: "calendar", target: "calendar", action: "sampleEvent", title: "Never get surprised by a test",
+  { page: "calendar", target: "calendar", action: "sampleEvent", title: "Never get surprised by a test",
     body: "We've dropped a sample test on tomorrow so you can see it — open that day to edit or delete it. Add your real tests here and F-Minus counts down to each one and tells the Tutor what's coming." },
-
-  { kind: "nav", page: "tutor", nav: "tutor", title: "Meet your Tutor",
-    body: "Click Tutor in the sidebar to open your personal study helper." },
-  { kind: "spot", page: "tutor", target: "tutor", title: "Ask Tutor anything",
+  { page: "tutor", target: "tutor", title: "Ask Tutor anything",
     body: "Type a question, paste a confusing paragraph, or attach a PDF or photo of a worksheet right here. Tutor explains it in plain language, builds you flashcards, and knows what's on your calendar." },
-
-  { kind: "nav", page: "bin", nav: "bin", title: "Open your resource bin",
-    body: "Click Resource Bin in the sidebar." },
-  { kind: "spot", page: "bin", target: "bin", title: "Drop your files here",
+  { page: "bin", target: "bin", title: "Your resource bin",
     body: "Drag in PDFs, PowerPoint, Word docs, or a photo of your notes. F-Minus reads them, and you can turn any file straight into a study set or ask Tutor about it." },
-
-  { kind: "nav", page: "library", nav: "library", title: "Open your sets",
-    body: "Click Sets in the sidebar to see everything you're studying." },
-  { kind: "spot", page: "library", target: "library", title: "Study any way you like",
-    body: "Switch between Flashcards, Tests, Match, and Learn right here — the same set, four ways to drill it. Pick whichever helps it stick." },
-
-  { kind: "nav", page: "explore", nav: "explore", title: "Explore shared sets",
-    body: "Click Explore in the sidebar." },
-  { kind: "spot", page: "explore", target: "explore", title: "Find ready-made sets",
-    body: "Search a topic here, or scroll the pre-made subject folders below to grab a set for your class — no need to build everything from scratch." },
-
-  { kind: "nav", page: "notes", nav: "notes", title: "Open your notes",
-    body: "Click Notes in the sidebar." },
-  { kind: "spot", page: "notes", target: "notes", title: "Notes that do more",
+  { page: "notes", target: "notes", title: "Notes that do more",
     body: "Hit + New Note to write your own, or drop a photo of paper notes here to transcribe them — then turn any note into flashcards in one click." },
-
-  { kind: "nav", page: "badges", nav: "badges", title: "Check your badges",
-    body: "Click Badges in the sidebar." },
-  { kind: "spot", page: "badges", target: "badges", title: "Collect them all",
-    body: "Dozens to earn across these rarities — from common all the way to mythical. They unlock as you study, hold streaks, and hit milestones; some stay hidden until you get them." },
-
-  { kind: "nav", page: "progress", nav: "progress", title: "See your progress",
-    body: "Last one — click Progress in the sidebar." },
-  { kind: "spot", page: "progress", target: "progress", title: "Watch yourself improve",
-    body: "Your level, XP, mastery, and what you're still weak on all live here. That's the tour — go make something to study!" },
+  { page: "explore", target: "explore", title: "Find ready-made sets",
+    body: "Search a topic here, or scroll the pre-made subject folders below to grab a set for your class — no need to build everything from scratch. That's the tour — go make something to study!" },
 ];
 
 function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
   const step = TOUR_STEPS[index];
-  const interactive = step.kind === "nav";
-  const selector = interactive ? `[data-tour-nav="${step.nav}"]` : `[data-tour="${step.target}"]`;
+  const selector = `[data-tour="${step.target}"]`;
   const [rect, setRect] = useState(null);
 
   // Re-measure on a slow interval instead of once: the target has to mount, images and
@@ -7434,32 +7391,19 @@ function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
   }
 
   const last = index === TOUR_STEPS.length - 1;
-  // The container never captures clicks (pointerEvents:none). Only the dimmers and the card
-  // do — so on a "nav" step the spotlit button stays clickable through the open hole, while
-  // the four dimmer rects around it swallow clicks everywhere else.
-  const dimRects = interactive && hole ? [
-    { top: 0, left: 0, right: 0, height: Math.max(0, hole.top) },
-    { top: hole.top + hole.height, left: 0, right: 0, bottom: 0 },
-    { top: hole.top, left: 0, width: Math.max(0, hole.left), height: hole.height },
-    { top: hole.top, left: hole.left + hole.width, right: 0, height: hole.height },
-  ] : null;
-  const dimTransition = "top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease";
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 900, pointerEvents: "none" }}>
-      {/* Dimmer + spotlight. Interactive steps use four rects so the hole is click-through;
-          plain steps use one full-screen blocker that keeps the app underneath inert. */}
-      {dimRects
-        ? dimRects.map((r, i) => <div key={i} style={{ position: "absolute", ...r, background: "transparent", pointerEvents: "auto" }} />)
-        : <div style={{ position: "absolute", inset: 0, background: hole ? "transparent" : "rgba(0,0,0,0.6)", pointerEvents: "auto" }} />}
+    <div style={{ position: "fixed", inset: 0, zIndex: 900 }}>
+      {/* Full-screen blocker keeps the app underneath inert — the tour drives the pages itself. */}
+      <div style={{ position: "absolute", inset: 0, background: hole ? "transparent" : "rgba(0,0,0,0.6)" }} />
       {hole && (
         <div style={{
           position: "absolute", ...hole, borderRadius: 14, pointerEvents: "none",
           boxShadow: `0 0 0 9999px rgba(0,0,0,0.62), 0 0 0 3px ${col.primary}`,
-          transition: dimTransition,
+          transition: "top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease",
         }} />
       )}
       <div style={{
-        position: "absolute", ...cardStyle, width: CARD_W, pointerEvents: "auto",
+        position: "absolute", ...cardStyle, width: CARD_W,
         background: isDark ? "#1e2530" : "#fff", color: isDark ? "#e2e8f0" : "#333",
         borderRadius: 14, padding: 20, boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
         transition: "top 0.25s ease, left 0.25s ease",
@@ -7475,16 +7419,9 @@ function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
             {index > 0 && (
               <button onClick={onBack} style={{ padding: "8px 14px", borderRadius: 9, border: `1px solid ${isDark ? "#ffffff2b" : "#e2e8f0"}`, background: "transparent", color: "inherit", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Back</button>
             )}
-            {interactive ? (
-              <span style={{ fontSize: 12, fontWeight: 700, color: col.primary, display: "flex", alignItems: "center", gap: 5 }}>
-                Click it to continue
-                <span aria-hidden style={{ animation: "nudgeLeft 1s ease-in-out infinite" }}>←</span>
-              </span>
-            ) : (
-              <button onClick={last ? onFinish : onNext} style={{ padding: "8px 18px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
-                {last ? "Finish" : "Next"}
-              </button>
-            )}
+            <button onClick={last ? onFinish : onNext} style={{ padding: "8px 18px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
+              {last ? "Finish" : "Next"}
+            </button>
           </div>
         </div>
       </div>
@@ -7503,10 +7440,10 @@ function TourIntro({ onYes, onNo, col, isDark }) {
         borderRadius: 20, padding: "34px 28px", boxShadow: "0 24px 60px rgba(0,0,0,0.4)",
         animation: "rise 0.3s cubic-bezier(.22,.61,.36,1) both",
       }}>
-        <div style={{ fontSize: 40, marginBottom: 10 }}>👋</div>
-        <div style={{ fontWeight: 800, fontSize: 22, marginBottom: 10 }}>Hi there! Welcome to F-Minus</div>
+        <div style={{ width: 56, height: 56, borderRadius: 14, background: col.primary, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30, fontWeight: 800, margin: "0 auto 14px" }}>F</div>
+        <div style={{ fontWeight: 800, fontSize: 22, marginBottom: 10 }}>Welcome to F-Minus AI</div>
         <div style={{ fontSize: 14, lineHeight: 1.6, opacity: 0.85, marginBottom: 24 }}>
-          Before you dive in, want a quick tour? We'll show you around each page and how to get to it — it only takes a minute.
+          Would you like a quick tour to familiarize you with our options?
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <button onClick={onYes} style={{ padding: "13px 18px", borderRadius: 12, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 15, fontWeight: 700 }}>
