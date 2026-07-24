@@ -25,6 +25,12 @@ function loadPdfjs() {
 // NEVER put an Anthropic API key in front-end code.
 const AI_ENDPOINT = "/api/ai";
 
+// Appended to every prompt that generates flashcards/quizzes/notes FROM a real source (an
+// uploaded file, image, or the student's own notes) — never to free-form "build me a deck on
+// this topic" prompts, which have no source to be unfaithful to. One canonical wording reused
+// everywhere rather than several hand-tweaked variants, so it's actually uniform.
+const NO_HALLUCINATION_RULE = "Follow the source material EXACTLY. Do not add, invent, infer, or supplement with any fact, example, context, or detail that isn't explicitly present in what was given — even if it's commonly known, even if it seems obviously true, even to fill in what feels like an incomplete detail. Zero tolerance for going beyond exactly what's provided. If the material doesn't cover something, leave it out entirely rather than filling the gap.";
+
 // ============================================================
 // SOUND ENGINE
 // ============================================================
@@ -2832,7 +2838,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               model: "claude-sonnet-4-6", max_tokens: 2000,
-              system: "You build a study flashcard deck from the study material in an image. Read everything in the image and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. Only use what's actually shown in the image. " + DECK_SCHEMA,
+              system: "You build a study flashcard deck from the study material in an image. Read everything in the image and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
               messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: uploadedFile.type, data: base64 } }, { type: "text", text: "Build a flashcard deck from this image." }] }],
             }),
           });
@@ -2842,7 +2848,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         } else {
           const content = await extractFileText(uploadedFile);
           if (content && content.trim().length >= 20) {
-            const system = "You build a study flashcard deck from the student's own study material. Use ONLY the provided content — cover the small details, not just the headlines, and don't add outside facts, examples, or context that aren't in it. " + DECK_SCHEMA;
+            const system = "You build a study flashcard deck from the student's own study material — cover the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
             const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 3000);
             built = JSON.parse(out.replace(/```json|```/g, "").trim());
           } else {
@@ -4154,8 +4160,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       if (isImage && file.file) {
         const base64 = await readBase64(file.file);
         const system = isQuiz
-          ? "You turn the study material in an image into a quiz. Read EVERYTHING in the image and test the key facts, terms, definitions, dates, formulas, and concepts. Only test what is actually shown in the image — do not add outside facts, examples, or context the image doesn't contain, even if they're commonly known or seem helpful. " + quizSchema
-          : "You turn study material in an image into a thorough study deck. Read EVERYTHING in the image and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. Only include what is actually shown in the image — do not add outside facts, examples, or context the image doesn't contain, even if they're commonly known or seem helpful. " + flashSchema;
+          ? "You turn the study material in an image into a quiz. Read EVERYTHING in the image and test the key facts, terms, definitions, dates, formulas, and concepts. " + NO_HALLUCINATION_RULE + " " + quizSchema
+          : "You turn study material in an image into a thorough study deck. Read EVERYTHING in the image and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. " + NO_HALLUCINATION_RULE + " " + flashSchema;
         const resp = await fetch(AI_ENDPOINT, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -4172,8 +4178,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         if (content && content.trim().length > 40) {
           // We have the real text — build from the actual content.
           const system = isQuiz
-            ? "You are a teacher writing a quiz from the student's own study material. Use ONLY the provided content — do not add outside facts, examples, or context that aren't in it, even if they're commonly known or seem helpful. If the content doesn't mention something, don't test it. " + quizSchema
-            : "You build a study deck from the student's own study material. Use ONLY the provided content — include the small details, not just the headlines, but do not add outside facts, examples, or context that aren't in the material, even if they're commonly known or seem helpful. If the content doesn't mention something, leave it out. " + flashSchema;
+            ? "You are a teacher writing a quiz from the student's own study material. " + NO_HALLUCINATION_RULE + " " + quizSchema
+            : "You build a study deck from the student's own study material — include the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + flashSchema;
           const aiText = await callAI(system, `Material title: "${file.name}"\n\nContent:\n${content}`, 3000);
           cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
           if (["PPT", "XLS"].includes(fileKind(file).label)) earnBadge("b25"); // Deep Diver
@@ -4207,7 +4213,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     setWorking({ id: file.id, mode: "notes" });
     const isImage = fileKind(file).image;
     const title = file.name.replace(/\.[^/.]+$/, "");
-    const guide = "Write clear, well-organized study notes a student can revise from. Use plain text only (no bold markers like ** and no markdown tables). Put each section heading on its own line starting with \"## \" in normal Title Case (not all capitals) — for example \"## Causes of the War\". Under each heading use concise bullet points starting with \"• \". Cover the key concepts, definitions, dates, formulas, names, and facts — the important details, not just the big ideas — but stick strictly to what's actually in the material given to you. Do not add outside facts, examples, or context that aren't there, even if they're commonly known or seem helpful — if it's not in the material, leave it out. Start with a one-line overview at the very top (no heading), and end with a section titled exactly \"## Key Takeaways\" that only recaps points already covered above.";
+    const guide = "Write clear, well-organized study notes a student can revise from. Use plain text only (no bold markers like ** and no markdown tables). Put each section heading on its own line starting with \"## \" in normal Title Case (not all capitals) — for example \"## Causes of the War\". Under each heading use concise bullet points starting with \"• \". Cover the key concepts, definitions, dates, formulas, names, and facts — the important details, not just the big ideas. " + NO_HALLUCINATION_RULE + " Start with a one-line overview at the very top (no heading), and end with a section titled exactly \"## Key Takeaways\" that only recaps points already covered above.";
     let content = "";
     try {
       if (isImage && file.file) {
@@ -5458,7 +5464,7 @@ Formatting rules (important):
   const makeCitedQuiz = async () => {
     if (!doc || quizzing) return;
     setQuizzing(true);
-    const guide = 'Create a quiz from the provided study material. Return ONLY a JSON array of 6-12 questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation; when [Page N] markers are present in the material, cite the page like (p. 3)"}]. Mix multiple-choice-style questions, true/false, and definitions. Base every question strictly on the material. No markdown, no extra text.';
+    const guide = 'Create a quiz from the provided study material. ' + NO_HALLUCINATION_RULE + ' Return ONLY a JSON array of 6-12 questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation; when [Page N] markers are present in the material, cite the page like (p. 3)"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text.';
     try {
       let out;
       if (doc.image) {
@@ -6599,7 +6605,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
     setWorking(note.id); setReady(null);
     try {
       const aiText = await callAI(
-        "You turn a student's notes into a flashcard deck. Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. Short notes may yield only a few cards; dense notes may yield 15-20 or more. Do not pad to a number and do not force a fixed count. Each definition is 1-2 clear sentences based on the notes. Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text.",
+        "You turn a student's notes into a flashcard deck. Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. Short notes may yield only a few cards; dense notes may yield 15-20 or more. Do not pad to a number and do not force a fixed count. Each definition is 1-2 clear sentences based on the notes. " + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text.",
         `Title: "${note.title}"\n\nNotes:\n${note.content || "(no body text)"}\n\nTurn these notes into an appropriately sized flashcard deck.`,
         2000
       );
