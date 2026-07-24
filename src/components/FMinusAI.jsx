@@ -5482,15 +5482,16 @@ Formatting rules (important):
   const suggLoop = [...suggestions, ...suggestions];
   const suggTrackRef = useRef(null);
   const [suggPaused, setSuggPaused] = useState(false);
-  // Duration set from the measured copy width so the crawl speed stays constant (~40px/s)
-  // no matter how many chips are in the list.
+  // Duration set from the measured copy width so the crawl speed stays constant (~15px/s,
+  // a calm ChatGPT-style crawl — was 40px/s, which read as noticeably too fast) no matter
+  // how many chips are in the list.
   const [suggDuration, setSuggDuration] = useState(0);
   const suggTouchTimer = useRef(null);
   useEffect(() => {
     const el = suggTrackRef.current;
     if (!el) return;
     const oneCopy = el.scrollWidth / 2; // two identical copies → exactly the loop distance
-    setSuggDuration(oneCopy > 0 ? oneCopy / 40 : 0);
+    setSuggDuration(oneCopy > 0 ? oneCopy / 15 : 0);
   }, [suggestions, minimal]);
   useEffect(() => () => clearTimeout(suggTouchTimer.current), []);
   // Touch has no hover, so pause briefly on tap, then resume the crawl.
