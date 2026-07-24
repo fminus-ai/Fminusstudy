@@ -876,6 +876,10 @@ export default function FMinusAI() {
   const [activeSet, setActiveSet] = useState(null);
   const [editingSetId, setEditingSetId] = useState(null); // set id being edited via Create Set page, or null when creating new
   const [studyMode, setStudyMode] = useState(null);
+  // Whatever the current flashcard/question actually says, reported live by whichever study
+  // mode is active — so the Tutor can see exactly what's on screen without the student having
+  // to explain it, just by asking a plain question in the panel while still on the page.
+  const [currentCardContext, setCurrentCardContext] = useState(null);
   const [sidebarHovered, setSidebarHovered] = useState(false);
   // Multiple chat threads with F-Minus Tutor, like ChatGPT/Claude's chat history —
   // `tutorChats` holds them all, `activeTutorChatId` picks which one is currently shown.
@@ -1375,8 +1379,10 @@ export default function FMinusAI() {
   };
   // What the tutor should know the student is currently doing, for context-aware help
   // (used by the quick-access panel; the full page doesn't need it since it IS the page).
+  // Includes the actual current card/question (currentCardContext) when studying, so a plain
+  // "explain this" in the panel already has something real to point at.
   const tutorContext = page === "study" && activeSet
-    ? `Studying "${activeSet.title}"${studyMode ? ` (${studyMode} mode)` : ""}`
+    ? `Studying "${activeSet.title}"${studyMode ? ` (${studyMode} mode)` : ""}${currentCardContext ? ` — currently showing: ${currentCardContext}` : ""}`
     : (PAGE_TITLES[page] || "Home");
   const tutorPanelOpen = tutorOpen && page !== "tutor";
   const { rendered: tutorPanelRendered, closing: tutorPanelClosing } = useExitAnimation(tutorPanelOpen, 420);
@@ -1388,7 +1394,7 @@ export default function FMinusAI() {
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} {...sharedProps} />,
     library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
-    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} {...sharedProps} /> : null,
+    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
@@ -3032,7 +3038,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
 // ============================================================
 // STUDY PAGE
 // ============================================================
-function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted, sendToTutor }) {
+function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange }) {
   // Fires once per study session (not per card/question): records the set as studied — for
   // Bookworm — and checks Night Owl, which only makes sense to test right as a session opens.
   useEffect(() => {
@@ -3050,15 +3056,15 @@ function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBa
       </button>
       <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 2, color: T.text }}>{set.title}</div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{set.cards.length} cards — {{ flashcards: "Flashcards", test: "Test", match: "Match", learn: "Learn" }[mode] || mode}</div>
-      {mode === "flashcards" && <FlashcardMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "test"       && <QuizMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutor} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "flashcards" && <FlashcardMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "test"       && <QuizMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "match"      && <MatchMode set={set} addXP={addXP} earnBadge={earnBadge} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "learn"      && <LearnMode set={set} setSets={setSets} addXP={addXP} sendToTutor={sendToTutor} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "learn"      && <LearnMode set={set} setSets={setSets} addXP={addXP} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
     </div>
   );
 }
 
-function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, col, isDark, T, soundOn, addNotification }) {
+function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardContextChange, col, isDark, T, soundOn, addNotification }) {
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [shuffled, setShuffled] = useState([...set.cards]);
@@ -3067,6 +3073,13 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, col, isDar
   const [done, setDone] = useState(false);
   const [barPct, setBarPct] = useState(0); // animates in on the completion screen — see the effect below
   const card = shuffled[idx];
+
+  // Lets the Tutor see this exact card without being told — a plain "explain this" in the
+  // panel already knows what's on screen.
+  useEffect(() => {
+    if (!card) return;
+    onCardContextChange && onCardContextChange(`Flashcard — Term: "${card.term}" / Definition: "${card.def}"`);
+  }, [card?.id]);
 
   const mark = (confidence) => {
     setSets(prev => prev.map(s => s.id === set.id ? { ...s, cards: s.cards.map(c => c.id === card.id ? { ...c, confidence } : c) } : s));
@@ -3219,7 +3232,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, col, isDar
   );
 }
 
-function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSessionsCompleted, sendToTutor, col, isDark, T, soundOn, addNotification }) {
+function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange, col, isDark, T, soundOn, addNotification }) {
   const tfVal = (s) => /^\s*t(rue)?\b/i.test(String(s || "")) ? "True" : "False";
 
   // Fallback distractors: other cards' answers from this set (used if AI is unavailable).
@@ -3277,6 +3290,13 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   const [explanation, setExplanation] = useState("");
 
   const q = questions ? questions[qi] : null;
+
+  // Lets the Tutor see this exact question without being told — a plain "explain this" in the
+  // panel already knows what's on screen.
+  useEffect(() => {
+    if (!q) return;
+    onCardContextChange && onCardContextChange(`Quiz question — ${q.prompt} "${q.card.term}"`);
+  }, [q?.card?.id]);
 
   // Adaptive tracking: strengthen cards you get right, reset the ones you miss so they come back sooner.
   const updateConfidence = (card, correct) => {
@@ -3461,7 +3481,7 @@ function MatchMode({ set, addXP, earnBadge, setSessionsCompleted, col, isDark, T
   );
 }
 
-function LearnMode({ set, setSets, addXP, sendToTutor, col, isDark, T, soundOn, addNotification }) {
+function LearnMode({ set, setSets, addXP, sendToTutor, onCardContextChange, col, isDark, T, soundOn, addNotification }) {
   const STOP = new Set("the a an and or of to in on for with that this these those is are was were be as by from at it its into their than then them they which who whose whom your you our can may will more most such very also using used use over under between within about across each both any all some many few".split(" "));
   const buildQuestion = (card, idx) => {
     const def = card.def || "";
@@ -3503,6 +3523,12 @@ function LearnMode({ set, setSets, addXP, sendToTutor, col, isDark, T, soundOn, 
   );
 
   const q = questions[qi];
+
+  // Lets the Tutor see this exact term without being told — a plain "explain this" in the
+  // panel already knows what's on screen.
+  useEffect(() => {
+    onCardContextChange && onCardContextChange(`Learn mode — Term: "${q.card.term}" / Definition: "${q.card.def}"`);
+  }, [q?.card?.id]);
 
   const applyResult = (verdict, feedback) => {
     setResult({ verdict, feedback });
@@ -5341,7 +5367,7 @@ Starting a study session: when the student asks to open, start, do, play, or beg
 
 Creating a calendar event: when the student asks you to add, create, or schedule a calendar event or test date (e.g. "make an event today called poop", "add a test next Friday"), resolve any relative date using Today's date above into an exact date, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event> — description is optional; omit it or use "" if they didn't give one. Do this immediately when they've clearly stated a title and a date — don't ask for confirmation first. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
-You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. Don't restate what page they're on unless it's useful context for your answer.
+You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. When "Currently on" shows a specific flashcard or question ("currently showing: ..."), that IS what a vague message like "explain this," "help me with this," or "I don't get it" is about — answer it directly using that card's actual term/definition, don't ask them what "this" refers to. Don't restate what page they're on unless it's useful context for your answer.
 
 Answer what was actually asked. Fully answer the student's actual question first — that's always the priority. The "Upcoming tests" and "Weak cards" context above is background for you to draw on IF they ask what to study, ask for a study plan, or their question is already about that test or material. Never use it to redirect an unrelated question toward "you should study X instead" — that's not what they asked, and the app already gives them a one-time heads-up about upcoming tests on its own, so you don't need to.
 
