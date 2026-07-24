@@ -920,11 +920,6 @@ export default function FMinusAI() {
   const [viewingBinFileId, setViewingBinFileId] = useState(null); // whichever Bin file's viewer modal is currently open, if any
   const [account, setAccount] = useState(null);   // { id, name, email } once signed in
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
-  // First-run tour. `tourIndex` is the step being shown (null = not running); `tourDone`
-  // is persisted, and defaults to true for accounts that predate the tour so it never
-  // ambushes an existing user — only freshData() writes tourDone: false.
-  const [tourIndex, setTourIndex] = useState(null);
-  const [tourDone, setTourDone] = useState(true);
 
   // Theme accent and background color apply in minimal mode too — minimal only flattens
   // the surfaces/shadows, it doesn't lock the user out of Thematics.
@@ -1176,7 +1171,7 @@ export default function FMinusAI() {
     name, sets: [], folders: [], folderColors: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
-    tutorChats: [], activeTutorChatId: null, tourDone: false,
+    tutorChats: [], activeTutorChatId: null,
   });
 
   // Push a saved (or fresh) data blob into the live app state.
@@ -1200,7 +1195,6 @@ export default function FMinusAI() {
     setMinimalMode(!!d.minimalMode);
     setMarkColorLabels(d.markColorLabels && typeof d.markColorLabels === "object" ? d.markColorLabels : {});
     setUserName(d.name || "Student");
-    setTourDone(d.tourDone !== false); // missing = an account from before the tour existed
     if (Array.isArray(d.tutorChats) && d.tutorChats.length) {
       setTutorChats(d.tutorChats);
       setActiveTutorChatId(d.activeTutorChatId && d.tutorChats.some(c => c.id === d.activeTutorChatId) ? d.activeTutorChatId : d.tutorChats[0].id);
@@ -1262,9 +1256,6 @@ export default function FMinusAI() {
     if (saved) data = { ...data, ...saved };
     applyData(data);
     setAccount({ id: user.id, name: data.name || fallbackName, email: user.email });
-    // Covers the email-confirmation path, where the account is created in one session and
-    // first actually entered in another — the tour still runs the first time they get in.
-    if (data.tourDone === false) { setPage("home"); setTourIndex(0); }
   };
 
   // On mount: restore the Supabase session so a signed-in user stays signed in across reloads.
@@ -1289,11 +1280,11 @@ export default function FMinusAI() {
     const t = setTimeout(() => {
       saveUserData(account.id, {
         name: userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
-        streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone,
+        streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId,
       });
     }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId]);
 
   // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
   const signUp = async (name, email, password) => {
@@ -1315,8 +1306,6 @@ export default function FMinusAI() {
     await saveUserData(data.user.id, fresh);
     setAccount({ id: data.user.id, name: name.trim(), email: data.user.email });
     addNotification(`Welcome, ${name.trim()}!`);
-    setPage("home");
-    setTourIndex(0);
     return null;
   };
 
@@ -1344,13 +1333,6 @@ export default function FMinusAI() {
     setPage("home");
     applyData(freshData("Student"));
   };
-
-  // The tour drives navigation itself — each step names the page it wants to be on.
-  useEffect(() => {
-    if (tourIndex === null) return;
-    const step = TOUR_STEPS[tourIndex];
-    if (step) setPage(step.page);
-  }, [tourIndex]);
 
   const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr };
 
@@ -1810,16 +1792,6 @@ export default function FMinusAI() {
       )}
 
       <StreakModal open={streakModalOpen} streak={streak} streakFreezes={streakFreezes} col={col} isDark={isDark} T={T} onClose={() => setStreakModalOpen(false)} />
-
-      {/* First-run walkthrough — drives the page itself as it steps through the app. */}
-      {tourIndex !== null && (
-        <TourOverlay
-          index={tourIndex} col={col} isDark={isDark} T={T}
-          onNext={() => setTourIndex(i => Math.min(i + 1, TOUR_STEPS.length - 1))}
-          onBack={() => setTourIndex(i => Math.max(i - 1, 0))}
-          onFinish={() => { setTourIndex(null); setTourDone(true); setPage("home"); }}
-        />
-      )}
 
       {/* Toast */}
       <ToastStack notifications={toasts} isDark={isDark} col={col} />
@@ -2396,7 +2368,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       ) : (
       <div style={{ background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, borderRadius: 20, padding: "28px 28px", color: "#fff", marginBottom: 32, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
         <div style={{ fontSize: 26, fontWeight: 800 }}>{tr("Welcome back!")}</div>
-        <div data-tour="streak" style={{ flexShrink: 0, background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.4)", borderRadius: 18, padding: "14px 22px", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, minWidth: 92 }}>
+        <div style={{ flexShrink: 0, background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.4)", borderRadius: 18, padding: "14px 22px", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, minWidth: 92 }}>
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 2c1.2 3.5 4.6 4.9 4.6 8.6a4.6 4.6 0 1 1-9.2 0c0-2 .9-3.4 2.1-4.5.5 2.2 1.3 3.2 2.9 3.4C13 7 11.5 5 12 2z" />
           </svg>
@@ -2408,7 +2380,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       {/* Activities */}
       <div style={{ marginBottom: minimal ? 20 : 24 }}>
         {!minimal && <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>{tr("Activities")}</div>}
-        <div data-tour="activities" style={{ display: "grid", gridTemplateColumns: minimal ? "repeat(4, minmax(0, 1fr))" : "repeat(auto-fill, minmax(140px, 1fr))", gap: minimal ? 10 : 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: minimal ? "repeat(4, minmax(0, 1fr))" : "repeat(auto-fill, minmax(140px, 1fr))", gap: minimal ? 10 : 16 }}>
           {activities.map((a, i) => (
             <button key={a.id} onClick={() => navigate(a.id)} className={minimal ? "" : "card lift rise"} style={minimal ? {
               padding: 12, background: "transparent", borderRadius: 8, border: `1px solid ${T.border}`, cursor: "pointer",
@@ -2596,7 +2568,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
 
   return (
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
-      <div data-tour="library" style={{ display: "flex", gap: 10, marginBottom: 16 }}>
+      <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ flex: 1 }} />
         <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
         <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
@@ -4384,7 +4356,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
   return (
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
-      <div data-tour="bin" className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 8, color: T.text }}>Resource Bin</div>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 8, color: T.text }}>Resource Bin</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files or snap a photo of your notes. F-Minus reads the content — including PowerPoint, Excel, Word, and images — and turns it into flashcards, a quiz, or ready-made study notes.</p>
 
       <div style={{ display: "flex", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
@@ -4865,7 +4837,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   return (
     <div style={{ padding: 24, maxWidth: 1020, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <div data-tour="calendar" className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
+        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
         <Btn col={col} onClick={() => startAddEvent(todayStr)}>+ Add Event</Btn>
       </div>
 
@@ -5682,7 +5654,6 @@ Formatting rules (important):
       </label>
       <textarea
         ref={inputRef}
-        data-tour="tutor"
         value={input}
         onChange={e => setInput(e.target.value)}
         onKeyDown={e => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())}
@@ -5950,7 +5921,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
 
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div data-tour="explore" className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Free pre-made flashcard sets for every subject, plus notes students have made public.</p>
 
       {/* Search — instead of scrolling every folder to find a topic */}
@@ -6817,7 +6788,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <div data-tour="notes" className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
+        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
         <Btn col={col} onClick={newNote}>+ New Note</Btn>
       </div>
 
@@ -6949,7 +6920,7 @@ function ProgressPage({ sets, xp, level, xpInLevel, streak, lastActiveDate, earn
 
   return (
     <div style={{ padding: 24, maxWidth: 760, margin: "0 auto" }}>
-      <div data-tour="progress" className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>Progress</div>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>Progress</div>
 
       {minimal && (
         <div className="card" style={{ background: T.surface, borderRadius: 8, padding: 24, marginBottom: 16, textAlign: "center" }}>
@@ -7202,7 +7173,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
 
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
-      <div data-tour="badges" className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Badges</div>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Badges</div>
       <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked — tap an earned badge to flip it and see when you got it.</div>
 
       {tiers.map(tier => {
@@ -7245,120 +7216,6 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
           </div>
         );
       })}
-    </div>
-  );
-}
-
-// ============================================================
-// FIRST-RUN TOUR
-// ============================================================
-// A guided walkthrough shown once, right after someone creates their account. Each step
-// names a page and a `data-tour` anchor on it; the overlay dims everything except that
-// anchor and explains it. Steps run in the order a new student would actually need them.
-const TOUR_STEPS = [
-  { page: "home", target: "streak", title: "This is your streak",
-    body: "Study any day and your streak grows. Keep it alive for bonus XP, Streak Freezes to cover a missed day, and some of the rarest badges in the app." },
-  { page: "home", target: "activities", title: "Jump straight into anything",
-    body: "These four buttons are your shortcuts — flashcards, the Tutor, your calendar, and the resource bin. Home is always one click from whatever you need." },
-  { page: "calendar", target: "calendar", title: "Never get surprised by a test",
-    body: "Add your tests and due dates here. F-Minus counts down to each one, reminds you before it sneaks up, and the Tutor uses what's coming to decide what you should study." },
-  { page: "tutor", target: "tutor", title: "Meet Tutor",
-    body: "Ask anything — a confusing concept, a photo of a worksheet, a PDF. Tutor explains it in plain language, makes you flashcards and diagrams, and knows what's on your calendar." },
-  { page: "bin", target: "bin", title: "Your resource bin",
-    body: "Drop in PDFs, slides, and screenshots. You can highlight and annotate them right here, then ask Tutor about any part or turn a file straight into a study set." },
-  { page: "library", target: "library", title: "Your study sets",
-    body: "Every set you make or generate lives here. Organize them into folders and study them as flashcards, a quiz, matching, or a written test." },
-  { page: "explore", target: "explore", title: "Explore shared sets",
-    body: "Don't build everything from scratch. Browse sets other students published, grab the ones for your class, and add them to your library instantly." },
-  { page: "notes", target: "notes", title: "Notes that do more",
-    body: "Write or paste your class notes, then turn them into flashcards in one click, highlight a line to ask Tutor about it, or share them with your class." },
-  { page: "badges", target: "badges", title: "Collect badges",
-    body: "There are dozens to earn, from common to mythical. They unlock as you study, hold streaks, and hit milestones — some are hidden until you get them." },
-  { page: "progress", target: "progress", title: "Watch yourself improve",
-    body: "Your XP, level, mastery per subject, and what you're still weak on all live here. That's the tour — go make something to study!" },
-];
-
-function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
-  const step = TOUR_STEPS[index];
-  const [rect, setRect] = useState(null);
-
-  // Re-measure on a slow interval instead of once: the target page has to mount, images and
-  // fonts can reflow it, and the user can resize mid-step. Cheap enough at one rect per tick.
-  useEffect(() => {
-    setRect(null);
-    let scrolled = false;
-    const measure = () => {
-      const el = document.querySelector(`[data-tour="${step.target}"]`);
-      if (!el) { setRect(null); return; }
-      const r = el.getBoundingClientRect();
-      if (!r.width && !r.height) { setRect(null); return; }
-      if (!scrolled && (r.top < 70 || r.bottom > window.innerHeight - 70)) {
-        scrolled = true;
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
-      }
-      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
-    };
-    measure();
-    const id = setInterval(measure, 150);
-    window.addEventListener("resize", measure);
-    return () => { clearInterval(id); window.removeEventListener("resize", measure); };
-  }, [index, step.target]);
-
-  const PAD = 8;
-  const hole = rect && {
-    top: rect.top - PAD, left: rect.left - PAD,
-    width: rect.width + PAD * 2, height: rect.height + PAD * 2,
-  };
-
-  // Card sits under the highlight when there's room, above it otherwise, centered if we
-  // never found the anchor (a page that hasn't loaded yet still gets a readable step).
-  const CARD_W = 330, CARD_EST_H = 210, GAP = 14;
-  let cardStyle;
-  if (hole) {
-    const below = hole.top + hole.height + GAP;
-    const fitsBelow = below + CARD_EST_H < window.innerHeight - 12;
-    const top = fitsBelow ? below : Math.max(12, hole.top - GAP - CARD_EST_H);
-    const left = Math.min(Math.max(12, hole.left + hole.width / 2 - CARD_W / 2), window.innerWidth - CARD_W - 12);
-    cardStyle = { top, left };
-  } else {
-    cardStyle = { top: window.innerHeight / 2 - CARD_EST_H / 2, left: window.innerWidth / 2 - CARD_W / 2 };
-  }
-
-  const last = index === TOUR_STEPS.length - 1;
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 900 }}>
-      {/* Click blocker — the tour drives navigation, so the app underneath stays inert. */}
-      <div style={{ position: "absolute", inset: 0, background: hole ? "transparent" : "rgba(0,0,0,0.6)" }} />
-      {hole && (
-        <div style={{
-          position: "absolute", ...hole, borderRadius: 14, pointerEvents: "none",
-          boxShadow: `0 0 0 9999px rgba(0,0,0,0.62), 0 0 0 3px ${col.primary}`,
-          transition: "top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease",
-        }} />
-      )}
-      <div style={{
-        position: "absolute", ...cardStyle, width: CARD_W,
-        background: isDark ? "#1e2530" : "#fff", color: isDark ? "#e2e8f0" : "#333",
-        borderRadius: 14, padding: 20, boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
-        animation: "rise 0.3s cubic-bezier(.22,.61,.36,1) both",
-      }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: col.primary, marginBottom: 6 }}>
-          Step {index + 1} of {TOUR_STEPS.length}
-        </div>
-        <div style={{ fontWeight: 800, fontSize: 17, marginBottom: 8 }}>{step.title}</div>
-        <div style={{ fontSize: 13, lineHeight: 1.6, opacity: 0.85 }}>{step.body}</div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 18 }}>
-          <button onClick={onFinish} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 12, color: isDark ? "#94a3b8" : "#6B655C", padding: 0 }}>Skip tour</button>
-          <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
-            {index > 0 && (
-              <button onClick={onBack} style={{ padding: "8px 14px", borderRadius: 9, border: `1px solid ${isDark ? "#ffffff2b" : "#e2e8f0"}`, background: "transparent", color: "inherit", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Back</button>
-            )}
-            <button onClick={last ? onFinish : onNext} style={{ padding: "8px 18px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
-              {last ? "Finish" : "Next"}
-            </button>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
