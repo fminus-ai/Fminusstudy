@@ -3622,15 +3622,16 @@ async function extractPptxText(file) {
 // Extract text from common study files. Returns "" when there's nothing readable.
 // Pull the text layer out of a PDF (e.g. a Google Doc exported as PDF) using pdf.js.
 // Returns "" for scanned/image-only PDFs that have no selectable text.
-let _pdfjs = null;
+// Uses the same bundled pdfjs-dist package (via loadPdfjs(), defined above) that Bin's PDF
+// annotation view already relies on — this used to fetch a totally different, older pdf.js
+// build live from a third-party CDN instead, which fails outright on any network that blocks
+// third-party scripts (very common on school networks/filtered wifi) and doesn't match the
+// version actually bundled with the app. Loading the real installed package removes that
+// entire class of failure.
 async function extractPdfText(file) {
-  if (!_pdfjs) {
-    _pdfjs = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs");
-    // Run the parser without a separate worker file so no extra setup is needed.
-    _pdfjs.GlobalWorkerOptions.workerSrc = "";
-  }
+  const pdfjsLib = await loadPdfjs();
   const data = new Uint8Array(await file.arrayBuffer());
-  const pdf = await _pdfjs.getDocument({ data, disableWorker: true }).promise;
+  const pdf = await pdfjsLib.getDocument({ data }).promise;
   let out = "";
   const maxPages = Math.min(pdf.numPages, 50);
   for (let p = 1; p <= maxPages; p++) {
