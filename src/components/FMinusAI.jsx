@@ -5539,6 +5539,17 @@ function detectStudyIntent(text, sets) {
   return { setId: target.id, mode };
 }
 
+// A fast/lite model asked to write back a JSON "count" field is unreliable at actually changing
+// it — it tends to anchor on whatever number appeared in its own prompt's example, so "change my
+// test to 15 questions" could come back with the tag still saying 10. When the student's raw
+// message states a count in plain text ("15 questions", "just 5 questions"), that number always
+// overrides whatever the model put in <make_test>'s JSON — same "deterministic read wins" pattern
+// as detectNavigateIntent/detectStudyIntent above.
+function detectQuestionCount(text) {
+  const m = String(text || "").match(/\b(\d{1,2})\s*questions?\b/i);
+  return m ? Math.max(1, Math.min(25, parseInt(m[1], 10))) : null;
+}
+
 function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, onUndo, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -5701,7 +5712,7 @@ Starting a study session: when the student asks to open, start, do, play, or beg
 
 Creating a calendar event: when the student asks you to add, create, or schedule a calendar event or test date (e.g. "make an event today called poop", "add a test next Friday"), resolve any relative date using Today's date above into an exact date, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event> — description is optional; omit it or use "" if they didn't give one. Do this immediately when they've clearly stated a title and a date — don't ask for confirmation first. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
-Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and drops the student straight into it. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"...","count":10}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions, default 10 if they didn't say. If they follow up asking for a different number of questions ("make it 20", "fewer questions"), that means run this again with the SAME topic and the new count — don't just describe the change. Do this immediately, don't ask for confirmation first.
+Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and drops the student straight into it. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. Do this immediately, don't ask for confirmation first.
 
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. When "Currently on" shows a specific flashcard or question ("currently showing: ..."), that IS what a vague message like "explain this," "help me with this," or "I don't get it" is about — answer it directly using that card's actual term/definition, don't ask them what "this" refers to. Don't restate what page they're on unless it's useful context for your answer.
 
@@ -5799,6 +5810,12 @@ Formatting rules (important):
           try { testToMake = JSON.parse(tm[1].trim()); } catch { testToMake = null; }
           reply = reply.replace(tm[0], "").trim();
         }
+      }
+      // A plain-text count in the student's own message always wins over whatever number the
+      // model echoed back in the tag's JSON — see detectQuestionCount above.
+      if (testToMake) {
+        const explicitCount = detectQuestionCount(raw);
+        if (explicitCount) testToMake.count = explicitCount;
       }
       // Deterministic reads, straight from what the student typed — these win when present.
       let studyToStart = detectStudyIntent(raw, sets);
