@@ -3505,9 +3505,14 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
   });
   const [qi, setQi] = useState(0);
   const [input, setInput] = useState("");
-  const [reasoning, setReasoning] = useState(""); // optional "why I answered this" — sharpens the AI's feedback
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState(null); // { verdict, feedback }
+  // Asked AFTER checking, not before — explaining your reasoning for an answer you haven't
+  // seen graded yet isn't really "why did you answer that," it's just padding the original
+  // answer. This is a follow-up once you already know if you were right.
+  const [reasoning, setReasoning] = useState("");
+  const [explainingMore, setExplainingMore] = useState(false);
+  const [extraFeedback, setExtraFeedback] = useState("");
 
   if (!questions.length) return (
     <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
@@ -3518,7 +3523,7 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
     <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
       <div style={{ fontSize: 22, fontWeight: 800, color: T.text }}>Session complete! 🎉</div>
       <div style={{ color: T.textMuted, marginTop: 6 }}>Great work — the ones you missed will come back sooner next time.</div>
-      <Btn col={col} onClick={() => { setQi(0); setInput(""); setReasoning(""); setResult(null); }} style={{ marginTop: 20 }}>Go again</Btn>
+      <Btn col={col} onClick={() => { setQi(0); setInput(""); setReasoning(""); setExtraFeedback(""); setResult(null); }} style={{ marginTop: 20 }}>Go again</Btn>
     </div>
   );
 
@@ -3540,13 +3545,12 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
 
   const check = async () => {
     const ans = input.trim();
-    const why = reasoning.trim();
     if (!ans || checking) return;
     setChecking(true);
     try {
       const raw = await callAI(
-        "You grade a student's study answer fairly, accepting paraphrases, synonyms, and minor typos. If the student also explained their reasoning, use it to give sharper feedback: if they're right, confirm the reasoning holds up too; if they're wrong or close, address the actual misconception in their reasoning rather than just restating the correct answer. Respond with ONLY a JSON object: {\"verdict\":\"correct\"|\"close\"|\"incorrect\",\"feedback\":\"one short, encouraging sentence that explains why and names the key point if they missed it\"}. Use \"close\" for mostly-right-but-incomplete answers.",
-        `Question: ${q.prompt}\nExpected answer: ${q.answer}\nStudent's answer: ${ans}${why ? `\nStudent's reasoning (why they answered this way): ${why}` : ""}`,
+        "You grade a student's study answer fairly, accepting paraphrases, synonyms, and minor typos. Respond with ONLY a JSON object: {\"verdict\":\"correct\"|\"close\"|\"incorrect\",\"feedback\":\"one short, encouraging sentence that explains why and names the key point if they missed it\"}. Use \"close\" for mostly-right-but-incomplete answers.",
+        `Question: ${q.prompt}\nExpected answer: ${q.answer}\nStudent's answer: ${ans}`,
         220
       );
       const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
@@ -3559,6 +3563,23 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
       applyResult(hit ? "correct" : "incorrect", hit ? "Nice — that matches the key idea." : `The expected answer was: ${q.answer}`);
     }
     setChecking(false);
+  };
+
+  // Follow-up, once the student has already seen whether they were right: they explain WHY
+  // they answered that way, and the Tutor addresses that reasoning directly.
+  const explainReasoning = async () => {
+    const why = reasoning.trim();
+    if (!why || explainingMore) return;
+    setExplainingMore(true);
+    try {
+      const text = await callAI(
+        "You are a supportive tutor following up on a study answer that's already been graded. The student is now explaining WHY they answered that way. Address their actual reasoning directly — if it reveals a misconception, name and correct it clearly; if their reasoning was actually sound (even if the answer was marked close/incorrect on wording), say so and reinforce it. 2-4 short sentences, encouraging, plain text with real math symbols, no markdown.",
+        `Question: ${q.prompt}\nExpected answer: ${q.answer}\nStudent's answer: ${input.trim()}\nResult: ${result.verdict}\nStudent's reasoning: ${why}`,
+        260
+      );
+      setExtraFeedback(cleanTutor(text) || "");
+    } catch { setExtraFeedback("Couldn't load feedback right now — check your connection."); }
+    setExplainingMore(false);
   };
 
   const vColor = result ? (result.verdict === "correct" ? "#16a34a" : result.verdict === "close" ? "#d97706" : "#ef4444") : col.primary;
@@ -3581,12 +3602,25 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
             <span style={{ fontWeight: 400, fontSize: 13, color: T.text }}>{mathify(result.feedback)}</span>
             <div style={{ marginTop: 8, fontSize: 12, color: T.textMuted }}><strong style={{ color: T.text }}>Answer:</strong> {mathify(q.kind === "blank" ? q.answer : q.card.def)}</div>
           </div>
-          <Btn col={col} onClick={() => { setInput(""); setReasoning(""); setResult(null); setQi(i => i + 1); }} style={{ width: "100%", padding: 12 }}>{qi + 1 >= questions.length ? "Finish" : "Next"}</Btn>
+
+          {extraFeedback ? (
+            <div style={{ padding: 14, borderRadius: 12, background: isDark ? col.primary + "14" : col.light, marginBottom: 12, fontSize: 13, lineHeight: 1.6, color: T.text }}>
+              <strong style={{ color: col.primary }}>On your reasoning:</strong> {mathify(extraFeedback)}
+            </div>
+          ) : (
+            <div style={{ marginBottom: 12 }}>
+              <textarea value={reasoning} onChange={e => setReasoning(e.target.value)} placeholder="Why did you answer that? (optional — get feedback on your actual reasoning)" style={{ width: "100%", height: 50, padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 12.5, fontStyle: "italic", resize: "none", marginBottom: 8, background: T.inputBg, color: T.textMuted }} />
+              {reasoning.trim() && (
+                <Btn col={col} variant="secondary" onClick={explainReasoning} style={{ width: "100%", padding: 10, opacity: explainingMore ? 0.6 : 1 }} disabled={explainingMore}>{explainingMore ? "Thinking…" : "Explain my reasoning"}</Btn>
+              )}
+            </div>
+          )}
+
+          <Btn col={col} onClick={() => { setInput(""); setReasoning(""); setExtraFeedback(""); setResult(null); setQi(i => i + 1); }} style={{ width: "100%", padding: 12 }}>{qi + 1 >= questions.length ? "Finish" : "Next"}</Btn>
         </div>
       ) : (
         <div>
           <textarea value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); check(); } }} placeholder={q.kind === "blank" ? "Type the missing word..." : "Type your answer in your own words..."} style={{ width: "100%", height: 80, padding: 12, borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 14, resize: "none", marginBottom: 10, background: T.inputBg, color: T.inputColor }} />
-          <textarea value={reasoning} onChange={e => setReasoning(e.target.value)} placeholder="Why did you answer that? (optional — helps the Tutor explain feedback better)" style={{ width: "100%", height: 50, padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 12.5, fontStyle: "italic", resize: "none", marginBottom: 10, background: T.inputBg, color: T.textMuted }} />
           <Btn col={col} onClick={check} style={{ width: "100%", padding: 12, opacity: input.trim() && !checking ? 1 : 0.5 }} disabled={!input.trim() || checking}>{checking ? "Checking…" : "Check answer"}</Btn>
         </div>
       )}
