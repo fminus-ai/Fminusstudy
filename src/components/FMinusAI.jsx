@@ -1088,14 +1088,15 @@ export default function FMinusAI() {
     addNotification(`Folder renamed to "${trimmed}"`);
   };
   const deleteFolder = (name) => {
+    const count = sets.filter(s => (s.folder || "").trim() === name).length;
     setFolders(prev => prev.filter(f => f !== name));
-    setSets(prev => prev.map(s => (s.folder || "").trim() === name ? { ...s, folder: "" } : s));
+    setSets(prev => prev.filter(s => (s.folder || "").trim() !== name));
     setFolderColors(prev => {
       if (!(name in prev)) return prev;
       const { [name]: _, ...rest } = prev;
       return rest;
     });
-    addNotification(`Folder "${name}" deleted`);
+    addNotification(count > 0 ? `Folder "${name}" and ${count} set${count === 1 ? "" : "s"} inside it deleted` : `Folder "${name}" deleted`);
   };
   const setFolderColor = (name, color) => {
     setFolderColors(prev => {
