@@ -3199,10 +3199,14 @@ function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBa
       </button>
       <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 2, color: T.text }}>{set.title}</div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{set.cards.length} cards — {{ flashcards: "Flashcards", test: "Test", match: "Match", learn: "Learn" }[mode] || mode}</div>
-      {mode === "flashcards" && <FlashcardMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "test"       && <QuizMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "match"      && <MatchMode set={set} addXP={addXP} earnBadge={earnBadge} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "learn"      && <LearnMode set={set} setSets={setSets} addXP={addXP} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {/* Keyed by set id (+ mode) so switching to a different or resized set — e.g. the Tutor
+          regenerating a test with a new question count — actually resets local session state
+          (built questions, index, score...) instead of an already-mounted component silently
+          keeping its stale state while only the underlying set data changed. */}
+      {mode === "flashcards" && <FlashcardMode key={set.id} set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "test"       && <QuizMode key={set.id} set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "match"      && <MatchMode key={set.id} set={set} addXP={addXP} earnBadge={earnBadge} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "learn"      && <LearnMode key={set.id} set={set} setSets={setSets} addXP={addXP} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
     </div>
   );
 }
@@ -3397,8 +3401,8 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   };
 
   // Build the question list, using AI-written wrong answers where we have them.
-  const assemble = (wrongMap) => {
-    const qs = set.cards.map(card => {
+  const assemble = (wrongMap, cards) => {
+    const qs = cards.map(card => {
       if (card.type === "tf") {
         return { card, kind: "tf", opts: ["True", "False"], answer: tfVal(card.def), prompt: "True or False:" };
       }
@@ -3414,28 +3418,42 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     return qs.sort(() => Math.random() - 0.5).sort((a, b) => (a.card.confidence || 0) - (b.card.confidence || 0));
   };
 
-  const [questions, setQuestions] = useState(null); // null while the quiz is being written
+  // Ask how many questions and which types before generating anything — cheaper than building
+  // a quiz the student then has to throw away, and it's the natural place to fix "changing the
+  // question count only changed the deck, not the test" for good: the test is always built AFTER
+  // the student confirms a count, from whatever the set looks like right now.
+  const hasTF = set.cards.some(c => c.type === "tf");
+  const [settingsDone, setSettingsDone] = useState(false);
+  const [includeMCQ, setIncludeMCQ] = useState(true);
+  const [includeTF, setIncludeTF] = useState(hasTF);
+  const eligibleCards = set.cards.filter(c => c.type === "tf" ? includeTF : includeMCQ);
+  const [qCount, setQCount] = useState(set.cards.length);
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      const mcq = set.cards.filter(c => c.type !== "tf");
-      let wrongMap = null;
-      if (mcq.length >= 2) {
-        try {
-          const listing = mcq.slice(0, 20).map(c => `TERM: ${c.term}\nCORRECT ANSWER: ${c.def}`).join("\n\n");
-          const raw = await callAI(
-            'You write challenging multiple-choice distractors for a student quiz. For each item, write exactly 3 WRONG answers that are genuinely tricky: same topic, same style and similar length as the correct answer, using commonly-confused concepts, near-misses, and plausible-sounding errors — but each one must be unambiguously incorrect. Never restate, paraphrase, or partially include the correct answer. Return ONLY a JSON array like [{"term":"...","wrong":["...","...","..."]}] with one entry per item, no other text.',
-            listing, 2400
-          );
-          const arr = JSON.parse(raw.replace(/```json|```/g, "").trim());
-          wrongMap = {};
-          (arr || []).forEach(o => { if (o && o.term && Array.isArray(o.wrong)) wrongMap[o.term] = o.wrong; });
-        } catch (e) { wrongMap = null; } // AI unavailable — fall back to same-set answers silently
-      }
-      if (alive) setQuestions(assemble(wrongMap));
-    })();
-    return () => { alive = false; };
-  }, []);
+    if (eligibleCards.length && qCount > eligibleCards.length) setQCount(eligibleCards.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eligibleCards.length]);
+
+  const [questions, setQuestions] = useState(null); // null while the quiz is being written
+  const startTest = async () => {
+    if (!eligibleCards.length) return;
+    setSettingsDone(true);
+    const pool = [...eligibleCards].sort(() => Math.random() - 0.5).sort((a, b) => (a.confidence || 0) - (b.confidence || 0)).slice(0, qCount);
+    const mcq = pool.filter(c => c.type !== "tf");
+    let wrongMap = null;
+    if (mcq.length >= 2) {
+      try {
+        const listing = mcq.slice(0, 20).map(c => `TERM: ${c.term}\nCORRECT ANSWER: ${c.def}`).join("\n\n");
+        const raw = await callAI(
+          'You write challenging multiple-choice distractors for a student quiz. For each item, write exactly 3 WRONG answers that are genuinely tricky: same topic, same style and similar length as the correct answer, using commonly-confused concepts, near-misses, and plausible-sounding errors — but each one must be unambiguously incorrect. Never restate, paraphrase, or partially include the correct answer. Return ONLY a JSON array like [{"term":"...","wrong":["...","...","..."]}] with one entry per item, no other text.',
+          listing, 2400
+        );
+        const arr = JSON.parse(raw.replace(/```json|```/g, "").trim());
+        wrongMap = {};
+        (arr || []).forEach(o => { if (o && o.term && Array.isArray(o.wrong)) wrongMap[o.term] = o.wrong; });
+      } catch (e) { wrongMap = null; } // AI unavailable — fall back to same-set answers silently
+    }
+    setQuestions(assemble(wrongMap, pool));
+  };
 
   const [qi, setQi] = useState(0);
   const [selected, setSelected] = useState(null);
@@ -3501,6 +3519,36 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
       if (soundOn) playSound("wrong");
     }
   };
+
+  if (!settingsDone) return (
+    <div style={{ textAlign: "center", padding: 32, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
+      <div style={{ fontSize: 18, fontWeight: 800, color: T.text, marginBottom: 4 }}>Test settings</div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 24 }}>Tune this test before you start.</div>
+      <div style={{ textAlign: "left", maxWidth: 320, margin: "0 auto" }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 6 }}>Number of questions</div>
+        <input
+          type="number" min={1} max={Math.max(1, eligibleCards.length)} value={qCount}
+          onChange={e => setQCount(Math.max(1, Math.min(eligibleCards.length || 1, Number(e.target.value) || 1)))}
+          style={{ width: "100%", padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 14, marginBottom: 6, background: T.inputBg, color: T.inputColor }}
+        />
+        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 20 }}>Up to {eligibleCards.length} available with the question types below.</div>
+
+        <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>Question types</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 24 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.text, cursor: "pointer" }}>
+            <input type="checkbox" checked={includeMCQ} onChange={e => setIncludeMCQ(e.target.checked)} /> Multiple choice
+          </label>
+          {hasTF && (
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.text, cursor: "pointer" }}>
+              <input type="checkbox" checked={includeTF} onChange={e => setIncludeTF(e.target.checked)} /> True / False
+            </label>
+          )}
+        </div>
+      </div>
+      <Btn col={col} onClick={startTest} style={{ padding: "12px 32px" }} disabled={!eligibleCards.length}>Start Test</Btn>
+      {!eligibleCards.length && <div style={{ fontSize: 12, color: "#ef4444", marginTop: 10 }}>Pick at least one question type.</div>}
+    </div>
+  );
 
   if (!questions) return (
     <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
