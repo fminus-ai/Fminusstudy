@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useContext, createContext } from "react";
+import { useState, useEffect, useRef, useCallback, useContext, createContext, Fragment } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
@@ -5877,8 +5877,36 @@ const NOTE_COLOR_MAP = {
   green: { color: "#16a34a" },
   yellowbg: { background: "#fef9c3", color: "#854d0e" },
 };
-function renderInline(text) {
-  if (!text.includes("{{")) return mathify(text);
+// Splits plain text around any of `marks` whose `text` appears in it, so a highlighted
+// annotation can be rendered as a clickable <mark> wherever that exact phrase shows up —
+// simple substring matching rather than character offsets, since NoteText explodes a note
+// into many separate block elements (headings, bullets, tables...) rather than one flat text
+// node, so there's no single coordinate space to store an offset against.
+function splitByMarks(text, marks) {
+  if (!marks || !marks.length || !text) return [{ text }];
+  let segments = [{ text }];
+  marks.forEach(mark => {
+    if (!mark.text) return;
+    const next = [];
+    segments.forEach(seg => {
+      if (seg.mark || !seg.text.includes(mark.text)) { next.push(seg); return; }
+      const idx = seg.text.indexOf(mark.text);
+      if (idx > 0) next.push({ text: seg.text.slice(0, idx) });
+      next.push({ text: mark.text, mark });
+      if (idx + mark.text.length < seg.text.length) next.push({ text: seg.text.slice(idx + mark.text.length) });
+    });
+    segments = next;
+  });
+  return segments;
+}
+function renderMarkedRun(text, marks, onMarkClick) {
+  return splitByMarks(text, marks).map((seg, i) => seg.mark
+    ? <mark key={i} onClick={e => { e.stopPropagation(); onMarkClick && onMarkClick(seg.mark, e); }} title={seg.mark.note || "Highlighted — click to add a note"} style={{ background: seg.mark.color + "66", cursor: onMarkClick ? "pointer" : "default", borderRadius: 3, padding: "0 1px" }}>{seg.mark.starred ? "★ " : ""}{mathify(seg.text)}</mark>
+    : <Fragment key={i}>{mathify(seg.text)}</Fragment>
+  );
+}
+function renderInline(text, marks, onMarkClick) {
+  if (!text.includes("{{")) return renderMarkedRun(text, marks, onMarkClick);
   const tokens = [];
   const re = /\{\{(\/?)(\w+)\}\}/g;
   let lastIndex = 0, match;
@@ -5897,8 +5925,8 @@ function renderInline(text) {
     else if (tok.type === "text") {
       parts.push(
         activeStyle
-          ? <span key={key++} style={{ color: activeStyle.color, background: activeStyle.background, padding: activeStyle.background ? "1px 4px" : 0, borderRadius: activeStyle.background ? 4 : 0 }}>{mathify(tok.value)}</span>
-          : <span key={key++}>{mathify(tok.value)}</span>
+          ? <span key={key++} style={{ color: activeStyle.color, background: activeStyle.background, padding: activeStyle.background ? "1px 4px" : 0, borderRadius: activeStyle.background ? 4 : 0 }}>{renderMarkedRun(tok.value, marks, onMarkClick)}</span>
+          : <span key={key++}>{renderMarkedRun(tok.value, marks, onMarkClick)}</span>
       );
     }
   });
@@ -5907,20 +5935,20 @@ function renderInline(text) {
 
 // A collapsible toggle block — the one piece of NoteText that needs its own open/closed
 // state, since the rest of the renderer is stateless.
-function ToggleBlock({ title, color, headingColor, children }) {
+function ToggleBlock({ title, color, headingColor, marks, onMarkClick, children }) {
   const [open, setOpen] = useState(false);
   return (
     <div style={{ margin: "4px 0" }}>
       <div onClick={() => setOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14, lineHeight: 1.7, color, fontWeight: 600 }}>
         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke={headingColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? "rotate(90deg)" : "none", transition: "transform 0.15s", flexShrink: 0 }}><path d="M3 1l4 4-4 4" /></svg>
-        {renderInline(title)}
+        {renderInline(title, marks, onMarkClick)}
       </div>
       {open && <div style={{ marginLeft: 18, marginTop: 2 }}>{children}</div>}
     </div>
   );
 }
 
-function NoteText({ text, color, headingColor }) {
+function NoteText({ text, color, headingColor, marks, onMarkClick }) {
   const lines = String(text || "").split("\n");
   const titleCase = (s) => s.toLowerCase().replace(/\b([a-z])/g, (m, c) => c.toUpperCase());
   const isKey = (s) => /\bkey\s+(takeaway|understanding|point|idea|concept)s?\b/i.test(s);
@@ -5985,8 +6013,8 @@ function NoteText({ text, color, headingColor }) {
       const childLines = [];
       while (i < lines.length && /^ {2}/.test(lines[i])) { childLines.push(lines[i].replace(/^ {2}/, "")); i++; }
       blocks.push(
-        <ToggleBlock key={`toggle-${startI}`} title={t} color={color} headingColor={headingColor}>
-          {childLines.map((cl, ci) => <div key={ci} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}>{renderInline(cl)}</div>)}
+        <ToggleBlock key={`toggle-${startI}`} title={t} color={color} headingColor={headingColor} marks={marks} onMarkClick={onMarkClick}>
+          {childLines.map((cl, ci) => <div key={ci} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}>{renderInline(cl, marks, onMarkClick)}</div>)}
         </ToggleBlock>
       );
       continue;
@@ -6005,7 +6033,7 @@ function NoteText({ text, color, headingColor }) {
         <div key={`table-${i}`} style={{ overflowX: "auto", margin: "10px 0" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
             {header && <thead><tr>{header.map((c, ci) => <th key={ci} style={{ textAlign: "left", padding: "6px 10px", borderBottom: `2px solid ${headingColor}55`, color: headingColor, fontWeight: 700 }}>{mathify(c)}</th>)}</tr></thead>}
-            <tbody>{body.map((r, ri) => <tr key={ri}>{r.map((c, ci) => <td key={ci} style={{ padding: "6px 10px", borderBottom: `1px solid ${headingColor}22`, color }}>{renderInline(c)}</td>)}</tr>)}</tbody>
+            <tbody>{body.map((r, ri) => <tr key={ri}>{r.map((c, ci) => <td key={ci} style={{ padding: "6px 10px", borderBottom: `1px solid ${headingColor}22`, color }}>{renderInline(c, marks, onMarkClick)}</td>)}</tr>)}</tbody>
           </table>
         </div>
       );
@@ -6035,7 +6063,7 @@ function NoteText({ text, color, headingColor }) {
       blocks.push(
         <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", background: headingColor + "12", borderRadius: 10, padding: "10px 12px", margin: "8px 0" }}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={headingColor} strokeWidth="1.6" style={{ marginTop: 2, flexShrink: 0 }}><circle cx="8" cy="8" r="6.5" /><path d="M8 5.2v3.6M8 10.8h.01" strokeLinecap="round" /></svg>
-          <span style={{ fontSize: 14, lineHeight: 1.6, color }}>{renderInline(t)}</span>
+          <span style={{ fontSize: 14, lineHeight: 1.6, color }}>{renderInline(t, marks, onMarkClick)}</span>
         </div>
       );
       i++; continue;
@@ -6043,7 +6071,7 @@ function NoteText({ text, color, headingColor }) {
 
     if (/^>\s+/.test(line)) {
       const t = line.replace(/^>\s+/, "");
-      blocks.push(<div key={i} style={{ borderLeft: `3px solid ${headingColor}`, paddingLeft: 12, margin: "8px 0", fontSize: 14, lineHeight: 1.7, color, fontStyle: "italic", opacity: 0.9 }}>{renderInline(t)}</div>);
+      blocks.push(<div key={i} style={{ borderLeft: `3px solid ${headingColor}`, paddingLeft: 12, margin: "8px 0", fontSize: 14, lineHeight: 1.7, color, fontStyle: "italic", opacity: 0.9 }}>{renderInline(t, marks, onMarkClick)}</div>);
       i++; continue;
     }
 
@@ -6055,7 +6083,7 @@ function NoteText({ text, color, headingColor }) {
           <span style={{ width: 16, height: 16, borderRadius: 4, border: `1.6px solid ${headingColor}`, background: checked ? headingColor : "transparent", flexShrink: 0, marginTop: 3, display: "flex", alignItems: "center", justifyContent: "center" }}>
             {checked && <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1.5 5l2.5 2.5 4.5-5" /></svg>}
           </span>
-          <span style={{ textDecoration: checked ? "line-through" : "none", opacity: checked ? 0.6 : 1 }}>{renderInline(t)}</span>
+          <span style={{ textDecoration: checked ? "line-through" : "none", opacity: checked ? 0.6 : 1 }}>{renderInline(t, marks, onMarkClick)}</span>
         </div>
       );
       i++; continue;
@@ -6064,17 +6092,17 @@ function NoteText({ text, color, headingColor }) {
     if (/^\d+\.\s+/.test(line)) {
       const num = line.match(/^(\d+)\./)[1];
       const t = line.replace(/^\d+\.\s+/, "");
-      blocks.push(<div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0, fontWeight: 700, minWidth: 18 }}>{num}.</span><span>{renderInline(t)}</span></div>);
+      blocks.push(<div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0, fontWeight: 700, minWidth: 18 }}>{num}.</span><span>{renderInline(t, marks, onMarkClick)}</span></div>);
       i++; continue;
     }
 
     if (/^[•\-*]\s+/.test(line)) {
       const t = line.replace(/^[•\-*]\s+/, "");
-      blocks.push(<div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0 }}>•</span><span>{renderInline(t)}</span></div>);
+      blocks.push(<div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0 }}>•</span><span>{renderInline(t, marks, onMarkClick)}</span></div>);
       i++; continue;
     }
 
-    blocks.push(<div key={i} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "3px 0" }}>{renderInline(line)}</div>);
+    blocks.push(<div key={i} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "3px 0" }}>{renderInline(line, marks, onMarkClick)}</div>);
     i++;
   }
   return <>{blocks}</>;
@@ -6267,6 +6295,23 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   const [activeNote, setActiveNote] = useState(null);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(""); const [content, setContent] = useState("");
+  // Highlight-and-comment annotations, separate from editing the note's actual text — read
+  // mode only. Kept on the note object itself (`marks: [{ id, text, color, note, starred }]`)
+  // so they persist the same way the rest of a note already does.
+  const [openMarkId, setOpenMarkId] = useState(null);
+  const [markPopoverPos, setMarkPopoverPos] = useState(null);
+  const updateNoteMarks = (updater) => {
+    if (!activeNote || !activeNote.id) return;
+    setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, marks: updater(n.marks || []) } : n));
+    setActiveNote(prev => (prev ? { ...prev, marks: updater(prev.marks || []) } : prev));
+  };
+  const addHighlight = (text, x, y) => {
+    if (!activeNote || !activeNote.id) return;
+    const mark = { id: "m" + Date.now(), text, color: MARK_COLORS[(activeNote.marks || []).length % MARK_COLORS.length], note: "", starred: false };
+    updateNoteMarks(prev => [...prev, mark]);
+    setMarkPopoverPos({ x, y });
+    setOpenMarkId(mark.id);
+  };
   const [working, setWorking] = useState(null);   // note id currently being converted
   const [ready, setReady] = useState(null);        // { noteId, set } once cards exist
   const [transcribing, setTranscribing] = useState(false);
@@ -6574,16 +6619,32 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
         <div style={{ height: 1, background: T.border, marginBottom: 16 }} />
         <div onMouseUp={onSelect} onTouchEnd={onSelect}>
           {content.trim()
-            ? <NoteText text={content} color={T.text} headingColor={col.primary} />
+            ? <NoteText text={content} color={T.text} headingColor={col.primary} marks={activeNote.marks || []} onMarkClick={(mark, e) => { setMarkPopoverPos({ x: e.clientX, y: e.clientY }); setOpenMarkId(mark.id); }} />
             : <div style={{ fontSize: 14, color: T.textMuted }}>This note is empty. Tap Edit to add something.</div>}
         </div>
-        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 18, fontStyle: "italic" }}>Tip: highlight any part of this note to ask the F-Minus Tutor about it or turn it into a diagram.</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 18, fontStyle: "italic" }}>Tip: highlight any part of this note to ask the F-Minus Tutor about it, turn it into a diagram, or save it as a colored annotation with your own comment.</div>
         {sel && (
-          <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 90), (typeof window !== "undefined" ? window.innerWidth : 400) - 90), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", gap: 6, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: 6, boxShadow: "var(--sh-md)" }}>
+          <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 130), (typeof window !== "undefined" ? window.innerWidth : 400) - 130), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", gap: 6, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: 6, boxShadow: "var(--sh-md)" }}>
             <button onClick={() => { sendToTutor(sel.text, "explain"); setSel(null); }} style={{ padding: "6px 12px", background: col.primary, color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Ask F-Minus Tutor</button>
             <button onClick={() => { sendToTutor(sel.text, "diagram"); setSel(null); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Make a diagram</button>
+            <button onClick={() => { addHighlight(sel.text, sel.x, sel.y + 40); setSel(null); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Highlight</button>
           </div>
         )}
+        {openMarkId && (() => {
+          const mark = (activeNote.marks || []).find(m => m.id === openMarkId);
+          if (!mark) return null;
+          const maxX = (typeof window !== "undefined" ? window.innerWidth : 400) - 100;
+          return (
+            <NotePopover
+              mark={mark} T={T} col={col}
+              onUpdate={(id, patch) => updateNoteMarks(prev => prev.map(m => m.id === id ? { ...m, ...patch } : m))}
+              onDelete={(id) => updateNoteMarks(prev => prev.filter(m => m.id !== id))}
+              onClose={() => setOpenMarkId(null)}
+              onAskAI={(m) => { sendToTutor(m.note ? `"${m.text}"\n\nMy note: ${m.note}` : m.text, "explain"); setOpenMarkId(null); }}
+              style={{ position: "fixed", left: Math.min(Math.max((markPopoverPos?.x || 100) - 95, 10), maxX), top: (markPopoverPos?.y || 100) + 10 }}
+            />
+          );
+        })()}
       </>)}
 
       {renderShareMenu()}
