@@ -1343,6 +1343,10 @@ export default function FMinusAI() {
 
   // Send highlighted note text to the F-Minus Tutor (mode "explain" or "diagram").
   const sendToTutor = (text, mode) => { setTutorPrompt({ text, mode }); navigate("tutor"); };
+  // Same, but opens the floating quick-access panel over the current page instead of
+  // navigating to the full Tutor page — for "ask about this" from inside a study session,
+  // where leaving the page would unmount FlashcardMode/QuizMode/LearnMode and lose progress.
+  const sendToTutorPanel = (text, mode) => { setTutorPrompt({ text, mode }); setTutorOpen(true); };
   // Open a whole note with the F-Minus Tutor — it can read it, edit it, and diagram it.
   const openNoteInTutor = (noteId) => { setTutorNoteId(noteId); navigate("tutor"); };
   // Open a Bin file (with its annotation) with the F-Minus Tutor — it can read the content and the note.
@@ -1384,7 +1388,7 @@ export default function FMinusAI() {
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} {...sharedProps} />,
     library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
-    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} {...sharedProps} /> : null,
+    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
@@ -3028,7 +3032,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
 // ============================================================
 // STUDY PAGE
 // ============================================================
-function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted }) {
+function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted, sendToTutor }) {
   // Fires once per study session (not per card/question): records the set as studied — for
   // Bookworm — and checks Night Owl, which only makes sense to test right as a session opens.
   useEffect(() => {
@@ -3046,15 +3050,15 @@ function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBa
       </button>
       <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 2, color: T.text }}>{set.title}</div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{set.cards.length} cards — {{ flashcards: "Flashcards", test: "Test", match: "Match", learn: "Learn" }[mode] || mode}</div>
-      {mode === "flashcards" && <FlashcardMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "test"       && <QuizMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "flashcards" && <FlashcardMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "test"       && <QuizMode set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutor} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "match"      && <MatchMode set={set} addXP={addXP} earnBadge={earnBadge} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
-      {mode === "learn"      && <LearnMode set={set} setSets={setSets} addXP={addXP} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "learn"      && <LearnMode set={set} setSets={setSets} addXP={addXP} sendToTutor={sendToTutor} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
     </div>
   );
 }
 
-function FlashcardMode({ set, setSets, addXP, earnBadge, col, isDark, T, soundOn, addNotification }) {
+function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, col, isDark, T, soundOn, addNotification }) {
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [shuffled, setShuffled] = useState([...set.cards]);
@@ -3187,6 +3191,13 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, col, isDark, T, soundOn
         </div>
       </div>
 
+      <div style={{ textAlign: "center", marginBottom: 12 }}>
+        <button onClick={() => sendToTutor && sendToTutor(`Flashcard —\nTerm: "${card.term}"\nDefinition: "${card.def}"`, "explain")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <svg width="13" height="13" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
+          Ask Tutor about this
+        </button>
+      </div>
+
       {flipped && (
         <div style={{ display: "flex", gap: 8 }}>
           {[
@@ -3208,7 +3219,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, col, isDark, T, soundOn
   );
 }
 
-function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSessionsCompleted, col, isDark, T, soundOn, addNotification }) {
+function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSessionsCompleted, sendToTutor, col, isDark, T, soundOn, addNotification }) {
   const tfVal = (s) => /^\s*t(rue)?\b/i.test(String(s || "")) ? "True" : "False";
 
   // Fallback distractors: other cards' answers from this set (used if AI is unavailable).
@@ -3341,6 +3352,12 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
         <div style={{ fontSize: 11, color: isTF ? "#d97706" : T.textMuted, marginBottom: 6, fontWeight: isTF ? 700 : 400, textTransform: isTF ? "uppercase" : "none", letterSpacing: isTF ? "0.06em" : "0" }}>{q.prompt}</div>
         <div style={{ fontSize: 20, fontWeight: 700, color: T.text }}>{mathify(q.card.term)}</div>
       </div>
+      <div style={{ textAlign: "center", marginBottom: 12 }}>
+        <button onClick={() => sendToTutor && sendToTutor(`Quiz question —\n${q.prompt} "${q.card.term}"`, "explain")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <svg width="13" height="13" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
+          Ask Tutor about this
+        </button>
+      </div>
       <div style={{ display: "flex", flexDirection: isTF ? "row" : "column", gap: 12 }}>
         {q.opts.map((opt, i) => {
           let bg = T.surface, border = T.border, color = T.text;
@@ -3444,7 +3461,7 @@ function MatchMode({ set, addXP, earnBadge, setSessionsCompleted, col, isDark, T
   );
 }
 
-function LearnMode({ set, setSets, addXP, col, isDark, T, soundOn, addNotification }) {
+function LearnMode({ set, setSets, addXP, sendToTutor, col, isDark, T, soundOn, addNotification }) {
   const STOP = new Set("the a an and or of to in on for with that this these those is are was were be as by from at it its into their than then them they which who whose whom your you our can may will more most such very also using used use over under between within about across each both any all some many few".split(" "));
   const buildQuestion = (card, idx) => {
     const def = card.def || "";
@@ -3528,6 +3545,12 @@ function LearnMode({ set, setSets, addXP, col, isDark, T, soundOn, addNotificati
       <div style={{ background: T.surface, borderRadius: 16, padding: 24, border: `1px solid ${T.border}`, marginBottom: 14 }}>
         <div style={{ fontSize: q.kind === "blank" ? 18 : 22, fontWeight: 700, color: T.text, lineHeight: 1.5 }}>{mathify(q.prompt)}</div>
         {q.kind === "blank" && q.hint && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 8 }}>Topic: {q.hint}</div>}
+      </div>
+      <div style={{ textAlign: "center", marginBottom: 12 }}>
+        <button onClick={() => sendToTutor && sendToTutor(`Term: "${q.card.term}"\nDefinition: "${q.card.def}"`, "explain")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <svg width="13" height="13" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
+          Ask Tutor about this
+        </button>
       </div>
       {result ? (
         <div>
@@ -5211,14 +5234,16 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
 
-  // A highlight from Notes arrived — send it once as an explain or diagram request.
+  // A highlight from Notes, or the current flashcard/question from a study session, arrived —
+  // send it once as an explain or diagram request. Generic wording since the source varies
+  // (notes, a flashcard, a quiz question, a Learn-mode term) — not notes-specific.
   useEffect(() => {
     if (!initialPrompt || sentPrompt.current) return;
     sentPrompt.current = true;
     const { text, mode } = initialPrompt;
     const msg = mode === "diagram"
       ? `Create a clear, labeled diagram that visualizes this. Respond with an inline SVG diagram and a one-line caption:\n\n"${text}"`
-      : `Explain this part of my notes clearly:\n\n"${text}"`;
+      : `Explain this clearly:\n\n"${text}"`;
     clearPrompt && clearPrompt();
     setTimeout(() => send(msg), 150);
   }, [initialPrompt]);
