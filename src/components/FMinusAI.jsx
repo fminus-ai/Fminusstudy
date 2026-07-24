@@ -2854,11 +2854,19 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             built = JSON.parse(out.replace(/```json|```/g, "").trim());
           } else {
             // Couldn't read real text from this file — either a format with no real parser
-            // (unsupported ? explains exactly which and what to do) or something else (an
+            // (unsupported explains exactly which and what to do) or something else (an
             // image-only PDF, etc). Generating from just the filename/topic here would mean
             // inventing content with zero grounding in what the student actually uploaded —
-            // exactly the hallucination risk they don't want. Fail honestly instead.
-            throw new Error(unsupported || `Couldn't read the actual content of "${uploadedFile.name}" — try re-exporting it (e.g. save as .pptx/.docx/.pdf with real text, not a scan), or add cards manually so nothing gets invented.`);
+            // that's how the hallucination happened. But dead-ending on an error here instead
+            // of doing anything felt broken too — so land in manual mode with a blank deck and
+            // the title already filled in, same as the Resource Bin already does, ready to
+            // type into immediately instead of a dead end.
+            addNotification(unsupported || `Couldn't read the actual content of "${uploadedFile.name}" — add cards manually below so nothing gets invented.`);
+            setCards([{ term: "", def: "" }, { term: "", def: "" }]);
+            if (!title.trim()) setTitle(derivedTitle);
+            setMode("manual");
+            setGenerating(false);
+            return;
           }
         }
       } else {
