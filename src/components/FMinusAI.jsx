@@ -7336,6 +7336,8 @@ const TOUR_STEPS = [
     body: "Type a question, paste a confusing paragraph, or attach a PDF or photo of a worksheet right here. Tutor explains it in plain language, builds you flashcards, and knows what's on your calendar." },
   { page: "bin", target: "bin", title: "Your resource bin",
     body: "Drag in PDFs, PowerPoint, Word docs, or a photo of your notes. F-Minus reads them, and you can turn any file straight into a study set or ask Tutor about it." },
+  { page: "library", target: "library", title: "Study any way you like",
+    body: "All your sets live here. Switch between Flashcards, Tests, Match, and Learn right here — the same set, four ways to drill it. Pick whichever helps it stick." },
   { page: "notes", target: "notes", title: "Notes that do more",
     body: "Hit + New Note to write your own, or drop a photo of paper notes here to transcribe them — then turn any note into flashcards in one click." },
   { page: "explore", target: "explore", title: "Find ready-made sets",
