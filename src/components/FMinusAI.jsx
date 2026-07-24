@@ -2853,13 +2853,10 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             built = JSON.parse(out.replace(/```json|```/g, "").trim());
           } else {
             // Couldn't read real text from this file — an unsupported format (old .doc/.ppt,
-            // which extractFileText doesn't parse), an image-only PDF, etc. Bin already falls
-            // back to generating from the filename in this situation instead of just failing;
-            // do the same here rather than a dead-end error with no deck at all.
-            const system = "You build a thorough study deck for a topic. " + DECK_SCHEMA;
-            const out = await callAI(system, `Create a detailed flashcard deck for study material titled: "${uploadedFile.name.replace(/\.[^/.]+$/, "")}".`, 2000);
-            built = JSON.parse(out.replace(/```json|```/g, "").trim());
-            addNotification("Couldn't read much text in that file — generated from the file name instead.");
+            // an image-only PDF, etc). Generating from just the filename/topic here would mean
+            // inventing content with zero grounding in what the student actually uploaded —
+            // exactly the hallucination risk they don't want. Fail honestly instead.
+            throw new Error(`Couldn't read the actual content of "${uploadedFile.name}" — try re-exporting it (e.g. save as .pptx/.docx/.pdf with real text, not a scan), or add cards manually so nothing gets invented.`);
           }
         }
       } else {
@@ -4184,13 +4181,14 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
           if (["PPT", "XLS"].includes(fileKind(file).label)) earnBadge("b25"); // Deep Diver
         } else {
-          // Couldn't read text (e.g. image-only slides) — fall back to the topic in the filename.
-          const system = isQuiz
-            ? "You write a study quiz for a topic. " + quizSchema
-            : "You build a thorough study deck for a topic. " + flashSchema;
-          const aiText = await callAI(system, `Create ${isQuiz ? "a quiz" : "a detailed flashcard deck"} for study material titled: "${file.name}".`, 2000);
-          cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
-          addNotification("Couldn't read much text in that file — generated from the title instead");
+          // Couldn't read real text (e.g. image-only slides, or an unsupported format).
+          // Generating from just the filename/topic here would mean inventing content with
+          // zero grounding in what the student actually uploaded — the exact hallucination
+          // risk they don't want. Fail honestly with blank cards to fill in, not a guess.
+          addNotification(`Couldn't read the actual content of "${file.name}" — add cards manually so nothing gets invented.`);
+          setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], fromImage: isImage, mode, fileId: file.id });
+          setWorking(null);
+          return;
         }
       }
       cards = (Array.isArray(cards) ? cards : []).filter(c => c && c.term && c.def).map(c => {
