@@ -1038,6 +1038,29 @@ export default function FMinusAI() {
     setTimeout(() => setToasts(prev => prev.filter(n => n.id !== id)), 4000);
   };
 
+  // Opening a set's share link lands here with ?importSet=<base64> in the URL — decode it and
+  // drop a copy straight into this browser's Library, no account or backend involved. Runs once
+  // on mount, then strips the param so refreshing (or sharing the tab) doesn't re-import it.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const encoded = params.get("importSet");
+    if (!encoded) return;
+    try {
+      const payload = JSON.parse(decodeURIComponent(escape(atob(encoded))));
+      const cards = (Array.isArray(payload.cards) ? payload.cards : []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "def", note: c.note || "", confidence: 0 }));
+      if (!cards.length) throw new Error("empty");
+      const newSet = { id: "s" + Date.now(), title: String(payload.title || "Shared set"), subject: payload.subject || "Other", folder: "", color: payload.color || "#60a5fa", cards };
+      setSets(prev => [...prev, newSet]);
+      addNotification(`Imported "${newSet.title}" from a shared link.`);
+    } catch {
+      addNotification("That share link looks broken — ask for a new one.");
+    }
+    params.delete("importSet");
+    const rest = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Folders are just user-defined sort labels for sets — subjects or anything else. `folders`
   // holds the list itself (so an empty one still exists to file sets into); each set separately
   // carries the folder name it's currently filed under.
@@ -2602,6 +2625,26 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const [newFolderName, setNewFolderName] = useState("");
   const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
   const [colorPickerFolder, setColorPickerFolder] = useState(null); // folder name whose color swatch row is open
+  const [shareTarget, setShareTarget] = useState(null); // set currently open in the Share modal, or null
+  const shareMenu = useExitAnimation(!!shareTarget, 200);
+  // Encodes the whole set into the URL itself so a link works for anyone, on any device, with
+  // no account or backend involved — they open it, the app reads the query param, imports a copy.
+  const copyShareLink = async (set) => {
+    try {
+      const payload = { v: 1, title: set.title, subject: set.subject, color: set.color, cards: set.cards.map(c => ({ term: c.term, def: c.def, type: c.type, note: c.note })) };
+      const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+      const url = `${window.location.origin}${window.location.pathname}?importSet=${encoded}`;
+      await navigator.clipboard.writeText(url);
+      addNotification("Share link copied — anyone who opens it can import a copy of this set.");
+    } catch {
+      addNotification("Couldn't copy the link — try again.");
+    }
+  };
+  const setSetPublic = (set, isPublic) => {
+    setSets(prev => prev.map(x => x.id === set.id ? { ...x, public: isPublic } : x));
+    setShareTarget(prev => (prev && prev.id === set.id) ? { ...prev, public: isPublic } : prev);
+    addNotification(isPublic ? "Set is now public — visible to others in Explore." : "Set set to private.");
+  };
   // The Tutor can ask to open a folder directly ("open the green folder") — consume that
   // request once by expanding it and clearing any search that would otherwise hide it.
   useEffect(() => {
@@ -2701,6 +2744,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
               {openMenu === s.id && (
                 <div onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 8, top: "calc(100% + 2px)", zIndex: 20, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", minWidth: 110 }}>
                   <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
+                  <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Share</button>
                   <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
                 </div>
               )}
@@ -2802,6 +2846,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   {openMenu === s.id && createPortal(
                     <div data-menu-root style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
                       <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
+                      <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Share</button>
                       <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
                     </div>,
                     document.body
@@ -2866,6 +2911,25 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
           </div>
         );
       })()}
+
+      {shareMenu.rendered && (
+        <div onClick={() => setShareTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: "min(420px, 100%)", background: T.surface, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+              <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Share &quot;{shareTarget?.title}&quot;</div>
+              <button onClick={() => setShareTarget(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
+            </div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14, lineHeight: 1.5 }}>Anyone with the link can import a copy of this set into their own Library — no account needed.</div>
+            <Btn col={col} onClick={() => shareTarget && copyShareLink(shareTarget)} style={{ width: "100%", padding: 12, marginBottom: 18 }}>Copy share link</Btn>
+            <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Public in Explore</div>
+            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public sets show up for other students browsing Explore. Private sets stay just for you.</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={() => shareTarget && setSetPublic(shareTarget, false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !shareTarget?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !shareTarget?.public ? "#fff" : T.text }}>Private</button>
+              <button onClick={() => shareTarget && setSetPublic(shareTarget, true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: shareTarget?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: shareTarget?.public ? "#fff" : T.text }}>Public</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -6088,6 +6152,8 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
 
   const publicNotes = (notes || []).filter(n => n.public);
   const filteredPublicNotes = publicNotes.filter(n => !q || n.title.toLowerCase().includes(q) || (n.subject || "").toLowerCase().includes(q));
+  const publicSets = (sets || []).filter(s => s.public);
+  const filteredPublicSets = publicSets.filter(s => !q || s.title.toLowerCase().includes(q) || (s.subject || "").toLowerCase().includes(q));
 
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
@@ -6117,6 +6183,27 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
               </div>
             ))}
             {!filteredPublicNotes.length && <div style={{ fontSize: 12, color: T.textMuted, padding: minimal ? "10px 12px" : 0 }}>No public notes match &quot;{query}&quot;.</div>}
+          </div>
+        </div>
+      )}
+
+      {publicSets.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2, color: T.text }}>Public Sets</div>
+          <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10 }}>Sets marked public — visible to other F-Minus students once accounts are connected to the cloud. Share a link from a set&apos;s menu for an instant copy right now.</div>
+          <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 8 }}>
+            {filteredPublicSets.map((s, si) => (
+              <div key={s.id} className={minimal ? "" : "card rise"} style={minimal ? {
+                padding: "10px 12px", borderTop: si > 0 ? `1px solid ${T.border}` : "none",
+              } : { background: T.surface, borderRadius: 14, padding: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                  <div style={{ fontWeight: minimal ? 500 : 700, fontSize: 13, color: T.text }}>{s.title}</div>
+                  {s.subject && <span style={minimal ? { fontSize: 11, color: T.textMuted, whiteSpace: "nowrap", flexShrink: 0 } : { fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 }}>{s.subject}</span>}
+                </div>
+                <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{s.cards.length} card{s.cards.length === 1 ? "" : "s"}</div>
+              </div>
+            ))}
+            {!filteredPublicSets.length && <div style={{ fontSize: 12, color: T.textMuted, padding: minimal ? "10px 12px" : 0 }}>No public sets match &quot;{query}&quot;.</div>}
           </div>
         </div>
       )}
