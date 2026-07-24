@@ -1067,9 +1067,9 @@ export default function FMinusAI() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Folders are just user-defined sort labels for sets — subjects or anything else. `folders`
-  // holds the list itself (so an empty one still exists to file sets into); each set separately
-  // carries the folder name it's currently filed under.
+  // Folders are user-defined sort labels shared by sets AND notes — subjects or anything else.
+  // `folders` holds the list itself (so an empty one still exists to file things into); each set
+  // or note separately carries the folder name it's currently filed under.
   const createFolder = (name, opts = {}) => {
     const trimmed = name.trim();
     if (!trimmed) return;
@@ -1086,6 +1086,7 @@ export default function FMinusAI() {
       return without.some(f => f.toLowerCase() === trimmed.toLowerCase()) ? without : [...without, trimmed];
     });
     setSets(prev => prev.map(s => (s.folder || "").trim() === oldName ? { ...s, folder: trimmed } : s));
+    setNotes(prev => prev.map(n => (n.folder || "").trim() === oldName ? { ...n, folder: trimmed } : n));
     setFolderColors(prev => {
       if (!(oldName in prev)) return prev;
       const { [oldName]: color, ...rest } = prev;
@@ -1094,15 +1095,20 @@ export default function FMinusAI() {
     addNotification(`Folder renamed to "${trimmed}"`);
   };
   const deleteFolder = (name) => {
-    const count = sets.filter(s => (s.folder || "").trim() === name).length;
+    const setCount = sets.filter(s => (s.folder || "").trim() === name).length;
+    const noteCount = notes.filter(n => (n.folder || "").trim() === name).length;
     setFolders(prev => prev.filter(f => f !== name));
     setSets(prev => prev.filter(s => (s.folder || "").trim() !== name));
+    setNotes(prev => prev.filter(n => (n.folder || "").trim() !== name));
     setFolderColors(prev => {
       if (!(name in prev)) return prev;
       const { [name]: _, ...rest } = prev;
       return rest;
     });
-    addNotification(count > 0 ? `Folder "${name}" and ${count} set${count === 1 ? "" : "s"} inside it deleted` : `Folder "${name}" deleted`);
+    const parts = [];
+    if (setCount) parts.push(`${setCount} set${setCount === 1 ? "" : "s"}`);
+    if (noteCount) parts.push(`${noteCount} note${noteCount === 1 ? "" : "s"}`);
+    addNotification(parts.length ? `Folder "${name}" and ${parts.join(" and ")} inside it deleted` : `Folder "${name}" deleted`);
   };
   const setFolderColor = (name, color) => {
     setFolderColors(prev => {
@@ -1541,7 +1547,7 @@ export default function FMinusAI() {
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} {...sharedProps} />,
+    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
@@ -2680,6 +2686,16 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const [colorPickerFolder, setColorPickerFolder] = useState(null); // folder name whose color swatch row is open
   const [shareTarget, setShareTarget] = useState(null); // set currently open in the Share modal, or null
   const shareMenu = useExitAnimation(!!shareTarget, 200);
+  // Drag a set onto a folder header (or the Unfiled bar) to file it there — an alternative to
+  // picking a folder in the Edit form. `dragOverFolder` is just the hover highlight.
+  const [draggedSetId, setDraggedSetId] = useState(null);
+  const [dragOverFolder, setDragOverFolder] = useState(null);
+  const moveSetToFolder = (id, folderName) => {
+    const target = sets.find(x => x.id === id);
+    if (!target || (target.folder || "") === folderName) return;
+    setSets(prev => prev.map(x => x.id === id ? { ...x, folder: folderName } : x));
+    addNotification(folderName ? `Moved "${target.title}" to "${folderName}"` : `Removed "${target.title}" from its folder`);
+  };
   // Encodes the whole set into the URL itself so a link works for anyone, on any device, with
   // no account or backend involved — they open it, the app reads the query param, imports a copy.
   const copyShareLink = async (set) => {
@@ -2775,10 +2791,14 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         const row = (s, i, borderTop) => {
           const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
           return (
-            <div key={s.id} data-menu-root style={{
-              display: "flex", alignItems: "center", height: 40, padding: "0 14px",
-              borderTop: borderTop ? `1px solid ${T.border}` : "none", cursor: "pointer", position: "relative",
-            }}
+            <div key={s.id} data-menu-root draggable
+              onDragStart={e => { setDraggedSetId(s.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s.id); }}
+              onDragEnd={() => setDraggedSetId(null)}
+              style={{
+                display: "flex", alignItems: "center", height: 40, padding: "0 14px",
+                borderTop: borderTop ? `1px solid ${T.border}` : "none", cursor: "pointer", position: "relative",
+                opacity: draggedSetId === s.id ? 0.4 : 1,
+              }}
               onClick={() => startStudy(s)}
               onMouseEnter={e => e.currentTarget.style.background = T.surface2}
               onMouseLeave={e => e.currentTarget.style.background = "transparent"}
@@ -2811,8 +2831,14 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
               const open = isFolderOpen(f);
               const isRenaming = renamingFolder === f;
               return (
-                <div key={f} style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4, height: 40, padding: "0 8px 0 14px" }}>
+                <div key={f} style={{ border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }}>
+                  <div
+                    onDragOver={e => { if (draggedSetId) e.preventDefault(); }}
+                    onDragEnter={() => draggedSetId && setDragOverFolder(f)}
+                    onDragLeave={() => setDragOverFolder(o => o === f ? null : o)}
+                    onDrop={e => { e.preventDefault(); if (draggedSetId) moveSetToFolder(draggedSetId, f); setDraggedSetId(null); setDragOverFolder(null); }}
+                    style={{ display: "flex", alignItems: "center", gap: 4, height: 40, padding: "0 8px 0 14px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}
+                  >
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
                       <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                       {isRenaming ? (
@@ -2852,9 +2878,17 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                 </div>
               );
             })}
-            {unfiled.length > 0 && (
-              <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
-                {unfiled.map((s, i) => row(s, i, i > 0))}
+            {(unfiled.length > 0 || draggedSetId) && (
+              <div
+                onDragOver={e => { if (draggedSetId) e.preventDefault(); }}
+                onDragEnter={() => draggedSetId && setDragOverFolder("")}
+                onDragLeave={() => setDragOverFolder(o => o === "" ? null : o)}
+                onDrop={e => { e.preventDefault(); if (draggedSetId) moveSetToFolder(draggedSetId, ""); setDraggedSetId(null); setDragOverFolder(null); }}
+                style={{ border: `1px solid ${dragOverFolder === "" ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }}
+              >
+                {unfiled.length > 0 ? unfiled.map((s, i) => row(s, i, i > 0)) : (
+                  <div style={{ padding: "10px 14px", fontSize: 12, color: T.textMuted, background: dragOverFolder === "" ? (isDark ? col.primary + "14" : col.light) : "transparent" }}>Drop here to unfile</div>
+                )}
               </div>
             )}
             {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
@@ -2864,7 +2898,10 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         const card = (s, i) => {
           const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
           return (
-            <div key={s.id} className="card rise" style={{ background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms` }}>
+            <div key={s.id} className="card rise" draggable
+              onDragStart={e => { setDraggedSetId(s.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s.id); }}
+              onDragEnd={() => setDraggedSetId(null)}
+              style={{ background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`, opacity: draggedSetId === s.id ? 0.4 : 1, cursor: "grab" }}>
               <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: s.color }} />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10, gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
@@ -2916,8 +2953,14 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
               const open = isFolderOpen(f);
               const isRenaming = renamingFolder === f;
               return (
-                <div key={f} className="card" style={{ borderRadius: 16, overflow: "hidden" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 12px 10px 16px" }}>
+                <div key={f} className="card" style={{ borderRadius: 16, overflow: "hidden", outline: dragOverFolder === f ? `2px solid ${col.primary}` : "none" }}>
+                  <div
+                    onDragOver={e => { if (draggedSetId) e.preventDefault(); }}
+                    onDragEnter={() => draggedSetId && setDragOverFolder(f)}
+                    onDragLeave={() => setDragOverFolder(o => o === f ? null : o)}
+                    onDrop={e => { e.preventDefault(); if (draggedSetId) moveSetToFolder(draggedSetId, f); setDraggedSetId(null); setDragOverFolder(null); }}
+                    style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 12px 10px 16px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}
+                  >
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
                       <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: folderColors[f] ? folderColors[f] + "22" : col.light, color: folderColors[f] || col.primary }}>
                         <TablerIcon id="bin" size={16} color={folderColors[f] || col.primary} />
@@ -2959,7 +3002,19 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                 </div>
               );
             })}
-            {unfiled.map((s, i) => card(s, i))}
+            {(unfiled.length > 0 || draggedSetId) && (
+              <div
+                onDragOver={e => { if (draggedSetId) e.preventDefault(); }}
+                onDragEnter={() => draggedSetId && setDragOverFolder("")}
+                onDragLeave={() => setDragOverFolder(o => o === "" ? null : o)}
+                onDrop={e => { e.preventDefault(); if (draggedSetId) moveSetToFolder(draggedSetId, ""); setDraggedSetId(null); setDragOverFolder(null); }}
+                style={{ display: "flex", flexDirection: "column", gap: 12, borderRadius: 16, outline: dragOverFolder === "" ? `2px dashed ${col.primary}` : "none", padding: dragOverFolder === "" ? 4 : 0 }}
+              >
+                {unfiled.length > 0 ? unfiled.map((s, i) => card(s, i)) : (
+                  <div style={{ padding: 16, textAlign: "center", fontSize: 12, color: T.textMuted, background: T.surface, borderRadius: 16 }}>Drop here to unfile</div>
+                )}
+              </div>
+            )}
             {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
           </div>
         );
@@ -5667,15 +5722,17 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
 
     const weakCards = sets.flatMap(s => s.cards.filter(c => c.confidence === 0));
     const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
-    // Every set already carries its own folder name — group here just to describe it, same
-    // logic the Library page itself uses to show folders (including empty ones from `folders`).
-    // Color is included too — the Library's search box doubles as a color filter, so "my green
-    // folder" is a real thing a student would say and the AI needs the color to resolve it.
-    const folderSummary = [...new Set([...(folders || []), ...sets.map(s => (s.folder || "").trim()).filter(Boolean)])]
+    // Every set or note already carries its own folder name — group here just to describe it,
+    // same logic the Library and Notes pages themselves use to show folders (including empty
+    // ones from `folders`). Color is included too — the search boxes double as color filters,
+    // so "my green folder" is a real thing a student would say and the AI needs the color to
+    // resolve it.
+    const folderSummary = [...new Set([...(folders || []), ...sets.map(s => (s.folder || "").trim()).filter(Boolean), ...notes.map(n => (n.folder || "").trim()).filter(Boolean)])]
       .map(f => {
         const colorName = FOLDER_COLOR_NAMES[(folderColors || {})[f]];
         const inFolder = sets.filter(s => (s.folder || "").trim() === f);
-        return `"${f}"${colorName ? ` (${colorName})` : ""} — ${inFolder.length} sets: ${inFolder.map(s => s.title).join(", ") || "empty"}`;
+        const notesInFolder = notes.filter(n => (n.folder || "").trim() === f);
+        return `"${f}"${colorName ? ` (${colorName})` : ""} — ${inFolder.length} sets: ${inFolder.map(s => s.title).join(", ") || "none"}; ${notesInFolder.length} notes: ${notesInFolder.map(n => n.title).join(", ") || "none"}`;
       })
       .join("; ");
     const unfiledCount = sets.filter(s => !(s.folder || "").trim()).length;
@@ -6841,7 +6898,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor }) {
   const minimal = useContext(MinimalModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
@@ -6885,6 +6942,24 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   const [renamingNoteId, setRenamingNoteId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const startRenameNote = (n) => { setRenamingNoteId(n.id); setRenameDraft(n.title); };
+  // Folders — same shared list as the Library's, so a folder can hold both sets and notes.
+  const [expandedFolder, setExpandedFolder] = useState(null);
+  const [renamingFolder, setRenamingFolder] = useState(null);
+  const [folderRenameDraft, setFolderRenameDraft] = useState("");
+  const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(f); };
+  const commitRenameFolder = (f) => { renameFolder(f, folderRenameDraft); setRenamingFolder(null); };
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
+  const [colorPickerFolder, setColorPickerFolder] = useState(null);
+  const [draggedNoteId, setDraggedNoteId] = useState(null);
+  const [dragOverFolder, setDragOverFolder] = useState(null);
+  const moveNoteToFolder = (id, folderName) => {
+    const target = notes.find(n => n.id === id);
+    if (!target || (target.folder || "") === folderName) return;
+    setNotes(prev => prev.map(n => n.id === id ? { ...n, folder: folderName } : n));
+    addNotification(folderName ? `Moved "${target.title}" to "${folderName}"` : `Removed "${target.title}" from its folder`);
+  };
   const commitRenameNote = (id) => {
     setNotes(prev => prev.map(n => n.id === id ? { ...n, title: renameDraft.trim() || n.title } : n));
     setRenamingNoteId(null);
@@ -7217,10 +7292,26 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
 
   return (
     <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
-        <Btn col={col} onClick={newNote}>+ New Note</Btn>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
+          <Btn col={col} onClick={newNote}>+ New Note</Btn>
+        </div>
       </div>
+
+      {addingFolder && (
+        <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+          <Input
+            T={T} autoFocus value={newFolderName} onChange={e => setNewFolderName(e.target.value)}
+            placeholder="Folder name (shared with your Sets folders)"
+            onKeyDown={e => { if (e.key === "Enter") commitNewFolder(); if (e.key === "Escape") { setAddingFolder(false); setNewFolderName(""); } }}
+            style={{ flex: 1 }}
+          />
+          <Btn col={col} onClick={commitNewFolder}>Add</Btn>
+          <Btn col={col} variant="ghost" onClick={() => { setAddingFolder(false); setNewFolderName(""); }}>Cancel</Btn>
+        </div>
+      )}
 
       {/* Drop paper notes / files to transcribe verbatim into a note */}
       <div
@@ -7248,11 +7339,16 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
           </div>
         )}
       </div>
-      <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 10 }}>
-        {notes.map((n, i) => (
-          <div key={n.id} className={minimal ? "" : "card rise"} style={minimal ? {
-            padding: 14, borderTop: i > 0 ? `1px solid ${T.border}` : "none",
-          } : { background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms` }}>
+      {(() => {
+        // Drag a note onto a folder header (or the Unfiled bar) to file it there — same
+        // mechanism and same shared `folders` list as dragging a set in the Library.
+        const noteCard = (n, i, borderTop) => (
+          <div key={n.id} className={minimal ? "" : "card rise"} draggable
+            onDragStart={e => { setDraggedNoteId(n.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", n.id); }}
+            onDragEnd={() => setDraggedNoteId(null)}
+            style={minimal ? {
+              padding: 14, borderTop: borderTop ? `1px solid ${T.border}` : "none", opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab",
+            } : { background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms`, opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab" }}>
             {renamingNoteId === n.id ? (
               <input
                 autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
@@ -7291,9 +7387,95 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
               <button onClick={() => setShareTarget(n)} style={{ marginLeft: "auto", padding: "6px 14px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Share</button>
             </div>
           </div>
-        ))}
-        {notes.length === 0 && <EmptyState T={T} col={col} title="No notes yet" hint="Write one, or drop a photo of your paper notes above to transcribe them here." />}
-      </div>
+        );
+
+        const folderNames = [...new Set([...(folders || []), ...notes.map(n => (n.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+        const unfiled = notes.filter(n => !(n.folder || "").trim());
+        const isFolderOpen = (f) => expandedFolder === f;
+
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: minimal ? 10 : 12 }}>
+            {folderNames.map(f => {
+              const items = notes.filter(n => (n.folder || "").trim() === f);
+              const open = isFolderOpen(f);
+              const isRenaming = renamingFolder === f;
+              return (
+                <div key={f} className={minimal ? "" : "card"} style={{ border: minimal ? `1px solid ${dragOverFolder === f ? col.primary : T.border}` : "none", borderRadius: minimal ? 8 : 16, overflow: "hidden", outline: !minimal && dragOverFolder === f ? `2px solid ${col.primary}` : "none" }}>
+                  <div
+                    onDragOver={e => { if (draggedNoteId) e.preventDefault(); }}
+                    onDragEnter={() => draggedNoteId && setDragOverFolder(f)}
+                    onDragLeave={() => setDragOverFolder(o => o === f ? null : o)}
+                    onDrop={e => { e.preventDefault(); if (draggedNoteId) moveNoteToFolder(draggedNoteId, f); setDraggedNoteId(null); setDragOverFolder(null); }}
+                    style={{ display: "flex", alignItems: "center", gap: minimal ? 4 : 6, height: minimal ? 40 : "auto", padding: minimal ? "0 8px 0 14px" : "10px 12px 10px 16px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}
+                  >
+                    <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: minimal ? "100%" : "auto", padding: minimal ? 0 : "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
+                      {minimal ? (
+                        <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
+                      ) : (
+                        <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: folderColors[f] ? folderColors[f] + "22" : col.light, color: folderColors[f] || col.primary }}>
+                          <TablerIcon id="bin" size={16} color={folderColors[f] || col.primary} />
+                        </div>
+                      )}
+                      {isRenaming ? (
+                        <input
+                          autoFocus value={folderRenameDraft} onChange={e => setFolderRenameDraft(e.target.value)}
+                          onClick={e => e.stopPropagation()}
+                          onKeyDown={e => { if (e.key === "Enter") commitRenameFolder(f); if (e.key === "Escape") setRenamingFolder(null); }}
+                          onBlur={() => commitRenameFolder(f)}
+                          style={{ flex: 1, minWidth: 0, fontSize: minimal ? 13 : 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none" }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: minimal ? 13 : 15, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+                      )}
+                      {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted, flexShrink: 0 }}>{items.length} note{items.length !== 1 ? "s" : ""}</span>}
+                      {!isRenaming && <span style={{ fontSize: minimal ? 10 : 11, color: T.textMuted, flexShrink: 0 }}>{open ? "▲" : "▼"}</span>}
+                    </button>
+                    {!isRenaming && (
+                      <button onClick={() => setColorPickerFolder(o => o === f ? null : f)} title="Folder color" style={{ width: minimal ? 14 : 16, height: minimal ? 14 : 16, borderRadius: "50%", background: folderColors[f] || "transparent", border: `1.5px solid ${folderColors[f] || T.textMuted}`, cursor: "pointer", flexShrink: 0, padding: 0 }} />
+                    )}
+                    {!isRenaming && (
+                      <button onClick={() => startRenameFolder(f)} title="Rename folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 4, display: "flex" }}>
+                        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                      </button>
+                    )}
+                    {!isRenaming && (
+                      <button onClick={() => deleteFolder(f)} title="Delete folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: minimal ? 15 : 18, lineHeight: 1, flexShrink: 0, padding: "0 4px" }}>×</button>
+                    )}
+                  </div>
+                  {colorPickerFolder === f && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px 10px" }}>
+                      {FOLDER_COLORS.map(c => (
+                        <button key={c} onClick={() => { setFolderColor(f, folderColors[f] === c ? null : c); setColorPickerFolder(null); }} style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: folderColors[f] === c ? "2px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
+                      ))}
+                    </div>
+                  )}
+                  {open && (
+                    <div style={minimal ? { borderTop: `1px solid ${T.border}` } : { padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12 }}>
+                      {items.map((n, i) => noteCard(n, i, minimal && i > 0))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {(unfiled.length > 0 || draggedNoteId) && (
+              <div
+                onDragOver={e => { if (draggedNoteId) e.preventDefault(); }}
+                onDragEnter={() => draggedNoteId && setDragOverFolder("")}
+                onDragLeave={() => setDragOverFolder(o => o === "" ? null : o)}
+                onDrop={e => { e.preventDefault(); if (draggedNoteId) moveNoteToFolder(draggedNoteId, ""); setDraggedNoteId(null); setDragOverFolder(null); }}
+                style={minimal
+                  ? { border: `1px solid ${dragOverFolder === "" ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }
+                  : { display: "flex", flexDirection: "column", gap: 12, borderRadius: 16, outline: dragOverFolder === "" ? `2px dashed ${col.primary}` : "none", padding: dragOverFolder === "" ? 4 : 0 }}
+              >
+                {unfiled.length > 0 ? unfiled.map((n, i) => noteCard(n, i, minimal && i > 0)) : (
+                  <div style={{ padding: minimal ? "10px 12px" : 16, textAlign: minimal ? "left" : "center", fontSize: 12, color: T.textMuted, background: minimal ? "transparent" : T.surface, borderRadius: minimal ? 0 : 16 }}>Drop here to unfile</div>
+                )}
+              </div>
+            )}
+            {notes.length === 0 && <EmptyState T={T} col={col} title="No notes yet" hint="Write one, or drop a photo of your paper notes above to transcribe them here." />}
+          </div>
+        );
+      })()}
       <CameraCapture
         open={showCamera}
         col={col} isDark={isDark} T={T}
