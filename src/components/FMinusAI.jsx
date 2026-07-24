@@ -3485,6 +3485,7 @@ function LearnMode({ set, setSets, addXP, sendToTutor, col, isDark, T, soundOn, 
   });
   const [qi, setQi] = useState(0);
   const [input, setInput] = useState("");
+  const [reasoning, setReasoning] = useState(""); // optional "why I answered this" — sharpens the AI's feedback
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState(null); // { verdict, feedback }
 
@@ -3497,7 +3498,7 @@ function LearnMode({ set, setSets, addXP, sendToTutor, col, isDark, T, soundOn, 
     <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
       <div style={{ fontSize: 22, fontWeight: 800, color: T.text }}>Session complete! 🎉</div>
       <div style={{ color: T.textMuted, marginTop: 6 }}>Great work — the ones you missed will come back sooner next time.</div>
-      <Btn col={col} onClick={() => { setQi(0); setInput(""); setResult(null); }} style={{ marginTop: 20 }}>Go again</Btn>
+      <Btn col={col} onClick={() => { setQi(0); setInput(""); setReasoning(""); setResult(null); }} style={{ marginTop: 20 }}>Go again</Btn>
     </div>
   );
 
@@ -3513,12 +3514,13 @@ function LearnMode({ set, setSets, addXP, sendToTutor, col, isDark, T, soundOn, 
 
   const check = async () => {
     const ans = input.trim();
+    const why = reasoning.trim();
     if (!ans || checking) return;
     setChecking(true);
     try {
       const raw = await callAI(
-        "You grade a student's study answer fairly, accepting paraphrases, synonyms, and minor typos. Respond with ONLY a JSON object: {\"verdict\":\"correct\"|\"close\"|\"incorrect\",\"feedback\":\"one short, encouraging sentence that explains why and names the key point if they missed it\"}. Use \"close\" for mostly-right-but-incomplete answers.",
-        `Question: ${q.prompt}\nExpected answer: ${q.answer}\nStudent's answer: ${ans}`,
+        "You grade a student's study answer fairly, accepting paraphrases, synonyms, and minor typos. If the student also explained their reasoning, use it to give sharper feedback: if they're right, confirm the reasoning holds up too; if they're wrong or close, address the actual misconception in their reasoning rather than just restating the correct answer. Respond with ONLY a JSON object: {\"verdict\":\"correct\"|\"close\"|\"incorrect\",\"feedback\":\"one short, encouraging sentence that explains why and names the key point if they missed it\"}. Use \"close\" for mostly-right-but-incomplete answers.",
+        `Question: ${q.prompt}\nExpected answer: ${q.answer}\nStudent's answer: ${ans}${why ? `\nStudent's reasoning (why they answered this way): ${why}` : ""}`,
         220
       );
       const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
@@ -3559,11 +3561,12 @@ function LearnMode({ set, setSets, addXP, sendToTutor, col, isDark, T, soundOn, 
             <span style={{ fontWeight: 400, fontSize: 13, color: T.text }}>{mathify(result.feedback)}</span>
             <div style={{ marginTop: 8, fontSize: 12, color: T.textMuted }}><strong style={{ color: T.text }}>Answer:</strong> {mathify(q.kind === "blank" ? q.answer : q.card.def)}</div>
           </div>
-          <Btn col={col} onClick={() => { setInput(""); setResult(null); setQi(i => i + 1); }} style={{ width: "100%", padding: 12 }}>{qi + 1 >= questions.length ? "Finish" : "Next"}</Btn>
+          <Btn col={col} onClick={() => { setInput(""); setReasoning(""); setResult(null); setQi(i => i + 1); }} style={{ width: "100%", padding: 12 }}>{qi + 1 >= questions.length ? "Finish" : "Next"}</Btn>
         </div>
       ) : (
         <div>
           <textarea value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); check(); } }} placeholder={q.kind === "blank" ? "Type the missing word..." : "Type your answer in your own words..."} style={{ width: "100%", height: 80, padding: 12, borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 14, resize: "none", marginBottom: 10, background: T.inputBg, color: T.inputColor }} />
+          <textarea value={reasoning} onChange={e => setReasoning(e.target.value)} placeholder="Why did you answer that? (optional — helps the Tutor explain feedback better)" style={{ width: "100%", height: 50, padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 12.5, fontStyle: "italic", resize: "none", marginBottom: 10, background: T.inputBg, color: T.textMuted }} />
           <Btn col={col} onClick={check} style={{ width: "100%", padding: 12, opacity: input.trim() && !checking ? 1 : 0.5 }} disabled={!input.trim() || checking}>{checking ? "Checking…" : "Check answer"}</Btn>
         </div>
       )}
