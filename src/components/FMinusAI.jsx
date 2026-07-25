@@ -987,6 +987,9 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
 function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
   const deep = col.deep || col.primary;
   const goTo = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  // No payment processor is wired up yet — clicking Donate acknowledges the click honestly
+  // instead of pretending to open a real checkout.
+  const [donateClicked, setDonateClicked] = useState(false);
   const stroke = { fill: "none", stroke: col.primary, strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" };
   const wstroke = { fill: "none", stroke: "#fff", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" };
 
@@ -1125,11 +1128,17 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
           <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "14px clamp(12px, 4vw, 48px)", maxWidth: 1120, margin: "0 auto" }}>
             {brandMark}
             <nav className="lp-navlinks" style={{ flex: 1, justifyContent: "center" }}>
+              <button className="lp-navlink" onClick={() => goTo("mission")}>Mission</button>
               <button className="lp-navlink" onClick={() => goTo("features")}>Features</button>
               <button className="lp-navlink" onClick={() => goTo("how")}>How it works</button>
+              <button className="lp-navlink" onClick={() => goTo("team")}>Team</button>
               <button className="lp-navlink" onClick={() => goTo("faq")}>FAQ</button>
             </nav>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
+              <button onClick={() => goTo("donate")} className="lp-ghost" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 16px", borderRadius: 10, fontSize: 14, color: "#e11d48", borderColor: isDark ? "#e11d4855" : "#fecdd3" }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="#e11d48" stroke="none"><path d="M12 21s-6.7-4.35-9.3-8.1C.9 10.1 1.6 6.3 4.9 5 7 4.15 9.2 5 12 7.8 14.8 5 17 4.15 19.1 5c3.3 1.3 4 5.1 2.2 7.9C18.7 16.65 12 21 12 21z"/></svg>
+                Donate
+              </button>
               <button onClick={onSignIn} className="lp-ghost" style={{ padding: "9px 18px", borderRadius: 10, fontSize: 14 }}>Sign in</button>
               <button onClick={onGetStarted} className="lp-cta" style={{ padding: "9px 18px", borderRadius: 10, fontSize: 14 }}>Sign up</button>
             </div>
@@ -1221,6 +1230,15 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
           </div>
         </div>
 
+        {/* mission */}
+        <div id="mission" style={{ maxWidth: 780, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", textAlign: "center", scrollMarginTop: 80 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Our mission</div>
+          <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Great studying shouldn't cost anything</h2>
+          <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 620, margin: "18px auto 0", textWrap: "balance" }}>
+            F-Minus AI is a nonprofit, built entirely by students — so every pain point we've designed around is one we've actually lived: the scattered notes, the tools that don't talk to each other, the studying that doesn't stick. It's free, and it's staying that way, because a better way to learn shouldn't be locked behind a paywall. Our goal is to put genuinely effective, AI-enhanced studying in reach of every student, everywhere — not just the ones who can pay for it.
+          </p>
+        </div>
+
         {/* how it works */}
         <div id="how" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 8px", scrollMarginTop: 80 }}>
           <div style={{ textAlign: "center", marginBottom: 40 }}>
@@ -1252,6 +1270,41 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
                 <div style={{ fontSize: 14.5, color: T.textMuted, lineHeight: 1.55 }}>{f.desc}</div>
               </div>
             ))}
+          </div>
+        </div>
+
+        {/* team — bios go here later; intentionally left minimal for now */}
+        <div id="team" style={{ maxWidth: 760, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", textAlign: "center", scrollMarginTop: 80 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Team</div>
+          <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Meet the co-founders</h2>
+          <p style={{ fontSize: 14.5, color: T.textMuted, marginTop: 14 }}>Bios coming soon.</p>
+        </div>
+
+        {/* donate */}
+        <div id="donate" style={{ maxWidth: 780, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
+          <div style={{ position: "relative", overflow: "hidden", borderRadius: 24, padding: "clamp(32px, 6vw, 48px)", textAlign: "center", background: T.surface, border: `1px solid ${T.border}` }}>
+            <div style={{ width: 52, height: 52, borderRadius: 15, margin: "0 auto 18px", display: "flex", alignItems: "center", justifyContent: "center", background: isDark ? "#e11d4822" : "#fff1f2" }}>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="#e11d48" stroke="none"><path d="M12 21s-6.7-4.35-9.3-8.1C.9 10.1 1.6 6.3 4.9 5 7 4.15 9.2 5 12 7.8 14.8 5 17 4.15 19.1 5c3.3 1.3 4 5.1 2.2 7.9C18.7 16.65 12 21 12 21z"/></svg>
+            </div>
+            <div style={{ fontSize: "clamp(22px, 4vw, 30px)", fontWeight: 800, letterSpacing: "-0.02em", textWrap: "balance" }}>Help keep F-Minus free for every student</div>
+            <p style={{ fontSize: 15, color: T.textMuted, lineHeight: 1.6, maxWidth: 560, margin: "14px auto 0", textWrap: "balance" }}>
+              As a nonprofit, F-Minus runs on donations, not tuition or ads. Every contribution goes toward the AI and hosting costs that keep the tutor, flashcards, and every other tool free — and toward reaching more students who need them, in more places around the world.
+            </p>
+            <div style={{ marginTop: 24 }}>
+              <button
+                onClick={() => setDonateClicked(true)}
+                className="lp-cta"
+                style={{ padding: "13px 28px", borderRadius: 12, fontSize: 15, opacity: donateClicked ? 0.7 : 1 }}
+                disabled={donateClicked}
+              >
+                {donateClicked ? "Thank you for your interest!" : "Donate"}
+              </button>
+              {donateClicked && (
+                <div style={{ fontSize: 13, color: T.textMuted, marginTop: 12 }}>
+                  Donation links aren't live yet — check back soon, or reach out if you'd like to support us directly.
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
