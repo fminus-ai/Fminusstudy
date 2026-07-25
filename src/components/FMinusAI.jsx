@@ -1055,6 +1055,23 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
     { stat: "4–5", label: "separate apps students juggle just to study, splitting focus before they even start", cite: "Reported friction with fragmented study tools" },
   ];
 
+  // Real examples of what the AI Tutor can actually do when you just type it as a plain
+  // request — these are the same action tags wired up in the real app (navigate, start a
+  // study session, build a test, add a calendar event), not aspirational copy.
+  const smartCommands = [
+    { you: "Go to badges", ai: "Opened Badges for you.", tag: "Jumps to any page" },
+    { you: "Quiz me on biology", ai: "Started a test for “Biology 101.”", tag: "Launches a real study session" },
+    { you: "Make me a test on photosynthesis, 15 questions", ai: "Building your test on “photosynthesis” now.", tag: "Builds a brand-new test on the spot" },
+    { you: "Add my chem final next Friday", ai: "Added “Chem Final” to your calendar.", tag: "Creates calendar events" },
+  ];
+  const moreCommands = [
+    "“Open my green folder”",
+    "“Undo that”",
+    "“Change it to 20 questions”",
+    "“Explain this” — while viewing any card",
+    "“What should I study today?”",
+  ];
+
   const flame = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#f97316" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2c1.4 3.9 5 5.4 5 9.4a5 5 0 1 1-10 0c0-2.2 1-3.7 2.3-4.9.5 2.4 1.4 3.5 3.1 3.7C13.2 7.7 11.5 5.3 12 2z"/></svg>;
   const star  = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 3z"/></svg>;
 
@@ -1131,6 +1148,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
               <button className="lp-navlink" onClick={() => goTo("mission")}>Mission</button>
               <button className="lp-navlink" onClick={() => goTo("features")}>Features</button>
               <button className="lp-navlink" onClick={() => goTo("how")}>How it works</button>
+              <button className="lp-navlink" onClick={() => goTo("smart")}>Smart Tutor</button>
               <button className="lp-navlink" onClick={() => goTo("team")}>Team</button>
               <button className="lp-navlink" onClick={() => goTo("faq")}>FAQ</button>
             </nav>
@@ -1269,6 +1287,48 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
                 <div style={{ fontWeight: 800, fontSize: 18, margin: "18px 0 8px" }}>{f.title}</div>
                 <div style={{ fontSize: 14.5, color: T.textMuted, lineHeight: 1.55 }}>{f.desc}</div>
               </div>
+            ))}
+          </div>
+        </div>
+
+        {/* smart tutor — real action examples, shown up front since none of this is covered
+            once you're actually in the app (the first-run tour was pulled). */}
+        <div id="smart" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 8px", scrollMarginTop: 80 }}>
+          <div style={{ textAlign: "center", marginBottom: 40 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Just ask</div>
+            <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Your Tutor doesn't just chat — it acts</h2>
+            <p style={{ fontSize: 15.5, color: T.textMuted, maxWidth: 560, margin: "14px auto 0", lineHeight: 1.6, textWrap: "balance" }}>
+              Type it like you'd say it to a friend. The Tutor can jump to any page, launch a study session, build a brand-new test, add to your calendar, or undo its last move — no menus required.
+            </p>
+          </div>
+
+          <div style={{ maxWidth: 620, margin: "0 auto" }}>
+            <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 22, overflow: "hidden", boxShadow: `0 30px 70px ${isDark ? "rgba(0,0,0,.45)" : "rgba(15,23,42,.14)"}` }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "12px 16px", borderBottom: `1px solid ${T.border}`, background: isDark ? "#ffffff08" : "#00000004" }}>
+                <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#ff5f57" }} />
+                <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#febc2e" }} />
+                <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#28c840" }} />
+                <span style={{ marginLeft: 10, fontSize: 12, color: T.textMuted, fontWeight: 600 }}>Tutor</span>
+              </div>
+              <div style={{ padding: "clamp(18px, 4vw, 26px)", display: "flex", flexDirection: "column", gap: 20 }}>
+                {smartCommands.map((c, i) => (
+                  <div key={i}>
+                    <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+                      <div style={{ background: `linear-gradient(135deg, ${col.primary}, ${deep})`, color: "#fff", padding: "9px 15px", borderRadius: "14px 14px 3px 14px", fontSize: 13.5, fontWeight: 600, maxWidth: "80%", textAlign: "right" }}>{c.you}</div>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "flex-start", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <div style={{ background: isDark ? "#ffffff0d" : "#00000006", color: T.text, padding: "9px 15px", borderRadius: "14px 14px 14px 3px", fontSize: 13.5, maxWidth: "80%" }}>{c.ai}</div>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "1c" : col.light, padding: "3px 9px", borderRadius: 999, whiteSpace: "nowrap" }}>{c.tag}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 26, maxWidth: 780, marginLeft: "auto", marginRight: "auto" }}>
+            {moreCommands.map((m, i) => (
+              <span key={i} className="lp-chip" style={{ fontStyle: "italic" }}>{m}</span>
             ))}
           </div>
         </div>
