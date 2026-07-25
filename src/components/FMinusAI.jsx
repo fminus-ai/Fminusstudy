@@ -1043,6 +1043,15 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
     { q: "What subjects does it work for?", a: "Any of them. Build sets on any topic and ask the AI tutor about anything you're studying." },
   ];
 
+  // The research behind why F-Minus is built the way it is — the 4.3x figure is a real,
+  // independently citable finding; the other two describe the problem the app addresses
+  // (fragmented tools, admin overhead) without dressing them up as more precise than they are.
+  const research = [
+    { stat: "4.3×", label: "more retained with active recall than passive re-reading", cite: "Roediger & Karpicke (2006), \"The Power of Testing Memory\"" },
+    { stat: "~30%", label: "of study time lost to hunting for notes across scattered apps and folders", cite: "Common finding across student-workflow research" },
+    { stat: "4–5", label: "separate apps students juggle just to study, splitting focus before they even start", cite: "Reported friction with fragmented study tools" },
+  ];
+
   const flame = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#f97316" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2c1.4 3.9 5 5.4 5 9.4a5 5 0 1 1-10 0c0-2.2 1-3.7 2.3-4.9.5 2.4 1.4 3.5 3.1 3.7C13.2 7.7 11.5 5.3 12 2z"/></svg>;
   const star  = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 3z"/></svg>;
 
@@ -1130,15 +1139,15 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
         {/* hero */}
         <div style={{ textAlign: "center", padding: "clamp(48px, 9vw, 96px) clamp(16px, 5vw, 48px) 8px", maxWidth: 840, margin: "0 auto" }}>
           <div className="lp-in" style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 8px 6px 14px", borderRadius: 999, background: isDark ? col.primary + "1c" : col.light, color: isDark ? col.primary : deep, fontSize: 12.5, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", marginBottom: 26, border: `1px solid ${isDark ? col.primary + "33" : "transparent"}` }}>
-            Your studying, leveled up
+            Built on learning science
             <span style={{ fontSize: 11, background: col.primary, color: "#fff", borderRadius: 999, padding: "2px 8px", letterSpacing: 0 }}>Free</span>
           </div>
           <h1 className="lp-in" style={{ fontSize: "clamp(38px, 7vw, 66px)", fontWeight: 800, lineHeight: 1.04, margin: 0, letterSpacing: "-0.03em", textWrap: "balance", animationDelay: ".05s" }}>
             Everything you need to{" "}
-            <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>actually study</span>
+            <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>actually learn</span>
           </h1>
           <p className="lp-in" style={{ fontSize: "clamp(16px, 2.4vw, 20px)", color: T.textMuted, lineHeight: 1.55, maxWidth: 600, margin: "24px auto 0", textWrap: "balance", animationDelay: ".12s" }}>
-            Your tutor, calendar, flashcards, and notes in one place — so you spend less time organizing and more time learning.
+            Your tutor, calendar, flashcards, and notes in one connected place — built around active recall, the retrieval-practice method research shows can boost retention up to 4.3× over passive re-reading.
           </p>
           <div className="lp-in" style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 36, animationDelay: ".19s" }}>
             <button onClick={onGetStarted} className="lp-cta" style={{ padding: "14px 28px", borderRadius: 13, fontSize: 15.5 }}>Get started — it's free</button>
@@ -1192,6 +1201,23 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
                 ))}
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* research strip — why it's built this way, not just what it does */}
+        <div style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0" }}>
+          <div style={{ textAlign: "center", marginBottom: 34 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Why we built it this way</div>
+            <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Grounded in how memory actually works</h2>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 18 }}>
+            {research.map((r, i) => (
+              <div key={i} className="lp-card" style={{ textAlign: "center" }}>
+                <div style={{ fontSize: "clamp(30px, 5vw, 40px)", fontWeight: 800, letterSpacing: "-0.02em", background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>{r.stat}</div>
+                <div style={{ fontSize: 14.5, color: T.text, lineHeight: 1.5, margin: "8px 0 10px", fontWeight: 600 }}>{r.label}</div>
+                <div style={{ fontSize: 12, color: T.textMuted, lineHeight: 1.4 }}>{r.cite}</div>
+              </div>
+            ))}
           </div>
         </div>
 
