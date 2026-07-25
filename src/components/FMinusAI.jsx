@@ -756,6 +756,89 @@ function useExitAnimation(open, duration = 180) {
   return { rendered, closing };
 }
 
+// Pointer-events-based drag-and-drop, shared by the Library (sets) and Notes pages for dragging
+// an item into a folder. Native HTML5 drag-and-drop (the `draggable` attribute + drag events)
+// NEVER fires on touchscreens — that's a web-platform limit, not a bug — so anything meant to
+// work on a phone has to be built on pointer events instead, which fire uniformly for mouse and
+// touch. A drop target just needs a `data-drop-folder="FolderName"` attribute (empty string for
+// "unfiled"); hit-testing is done with elementFromPoint under the pointer.
+function useFolderDrag(onDrop) {
+  const [draggedId, setDraggedId] = useState(null);
+  const [draggedLabel, setDraggedLabel] = useState("");
+  const [dragOverFolder, setDragOverFolder] = useState(null);
+  const [ghostPos, setGhostPos] = useState(null); // { x, y } once the drag has actually started
+  const stateRef = useRef({ id: null, label: "", startX: 0, startY: 0, active: false });
+  const onDropRef = useRef(onDrop);
+  onDropRef.current = onDrop;
+  // Set right after a real drag completes so the tap-to-open click that naturally follows
+  // pointerup doesn't also fire — consumed (and cleared) the moment it's checked.
+  const suppressClickRef = useRef(false);
+
+  useEffect(() => {
+    const onMove = (e) => {
+      const s = stateRef.current;
+      if (!s.id) return;
+      if (!s.active) {
+        if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) < 6) return;
+        s.active = true;
+        setDraggedId(s.id);
+        setDraggedLabel(s.label);
+      }
+      setGhostPos({ x: e.clientX, y: e.clientY });
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const target = el && el.closest("[data-drop-folder]");
+      setDragOverFolder(target ? target.getAttribute("data-drop-folder") : null);
+    };
+    const onUp = (e) => {
+      const s = stateRef.current;
+      if (s.active) {
+        suppressClickRef.current = true;
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const target = el && el.closest("[data-drop-folder]");
+        if (target) onDropRef.current(s.id, target.getAttribute("data-drop-folder"));
+      }
+      stateRef.current = { id: null, label: "", startX: 0, startY: 0, active: false };
+      setDraggedId(null); setDraggedLabel(""); setDragOverFolder(null); setGhostPos(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, []);
+
+  const start = (id, label) => (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    stateRef.current = { id, label, startX: e.clientX, startY: e.clientY, active: false };
+  };
+  // Wrap a click handler with this so it's skipped exactly once when the pointer gesture that
+  // just ended was actually a drag, not a tap.
+  const guardClick = (fn) => (...args) => {
+    if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+    fn(...args);
+  };
+
+  return { draggedId, draggedLabel, dragOverFolder, ghostPos, start, guardClick };
+}
+
+// The floating label that follows the pointer while a drag from useFolderDrag is active.
+function DragGhost({ ghostPos, label, col }) {
+  if (!ghostPos || !label) return null;
+  return createPortal(
+    <div style={{
+      position: "fixed", left: ghostPos.x + 16, top: ghostPos.y + 12, zIndex: 9999, pointerEvents: "none",
+      background: col.primary, color: "#fff", padding: "6px 14px", borderRadius: 20, fontSize: 12, fontWeight: 700,
+      boxShadow: "var(--sh-md)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+    }}>
+      {label}
+    </div>,
+    document.body
+  );
+}
+
 // ============================================================
 // AUTH / SIGN-UP
 // ============================================================
@@ -3001,15 +3084,14 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const [shareTarget, setShareTarget] = useState(null); // set currently open in the Share modal, or null
   const shareMenu = useExitAnimation(!!shareTarget, 200);
   // Drag a set onto a folder header (or the Unfiled bar) to file it there — an alternative to
-  // picking a folder in the Edit form. `dragOverFolder` is just the hover highlight.
-  const [draggedSetId, setDraggedSetId] = useState(null);
-  const [dragOverFolder, setDragOverFolder] = useState(null);
+  // picking a folder in the Edit form. Pointer-based (see useFolderDrag) so it works with touch too.
   const moveSetToFolder = (id, folderName) => {
     const target = sets.find(x => x.id === id);
     if (!target || (target.folder || "") === folderName) return;
     setSets(prev => prev.map(x => x.id === id ? { ...x, folder: folderName } : x));
     addNotification(folderName ? `Moved "${target.title}" to "${folderName}"` : `Removed "${target.title}" from its folder`);
   };
+  const { draggedId: draggedSetId, dragOverFolder, ghostPos, draggedLabel, start: startDrag, guardClick } = useFolderDrag(moveSetToFolder);
   // Encodes the whole set into the URL itself so a link works for anyone, on any device, with
   // no account or backend involved — they open it, the app reads the query param, imports a copy.
   const copyShareLink = async (set) => {
@@ -3105,15 +3187,14 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         const row = (s, i, borderTop) => {
           const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
           return (
-            <div key={s.id} data-menu-root draggable
-              onDragStart={e => { setDraggedSetId(s.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s.id); }}
-              onDragEnd={() => setDraggedSetId(null)}
+            <div key={s.id} data-menu-root
+              onPointerDown={startDrag(s.id, s.title)}
               style={{
                 display: "flex", alignItems: "center", height: 40, padding: "0 14px",
-                borderTop: borderTop ? `1px solid ${T.border}` : "none", cursor: "pointer", position: "relative",
-                opacity: draggedSetId === s.id ? 0.4 : 1,
+                borderTop: borderTop ? `1px solid ${T.border}` : "none", cursor: "grab", position: "relative",
+                opacity: draggedSetId === s.id ? 0.4 : 1, touchAction: "none",
               }}
-              onClick={() => startStudy(s)}
+              onClick={guardClick(() => startStudy(s))}
               onMouseEnter={e => e.currentTarget.style.background = T.surface2}
               onMouseLeave={e => e.currentTarget.style.background = "transparent"}
             >
@@ -3147,10 +3228,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
               return (
                 <div key={f} style={{ border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }}>
                   <div
-                    onDragOver={e => { if (draggedSetId) e.preventDefault(); }}
-                    onDragEnter={() => draggedSetId && setDragOverFolder(f)}
-                    onDragLeave={() => setDragOverFolder(o => o === f ? null : o)}
-                    onDrop={e => { e.preventDefault(); if (draggedSetId) moveSetToFolder(draggedSetId, f); setDraggedSetId(null); setDragOverFolder(null); }}
+                    data-drop-folder={f}
                     style={{ display: "flex", alignItems: "center", gap: 4, height: 40, padding: "0 8px 0 14px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}
                   >
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
@@ -3194,10 +3272,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
             })}
             {(unfiled.length > 0 || draggedSetId) && (
               <div
-                onDragOver={e => { if (draggedSetId) e.preventDefault(); }}
-                onDragEnter={() => draggedSetId && setDragOverFolder("")}
-                onDragLeave={() => setDragOverFolder(o => o === "" ? null : o)}
-                onDrop={e => { e.preventDefault(); if (draggedSetId) moveSetToFolder(draggedSetId, ""); setDraggedSetId(null); setDragOverFolder(null); }}
+                data-drop-folder=""
                 style={{ border: `1px solid ${dragOverFolder === "" ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }}
               >
                 {unfiled.length > 0 ? unfiled.map((s, i) => row(s, i, i > 0)) : (
@@ -3212,10 +3287,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         const card = (s, i) => {
           const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
           return (
-            <div key={s.id} className="card rise" draggable
-              onDragStart={e => { setDraggedSetId(s.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s.id); }}
-              onDragEnd={() => setDraggedSetId(null)}
-              style={{ background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`, opacity: draggedSetId === s.id ? 0.4 : 1, cursor: "grab" }}>
+            <div key={s.id} className="card rise"
+              onPointerDown={startDrag(s.id, s.title)}
+              style={{ background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`, opacity: draggedSetId === s.id ? 0.4 : 1, cursor: "grab", touchAction: "none" }}>
               <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: s.color }} />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10, gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
@@ -3269,10 +3343,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
               return (
                 <div key={f} className="card" style={{ borderRadius: 16, overflow: "hidden", outline: dragOverFolder === f ? `2px solid ${col.primary}` : "none" }}>
                   <div
-                    onDragOver={e => { if (draggedSetId) e.preventDefault(); }}
-                    onDragEnter={() => draggedSetId && setDragOverFolder(f)}
-                    onDragLeave={() => setDragOverFolder(o => o === f ? null : o)}
-                    onDrop={e => { e.preventDefault(); if (draggedSetId) moveSetToFolder(draggedSetId, f); setDraggedSetId(null); setDragOverFolder(null); }}
+                    data-drop-folder={f}
                     style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 12px 10px 16px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}
                   >
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
@@ -3318,10 +3389,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
             })}
             {(unfiled.length > 0 || draggedSetId) && (
               <div
-                onDragOver={e => { if (draggedSetId) e.preventDefault(); }}
-                onDragEnter={() => draggedSetId && setDragOverFolder("")}
-                onDragLeave={() => setDragOverFolder(o => o === "" ? null : o)}
-                onDrop={e => { e.preventDefault(); if (draggedSetId) moveSetToFolder(draggedSetId, ""); setDraggedSetId(null); setDragOverFolder(null); }}
+                data-drop-folder=""
                 style={{ display: "flex", flexDirection: "column", gap: 12, borderRadius: 16, outline: dragOverFolder === "" ? `2px dashed ${col.primary}` : "none", padding: dragOverFolder === "" ? 4 : 0 }}
               >
                 {unfiled.length > 0 ? unfiled.map((s, i) => card(s, i)) : (
@@ -3333,6 +3401,8 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
           </div>
         );
       })()}
+
+      <DragGhost ghostPos={ghostPos} label={draggedLabel} col={col} />
 
       {shareMenu.rendered && (
         <div onClick={() => setShareTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
@@ -7266,14 +7336,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
   const [newFolderName, setNewFolderName] = useState("");
   const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
   const [colorPickerFolder, setColorPickerFolder] = useState(null);
-  const [draggedNoteId, setDraggedNoteId] = useState(null);
-  const [dragOverFolder, setDragOverFolder] = useState(null);
   const moveNoteToFolder = (id, folderName) => {
     const target = notes.find(n => n.id === id);
     if (!target || (target.folder || "") === folderName) return;
     setNotes(prev => prev.map(n => n.id === id ? { ...n, folder: folderName } : n));
     addNotification(folderName ? `Moved "${target.title}" to "${folderName}"` : `Removed "${target.title}" from its folder`);
   };
+  const { draggedId: draggedNoteId, dragOverFolder, ghostPos: noteGhostPos, draggedLabel: noteDraggedLabel, start: startNoteDrag, guardClick: guardNoteClick } = useFolderDrag(moveNoteToFolder);
   const commitRenameNote = (id) => {
     setNotes(prev => prev.map(n => n.id === id ? { ...n, title: renameDraft.trim() || n.title } : n));
     setRenamingNoteId(null);
@@ -7657,12 +7726,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
         // Drag a note onto a folder header (or the Unfiled bar) to file it there — same
         // mechanism and same shared `folders` list as dragging a set in the Library.
         const noteCard = (n, i, borderTop) => (
-          <div key={n.id} className={minimal ? "" : "card rise"} draggable
-            onDragStart={e => { setDraggedNoteId(n.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", n.id); }}
-            onDragEnd={() => setDraggedNoteId(null)}
+          <div key={n.id} className={minimal ? "" : "card rise"}
+            onPointerDown={startNoteDrag(n.id, n.title)}
             style={minimal ? {
-              padding: 14, borderTop: borderTop ? `1px solid ${T.border}` : "none", opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab",
-            } : { background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms`, opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab" }}>
+              padding: 14, borderTop: borderTop ? `1px solid ${T.border}` : "none", opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab", touchAction: "none",
+            } : { background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms`, opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab", touchAction: "none" }}>
             {renamingNoteId === n.id ? (
               <input
                 autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
@@ -7672,7 +7740,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
                 style={{ fontSize: 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none", marginBottom: 4, width: "100%" }}
               />
             ) : (
-              <div onClick={() => openNote(n)} style={{ cursor: "pointer" }}>
+              <div onClick={guardNoteClick(() => openNote(n))} style={{ cursor: "pointer" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   {/* Title truncates to "…" once it passes half the card width, so a very long
                       title stays a clean one-line preview instead of wrapping. */}
@@ -7716,10 +7784,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
               return (
                 <div key={f} className={minimal ? "" : "card"} style={{ border: minimal ? `1px solid ${dragOverFolder === f ? col.primary : T.border}` : "none", borderRadius: minimal ? 8 : 16, overflow: "hidden", outline: !minimal && dragOverFolder === f ? `2px solid ${col.primary}` : "none" }}>
                   <div
-                    onDragOver={e => { if (draggedNoteId) e.preventDefault(); }}
-                    onDragEnter={() => draggedNoteId && setDragOverFolder(f)}
-                    onDragLeave={() => setDragOverFolder(o => o === f ? null : o)}
-                    onDrop={e => { e.preventDefault(); if (draggedNoteId) moveNoteToFolder(draggedNoteId, f); setDraggedNoteId(null); setDragOverFolder(null); }}
+                    data-drop-folder={f}
                     style={{ display: "flex", alignItems: "center", gap: minimal ? 4 : 6, height: minimal ? 40 : "auto", padding: minimal ? "0 8px 0 14px" : "10px 12px 10px 16px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}
                   >
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: minimal ? "100%" : "auto", padding: minimal ? 0 : "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
@@ -7773,10 +7838,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
             })}
             {(unfiled.length > 0 || draggedNoteId) && (
               <div
-                onDragOver={e => { if (draggedNoteId) e.preventDefault(); }}
-                onDragEnter={() => draggedNoteId && setDragOverFolder("")}
-                onDragLeave={() => setDragOverFolder(o => o === "" ? null : o)}
-                onDrop={e => { e.preventDefault(); if (draggedNoteId) moveNoteToFolder(draggedNoteId, ""); setDraggedNoteId(null); setDragOverFolder(null); }}
+                data-drop-folder=""
                 style={minimal
                   ? { border: `1px solid ${dragOverFolder === "" ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }
                   : { display: "flex", flexDirection: "column", gap: 12, borderRadius: 16, outline: dragOverFolder === "" ? `2px dashed ${col.primary}` : "none", padding: dragOverFolder === "" ? 4 : 0 }}
@@ -7790,6 +7852,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
           </div>
         );
       })()}
+      <DragGhost ghostPos={noteGhostPos} label={noteDraggedLabel} col={col} />
       <CameraCapture
         open={showCamera}
         col={col} isDark={isDark} T={T}
