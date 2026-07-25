@@ -1465,6 +1465,11 @@ export default function FMinusAI() {
   const [activeSet, setActiveSet] = useState(null);
   const [editingSetId, setEditingSetId] = useState(null); // set id being edited via Create Set page, or null when creating new
   const [studyMode, setStudyMode] = useState(null);
+  // Which page the "Back" button in a study session returns to. Defaults to the Library ("Sets"),
+  // but a session started from Notes (via Generate Terms) sends the student back to Notes instead.
+  // navigate() resets this to "library" whenever the student lands on any non-study page, so a
+  // stale "notes" can't leak into a later session launched from somewhere else.
+  const [studyReturnTo, setStudyReturnTo] = useState("library");
   // Whatever the current flashcard/question actually says, reported live by whichever study
   // mode is active — so the Tutor can see exactly what's on screen without the student having
   // to explain it, just by asking a plain question in the panel while still on the page.
@@ -1766,6 +1771,9 @@ export default function FMinusAI() {
   const navigate = (p) => {
     if (soundOn) playSound("nav");
     if (p === "tutor") setTutorOpen(false); // avoid showing both the full page and the quick panel at once
+    // Landing on any non-study page clears the study return target back to its default, so it only
+    // stays "notes" for the single session launched straight from Notes.
+    if (p !== "study") setStudyReturnTo("library");
     setPage(p);
   };
 
@@ -2056,7 +2064,7 @@ export default function FMinusAI() {
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} {...sharedProps} />,
     library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
-    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} {...sharedProps} /> : null,
+    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} returnTo={studyReturnTo} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
@@ -2064,7 +2072,7 @@ export default function FMinusAI() {
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} {...sharedProps} />,
+    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
@@ -3811,7 +3819,8 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
 // ============================================================
 // STUDY PAGE
 // ============================================================
-function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange }) {
+function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange }) {
+  const backLabel = returnTo === "notes" ? "Back to Notes" : "Back to Sets";
   // Fires once per study session (not per card/question): records the set as studied — for
   // Bookworm — and checks Night Owl, which only makes sense to test right as a session opens.
   useEffect(() => {
@@ -3823,9 +3832,9 @@ function StudyPage({ set, mode, col, isDark, T, navigate, setSets, addXP, earnBa
 
   return (
     <div style={{ padding: 20, maxWidth: 720, margin: "0 auto" }}>
-      <button onClick={() => navigate("library")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 13, fontWeight: 600, marginBottom: 16, display: "flex", alignItems: "center", gap: 6 }}>
+      <button onClick={() => navigate(returnTo)} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 13, fontWeight: 600, marginBottom: 16, display: "flex", alignItems: "center", gap: 6 }}>
         <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="10,2 4,7 10,12"/></svg>
-        Back to Sets
+        {backLabel}
       </button>
       <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 2, color: T.text }}>{set.title}</div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{set.cards.length} cards — {{ flashcards: "Flashcards", test: "Test", match: "Match", learn: "Learn" }[mode] || mode}</div>
@@ -4070,7 +4079,10 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     const pool = [...eligibleCards].sort(() => Math.random() - 0.5).sort((a, b) => (a.confidence || 0) - (b.confidence || 0)).slice(0, qCount);
     const mcq = pool.filter(c => c.type !== "tf");
     let wrongMap = null;
-    if (mcq.length >= 2) {
+    // Even a single multiple-choice term needs distractors — with only one card there are no
+    // other answers in the set to borrow, so without this the question would render as just the
+    // one correct choice. Ask the AI for 3 wrong answers whenever there's at least one MCQ term.
+    if (mcq.length >= 1) {
       try {
         const listing = mcq.slice(0, 20).map(c => `TERM: ${c.term}\nCORRECT ANSWER: ${c.def}`).join("\n\n");
         const raw = await callAI(
@@ -4362,6 +4374,18 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
 
   const resetQuestion = () => { setInput(""); setReasoning(""); setResult(null); setExtraFeedback(""); };
 
+  // `q` is undefined once the session is finished (qi past the end) or when there's nothing to
+  // study. Compute it and run the tutor-context effect BEFORE any early return, so the hook is
+  // called on every render — a hook placed after the completion return would make React render
+  // fewer hooks on the results screen than on the last question and crash the whole page.
+  const q = questions[qi];
+  useEffect(() => {
+    if (!q) return;
+    // Lets the Tutor see this exact term without being told — a plain "explain this" in the
+    // panel already knows what's on screen.
+    onCardContextChange && onCardContextChange(`Learn mode — Term: "${q.card.term}" / Definition: "${q.card.def}"`);
+  }, [q?.card?.id]);
+
   if (!questions.length) return (
     <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
       <div style={{ fontSize: 20, fontWeight: 800, color: T.text }}>Nothing to study here yet.</div>
@@ -4401,14 +4425,6 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
       </div>
     );
   }
-
-  const q = questions[qi];
-
-  // Lets the Tutor see this exact term without being told — a plain "explain this" in the
-  // panel already knows what's on screen.
-  useEffect(() => {
-    onCardContextChange && onCardContextChange(`Learn mode — Term: "${q.card.term}" / Definition: "${q.card.def}"`);
-  }, [q?.card?.id]);
 
   const applyResult = (verdict, feedback) => {
     setResult({ verdict, feedback });
@@ -6029,6 +6045,44 @@ function cleanTutor(t) {
     .replace(/[ \t]+([.,!?;:])/g, "$1")
     .trim());
 }
+// Like cleanTutor, but KEEPS inline emphasis markers (**bold**, *italic*, `code`) so the tutor
+// renderer can turn them into real styled text. Deliberately does NOT run mathify here — that
+// happens per text-segment in renderInlineMd, so a stray "*" meant as emphasis is never mistaken
+// for a multiplication sign.
+function cleanTutorRich(t) {
+  return (t || "")
+    .replace(/\\\(|\\\)|\\\[|\\\]/g, "")
+    .replace(/\$\$?/g, "")
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .replace(/^\s*(hey|hi|hello|hiya)\b(\s+there)?\s*[!.,]?\s*\n*/i, "")
+    .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu, "")
+    .replace(/[‍️⃣]/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+([.,!?;:])/g, "$1")
+    .trim();
+}
+
+// Turn one line's inline markdown (**bold**, *italic*, `code`) into React nodes, running mathify
+// on the plain-text pieces (and inside emphasis) so math symbols still render. Bold is tried
+// before italic so "**x**" doesn't get eaten as italic first.
+function renderInlineMd(text, keyBase) {
+  const out = [];
+  // Italic requires the text to start and end with a non-space char, so a stray multiplication
+  // "*" (e.g. "2 * 3" or "2*3") never opens an italic run that swallows the rest of the line.
+  const re = /\*\*([^*]+?)\*\*|`([^`]+?)`|\*([^*\s](?:[^*\n]*?[^*\s])?)\*/g;
+  let last = 0, m, k = 0;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) out.push(mathify(text.slice(last, m.index)));
+    if (m[1] !== undefined) out.push(<strong key={`${keyBase}-${k}`}>{mathify(m[1])}</strong>);
+    else if (m[2] !== undefined) out.push(<code key={`${keyBase}-${k}`} style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.9em", background: "rgba(127,127,127,0.15)", padding: "1px 5px", borderRadius: 5 }}>{m[2]}</code>);
+    else if (m[3] !== undefined) out.push(<em key={`${keyBase}-${k}`}>{mathify(m[3])}</em>);
+    last = m.index + m[0].length;
+    k++;
+  }
+  if (last < text.length) out.push(mathify(text.slice(last)));
+  return out;
+}
+
 // Is this line a header like "Step 4", "Step 4:", a markdown heading, or a short ALL-CAPS title?
 function isHeaderLine(line) {
   const t = line.trim();
@@ -6040,16 +6094,16 @@ function isHeaderLine(line) {
   return false;
 }
 function TutorText({ text, color, headerColor }) {
-  const lines = cleanTutor(text).split("\n");
+  const lines = cleanTutorRich(text).split("\n");
   return (
     <>
       {lines.map((raw, i) => {
         if (raw.trim() === "") return <div key={i} style={{ height: 8 }} />;
         if (isHeaderLine(raw)) {
-          const clean = raw.replace(/^#{1,6}\s+/, "").trim();
+          const clean = mathify(raw.replace(/^#{1,6}\s+/, "").replace(/\*\*|`/g, "").trim());
           return <div key={i} style={{ fontSize: 17, fontWeight: 800, color: headerColor, margin: "10px 0 4px", lineHeight: 1.3 }}>{clean}</div>;
         }
-        return <div key={i} style={{ fontSize: 16, lineHeight: 1.6, color }}>{raw}</div>;
+        return <div key={i} style={{ fontSize: 16, lineHeight: 1.6, color }}>{renderInlineMd(raw, `t${i}`)}</div>;
       })}
     </>
   );
@@ -6313,7 +6367,7 @@ Always be encouraging, clear, and thorough. For math, show every step. For liter
 Formatting rules (important):
 - Write in plain, human-readable text. Do NOT use LaTeX or any math markup — no \\( \\), \\[ \\], or $ signs.
 - Use real math symbols directly when helpful: √ for square roots, ² ³ ⁿ for exponents, × ÷ · for operations, π θ for constants, ≤ ≥ ≠ ± → for relations, and a/b for fractions. For example write "x²", "√9", "πr²", not "x^2", "sqrt(9)", or "\\frac".
-- Do NOT use markdown bold or asterisks (no ** **). Do not use markdown tables.
+- You may use light markdown for emphasis: **bold** for key terms or takeaways, *italics* for gentle emphasis, and \`backticks\` for code, variable names, or exact values. Use it purposefully, not on every line. Do NOT use markdown tables, images, or "#" headings (use a "Step 1:"-style label line for steps instead).
 - When you work through steps, label them on their own line like "Step 1:", "Step 2:", and so on.
 - Do NOT open every reply with a generic greeting like "Hey there!", "Hi!", or "Hey!" — that gets repetitive fast in an ongoing chat. Just get straight into the actual answer. A greeting is only fine in the very first message of a brand-new conversation.
 - Do NOT use emoji anywhere in your responses (no 🎉, 😊, ✅, etc.) — plain text only. Any icons in the app's UI are handled by the app itself, not by you.`;
@@ -7421,7 +7475,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor }) {
   const minimal = useContext(MinimalModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
@@ -7737,7 +7791,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, sendT
     setWorking(null);
   };
 
-  const study = (set, mode) => { setActiveSet(set); setStudyMode(mode); navigate("study"); };
+  // Studying a set made from a note should return the student to Notes when they finish, not to Sets.
+  const study = (set, mode) => { setActiveSet(set); setStudyMode(mode); setStudyReturnTo && setStudyReturnTo("notes"); navigate("study"); };
   const modes = [
     { id: "flashcards", label: "Flashcards" },
     { id: "test",       label: "Test" },
