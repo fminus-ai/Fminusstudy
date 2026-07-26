@@ -3367,7 +3367,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
               style={{
                 display: "flex", alignItems: "center", height: 40, padding: "0 14px",
                 borderTop: borderTop ? `1px solid ${T.border}` : "none", cursor: "grab", position: "relative",
-                opacity: draggedSetId === s.id ? 0.4 : 1, touchAction: "none",
+                opacity: draggedSetId === s.id ? 0.4 : 1, touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
               }}
               onClick={guardClick(() => startStudy(s))}
               onMouseEnter={e => e.currentTarget.style.background = T.surface2}
@@ -3464,7 +3464,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
           return (
             <div key={s.id} className="card rise"
               onPointerDown={startDrag(s.id, s.title)}
-              style={{ background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`, opacity: draggedSetId === s.id ? 0.4 : 1, cursor: "grab", touchAction: "none" }}>
+              style={{ background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`, opacity: draggedSetId === s.id ? 0.4 : 1, cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
               <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: s.color }} />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10, gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
@@ -8025,8 +8025,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           <div key={n.id} className={minimal ? "" : "card rise"}
             onPointerDown={startNoteDrag(n.id, n.title)}
             style={minimal ? {
-              padding: 14, borderTop: borderTop ? `1px solid ${T.border}` : "none", opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab", touchAction: "none",
-            } : { background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms`, opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab", touchAction: "none" }}>
+              padding: 14, borderTop: borderTop ? `1px solid ${T.border}` : "none", opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
+            } : { background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms`, opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
             {renamingNoteId === n.id ? (
               <input
                 autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
