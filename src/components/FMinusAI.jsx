@@ -863,29 +863,32 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [err, setErr] = useState("");
+  const [notice, setNotice] = useState(""); // good news (e.g. "check your email") — shown in green, not red
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false); // reset link emailed
 
   const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
-  const go = (m) => { setErr(""); setMode(m); setConfirm(""); setPassword(""); setSent(false); };
+  const go = (m) => { setErr(""); setNotice(""); setMode(m); setConfirm(""); setPassword(""); setSent(false); };
 
   const signup = async () => {
-    setErr("");
+    setErr(""); setNotice("");
     if (!name.trim()) return setErr("Please enter your name.");
     if (!validEmail(email)) return setErr("Please enter a valid email address.");
     const pwErr = validatePassword(password, name, email);
     if (pwErr) return setErr(pwErr);
     if (password !== confirm) return setErr("Passwords don't match.");
-    setBusy(true); const e = await onSignUp(name, email, password); setBusy(false); if (e) setErr(e);
+    setBusy(true); const e = await onSignUp(name, email, password); setBusy(false);
+    if (e && typeof e === "object") setNotice(e.info);
+    else if (e) setErr(e);
   };
   const signin = async () => {
-    setErr("");
+    setErr(""); setNotice("");
     if (!validEmail(email)) return setErr("Please enter a valid email address.");
     if (!password) return setErr("Please enter your password.");
     setBusy(true); const e = await onSignIn(email, password); setBusy(false); if (e) setErr(e);
   };
   const reset = async () => {
-    setErr("");
+    setErr(""); setNotice("");
     if (!validEmail(email)) return setErr("Enter the email linked to your account.");
     setBusy(true); const e = await onResetPassword(email); setBusy(false);
     if (e) setErr(e); else setSent(true);
@@ -955,6 +958,7 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
       )}
 
       {err && <div style={{ fontSize: 12, color: "#ef4444", marginBottom: 6, marginTop: 4 }}>{err}</div>}
+      {notice && <div style={{ fontSize: 12, color: "#16a34a", marginBottom: 6, marginTop: 4 }}>{notice}</div>}
 
       <Btn col={col} onClick={onEnter} style={{ width: "100%", padding: 12, marginTop: 10, fontSize: 15, opacity: busy ? 0.7 : 1 }}>
         {isSignup ? (busy ? "Creating…" : "Create account & start") : (busy ? "Signing in…" : "Sign in")}
@@ -1940,7 +1944,9 @@ export default function FMinusAI() {
     if (error) return error.message;
     if (!data.session || !data.user) {
       // Email confirmation is turned on — the user must confirm before a session exists.
-      return "Account created — check your email to confirm, then sign in.";
+      // Tagged as info (not a plain string, like the real error paths) so AuthScreen shows
+      // it in green — it's good news, not a failure.
+      return { info: "Account created — check your email to confirm, then sign in." };
     }
     const fresh = freshData(name.trim());
     applyData(fresh);
