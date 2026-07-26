@@ -6892,8 +6892,10 @@ Formatting rules (important):
         }}
       >
         {fileDragOver && (
-          <div style={{ position: "absolute", inset: 8, zIndex: 20, borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "1a" : col.light, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: col.primary }}>Drop to attach</div>
+          <div style={{ position: "absolute", inset: 0, zIndex: 20, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+            <div style={{ padding: "10px 20px", borderRadius: 12, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "10" : col.primary + "0c" }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: col.primary }}>Drop to attach</div>
+            </div>
           </div>
         )}
       {inPanel && (
