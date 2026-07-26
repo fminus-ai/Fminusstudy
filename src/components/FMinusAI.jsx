@@ -756,12 +756,26 @@ function useExitAnimation(open, duration = 180) {
   return { rendered, closing };
 }
 
+// Geometric hit-test against every registered drop zone, instead of document.elementFromPoint.
+// elementFromPoint only finds a target when the pointer's exact pixel is topmost over that
+// element — a toast, a badge, a sub-pixel gap between rows, or anything else briefly stacked on
+// top at that coordinate makes it silently return the wrong thing, which reads as "the drop just
+// didn't work." Checking every zone's actual rect directly doesn't have that failure mode.
+function hitTestDropFolder(x, y) {
+  const zones = document.querySelectorAll("[data-drop-folder]");
+  for (const zone of zones) {
+    const r = zone.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return zone.getAttribute("data-drop-folder");
+  }
+  return null; // distinct from "" (a real drop zone: the Unfiled bar)
+}
+
 // Pointer-events-based drag-and-drop, shared by the Library (sets) and Notes pages for dragging
 // an item into a folder. Native HTML5 drag-and-drop (the `draggable` attribute + drag events)
 // NEVER fires on touchscreens — that's a web-platform limit, not a bug — so anything meant to
 // work on a phone has to be built on pointer events instead, which fire uniformly for mouse and
 // touch. A drop target just needs a `data-drop-folder="FolderName"` attribute (empty string for
-// "unfiled"); hit-testing is done with elementFromPoint under the pointer.
+// "unfiled").
 function useFolderDrag(onDrop) {
   const [draggedId, setDraggedId] = useState(null);
   const [draggedLabel, setDraggedLabel] = useState("");
@@ -779,23 +793,22 @@ function useFolderDrag(onDrop) {
       const s = stateRef.current;
       if (!s.id) return;
       if (!s.active) {
-        if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) < 6) return;
+        // A short activation distance so picking something up feels immediate rather than
+        // requiring a deliberate, longer drag before anything visibly happens.
+        if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) < 4) return;
         s.active = true;
         setDraggedId(s.id);
         setDraggedLabel(s.label);
       }
       setGhostPos({ x: e.clientX, y: e.clientY });
-      const el = document.elementFromPoint(e.clientX, e.clientY);
-      const target = el && el.closest("[data-drop-folder]");
-      setDragOverFolder(target ? target.getAttribute("data-drop-folder") : null);
+      setDragOverFolder(hitTestDropFolder(e.clientX, e.clientY));
     };
     const onUp = (e) => {
       const s = stateRef.current;
       if (s.active) {
         suppressClickRef.current = true;
-        const el = document.elementFromPoint(e.clientX, e.clientY);
-        const target = el && el.closest("[data-drop-folder]");
-        if (target) onDropRef.current(s.id, target.getAttribute("data-drop-folder"));
+        const folder = hitTestDropFolder(e.clientX, e.clientY);
+        if (folder !== null) onDropRef.current(s.id, folder);
       }
       stateRef.current = { id: null, label: "", startX: 0, startY: 0, active: false };
       setDraggedId(null); setDraggedLabel(""); setDragOverFolder(null); setGhostPos(null);
@@ -813,6 +826,10 @@ function useFolderDrag(onDrop) {
   const start = (id, label) => (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     stateRef.current = { id, label, startX: e.clientX, startY: e.clientY, active: false };
+    // Locks the gesture to this element for the rest of the drag — without it, a fast or
+    // slightly-off-element finger movement on mobile can let the browser reclaim the gesture
+    // for its own scrolling mid-drag, which is exactly what "sometimes doesn't work" looks like.
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
   };
   // Wrap a click handler with this so it's skipped exactly once when the pointer gesture that
   // just ended was actually a drag, not a tap.
@@ -824,16 +841,21 @@ function useFolderDrag(onDrop) {
   return { draggedId, draggedLabel, dragOverFolder, ghostPos, start, guardClick };
 }
 
-// The floating label that follows the pointer while a drag from useFolderDrag is active.
-function DragGhost({ ghostPos, label, col }) {
+// The floating preview that follows the pointer while a drag from useFolderDrag is active —
+// styled to actually look like the card being moved (not just a text pill), centered on the
+// pointer so it reads as "this is the thing you're holding," not a separate status indicator.
+function DragGhost({ ghostPos, label, col, T }) {
   if (!ghostPos || !label) return null;
   return createPortal(
     <div style={{
-      position: "fixed", left: ghostPos.x + 16, top: ghostPos.y + 12, zIndex: 9999, pointerEvents: "none",
-      background: col.primary, color: "#fff", padding: "6px 14px", borderRadius: 20, fontSize: 12, fontWeight: 700,
-      boxShadow: "var(--sh-md)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+      position: "fixed", left: ghostPos.x, top: ghostPos.y, zIndex: 9999, pointerEvents: "none",
+      transform: "translate(-50%, -50%) rotate(-2deg)",
+      display: "flex", alignItems: "center", gap: 8, maxWidth: 240,
+      background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: "10px 16px",
+      boxShadow: "0 22px 44px rgba(0,0,0,0.35)",
     }}>
-      {label}
+      <span style={{ width: 8, height: 8, borderRadius: "50%", background: col.primary, flexShrink: 0 }} />
+      <span style={{ fontSize: 13, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
     </div>,
     document.body
   );
@@ -3555,7 +3577,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         );
       })()}
 
-      <DragGhost ghostPos={ghostPos} label={draggedLabel} col={col} />
+      <DragGhost ghostPos={ghostPos} label={draggedLabel} col={col} T={T} />
 
       {shareMenu.rendered && (
         <div onClick={() => setShareTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
@@ -6197,6 +6219,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // Chat list sidebar — persistent in the full page (like Claude's), a toggleable overlay
   // in the narrow quick-access panel where there isn't room for a permanent side-by-side column.
   const [chatSidebarOpen, setChatSidebarOpen] = useState(false);
+  const [fileDragOver, setFileDragOver] = useState(false); // dragging a real OS file over the chat
   // The note the tutor is currently "looking at" (live — edits show up immediately)
   const anote = attachedNoteId ? (notes || []).find(n => n.id === attachedNoteId) : null;
   const announcedNote = useRef(null);
@@ -6831,7 +6854,22 @@ Formatting rules (important):
       )}
 
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-      <div style={{ width: "100%", maxWidth: inPanel ? "100%" : 720, margin: "0 auto", display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+      <div
+        style={{ width: "100%", maxWidth: inPanel ? "100%" : 720, margin: "0 auto", display: "flex", flexDirection: "column", flex: 1, minHeight: 0, position: "relative" }}
+        onDragOver={e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setFileDragOver(true); } }}
+        onDragLeave={e => { if (e.currentTarget.contains(e.relatedTarget)) return; setFileDragOver(false); }}
+        onDrop={e => {
+          if (!e.dataTransfer.files.length) return;
+          e.preventDefault();
+          setFileDragOver(false);
+          attachFile(e.dataTransfer.files[0]);
+        }}
+      >
+        {fileDragOver && (
+          <div style={{ position: "absolute", inset: 8, zIndex: 20, borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "1a" : col.light, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: col.primary }}>Drop to attach</div>
+          </div>
+        )}
       {inPanel && (
         <div style={{ padding: "10px 12px 0", flexShrink: 0 }}>
           <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -8052,7 +8090,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           </div>
         );
       })()}
-      <DragGhost ghostPos={noteGhostPos} label={noteDraggedLabel} col={col} />
+      <DragGhost ghostPos={noteGhostPos} label={noteDraggedLabel} col={col} T={T} />
       <CameraCapture
         open={showCamera}
         col={col} isDark={isDark} T={T}
