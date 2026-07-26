@@ -6277,7 +6277,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     sentPrompt.current = true;
     const { text, mode } = initialPrompt;
     const msg = mode === "diagram"
-      ? `Create a clear, labeled diagram that visualizes this. Respond with an inline SVG diagram and a one-line caption:\n\n"${text}"`
+      ? `Make a diagram that visualizes this:\n\n"${text}"`
       : `Explain this clearly:\n\n"${text}"`;
     clearPrompt && clearPrompt();
     setTimeout(() => send(msg), 150);
@@ -6385,9 +6385,9 @@ Study plans: when the student asks you to build a study plan (in chat, not the C
 
 ${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : " It is an image/screenshot — read it visually to answer."}${doc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${doc.annotation}` : ""}` : ""}
 
-${anote ? `The student has OPENED their note "${anote.title}" with you. Here is its full current content:\n\n${String(anote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, or add to it, reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Keep the note's plain-text format: lines starting with "## " for headings and "• " for bullets, no markdown bold. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. For diagram/visual requests about the note, use the inline SVG rule instead of editing.` : ""}
+${anote ? `The student has OPENED their note "${anote.title}" with you. Here is its full current content:\n\n${String(anote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, or add to it, reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Keep the note's plain-text format: lines starting with "## " for headings and "• " for bullets, no markdown bold. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. For diagram/visual requests about the note, use the image-generation rule instead of editing.` : ""}
 
-Diagrams: when the student asks you to draw, diagram, visualize, graph, or "make a visual/image" of something, respond with a single inline SVG (use a viewBox, no fixed width/height, keep it under ~500x360, use simple shapes, arrows, and <text> labels) that illustrates the idea, followed by a one-line caption. Do not describe the SVG in words — just output it.
+Diagrams: when the student asks you to draw, diagram, visualize, graph, or "make a visual/image" of something, NEVER draw it yourself as an SVG or describe it in words — the app generates a real image. Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a clear, specific description of exactly what the image should show, including labels and layout</generate_image>. Do this immediately, don't ask for confirmation first.
 
 Works cited: when the student asks for a works cited page, bibliography, references, or citations (MLA, APA, or Chicago) — especially right after you've helped with an essay or paper — produce a properly formatted citation list immediately. If you don't know the exact sources, ask the student to list them (title, author, year, URL/publisher), then format them correctly. Alphabetize entries and use hanging-indent style conventions.
 
@@ -6480,6 +6480,11 @@ Formatting rules (important):
         const explicitCount = detectQuestionCount(raw);
         if (explicitCount) testToMake.count = explicitCount;
       }
+      let imagePrompt = null;
+      if (reply && reply.includes("<generate_image>")) {
+        const gm = reply.match(/<generate_image>\s*([\s\S]*?)\s*<\/generate_image>/);
+        if (gm && gm[1].trim()) { imagePrompt = gm[1].trim(); reply = reply.replace(gm[0], "").trim(); }
+      }
       // Deterministic reads, straight from what the student typed — these win when present.
       let studyToStart = detectStudyIntent(raw, sets);
       if (!studyToStart && modelStudy && modelStudy.setTitle && ["flashcards", "test", "match", "learn"].includes(modelStudy.mode)) {
@@ -6506,6 +6511,7 @@ Formatting rules (important):
         }
         if (eventToCreate && eventToCreate.title && eventToCreate.date) said.push(`Added "${eventToCreate.title}" to your calendar for ${eventToCreate.date}.`);
         if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
+        if (imagePrompt) said.push("Generating that image now.");
         if (said.length) reply = said.join(" ");
       }
       if (soundOn) playSound("receive");
@@ -6518,6 +6524,7 @@ Formatting rules (important):
       else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
       if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
       if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count);
+      if (imagePrompt) generateDiagramImage(imagePrompt);
     } catch {
       setLoading(false);
       await revealReply("Having trouble connecting right now. Check your connection and try again.");
@@ -6630,6 +6637,25 @@ Formatting rules (important):
       setActiveSet(set); setStudyMode("test"); navigate("study");
     } catch { addNotification("Couldn't build that test — try again, or be more specific about the topic."); }
     setQuizzing(false);
+  };
+
+  // Real generated image instead of the model hand-drawing an SVG — appends a placeholder
+  // message that gets swapped for the actual image (or an honest failure note) once it's back.
+  const generateDiagramImage = async (prompt) => {
+    const placeholderId = "img" + Date.now();
+    setMessages(prev => [...prev, { role: "ai", text: "", imageLoading: true, id: placeholderId }]);
+    try {
+      const resp = await fetch(AI_ENDPOINT, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: true, prompt: `A clear, simple, well-labeled educational diagram, clean and minimal, textbook style: ${prompt}` }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.image) throw new Error(data?.error?.message || "no image");
+      setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: "", image: data.image } : m));
+      if (soundOn) playSound("receive");
+    } catch {
+      setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: "Couldn't generate that image right now — try again in a moment." } : m));
+    }
   };
 
   const suggestions = anote ? [
@@ -6928,9 +6954,18 @@ Formatting rules (important):
               fontSize: 13, lineHeight: 1.6, whiteSpace: m.role === "user" ? "pre-wrap" : "normal",
               boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
             }}>
-              {m.role === "ai"
-                ? <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
-                : m.text}
+              {m.role === "ai" ? (
+                m.imageLoading ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0" }}>
+                    {[0, 1, 2].map(d => <span key={d} style={{ width: 6, height: 6, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `floatDot 1.9s ${d * 0.22}s infinite ease-in-out` }} />)}
+                    <span style={{ fontSize: 12, color: T.textMuted, marginLeft: 4 }}>Generating image…</span>
+                  </div>
+                ) : m.image ? (
+                  <img src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated diagram" style={{ maxWidth: "100%", borderRadius: 10, display: "block" }} />
+                ) : (
+                  <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
+                )
+              ) : m.text}
             </div>
             {m.role === "user" && (
               <div style={{ width: 28, height: 28, borderRadius: "50%", background: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "#fff", fontSize: 10, fontWeight: 700 }}>You</div>

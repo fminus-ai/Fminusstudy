@@ -9,6 +9,10 @@ import { NextRequest, NextResponse } from "next/server";
 // keeps the tutor snappy and stretches the free-tier quota much further than the
 // thinking models. Override without a code change by setting GEMINI_MODEL.
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+// Only used for real image generation (the Tutor's diagram feature) — a distinct model from the
+// one above, since not every Gemini model can return image data. If Google renames or retires
+// this one, override it here without touching the client.
+const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
 
 type AnthropicBlock =
   | { type: "text"; text: string }
@@ -43,6 +47,42 @@ export async function POST(req: NextRequest) {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: { message: "Invalid JSON body" } }, { status: 400 });
+  }
+
+  // Real image generation (the Tutor's diagram feature) — a separate, simpler request shape
+  // than the chat path below, since it's a single text-in prompt with image data out.
+  if (body?.image === true) {
+    const prompt = String(body?.prompt || "").slice(0, 2000);
+    if (!prompt) return NextResponse.json({ error: { message: "Missing prompt" } }, { status: 400 });
+
+    let imgResp: Response;
+    try {
+      imgResp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_MODEL}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+          }),
+        }
+      );
+    } catch {
+      return NextResponse.json({ error: { message: "Couldn't reach the AI service." } }, { status: 502 });
+    }
+
+    const imgData = await imgResp.json();
+    if (!imgResp.ok) {
+      const message = imgData?.error?.message || "The AI service returned an error.";
+      return NextResponse.json({ error: { message } }, { status: imgResp.status });
+    }
+    const parts = imgData?.candidates?.[0]?.content?.parts || [];
+    const imagePart = parts.find((p: { inlineData?: { data?: string } }) => p.inlineData?.data);
+    if (!imagePart?.inlineData) {
+      return NextResponse.json({ error: { message: "The model didn't return an image." } }, { status: 502 });
+    }
+    return NextResponse.json({ image: { mimeType: imagePart.inlineData.mimeType || "image/png", data: imagePart.inlineData.data } });
   }
 
   const messages = Array.isArray(body?.messages) ? body.messages : [];
