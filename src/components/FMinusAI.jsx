@@ -613,6 +613,20 @@ const BADGES = [
   { id: "b34", name: "Wordsmith", desc: "Write 25 notes", icon: "WS", xp: 60, rarity: "rare", cat: "Collector" },
   { id: "b35", name: "Perfect Storm", desc: "Reach 100% mastery across 4 subjects at once", icon: "PS", xp: 600, rarity: "mythical", cat: "Mastery" },
   { id: "b36", name: "Grandmaster", desc: "Earn every other badge", icon: "GM", xp: 1000, rarity: "mythical", cat: "Special" },
+  // Mythical stays capped at 7 (above) — the rarest tier, on purpose. Everything below adds to
+  // the other tiers instead, so mythical is the smallest club in the badge case.
+  { id: "b37", name: "Century", desc: "Reach Level 25", icon: "C2", xp: 400, rarity: "legendary", cat: "Mastery" },
+  { id: "b38", name: "50K Club", desc: "Earn 50,000 total XP", icon: "50K", xp: 700, rarity: "legendary", cat: "Mastery" },
+  { id: "b39", name: "Centennial", desc: "Hold a 100-day study streak", icon: "CT", xp: 260, rarity: "legendary", cat: "Streaks" },
+  { id: "b40", name: "Vault Keeper", desc: "Add 100 files to the bin", icon: "VK", xp: 150, rarity: "legendary", cat: "Collector" },
+  { id: "b41", name: "Novelist", desc: "Write 75 notes", icon: "NV", xp: 140, rarity: "legendary", cat: "Collector" },
+  { id: "b42", name: "Perfect Season", desc: "Get a perfect score on 25 tests", icon: "PF", xp: 200, rarity: "epic", cat: "Mastery" },
+  { id: "b43", name: "Dual Mastery", desc: "Reach 100% mastery across 2 subjects at once", icon: "DM", xp: 160, rarity: "epic", cat: "Mastery" },
+  { id: "b44", name: "Voice of Reason", desc: "Dictate a message to the Tutor", icon: "VR", xp: 15, rarity: "common", cat: "Special" },
+  { id: "b45", name: "Picture This", desc: "Generate an image with the Tutor", icon: "PT", xp: 20, rarity: "common", cat: "Special" },
+  { id: "b46", name: "Organizer", desc: "Drag a set or note into a folder", icon: "OR", xp: 15, rarity: "common", cat: "Special" },
+  { id: "b47", name: "Sharer", desc: "Make a set public", icon: "SH", xp: 25, rarity: "rare", cat: "Special" },
+  { id: "b48", name: "On Demand", desc: "Ask the Tutor to build you a test", icon: "OD", xp: 25, rarity: "rare", cat: "Special" },
 ];
 
 const THEMES = {
@@ -1799,19 +1813,25 @@ export default function FMinusAI() {
     if (!bootLoaded || !account) return;
     if (streak >= 10) earnBadge("b2");     // Scholar — 10-day streak
     if (streak >= 45) earnBadge("b12");    // Unstoppable — 45-day streak
+    if (streak >= 100) earnBadge("b39");   // Centennial — 100-day streak
     if (streak >= 150) earnBadge("b14");   // Eternal Flame — 150-day streak
     if (streak >= 250) earnBadge("b29");   // Iron Will — 250-day streak
     if (sets.length >= 7) earnBadge("b5");     // Collector — 7 sets
     if (sets.length >= 75) earnBadge("b15");   // The Architect — 75 sets
     if (sets.length >= 150) earnBadge("b30");  // Set Machine — 150 sets
     if (level >= 15) earnBadge("b7");      // Legend — Level 15
+    if (level >= 25) earnBadge("b37");     // Century — Level 25
     if (xp >= 2500) earnBadge("b26");      // Centurion — 2,500 XP
     if (xp >= 10000) earnBadge("b31");     // 10K Club — 10,000 XP
+    if (xp >= 50000) earnBadge("b38");     // 50K Club — 50,000 XP
     if (binFiles.length >= 15) earnBadge("b20"); // Bin Diver — 15 files
     if (binFiles.length >= 50) earnBadge("b32"); // Archivist — 50 files
+    if (binFiles.length >= 100) earnBadge("b40"); // Vault Keeper — 100 files
     if (notes.length >= 25) earnBadge("b34");    // Wordsmith — 25 notes
+    if (notes.length >= 75) earnBadge("b41");    // Novelist — 75 notes
     if (studiedSetIds.length >= 20) earnBadge("b24"); // Bookworm — 20 distinct sets studied
     if (perfectQuizCount >= 10) earnBadge("b27");     // Flawless — 10 perfect tests
+    if (perfectQuizCount >= 25) earnBadge("b42");     // Perfect Season — 25 perfect tests
     if (sessionsCompleted >= 1) earnBadge("b18");     // Focused — 1 finished Test/Match
     if (sessionsCompleted >= 25) earnBadge("b28");    // Marathoner — 25 finished Tests/Matches
     const totalTutorMessages = tutorChats.reduce((n, c) => n + c.messages.filter(m => m.role === "user").length, 0);
@@ -1822,6 +1842,7 @@ export default function FMinusAI() {
     const nonEmpty = sets.filter(s => s.cards.length > 0);
     const subjects = new Set(nonEmpty.map(s => s.subject || "Other"));
     const allMastered = nonEmpty.length > 0 && nonEmpty.every(s => s.cards.every(c => (c.confidence || 0) >= 2));
+    if (subjects.size >= 2 && allMastered) earnBadge("b43"); // Dual Mastery
     if (subjects.size >= 3 && allMastered) earnBadge("b13"); // Polymath
     if (subjects.size >= 4 && allMastered) earnBadge("b35"); // Perfect Storm
     // Grandmaster — the capstone: every other badge already earned.
@@ -3280,7 +3301,7 @@ const FOLDER_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#
 // Lets the Library search box double as a color filter — typing "green" surfaces every
 // folder you've colored green, not just ones whose name/subject literally says "green".
 const FOLDER_COLOR_NAMES = { "#60a5fa": "blue", "#4ade80": "green", "#f97316": "orange", "#c084fc": "purple", "#fb7185": "pink", "#34d399": "teal", "#94a3b8": "gray" };
-function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet }) {
+function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge }) {
   const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
@@ -3304,6 +3325,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
     if (!target || (target.folder || "") === folderName) return;
     setSets(prev => prev.map(x => x.id === id ? { ...x, folder: folderName } : x));
     addNotification(folderName ? `Moved "${target.title}" to "${folderName}"` : `Removed "${target.title}" from its folder`);
+    earnBadge && earnBadge("b46"); // Organizer
   };
   const { draggedId: draggedSetId, dragOverFolder, ghostPos, draggedLabel, start: startDrag, guardClick } = useFolderDrag(moveSetToFolder);
   // Encodes the whole set into the URL itself so a link works for anyone, on any device, with
@@ -3323,6 +3345,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
     setSets(prev => prev.map(x => x.id === set.id ? { ...x, public: isPublic } : x));
     setShareTarget(prev => (prev && prev.id === set.id) ? { ...prev, public: isPublic } : prev);
     addNotification(isPublic ? "Set is now public — visible to others in Explore." : "Set set to private.");
+    if (isPublic) earnBadge && earnBadge("b47"); // Sharer
   };
   // The Tutor can ask to open a folder directly ("open the green folder") — consume that
   // request once by expanding it and clearing any search that would otherwise hide it.
@@ -6297,7 +6320,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   const { listening: dictating, supported: dictationSupported, toggle: toggleDictation } = useDictation((finalText, interim) => {
     setInput((dictationBase.current + " " + finalText + interim).trim());
   });
-  const startDictation = () => { dictationBase.current = input; toggleDictation(); };
+  const startDictation = () => { dictationBase.current = input; toggleDictation(); earnBadge && earnBadge("b44"); };
   const [loading, setLoading] = useState(false);
   // ChatGPT-style: don't flash the thinking dots for fast replies — only show them
   // once a response has actually taken a beat (1s) to come back.
@@ -6702,6 +6725,7 @@ Formatting rules (important):
       setSets(prev => [...prev, set]);
       addXP(15); if (soundOn) playSound("complete");
       addNotification(`Made a ${cards.length}-question test — starting it now.`);
+      earnBadge && earnBadge("b48"); // On Demand
       setActiveSet(set); setStudyMode("test"); navigate("study");
     } catch { addNotification("Couldn't build that test — try again, or be more specific about the topic."); }
     setQuizzing(false);
@@ -6721,6 +6745,7 @@ Formatting rules (important):
       if (!resp.ok || !data.image) throw new Error(data?.error?.message || "no image");
       setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: "", image: data.image } : m));
       if (soundOn) playSound("receive");
+      earnBadge && earnBadge("b45"); // Picture This
     } catch {
       setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: "Couldn't generate that image right now — try again in a moment." } : m));
     }
@@ -7629,7 +7654,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge }) {
   const minimal = useContext(MinimalModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
@@ -7688,6 +7713,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     if (!target || (target.folder || "") === folderName) return;
     setNotes(prev => prev.map(n => n.id === id ? { ...n, folder: folderName } : n));
     addNotification(folderName ? `Moved "${target.title}" to "${folderName}"` : `Removed "${target.title}" from its folder`);
+    earnBadge && earnBadge("b46"); // Organizer
   };
   const { draggedId: draggedNoteId, dragOverFolder, ghostPos: noteGhostPos, draggedLabel: noteDraggedLabel, start: startNoteDrag, guardClick: guardNoteClick } = useFolderDrag(moveNoteToFolder);
   const commitRenameNote = (id) => {
@@ -8366,11 +8392,14 @@ function ProgressPage({ sets, xp, level, xpInLevel, streak, lastActiveDate, earn
 // ============================================================
 // Tier chains: earning one badge in a chain reveals the next, harder one as the active goal.
 const BADGE_TIER_CHAINS = [
-  ["b2", "b12", "b14", "b29"],  // streak length: Scholar -> Unstoppable -> Eternal Flame -> Iron Will
+  ["b2", "b12", "b39", "b14", "b29"], // streak length: Scholar -> Unstoppable -> Centennial -> Eternal Flame -> Iron Will
   ["b5", "b15", "b30"],         // sets built: Collector -> The Architect -> Set Machine
-  ["b26", "b31"],               // total XP: Centurion -> 10K Club
-  ["b20", "b32"],                // bin files: Bin Diver -> Archivist
-  ["b13", "b35"],                // mastery breadth: Polymath -> Perfect Storm
+  ["b26", "b31", "b38"],        // total XP: Centurion -> 10K Club -> 50K Club
+  ["b20", "b32", "b40"],         // bin files: Bin Diver -> Archivist -> Vault Keeper
+  ["b34", "b41"],                // notes written: Wordsmith -> Novelist
+  ["b7", "b37"],                 // level: Legend -> Century
+  ["b27", "b42"],                // perfect tests: Flawless -> Perfect Season
+  ["b43", "b13", "b35"],          // mastery breadth: Dual Mastery -> Polymath -> Perfect Storm
 ];
 function nextTierFor(badgeId, earnedBadges) {
   for (const chain of BADGE_TIER_CHAINS) {
