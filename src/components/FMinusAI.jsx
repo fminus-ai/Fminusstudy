@@ -4101,10 +4101,10 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   }, [eligibleCards.length]);
 
   const [questions, setQuestions] = useState(null); // null while the quiz is being written
-  const startTest = async () => {
-    if (!eligibleCards.length) return;
-    setSettingsDone(true);
-    const pool = [...eligibleCards].sort(() => Math.random() - 0.5).sort((a, b) => (a.confidence || 0) - (b.confidence || 0)).slice(0, qCount);
+  // Shared by the settings-screen "Start Test" and the results-screen "study just these" —
+  // either way, once you know exactly which cards to test on, the build is identical.
+  const beginTest = async (pool) => {
+    setQuestions(null);
     const mcq = pool.filter(c => c.type !== "tf");
     let wrongMap = null;
     // Even a single multiple-choice term needs distractors — with only one card there are no
@@ -4124,6 +4124,20 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     }
     setQuestions(assemble(wrongMap, pool));
   };
+  const startTest = async () => {
+    if (!eligibleCards.length) return;
+    setSettingsDone(true);
+    const pool = [...eligibleCards].sort(() => Math.random() - 0.5).sort((a, b) => (a.confidence || 0) - (b.confidence || 0)).slice(0, qCount);
+    await beginTest(pool);
+  };
+  // Jump straight into a fresh mini-test on exactly these cards — no settings screen, since
+  // clicking a specific missed term (or "study the missed ones") already says exactly what to
+  // study. Used both by the individual term pills and the aggregate button on the results screen.
+  const retryCards = (cards) => {
+    if (!cards.length) return;
+    setQi(0); setSelected(null); setScore(0); setDone(false); setExplanation(""); setExplaining(false); setMissed([]);
+    beginTest(cards);
+  };
 
   const [qi, setQi] = useState(0);
   const [selected, setSelected] = useState(null);
@@ -4131,7 +4145,7 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   const [done, setDone] = useState(false);
   const [explaining, setExplaining] = useState(false);
   const [explanation, setExplanation] = useState("");
-  const [missed, setMissed] = useState([]); // terms gotten wrong this session, for the results screen
+  const [missed, setMissed] = useState([]); // card ids gotten wrong this session, for the results screen
 
   const q = questions ? questions[qi] : null;
 
@@ -4185,7 +4199,7 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
       setTimeout(() => goNext(1), 900);
     } else {
       // Wrong: no auto-advance. Read the answer, ask for an explanation, move on when ready.
-      setMissed(m => [...m, q.card.term]);
+      setMissed(m => [...m, q.card.id]);
       if (soundOn) playSound("wrong");
     }
   };
@@ -4231,22 +4245,29 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   );
 
   if (done) {
-    const uniqueMissed = [...new Set(missed)];
+    const missedCards = [...new Set(missed)].map(id => set.cards.find(c => c.id === id)).filter(Boolean);
     return (
       <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
         <div style={{ fontSize: 24, fontWeight: 800, color: T.text }}>{score}/{questions.length}</div>
         <div style={{ fontSize: 17, fontWeight: 700, color: col.primary, marginTop: 8 }}>{praiseFor(Math.round((score / questions.length) * 100))}</div>
         <div style={{ color: T.textMuted, marginTop: 6 }}>{score === questions.length ? "Every question, right on the first try." : "Missed ones will come back sooner next time."}</div>
-        {uniqueMissed.length > 0 && (
+        {missedCards.length > 0 && (
           <div style={{ textAlign: "left", background: T.surface2, borderRadius: 12, padding: 14, marginTop: 20, maxWidth: 340, marginLeft: "auto", marginRight: "auto" }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>What to work on</div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>What to work on — tap one to drill it</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {uniqueMissed.slice(0, 8).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}>{mathify(t)}</span>)}
-              {uniqueMissed.length > 8 && <span style={{ fontSize: 12, color: T.textMuted, alignSelf: "center" }}>+{uniqueMissed.length - 8} more</span>}
+              {missedCards.slice(0, 8).map(c => (
+                <button key={c.id} onClick={() => retryCards([c])} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600, border: "none", cursor: "pointer" }}>{mathify(c.term)}</button>
+              ))}
+              {missedCards.length > 8 && <span style={{ fontSize: 12, color: T.textMuted, alignSelf: "center" }}>+{missedCards.length - 8} more</span>}
             </div>
           </div>
         )}
-        <Btn col={col} onClick={() => { setQi(0); setSelected(null); setScore(0); setDone(false); setExplanation(""); setExplaining(false); setMissed([]); }} style={{ marginTop: 20 }}>Try Again</Btn>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 340, margin: "20px auto 0" }}>
+          {missedCards.length > 1 && (
+            <Btn col={col} onClick={() => retryCards(missedCards)}>Do the hard ones ({missedCards.length})</Btn>
+          )}
+          <Btn col={col} variant={missedCards.length > 1 ? "secondary" : undefined} onClick={() => { setQi(0); setSelected(null); setScore(0); setDone(false); setExplanation(""); setExplaining(false); setMissed([]); }}>Try Again</Btn>
+        </div>
       </div>
     );
   }
