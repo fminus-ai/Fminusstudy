@@ -861,6 +861,45 @@ function DragGhost({ ghostPos, label, col, T }) {
   );
 }
 
+// Speech-to-text dictation for the Tutor's message box, via the browser's built-in Web Speech
+// API — no server round-trip, no API cost. Supported in Chrome/Edge/Safari; not in Firefox,
+// which is why `supported` exists — the caller just doesn't render the mic button when false,
+// rather than showing a button that would silently do nothing.
+function useDictation(onResult) {
+  const [listening, setListening] = useState(false);
+  const recRef = useRef(null);
+  const supported = typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  const toggle = () => {
+    if (listening) { try { recRef.current?.stop(); } catch {} return; }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = navigator.language || "en-US";
+    let finalText = "";
+    rec.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finalText += t + " ";
+        else interim += t;
+      }
+      onResult(finalText, interim);
+    };
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    recRef.current = rec;
+    try { rec.start(); setListening(true); } catch {}
+  };
+
+  // Stop listening if the component using this unmounts mid-dictation (e.g. navigating away).
+  useEffect(() => () => { try { recRef.current?.stop(); } catch {} }, []);
+
+  return { listening, supported, toggle };
+}
+
 // ============================================================
 // AUTH / SIGN-UP
 // ============================================================
@@ -6251,6 +6290,14 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     }
   }, [attachedNoteId]);
   const [input, setInput] = useState("");
+  // Dictation appends onto whatever was already typed — dictationBase snapshots that text the
+  // moment listening starts, so live results (final + interim) always compose onto it correctly
+  // rather than either overwriting it or double-appending on every partial result.
+  const dictationBase = useRef("");
+  const { listening: dictating, supported: dictationSupported, toggle: toggleDictation } = useDictation((finalText, interim) => {
+    setInput((dictationBase.current + " " + finalText + interim).trim());
+  });
+  const startDictation = () => { dictationBase.current = input; toggleDictation(); };
   const [loading, setLoading] = useState(false);
   // ChatGPT-style: don't flash the thinking dots for fast replies — only show them
   // once a response has actually taken a beat (1s) to come back.
@@ -6762,6 +6809,11 @@ Formatting rules (important):
       <label htmlFor="tutor-file" title="Attach a document or screenshot" style={{ width: 44, height: 44, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
       </label>
+      {dictationSupported && (
+        <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: 44, height: 44, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="23" /><line x1="8" y1="23" x2="16" y2="23" /></svg>
+        </button>
+      )}
       <textarea
         ref={inputRef}
         data-tour="tutor"
