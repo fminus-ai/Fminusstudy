@@ -5824,7 +5824,13 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   // Step 1: open the modal and ask how much time / what time of day, instead of
   // generating right away — a plan is only actually useful if it fits the time you have.
   const [planTime, setPlanTime] = useState({ amount: "", when: "" });
-  const generatePlan = (event) => { setSelectedEvent(event); setPlan(""); setPlanTime({ amount: "", when: "" }); };
+  // Reopening an event with an already-saved plan shows that plan directly instead of the
+  // time-input form again — the whole point of saving one.
+  const generatePlan = (event) => { setSelectedEvent(event); setPlan(event.plan || ""); setPlanTime({ amount: "", when: "" }); };
+  const savePlan = () => {
+    setTestEvents(prev => prev.map(e => e.id === selectedEvent.id ? { ...e, plan } : e));
+    addNotification("Study plan saved — it'll be here next time you open this event.");
+  };
   // Step 2: fired once the student fills in (or skips) the time fields.
   const runPlan = async () => {
     const event = selectedEvent;
@@ -5984,7 +5990,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
               ) : (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: daysLeft <= 1 ? "#ef4444" : daysLeft <= 3 ? "#f97316" : T.textMuted }}>{daysLeft === 0 ? "Today" : `${daysLeft}d`}</div>
-                  <button onClick={() => generatePlan(e)} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>Plan</button>
+                  <button onClick={() => generatePlan(e)} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>{e.plan ? "View Plan" : "Plan"}</button>
                   <button onClick={() => setTestEvents(prev => prev.filter(x => x.id !== e.id))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 14 }}>×</button>
                 </div>
               )}
@@ -6050,7 +6056,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
                         </div>
                       </div>
                       {e.description && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6, lineHeight: 1.5 }}>{e.description}</div>}
-                      <button onClick={() => generatePlan(e)} style={{ marginTop: 8, background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11, fontWeight: 700, padding: 0 }}>Generate a study plan →</button>
+                      <button onClick={() => generatePlan(e)} style={{ marginTop: 8, background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11, fontWeight: 700, padding: 0 }}>{e.plan ? "View study plan →" : "Generate a study plan →"}</button>
                     </div>
                   ))}
                 </div>
@@ -6084,7 +6090,18 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
                   ? <div style={{ textAlign: "center", padding: 32, color: T.textMuted }}>Generating your plan...</div>
                   : <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.7, color: T.text, background: T.surface2, borderRadius: 10, padding: 16 }}>{plan}</div>
                 }
-                <Btn col={col} onClick={() => { setSelectedEvent(null); setPlan(""); }} style={{ marginTop: 12, width: "100%" }}>Got it</Btn>
+                {!loadingPlan && selectedEvent.plan === plan && (
+                  <div style={{ fontSize: 11, color: T.textMuted, marginTop: 8 }}>✓ Saved to this event</div>
+                )}
+                {!loadingPlan && (
+                  <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+                    <Btn col={col} variant="secondary" onClick={() => { setSelectedEvent(null); setPlan(""); }} style={{ flex: 1 }}>Got it</Btn>
+                    <Btn col={col} onClick={savePlan} style={{ flex: 1 }} disabled={selectedEvent.plan === plan}>Save</Btn>
+                  </div>
+                )}
+                {!loadingPlan && (
+                  <button onClick={() => setPlan("")} style={{ display: "block", margin: "10px auto 0", background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600 }}>Make a new plan instead</button>
+                )}
               </>
             )}
           </div>
