@@ -33,12 +33,91 @@ function toParts(content: string | AnthropicBlock[]): GeminiPart[] {
   });
 }
 
+// ---- Hardening knobs (all overridable via env, no redeploy of logic needed) ----
+// Abort a Gemini call that hangs instead of leaving the user's tutor spinning forever.
+const REQUEST_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 30000;
+// Per-IP fixed window. Sized to never bother a real study session (which fires a few
+// bursts of parallel calls) while stopping a scripted loop from draining the free-tier
+// quota. Render runs one persistent Node process, so this in-memory state actually
+// survives between requests (it would not on per-request serverless).
+const RATE_LIMIT = Number(process.env.AI_RATE_LIMIT) || 90;
+const RATE_WINDOW_MS = Number(process.env.AI_RATE_WINDOW_MS) || 60000;
+// Caps that only trip on abuse, not real usage. Text only — base64 image blocks in the
+// vision/diagram path are legitimately large and are left uncounted.
+const MAX_MESSAGES = 200;
+const MAX_TEXT_CHARS = 500_000;
+
+const hits = new Map<string, number[]>();
+function rateLimited(ip: string): boolean {
+  const now = Date.now();
+  const recent = (hits.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (recent.length >= RATE_LIMIT) {
+    hits.set(ip, recent);
+    return true;
+  }
+  recent.push(now);
+  hits.set(ip, recent);
+  // Opportunistic cleanup so the map can't grow unbounded from one-off IPs.
+  if (hits.size > 5000) {
+    for (const [k, v] of hits) {
+      if (v.every((t) => now - t >= RATE_WINDOW_MS)) hits.delete(k);
+    }
+  }
+  return false;
+}
+
+function clientIp(req: NextRequest): string {
+  const xff = req.headers.get("x-forwarded-for");
+  return (
+    (xff ? xff.split(",")[0].trim() : "") ||
+    req.headers.get("x-real-ip") ||
+    "unknown"
+  );
+}
+
+// fetch() with an AbortController timeout. Throws a DOMException named "AbortError"
+// on timeout, which callers distinguish from a network failure to return 504 vs 502.
+async function fetchWithTimeout(url: string, payload: unknown, apiKey: string): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function upstreamFailure(e: unknown): NextResponse {
+  if (e instanceof Error && e.name === "AbortError") {
+    return NextResponse.json(
+      { error: { message: "The AI service timed out. Please try again." } },
+      { status: 504 }
+    );
+  }
+  return NextResponse.json(
+    { error: { message: "Couldn't reach the AI service." } },
+    { status: 502 }
+  );
+}
+
 export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
       { error: { message: "Server is missing GEMINI_API_KEY" } },
       { status: 500 }
+    );
+  }
+
+  if (rateLimited(clientIp(req))) {
+    return NextResponse.json(
+      { error: { message: "Too many requests — slow down and try again in a moment." } },
+      { status: 429 }
     );
   }
 
@@ -57,19 +136,16 @@ export async function POST(req: NextRequest) {
 
     let imgResp: Response;
     try {
-      imgResp = await fetch(
+      imgResp = await fetchWithTimeout(
         `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_MODEL}:generateContent`,
         {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
-          }),
-        }
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+        },
+        apiKey
       );
-    } catch {
-      return NextResponse.json({ error: { message: "Couldn't reach the AI service." } }, { status: 502 });
+    } catch (e) {
+      return upstreamFailure(e);
     }
 
     const imgData = await imgResp.json();
@@ -86,6 +162,26 @@ export async function POST(req: NextRequest) {
   }
 
   const messages = Array.isArray(body?.messages) ? body.messages : [];
+  if (messages.length > MAX_MESSAGES) {
+    return NextResponse.json(
+      { error: { message: "Conversation is too long. Start a new chat." } },
+      { status: 413 }
+    );
+  }
+  const textChars = messages.reduce((n: number, m: { content?: string | AnthropicBlock[] }) => {
+    if (typeof m?.content === "string") return n + m.content.length;
+    if (Array.isArray(m?.content)) {
+      return n + m.content.reduce((s, b) => s + (b?.type === "text" ? b.text.length : 0), 0);
+    }
+    return n;
+  }, 0);
+  if (textChars > MAX_TEXT_CHARS) {
+    return NextResponse.json(
+      { error: { message: "Request is too large." } },
+      { status: 413 }
+    );
+  }
+
   const payload: Record<string, unknown> = {
     contents: messages.map((m: { role: string; content: string | AnthropicBlock[] }) => ({
       // Gemini calls the assistant "model"; everything else maps straight across.
@@ -98,19 +194,13 @@ export async function POST(req: NextRequest) {
 
   let resp: Response;
   try {
-    resp = await fetch(
+    resp = await fetchWithTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify(payload),
-      }
+      payload,
+      apiKey
     );
-  } catch {
-    return NextResponse.json(
-      { error: { message: "Couldn't reach the AI service." } },
-      { status: 502 }
-    );
+  } catch (e) {
+    return upstreamFailure(e);
   }
 
   const data = await resp.json();
