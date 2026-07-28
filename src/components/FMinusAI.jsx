@@ -1963,8 +1963,29 @@ export default function FMinusAI() {
       return wrap && wrap.blob ? wrap : null; // { blob, at }
     } catch { return null; }
   };
-  const writeLocal = (userId, blob) => {
-    try { localStorage.setItem(localKey(userId), JSON.stringify({ blob, at: Date.now() })); } catch {}
+  // Cards can carry base64 images (termImage/defImage) — big binary strings that bloat the
+  // mirror and can blow localStorage's ~5MB quota. Drop them before mirroring: the safety net
+  // is for text progress, and the images live in the cloud, reappearing once it's reachable.
+  const stripHeavy = (blob) => {
+    try {
+      if (!Array.isArray(blob?.sets)) return blob;
+      return {
+        ...blob,
+        sets: blob.sets.map(s => Array.isArray(s.cards)
+          ? { ...s, cards: s.cards.map(({ termImage, defImage, frontImage, backImage, image, ...c }) => c) }
+          : s),
+      };
+    } catch { return blob; }
+  };
+  // Mirroring stringifies the whole blob synchronously, so throttle the happy path (rapid study
+  // taps otherwise fire one write each). `force` bypasses it so a failed cloud save is always
+  // captured immediately — that's exactly the state we can't afford to drop.
+  const lastMirrorRef = useRef(0);
+  const writeLocal = (userId, blob, force) => {
+    const now = Date.now();
+    if (!force && now - lastMirrorRef.current < 4000) return;
+    lastMirrorRef.current = now;
+    try { localStorage.setItem(localKey(userId), JSON.stringify({ blob: stripHeavy(blob), at: now })); } catch {}
   };
 
   // Load a user's saved progress. Cloud is the source of truth when reachable; the local mirror
@@ -1991,12 +2012,15 @@ export default function FMinusAI() {
   // Save the whole progress blob for a user (insert or update their row) and mirror it locally.
   const saveUserData = async (userId, blob) => {
     if (!userId) return;
-    writeLocal(userId, blob); // mirror first, so a failed cloud write still leaves a local copy
     try {
       const { error } = await supabase.from("profiles").upsert({ id: userId, data: blob });
       if (error) throw error;
       setSaveError(false);
-    } catch { setSaveError(true); }
+      writeLocal(userId, blob, false);      // throttled mirror of known-good state
+    } catch {
+      writeLocal(userId, blob, true);       // force: don't lose the unsynced state
+      setSaveError(true);
+    }
   };
 
   // A brand-new account starts completely clean — nothing carried over.

@@ -36,16 +36,19 @@ function toParts(content: string | AnthropicBlock[]): GeminiPart[] {
 // ---- Hardening knobs (all overridable via env, no redeploy of logic needed) ----
 // Abort a Gemini call that hangs instead of leaving the user's tutor spinning forever.
 const REQUEST_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 30000;
-// Per-IP fixed window. Sized to never bother a real study session (which fires a few
-// bursts of parallel calls) while stopping a scripted loop from draining the free-tier
-// quota. Render runs one persistent Node process, so this in-memory state actually
-// survives between requests (it would not on per-request serverless).
-const RATE_LIMIT = Number(process.env.AI_RATE_LIMIT) || 90;
+// Per-IP fixed window — a safety valve against a scripted loop draining the free-tier quota,
+// NOT a usage throttle. It must sit well above what the UI can drive: Learn grades every typed
+// answer with its own call, quizzes explain each miss, the tutor streams, and generation +
+// fact-check fire in bursts — a busy study session legitimately does a few calls per second.
+// 90/min was below that and was rejecting real users mid-session (generation included), so this
+// is set high enough a human never reaches it through the app while a runaway script still does.
+const RATE_LIMIT = Number(process.env.AI_RATE_LIMIT) || 300;
 const RATE_WINDOW_MS = Number(process.env.AI_RATE_WINDOW_MS) || 60000;
-// Caps that only trip on abuse, not real usage. Text only — base64 image blocks in the
-// vision/diagram path are legitimately large and are left uncounted.
-const MAX_MESSAGES = 200;
-const MAX_TEXT_CHARS = 500_000;
+// Caps that only trip on genuine abuse, not real usage. Text only — base64 image blocks in the
+// vision/diagram path are legitimately large and left uncounted. Generous so a big PDF's extracted
+// text (which fact-check re-sends alongside the draft) never trips it.
+const MAX_MESSAGES = 500;
+const MAX_TEXT_CHARS = 2_000_000;
 
 const hits = new Map<string, number[]>();
 function rateLimited(ip: string): boolean {
@@ -171,7 +174,7 @@ export async function POST(req: NextRequest) {
   const textChars = messages.reduce((n: number, m: { content?: string | AnthropicBlock[] }) => {
     if (typeof m?.content === "string") return n + m.content.length;
     if (Array.isArray(m?.content)) {
-      return n + m.content.reduce((s, b) => s + (b?.type === "text" ? b.text.length : 0), 0);
+      return n + m.content.reduce((s, b) => s + (b?.type === "text" ? (b.text?.length || 0) : 0), 0);
     }
     return n;
   }, 0);
