@@ -879,13 +879,29 @@ function DragGhost({ ghostPos, label, col, T }) {
 // API — no server round-trip, no API cost. Supported in Chrome/Edge/Safari; not in Firefox,
 // which is why `supported` exists — the caller just doesn't render the mic button when false,
 // rather than showing a button that would silently do nothing.
-function useDictation(onResult) {
+function useDictation(onResult, onError) {
   const [listening, setListening] = useState(false);
   const recRef = useRef(null);
+  // Whether we're mid-restart after Chrome's silent auto-stop (see onend below) — a real
+  // stop() from the user should NOT trigger that restart.
+  const stoppingRef = useRef(false);
   const supported = typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 
-  const toggle = () => {
-    if (listening) { try { recRef.current?.stop(); } catch {} return; }
+  // Every failure mode used to fall into an empty `catch {}`/`onerror = () => setListening(false)`
+  // — permission denial, no secure context, no mic, whatever — so the button just silently did
+  // nothing and looked broken. Surface what's actually wrong instead.
+  const ERROR_MESSAGES = {
+    "not-allowed": "Microphone access is blocked — allow it for this site in your browser settings and try again.",
+    "service-not-allowed": "Microphone access is blocked — allow it for this site in your browser settings and try again.",
+    "audio-capture": "No microphone found — check that one is connected and try again.",
+    "network": "Dictation lost its connection — try again.",
+  };
+
+  const start = () => {
+    if (typeof window !== "undefined" && window.isSecureContext === false) {
+      onError && onError("Dictation needs a secure (https) connection to use the microphone.");
+      return;
+    }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return;
     const rec = new SR();
@@ -902,14 +918,30 @@ function useDictation(onResult) {
       }
       onResult(finalText, interim);
     };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+    // Chrome (and Safari, worse) stop firing results after a stretch of silence and end the
+    // session even with continuous=true — that reads as "it just stops working" if we don't
+    // transparently restart it. Only genuine errors or an explicit user stop should end it for real.
+    rec.onend = () => {
+      if (stoppingRef.current) { stoppingRef.current = false; setListening(false); return; }
+      try { rec.start(); } catch { setListening(false); }
+    };
+    rec.onerror = (e) => {
+      const msg = ERROR_MESSAGES[e.error];
+      if (msg) { stoppingRef.current = true; onError && onError(msg); try { rec.stop(); } catch {} }
+      // "no-speech"/"aborted" aren't real failures — onend's restart above handles them.
+    };
     recRef.current = rec;
-    try { rec.start(); setListening(true); } catch {}
+    try { rec.start(); setListening(true); }
+    catch { onError && onError("Couldn't start dictation — try again."); }
+  };
+
+  const toggle = () => {
+    if (listening) { stoppingRef.current = true; try { recRef.current?.stop(); } catch {} return; }
+    start();
   };
 
   // Stop listening if the component using this unmounts mid-dictation (e.g. navigating away).
-  useEffect(() => () => { try { recRef.current?.stop(); } catch {} }, []);
+  useEffect(() => () => { stoppingRef.current = true; try { recRef.current?.stop(); } catch {} }, []);
 
   return { listening, supported, toggle };
 }
@@ -1499,6 +1531,10 @@ export default function FMinusAI() {
   // Set when the Tutor is asked to open a folder ("open the green folder") — the Library
   // reads and clears this once, so it can jump straight to (and expand) that folder.
   const [openFolderRequest, setOpenFolderRequest] = useState(null);
+  // Set when something outside the Calendar page (e.g. the Home "next test" card) wants
+  // clicking an event to actually land on that event's day, not just the calendar's default
+  // (today's) month — the Calendar reads and clears this once, same pattern as openFolderRequest.
+  const [calendarFocusDate, setCalendarFocusDate] = useState(null);
   // The single most recent Tutor-driven action, kept just long enough to undo it — typing
   // "undo" in the chat reverses whichever of the four actions below fired last.
   const [lastTutorAction, setLastTutorAction] = useState(null);
@@ -2150,14 +2186,14 @@ export default function FMinusAI() {
   const goToCreateSet = () => { setEditingSetId(null); navigate("createSet"); };
   const goToEditSet = (id) => { setEditingSetId(id); navigate("createSet"); };
   const pages = {
-    home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} {...sharedProps} />,
+    home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} onViewEvent={(dateStr) => { setCalendarFocusDate(dateStr); navigate("calendar"); }} {...sharedProps} />,
     library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
     study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} returnTo={studyReturnTo} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
-    calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} {...sharedProps} />,
+    calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} {...sharedProps} />,
@@ -3111,7 +3147,7 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 // ============================================================
 // HOME PAGE
 // ============================================================
-function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onNewSet }) {
+function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onNewSet, onViewEvent }) {
   const minimal = useContext(MinimalModeContext);
   // Best-effort "in progress" signal — a set with at least one card that's been touched
   // but not yet mastered. No per-set "last studied" timestamp exists to do this precisely.
@@ -3238,7 +3274,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
               <div style={{ fontSize: 17, fontWeight: 800, color: T.text }}>{nearest.title}</div>
               <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{whenText(nearest.days)} · {nearest.date}{nearest.days <= 1 ? " — time to study" : ""}</div>
             </div>
-            <Btn col={col} onClick={() => navigate("calendar")} style={{ flexShrink: 0 }}>View</Btn>
+            <Btn col={col} onClick={() => onViewEvent ? onViewEvent(nearest.date) : navigate("calendar")} style={{ flexShrink: 0 }}>View</Btn>
           </div>
         ) : (
           <>
@@ -5775,7 +5811,7 @@ function getHolidays(year) {
   ];
 }
 
-function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification }) {
+function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, focusDate, clearFocusDate }) {
   const minimal = useContext(MinimalModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
@@ -5876,6 +5912,23 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   // or generate a plan for any of them — instead of jumping straight into a plan for
   // whichever event happened to be first, with no way to add another or edit it.
   const openDay = (dateStr) => setDayView(dateStr);
+  // Clicking an event elsewhere (the "All Events" list below, or a request handed in from
+  // outside this page) should land on that event's actual day — flip the grid to its month
+  // first, since the event's date may be in a month that isn't the one currently shown.
+  const jumpToEvent = (dateStr) => {
+    const d = new Date(dateStr + "T00:00:00");
+    setCurrentDate(new Date(d.getFullYear(), d.getMonth(), 1));
+    openDay(dateStr);
+  };
+
+  // A one-off request (e.g. from the Home page's "next test" card) to focus a specific
+  // event's day as soon as this page mounts — consumed once, then cleared.
+  useEffect(() => {
+    if (!focusDate) return;
+    jumpToEvent(focusDate);
+    clearFocusDate && clearFocusDate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusDate, clearFocusDate]);
 
   const navBtn = { width: 34, height: 34, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
 
@@ -5969,20 +6022,20 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
           const daysLeft = Math.ceil((new Date(e.date) - new Date()) / 86400000);
           const overdue = daysLeft < 0;
           return (
-            <div key={e.id} className="card" style={{ background: T.surface, borderLeft: `4px solid ${overdue ? "#94a3b8" : e.color}`, borderRadius: 12, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, opacity: overdue ? 0.85 : 1 }}>
+            <div key={e.id} className="card" onClick={() => jumpToEvent(e.date)} title="View on calendar" style={{ background: T.surface, borderLeft: `4px solid ${overdue ? "#94a3b8" : e.color}`, borderRadius: 12, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, opacity: overdue ? 0.85 : 1, cursor: "pointer" }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{e.title}</div>
                 <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, textTransform: "capitalize" }}>{e.date} — {e.type}</div>
               </div>
               {overdue ? (
                 confirmId === e.id ? (
-                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+                  <div onClick={ev => ev.stopPropagation()} style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
                     <span style={{ fontSize: 11, color: T.textMuted }}>Remove?</span>
                     <button onClick={() => { setTestEvents(prev => prev.filter(x => x.id !== e.id)); setConfirmId(null); addNotification("Removed from your calendar"); }} style={{ padding: "5px 12px", background: "#ef4444", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>Remove</button>
                     <button onClick={() => setConfirmId(null)} style={{ padding: "5px 10px", background: "transparent", color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: 8, cursor: "pointer", fontSize: 11 }}>Keep</button>
                   </div>
                 ) : (
-                  <button onClick={() => setConfirmId(e.id)} title="Click to remove from calendar" style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", border: "none", borderRadius: 20, cursor: "pointer", fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
+                  <button onClick={ev => { ev.stopPropagation(); setConfirmId(e.id); }} title="Click to remove from calendar" style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", border: "none", borderRadius: 20, cursor: "pointer", fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
                     Overdue
                     <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M3 3l6 6M9 3l-6 6" /></svg>
                   </button>
@@ -5990,8 +6043,8 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
               ) : (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: daysLeft <= 1 ? "#ef4444" : daysLeft <= 3 ? "#f97316" : T.textMuted }}>{daysLeft === 0 ? "Today" : `${daysLeft}d`}</div>
-                  <button onClick={() => generatePlan(e)} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>{e.plan ? "View Plan" : "Plan"}</button>
-                  <button onClick={() => setTestEvents(prev => prev.filter(x => x.id !== e.id))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 14 }}>×</button>
+                  <button onClick={ev => { ev.stopPropagation(); generatePlan(e); }} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>{e.plan ? "View Plan" : "Plan"}</button>
+                  <button onClick={ev => { ev.stopPropagation(); setTestEvents(prev => prev.filter(x => x.id !== e.id)); }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 14 }}>×</button>
                 </div>
               )}
             </div>
@@ -6336,7 +6389,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   const dictationBase = useRef("");
   const { listening: dictating, supported: dictationSupported, toggle: toggleDictation } = useDictation((finalText, interim) => {
     setInput((dictationBase.current + " " + finalText + interim).trim());
-  });
+  }, (msg) => addNotification(msg));
   const startDictation = () => { dictationBase.current = input; toggleDictation(); earnBadge && earnBadge("b44"); };
   const [loading, setLoading] = useState(false);
   // ChatGPT-style: don't flash the thinking dots for fast replies — only show them
@@ -7260,14 +7313,40 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
 // insert: headings (3 sizes), bullet/numbered/to-do lists, quotes, callouts, dividers,
 // code blocks, and simple tables. Multi-line blocks (code, tables) need to look ahead
 // across lines, so this walks the lines with an index instead of a plain .map().
-// Inline {{color}}...{{/color}} spans from the Color slash commands. Non-nesting by
-// design — one wrap at a time is plenty for a plain-text note format.
-const NOTE_COLOR_MAP = {
+// Inline {{name}}...{{/name}} spans, one per style (bold/italic/underline/strike/size/color/
+// link) — each is independent, so unlike the old single-style version, several can be active
+// on the same run at once (e.g. bold + red). What still isn't supported is nesting a style
+// *inside another instance of itself* (bold-inside-bold) — plenty for a plain-text note format.
+const NOTE_STYLE_MAP = {
+  bold: { fontWeight: 800 },
+  italic: { fontStyle: "italic" },
+  underline: { textDecoration: "underline" },
+  strike: { textDecoration: "line-through" },
+  small: { fontSize: "0.82em" },
+  large: { fontSize: "1.3em" },
   red: { color: "#ef4444" },
-  blue: { color: "#3b82f6" },
+  orange: { color: "#f97316" },
   green: { color: "#16a34a" },
+  blue: { color: "#3b82f6" },
+  purple: { color: "#a855f7" },
   yellowbg: { background: "#fef9c3", color: "#854d0e" },
+  greenbg: { background: "#dcfce7", color: "#166534" },
+  bluebg: { background: "#dbeafe", color: "#1e40af" },
+  pinkbg: { background: "#fce7f3", color: "#9d174d" },
 };
+// Toolbar color swatches — a curated subset of NOTE_STYLE_MAP's colors/highlights, in a
+// fixed order, for the text-color and highlight pickers.
+const NOTE_TEXT_COLORS = ["red", "orange", "green", "blue", "purple"];
+const NOTE_HIGHLIGHT_COLORS = ["yellowbg", "greenbg", "bluebg", "pinkbg"];
+// A single dot in the toolbar's text-color/highlight popover — a real component (not a plain
+// helper called mid-render) since it's the one place the toolbar needs an onClick that only
+// touches the editor's ref inside the handler, never during render itself.
+function NoteColorSwatch({ name, onPick, onDone, T }) {
+  return (
+    <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { onPick(name); onDone(); }} title={name.replace("bg", " highlight")}
+      style={{ width: 22, height: 22, borderRadius: "50%", border: `1px solid ${T.border}`, cursor: "pointer", background: NOTE_STYLE_MAP[name].background || NOTE_STYLE_MAP[name].color }} />
+  );
+}
 // Splits plain text around any of `marks` whose `text` appears in it, so a highlighted
 // annotation can be rendered as a clickable <mark> wherever that exact phrase shows up —
 // simple substring matching rather than character offsets, since NoteText explodes a note
@@ -7299,25 +7378,32 @@ function renderMarkedRun(text, marks, onMarkClick) {
 function renderInline(text, marks, onMarkClick) {
   if (!text.includes("{{")) return renderMarkedRun(text, marks, onMarkClick);
   const tokens = [];
-  const re = /\{\{(\/?)(\w+)\}\}/g;
+  // An open tag may carry a value after a colon — only "link" uses it (the URL), e.g.
+  // {{link:https://example.com}}...{{/link}} — everything else is a bare {{name}}.
+  const re = /\{\{(\/?)(\w+)(?::([^}]*))?\}\}/g;
   let lastIndex = 0, match;
   while ((match = re.exec(text)) !== null) {
     if (match.index > lastIndex) tokens.push({ type: "text", value: text.slice(lastIndex, match.index) });
-    tokens.push({ type: match[1] === "/" ? "close" : "open", name: match[2] });
+    tokens.push({ type: match[1] === "/" ? "close" : "open", name: match[2], value: match[3] });
     lastIndex = re.lastIndex;
   }
   if (lastIndex < text.length) tokens.push({ type: "text", value: text.slice(lastIndex) });
 
   const parts = [];
-  let activeStyle = null, key = 0;
+  const active = {}; // name -> true, or the URL string for "link"
+  let key = 0;
   tokens.forEach(tok => {
-    if (tok.type === "open" && NOTE_COLOR_MAP[tok.name]) activeStyle = NOTE_COLOR_MAP[tok.name];
-    else if (tok.type === "close") activeStyle = null;
+    if (tok.type === "open" && (NOTE_STYLE_MAP[tok.name] || tok.name === "link")) active[tok.name] = tok.name === "link" ? (tok.value || "") : true;
+    else if (tok.type === "close") delete active[tok.name];
     else if (tok.type === "text") {
+      const names = Object.keys(active).filter(n => n !== "link");
+      const style = names.reduce((s, n) => ({ ...s, ...NOTE_STYLE_MAP[n] }), {});
+      const hasBg = names.some(n => NOTE_STYLE_MAP[n]?.background);
+      const inner = <span style={{ ...style, padding: hasBg ? "1px 4px" : 0, borderRadius: hasBg ? 4 : 0 }}>{renderMarkedRun(tok.value, marks, onMarkClick)}</span>;
       parts.push(
-        activeStyle
-          ? <span key={key++} style={{ color: activeStyle.color, background: activeStyle.background, padding: activeStyle.background ? "1px 4px" : 0, borderRadius: activeStyle.background ? 4 : 0 }}>{renderMarkedRun(tok.value, marks, onMarkClick)}</span>
-          : <span key={key++}>{renderMarkedRun(tok.value, marks, onMarkClick)}</span>
+        active.link !== undefined
+          ? <a key={key++} href={active.link} target="_blank" rel="noopener noreferrer" style={{ color: style.color || "#3b82f6", textDecoration: "underline" }}>{inner}</a>
+          : <Fragment key={key++}>{inner}</Fragment>
       );
     }
   });
@@ -7743,6 +7829,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const imageInputRef = useRef(null);
   const pendingImageSpot = useRef(null); // { triggerStart, pos } while the file picker is open
   const [slash, setSlash] = useState(null); // { query, triggerStart, x, y, selected }
+  // Which formatting-toolbar swatch popover ("text" or "highlight" color) is open, if any.
+  const [colorMenuOpen, setColorMenuOpen] = useState(null);
   const slashItems = slash
     ? SLASH_COMMANDS.filter(c => {
         const q = slash.query.toLowerCase();
@@ -7842,13 +7930,171 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     reader.readAsDataURL(file);
   };
 
+  // ---- Formatting toolbar (Bold/Italic/etc.) -------------------------------------------
+  // Wraps the current selection in a {{name}}...{{/name}} inline style token — the same
+  // token NoteText's renderInline already understands. With nothing selected, it inserts an
+  // empty pair and parks the caret between them so typing continues in that style, matching
+  // how a real toolbar's Bold button behaves.
+  const wrapInlineStyle = (name, value) => {
+    const el = contentRef.current;
+    if (!el) return;
+    const start = el.selectionStart, end = el.selectionEnd;
+    const open = value !== undefined ? `{{${name}:${value}}}` : `{{${name}}}`;
+    const close = `{{/${name}}}`;
+    const selected = content.slice(start, end);
+    setContent(content.slice(0, start) + open + selected + close + content.slice(end));
+    const caretAt = start === end ? start + open.length : start + open.length + selected.length + close.length;
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caretAt, caretAt); });
+  };
+  // Font size, text color, and highlight are each exclusive within their own category (you
+  // can be small XOR large, red XOR blue, ...), unlike bold/italic/etc. which can freely
+  // stack — so this strips any existing wrap from that category before applying the new
+  // one, instead of nesting another one on top. Requires an actual selection (there's no
+  // sensible "click to type in blue" mode for a dropdown/swatch the way there is for Bold).
+  const wrapExclusive = (categoryNames, chosen) => {
+    const el = contentRef.current;
+    if (!el) return;
+    const start = el.selectionStart, end = el.selectionEnd;
+    if (start === end) return;
+    const pattern = new RegExp(`\\{\\{\\/?(?:${categoryNames.join("|")})\\}\\}`, "g");
+    const stripped = content.slice(start, end).replace(pattern, "");
+    const withChosen = chosen ? `{{${chosen}}}${stripped}{{/${chosen}}}` : stripped;
+    setContent(content.slice(0, start) + withChosen + content.slice(end));
+    const caretAt = start + withChosen.length;
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caretAt, caretAt); });
+  };
+  const setFontSize = (size) => wrapExclusive(["small", "large"], size);
+  const setTextColor = (c) => wrapExclusive(NOTE_TEXT_COLORS, c);
+  const setHighlight = (c) => wrapExclusive(NOTE_HIGHLIGHT_COLORS, c);
+  const insertLink = () => {
+    const url = (typeof window !== "undefined" ? window.prompt("Link URL:") : "") || "";
+    if (!url.trim()) return;
+    wrapInlineStyle("link", url.trim());
+  };
+  // Strips every inline style/link token from the selection, leaving the plain text.
+  const clearInlineFormatting = () => {
+    const el = contentRef.current;
+    if (!el) return;
+    const start = el.selectionStart, end = el.selectionEnd;
+    if (start === end) return;
+    const selected = content.slice(start, end).replace(/\{\{\/?\w+(?::[^}]*)?\}\}/g, "");
+    setContent(content.slice(0, start) + selected + content.slice(end));
+    const caretAt = start + selected.length;
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caretAt, caretAt); });
+  };
+
+  // Every block-level prefix the toolbar (or the slash menu) can put on a line — used to
+  // strip whichever one is already there before applying a different one, so clicking
+  // "Heading 1" on a bulleted line switches it to a heading instead of prepending "# " to "• ".
+  const ALL_BLOCK_PREFIXES = [/^#{1,6}\s+/, /^[•\-*]\s+/, /^\d+\.\s+/, /^\[( |x|X)\]\s+/, /^>\s+/];
+  // Applies `prefixFor` to every line the selection touches, unless every one of those lines
+  // already matches `matchPattern` — in which case it strips instead, so clicking the same
+  // toolbar button twice toggles the format off (a real toggle, unlike the slash menu's
+  // one-shot insert).
+  const toggleBlockFormat = (matchPattern, prefixFor) => {
+    const el = contentRef.current;
+    if (!el) return;
+    const start = el.selectionStart, end = el.selectionEnd;
+    const lineStart = content.lastIndexOf("\n", start - 1) + 1;
+    const lineEndIdx = content.indexOf("\n", end);
+    const lineEnd = lineEndIdx === -1 ? content.length : lineEndIdx;
+    const lines = content.slice(lineStart, lineEnd).split("\n");
+    const alreadyOn = lines.every(l => !l.trim() || matchPattern.test(l));
+    let n = 0;
+    const next = lines.map(l => {
+      if (!l.trim()) return l;
+      const bare = ALL_BLOCK_PREFIXES.reduce((s, p) => s.replace(p, ""), l);
+      if (alreadyOn) return bare;
+      n++;
+      return prefixFor(bare, n);
+    }).join("\n");
+    setContent(content.slice(0, lineStart) + next + content.slice(lineEnd));
+    requestAnimationFrame(() => el.focus());
+  };
+  const setHeading = (level) => {
+    if (!level) { toggleBlockFormat(/(?!)/, (s) => s); return; } // "Paragraph" — always strip, never toggle back on
+    toggleBlockFormat(new RegExp(`^#{${level}}\\s+`), (s) => "#".repeat(level) + " " + s);
+  };
+  const toggleBullet = () => toggleBlockFormat(/^[•\-*]\s+/, (s) => "• " + s);
+  const toggleNumbered = () => toggleBlockFormat(/^\d+\.\s+/, (s, n) => `${n}. ` + s);
+  const toggleChecklist = () => toggleBlockFormat(/^\[( |x|X)\]\s+/, (s) => "[ ] " + s);
+  const toggleQuote = () => toggleBlockFormat(/^>\s+/, (s) => "> " + s);
+
   const onContentKeyDown = (e) => {
+    // Same shortcuts as any real editor's toolbar — Cmd on Mac, Ctrl elsewhere.
+    if (e.metaKey || e.ctrlKey) {
+      if (e.key === "b") { e.preventDefault(); wrapInlineStyle("bold"); return; }
+      if (e.key === "i") { e.preventDefault(); wrapInlineStyle("italic"); return; }
+      if (e.key === "u") { e.preventDefault(); wrapInlineStyle("underline"); return; }
+    }
     if (!slash) return;
     if (e.key === "Escape") { e.preventDefault(); setSlash(null); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSlash(s => ({ ...s, selected: Math.min(s.selected + 1, Math.max(0, slashItems.length - 1)) })); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); setSlash(s => ({ ...s, selected: Math.max(s.selected - 1, 0) })); return; }
     if ((e.key === "Enter" || e.key === "Tab") && slashItems.length) { e.preventDefault(); pickSlashCommand(slashItems[slash.selected]); return; }
   };
+
+  // The always-visible formatting toolbar shown above the editor — unlike the "/" menu
+  // (fast, but has to be discovered), every one of these is a plain visible button so
+  // formatting a note doesn't require knowing the slash commands exist.
+  const toolbarBtn = { width: 30, height: 30, borderRadius: 7, border: "none", cursor: "pointer", background: isDark ? col.primary + "1a" : T.surface2, color: T.text, fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
+  const toolbarSelect = { height: 30, borderRadius: 7, border: "none", background: isDark ? col.primary + "1a" : T.surface2, color: T.text, fontSize: 12, fontWeight: 600, padding: "0 6px", cursor: "pointer" };
+  const toolbarDivider = <div style={{ width: 1, height: 20, background: T.border, margin: "0 2px" }} />;
+  const toolbar = (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${T.border}` }}>
+      <select value="ph" onChange={e => setHeading(Number(e.target.value))} style={toolbarSelect} title="Paragraph style">
+        <option value="ph" disabled>Style</option>
+        <option value="0">Paragraph</option>
+        <option value="1">Heading 1</option>
+        <option value="2">Heading 2</option>
+        <option value="3">Heading 3</option>
+      </select>
+      {toolbarDivider}
+      <button type="button" onClick={() => wrapInlineStyle("bold")} title="Bold (Ctrl/Cmd+B)" style={toolbarBtn}><b>B</b></button>
+      <button type="button" onClick={() => wrapInlineStyle("italic")} title="Italic (Ctrl/Cmd+I)" style={toolbarBtn}><i>I</i></button>
+      <button type="button" onClick={() => wrapInlineStyle("underline")} title="Underline (Ctrl/Cmd+U)" style={toolbarBtn}><u>U</u></button>
+      <button type="button" onClick={() => wrapInlineStyle("strike")} title="Strikethrough" style={toolbarBtn}><s>S</s></button>
+      {toolbarDivider}
+      <select value="ph" onChange={e => setFontSize(e.target.value === "normal" ? "" : e.target.value)} style={toolbarSelect} title="Font size">
+        <option value="ph" disabled>Size</option>
+        <option value="small">Small</option>
+        <option value="normal">Normal</option>
+        <option value="large">Large</option>
+      </select>
+      <div style={{ position: "relative" }} data-color-menu>
+        <button type="button" onClick={() => setColorMenuOpen(o => o === "text" ? null : "text")} title="Text color" style={toolbarBtn}><span style={{ borderBottom: "2.5px solid #ef4444" }}>A</span></button>
+        {colorMenuOpen === "text" && (
+          <div data-color-menu style={{ position: "absolute", top: 36, left: 0, zIndex: 60, display: "flex", gap: 6, alignItems: "center", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: 8, boxShadow: "var(--sh-md)" }}>
+            {NOTE_TEXT_COLORS.map(name => <NoteColorSwatch key={name} name={name} onPick={setTextColor} onDone={() => setColorMenuOpen(null)} T={T} />)}
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { setTextColor(null); setColorMenuOpen(null); }} title="Clear color" style={{ fontSize: 10, color: T.textMuted, background: "none", border: `1px solid ${T.border}`, borderRadius: "50%", width: 22, height: 22, cursor: "pointer" }}>✕</button>
+          </div>
+        )}
+      </div>
+      <div style={{ position: "relative" }} data-color-menu>
+        <button type="button" onClick={() => setColorMenuOpen(o => o === "highlight" ? null : "highlight")} title="Highlight" style={toolbarBtn}>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l4 4-6.5 6.5H3v-4z" /><path d="M2 14.5h12" /></svg>
+        </button>
+        {colorMenuOpen === "highlight" && (
+          <div data-color-menu style={{ position: "absolute", top: 36, left: 0, zIndex: 60, display: "flex", gap: 6, alignItems: "center", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: 8, boxShadow: "var(--sh-md)" }}>
+            {NOTE_HIGHLIGHT_COLORS.map(name => <NoteColorSwatch key={name} name={name} onPick={setHighlight} onDone={() => setColorMenuOpen(null)} T={T} />)}
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { setHighlight(null); setColorMenuOpen(null); }} title="Clear highlight" style={{ fontSize: 10, color: T.textMuted, background: "none", border: `1px solid ${T.border}`, borderRadius: "50%", width: 22, height: 22, cursor: "pointer" }}>✕</button>
+          </div>
+        )}
+      </div>
+      {toolbarDivider}
+      <button type="button" onClick={toggleBullet} title="Bulleted list" style={toolbarBtn}>•≡</button>
+      <button type="button" onClick={toggleNumbered} title="Numbered list" style={toolbarBtn}>1.≡</button>
+      <button type="button" onClick={toggleChecklist} title="Checklist" style={toolbarBtn}>☑</button>
+      <button type="button" onClick={toggleQuote} title="Quote" style={toolbarBtn}>❝</button>
+      {toolbarDivider}
+      <button type="button" onClick={insertLink} title="Insert link" style={toolbarBtn}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6.5 9.5l3-3M7 4.5l.7-.7a2.5 2.5 0 0 1 3.5 3.5l-.7.7M9 11.5l-.7.7a2.5 2.5 0 0 1-3.5-3.5l.7-.7" /></svg>
+      </button>
+      <button type="button" onClick={clearInlineFormatting} title="Clear formatting" style={toolbarBtn}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l10 10M8 3h5l-6 6M4 13h8" /></svg>
+      </button>
+    </div>
+  );
 
   // Close the slash menu on any click outside it (menu items themselves use onMouseDown
   // + preventDefault so picking one doesn't blur the textarea and trigger this first).
@@ -7858,6 +8104,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [slash]);
+
+  // Same pattern for the toolbar's text-color/highlight swatch popover.
+  useEffect(() => {
+    if (!colorMenuOpen) return;
+    const h = (e) => { if (!e.target.closest("[data-color-menu]")) setColorMenuOpen(null); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [colorMenuOpen]);
 
   const toB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
 
@@ -8011,6 +8265,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       {editing ? (<>
         <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Note title..." style={{ width: "100%", padding: "12px 0", fontSize: 22, fontWeight: 800, border: "none", outline: "none", background: "transparent", marginBottom: 8, color: T.text }} />
         <div style={{ height: 1, background: T.border, marginBottom: 12 }} />
+        {toolbar}
         <textarea
           ref={contentRef}
           value={content}
