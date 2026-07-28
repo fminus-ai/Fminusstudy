@@ -3951,7 +3951,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     if (isEditing) {
       const updatedSet = {
         ...editSet, title: title.trim(), subject, folder, color,
-        cards: kept.map((c, i) => c.id ? { ...c, term: c.term, def: c.def } : { term: c.term, def: c.def, termImage: c.termImage || null, defImage: c.defImage || null, id: "c" + Date.now() + i, confidence: 0 }),
+        cards: kept.map((c, i) => c.id ? { ...c, term: c.term, def: c.def } : { term: c.term, def: c.def, id: "c" + Date.now() + i, confidence: 0 }),
       };
       setSets(prev => prev.map(x => x.id === editSet.id ? updatedSet : x));
       addNotification("Set updated");
@@ -3961,7 +3961,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     }
     const newSet = {
       id: "s" + Date.now(), title: title.trim(), subject, folder, color,
-      cards: kept.map((c, i) => ({ term: c.term, def: c.def, termImage: c.termImage || null, defImage: c.defImage || null, id: "c" + Date.now() + i, confidence: 0 }))
+      cards: kept.map((c, i) => ({ term: c.term, def: c.def, id: "c" + Date.now() + i, confidence: 0 }))
     };
     setSets(prev => [...prev, newSet]);
     earnBadge("b1");
@@ -4047,53 +4047,14 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         </div>
       ) : (<>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
-        {cards.map((card, i) => {
-          // An image on either side — shown alongside the term/def text, not instead of it,
-          // in both the editor here and the actual flip-face in FlashcardMode.
-          const imgSlot = (key, label) => {
-            const inputId = `card-img-${key}-${i}`;
-            const img = card[key];
-            return (
-              <div style={{ position: "relative", flexShrink: 0 }}>
-                <input id={inputId} type="file" accept="image/*" style={{ display: "none" }} onChange={e => {
-                  const f = e.target.files?.[0]; e.target.value = "";
-                  if (!f) return;
-                  const reader = new FileReader();
-                  reader.onload = () => setCards(prev => prev.map((c, j) => j === i ? { ...c, [key]: reader.result } : c));
-                  reader.readAsDataURL(f);
-                }} />
-                {img ? (
-                  <label htmlFor={inputId} title={`Replace the ${label} image`} style={{ display: "block", width: 32, height: 32, borderRadius: 6, overflow: "hidden", cursor: "pointer" }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- a user-uploaded data: URL, not an optimizable static asset */}
-                    <img src={img} alt="" style={{ width: 32, height: 32, objectFit: "cover", display: "block" }} />
-                  </label>
-                ) : (
-                  <label htmlFor={inputId} title={`Add an image to the ${label} side`} style={{ width: 32, height: 32, borderRadius: 6, border: `1px dashed ${T.border}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: T.textMuted }}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
-                  </label>
-                )}
-                {img && (
-                  <button type="button" onClick={() => setCards(prev => prev.map((c, j) => j === i ? { ...c, [key]: null } : c))} title={`Remove ${label} image`}
-                    style={{ position: "absolute", top: -6, right: -6, width: 15, height: 15, borderRadius: "50%", background: "#ef4444", color: "#fff", border: "none", cursor: "pointer", fontSize: 9, lineHeight: "15px", padding: 0 }}>×</button>
-                )}
-              </div>
-            );
-          };
-          return (
-            <div key={i} style={{ background: T.surface, borderRadius: 12, padding: 12, border: `1px solid ${T.border}`, display: "flex", gap: 10, alignItems: "center" }}>
-              <div style={{ width: 22, height: 22, background: isDark ? col.primary + "33" : col.light, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: col.primary, flexShrink: 0 }}>{i + 1}</div>
-              <div style={{ flex: 1, display: "flex", gap: 6, alignItems: "center" }}>
-                <Input T={T} value={card.term} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, term: e.target.value } : c))} placeholder="Term" style={{ flex: 1 }} />
-                {imgSlot("termImage", "Term")}
-              </div>
-              <div style={{ flex: 2, display: "flex", gap: 6, alignItems: "center" }}>
-                <Input T={T} value={card.def} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, def: e.target.value } : c))} placeholder="Definition" style={{ flex: 1 }} />
-                {imgSlot("defImage", "Definition")}
-              </div>
-              {cards.length > 1 && <button onClick={() => setCards(prev => prev.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, flexShrink: 0 }}>×</button>}
-            </div>
-          );
-        })}
+        {cards.map((card, i) => (
+          <div key={i} style={{ background: T.surface, borderRadius: 12, padding: 12, border: `1px solid ${T.border}`, display: "flex", gap: 10, alignItems: "center" }}>
+            <div style={{ width: 22, height: 22, background: isDark ? col.primary + "33" : col.light, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: col.primary, flexShrink: 0 }}>{i + 1}</div>
+            <Input T={T} value={card.term} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, term: e.target.value } : c))} placeholder="Term" style={{ flex: 1 }} />
+            <Input T={T} value={card.def} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, def: e.target.value } : c))} placeholder="Definition" style={{ flex: 2 }} />
+            {cards.length > 1 && <button onClick={() => setCards(prev => prev.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, flexShrink: 0 }}>×</button>}
+          </div>
+        ))}
       </div>
 
       <div style={{ display: "flex", gap: 10 }}>
@@ -4252,8 +4213,6 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
   const frontText = defFirst ? card.def : card.term;
   const backLabel = defFirst ? "Term" : (card.type === "tf" || card.type === "q" ? "Answer" : "Definition");
   const backText = defFirst ? card.term : card.def;
-  const frontImage = defFirst ? card.defImage : card.termImage;
-  const backImage = defFirst ? card.termImage : card.defImage;
 
   return (
     <div>
@@ -4278,10 +4237,6 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
           <div className="flip-face" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 24, padding: "48px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${set.color || col.primary}` }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 10, color: card.type === "tf" ? "#d97706" : T.textMuted, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{frontLabel}</div>
-              {frontImage && (
-                // eslint-disable-next-line @next/next/no-img-element -- a user-uploaded data: URL, not an optimizable static asset
-                <img src={frontImage} alt="" style={{ maxWidth: "100%", maxHeight: 130, borderRadius: 12, marginBottom: 14, objectFit: "contain" }} />
-              )}
               <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.4, color: T.text }}>{mathify(frontText)}</div>
               <div style={{ fontSize: 12, color: T.textMuted, marginTop: 16 }}>Tap to flip</div>
             </div>
@@ -4290,10 +4245,6 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
           <div className="flip-face flip-back" style={{ background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${T.border}`, borderRadius: 24, padding: "44px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${col.primary}` }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 10, color: col.primary, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{backLabel}</div>
-              {backImage && (
-                // eslint-disable-next-line @next/next/no-img-element -- a user-uploaded data: URL, not an optimizable static asset
-                <img src={backImage} alt="" style={{ maxWidth: "100%", maxHeight: 130, borderRadius: 12, marginBottom: 14, objectFit: "contain" }} />
-              )}
               <div style={{ fontSize: card.type === "tf" && !defFirst ? 26 : 19, fontWeight: card.type === "tf" && !defFirst ? 800 : 600, lineHeight: 1.5, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}>{mathify(backText)}</div>
               {card.note && <div style={{ fontSize: 13, color: T.textMuted, marginTop: 12, lineHeight: 1.5 }}>{mathify(card.note)}</div>}
             </div>
@@ -4323,10 +4274,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
       <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
         <button onClick={() => { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Prev</button>
         <button onClick={() => { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); addNotification("Cards shuffled!"); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Shuffle</button>
-        {/* Skipping past a card without grading it counts the same as "Got it" — same mark()
-            path as the real button, so it schedules the next review and ends the deck properly
-            on the last card instead of silently wrapping back to the start ungraded. */}
-        <button onClick={() => mark(2)} title="Skips ahead — counts as Got it" style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Skip</button>
+        <button onClick={() => { setIdx(i => (i + 1) % shuffled.length); setFlipped(false); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Next</button>
       </div>
     </div>
   );
