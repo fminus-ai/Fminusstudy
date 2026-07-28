@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useContext, createContext, Fragment, Component } from "react";
+import { useState, useEffect, useRef, useCallback, useContext, createContext, Fragment } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
@@ -18,37 +18,6 @@ function loadPdfjs() {
     });
   }
   return pdfjsPromise;
-}
-
-// Catches a render-phase crash in whichever single page is currently open, instead of letting
-// it bubble all the way up to src/app/error.tsx's full-page boundary — that one replaces the
-// *entire* app (sidebar, nav, everything) with a recovery card, which is why one broken page
-// used to look like "nothing works anymore." This keeps the sidebar/header/tutor panel alive
-// so the rest of the app stays usable; `resetKey` (the current page id) clears the crash the
-// moment the student navigates away, so it never traps them on a dead page. Must be a class
-// component — React only supports catching render errors via getDerivedStateFromError/
-// componentDidCatch, neither of which exists as a hook.
-class PageErrorBoundary extends Component {
-  constructor(props) { super(props); this.state = { error: null }; }
-  static getDerivedStateFromError(error) { return { error }; }
-  componentDidCatch(error, info) { console.error("Page crashed:", error, info); }
-  componentDidUpdate(prevProps) {
-    if (this.state.error && prevProps.resetKey !== this.props.resetKey) this.setState({ error: null });
-  }
-  render() {
-    if (!this.state.error) return this.props.children;
-    const { T, col } = this.props;
-    return (
-      <div style={{ padding: 40, textAlign: "center", maxWidth: 420, margin: "60px auto" }}>
-        <div style={{ fontSize: 36, marginBottom: 10 }}>⚠️</div>
-        <div style={{ fontWeight: 800, fontSize: 17, marginBottom: 6, color: T?.text }}>This page hit a snag</div>
-        <div style={{ fontSize: 13, color: T?.textMuted, marginBottom: 18, lineHeight: 1.5 }}>
-          The rest of the app is still working — try another page from the sidebar, or try this one again.
-        </div>
-        <button onClick={() => this.setState({ error: null })} style={{ padding: "10px 18px", background: col?.primary || "#3b82f6", color: "#fff", border: "none", borderRadius: 10, cursor: "pointer", fontWeight: 700, fontSize: 13 }}>Try again</button>
-      </div>
-    );
-  }
 }
 
 // Where AI requests go. In the Next.js app this should point at a backend proxy
@@ -2658,9 +2627,7 @@ export default function FMinusAI() {
 
         {/* Page content */}
         <main style={{ flex: 1, overflowY: "auto", padding: 0 }}>
-          <PageErrorBoundary resetKey={page} T={T} col={col}>
-            {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
-          </PageErrorBoundary>
+          {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
         </main>
       </div>
 
