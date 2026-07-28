@@ -1692,6 +1692,13 @@ export default function FMinusAI() {
   const [viewingBinFileId, setViewingBinFileId] = useState(null); // whichever Bin file's viewer modal is currently open, if any
   const [account, setAccount] = useState(null);   // { id, name, email } once signed in
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
+  const [saveError, setSaveError] = useState(false); // last cloud save failed, but we have a good baseline — safe to retry
+  const [loadFailed, setLoadFailed] = useState(false); // couldn't read cloud AND no local mirror — must reload, never overwrite
+  // Blocks autosave when we couldn't establish a trustworthy baseline (cloud unreachable AND no
+  // local mirror). Without it, a transient load failure boots the app into empty `freshData`, and
+  // the autosave effect would then overwrite the user's real cloud progress with that empty blob.
+  const saveGateRef = useRef(true);
+  const lastBlobRef = useRef(null); // most recent progress blob, so the "Retry" pill can re-send it
   // First-run tour. `tourIndex` is the step being shown (null = not running); `tourDone`
   // is persisted, and defaults to true for accounts that predate the tour so it never
   // ambushes an existing user — only freshData() writes tourDone: false.
@@ -1974,18 +1981,53 @@ export default function FMinusAI() {
   // ---- Per-account storage (Supabase) -----------------------------------
   // Each account's progress lives in its own row in the `profiles` table,
   // protected by Row-Level Security so accounts never mix.
-  // Load a user's saved progress blob from Supabase (one row per user id).
+  // A local mirror of the last-known-good blob, keyed by user id. It's the safety net for two
+  // failure modes the cloud-only design had no answer for: (1) a save that fails silently, and
+  // (2) a *load* that fails transiently — which used to boot the app into empty `freshData` and
+  // then let autosave overwrite the real cloud data with nothing.
+  const localKey = (userId) => `fminus:data:${userId}`;
+  const readLocal = (userId) => {
+    try {
+      const raw = localStorage.getItem(localKey(userId));
+      if (!raw) return null;
+      const wrap = JSON.parse(raw);
+      return wrap && wrap.blob ? wrap : null; // { blob, at }
+    } catch { return null; }
+  };
+  const writeLocal = (userId, blob) => {
+    try { localStorage.setItem(localKey(userId), JSON.stringify({ blob, at: Date.now() })); } catch {}
+  };
+
+  // Load a user's saved progress. Cloud is the source of truth when reachable; the local mirror
+  // is the fallback when it isn't, so a network blip never wipes anyone's progress.
   const loadUserData = async (userId) => {
+    let cloudFailed = false;
     try {
       const { data, error } = await supabase.from("profiles").select("data").eq("id", userId).maybeSingle();
-      if (error || !data) return null;
-      return data.data || null;
-    } catch (e) { return null; }
+      if (error) cloudFailed = true;
+      else if (data && data.data) return data.data; // cloud hit — trust it
+      // data === null with no error means "no row yet" (genuinely new account), not a failure.
+    } catch { cloudFailed = true; }
+
+    if (cloudFailed) {
+      const local = readLocal(userId);
+      if (local) { setSaveError(true); return local.blob; } // offline but we have a mirror — use it
+      // Cloud down AND nothing cached: don't let autosave clobber whatever is really in the cloud.
+      // We have no trustworthy baseline, so the only safe recovery is a reload, not a save-retry.
+      saveGateRef.current = false;
+      setLoadFailed(true);
+    }
+    return null;
   };
-  // Save the whole progress blob for a user (insert or update their row).
+  // Save the whole progress blob for a user (insert or update their row) and mirror it locally.
   const saveUserData = async (userId, blob) => {
     if (!userId) return;
-    try { await supabase.from("profiles").upsert({ id: userId, data: blob }); } catch (e) {}
+    writeLocal(userId, blob); // mirror first, so a failed cloud write still leaves a local copy
+    try {
+      const { error } = await supabase.from("profiles").upsert({ id: userId, data: blob });
+      if (error) throw error;
+      setSaveError(false);
+    } catch { setSaveError(true); }
   };
 
   // A brand-new account starts completely clean — nothing carried over.
@@ -2103,13 +2145,13 @@ export default function FMinusAI() {
   // every "Got it"/"Almost"/"Didn't know" tap updates `sets`) fired a network write on every
   // single tap, which is what was actually causing the lag during study sessions.
   useEffect(() => {
-    if (!bootLoaded || !account) return;
-    const t = setTimeout(() => {
-      saveUserData(account.id, {
-        name: userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
-        streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone,
-      });
-    }, 600);
+    if (!bootLoaded || !account || !saveGateRef.current) return;
+    const blob = {
+      name: userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
+      streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone,
+    };
+    lastBlobRef.current = blob;
+    const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
   }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone]);
 
@@ -2716,6 +2758,25 @@ export default function FMinusAI() {
 
       {/* Toast */}
       <ToastStack notifications={toasts} isDark={isDark} col={col} />
+      {/* Sync-status pill — the one bit of state the user can't afford to lose silently.
+          loadFailed: we never got a trustworthy baseline, so the only safe action is Reload
+          (a save-retry here could overwrite real cloud data with an empty session).
+          saveError: baseline is good and a local copy is kept, so Retry just re-syncs. */}
+      {(loadFailed || saveError) && account && (
+        <div style={{ position: "fixed", left: 16, bottom: 16, zIndex: 9999, display: "flex", alignItems: "center", gap: 10, background: isDark ? "#3b1d1d" : "#fef2f2", color: isDark ? "#fecaca" : "#b91c1c", border: `1px solid ${isDark ? "#7f1d1d" : "#fecaca"}`, borderRadius: 12, padding: "10px 14px", fontSize: 13, fontWeight: 600, boxShadow: "0 8px 24px rgba(0,0,0,0.18)", maxWidth: "min(360px, calc(100vw - 32px))" }}>
+          {loadFailed ? (
+            <>
+              <span>⚠️ Couldn't load your latest progress. Don't make changes — reload to try again.</span>
+              <button onClick={() => window.location.reload()} style={{ flexShrink: 0, background: isDark ? "#7f1d1d" : "#b91c1c", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Reload</button>
+            </>
+          ) : (
+            <>
+              <span>⚠️ Saved on this device but not synced to the cloud yet. Your copy is safe.</span>
+              <button onClick={() => { if (account && lastBlobRef.current) saveUserData(account.id, lastBlobRef.current); }} style={{ flexShrink: 0, background: isDark ? "#7f1d1d" : "#b91c1c", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
+            </>
+          )}
+        </div>
+      )}
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
     </div>
     </DarkModeContext.Provider>
