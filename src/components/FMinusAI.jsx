@@ -2351,6 +2351,17 @@ export default function FMinusAI() {
         button { transition: transform .12s cubic-bezier(.22,.61,.36,1), box-shadow .2s ease, border-color .2s ease, background .2s ease, opacity .2s ease, filter .15s ease; }
         button:hover:not(:disabled) { filter: brightness(0.92); }
         button:active:not(:disabled) { transform: translateY(1px); filter: brightness(0.86); }
+        ${minimalMode ? `
+        /* Minimal mode is a real low-power mode, not just a quieter palette — every .card
+           carries a transform/box-shadow transition whether it's ever touched or not, and
+           .lift's hover state moves + shadows the element, which is real ongoing compositing
+           work when there's a whole grid of them (Library, Explore...) on a slow device.
+           Drop the transform/shadow and fall back to a plain brightness dim — works whether
+           or not the element even has a border, unlike a border-color swap would. */
+        .card { transition: border-color .12s ease; }
+        .lift:hover { transform: none; box-shadow: none !important; filter: brightness(0.97); }
+        .card.lift:hover { border-color: ${T.text}66 !important; }
+        ` : ""}
         /* 3D flashcard flip — user-select: none because clicking to flip (badges use the same
            flip mechanic) otherwise catches the term/definition text in a selection highlight
            if the click drags even slightly, which reads as broken on every single flip. */
@@ -2451,7 +2462,7 @@ export default function FMinusAI() {
         <header style={{
           height: 56, display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", padding: "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
-          flexShrink: 0, backdropFilter: "blur(12px)",
+          flexShrink: 0, backdropFilter: minimalMode ? "none" : "blur(12px)",
         }}>
           {/* Left: breadcrumb — shows where the current page sits, Notion-style */}
           <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
@@ -2758,6 +2769,7 @@ function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
 }
 
 function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
+  const minimal = useContext(MinimalModeContext);
   const { rendered, closing } = useExitAnimation(!!badge, 350);
   // Keep the last badge around while the exit animation plays, since `badge` itself
   // goes null the instant the parent starts closing this. `badge || lastBadge` shows the
@@ -2771,7 +2783,7 @@ function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
   return (
     <div style={{ position: "fixed", right: 20, top: 80, zIndex: 60, width: 300, maxWidth: "calc(100vw - 40px)", animation: `${closing ? "badgeOut" : "badgeIn"} ${closing ? "0.3s" : "0.5s"} cubic-bezier(.16,1,.3,1) both` }}>
       <div className="card" style={{ background: T.surface, borderRadius: 16, padding: 14, display: "flex", alignItems: "center", gap: 13, boxShadow: `0 16px 44px ${rc}44, 0 6px 18px rgba(0,0,0,0.18)`, border: `1px solid ${rc}55`, userSelect: "none", WebkitUserSelect: "none" }}>
-        <div style={{ width: 48, height: 48, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, boxShadow: `0 0 0 3px ${rc}22`, color: rc, animation: "badgePulse 1.4s ease-in-out infinite" }}>
+        <div style={{ width: 48, height: 48, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, boxShadow: `0 0 0 3px ${rc}22`, color: rc, animation: minimal ? "none" : "badgePulse 1.4s ease-in-out infinite" }}>
           <BadgeIcon id={b.id} color="currentColor" size={26} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -2852,7 +2864,7 @@ function StreakModal({ open, streak, streakFreezes, col, isDark, T, onClose }) {
   const trackProgressPct = Math.min(100, (totalClaimed / STREAK_REWARDS.length) * 100);
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: "min(600px, 100%)", maxHeight: "85vh", overflowY: "auto", background: T.surface, borderRadius: 24, padding: 26, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(600px, 100%)", maxHeight: "85vh", overflowY: "auto", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 24, padding: 26, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 20, color: T.text }}>Streak Rewards</div>
@@ -3679,7 +3691,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
 
       {shareMenu.rendered && (
         <div onClick={() => setShareTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
-          <div onClick={e => e.stopPropagation()} style={{ width: "min(420px, 100%)", background: T.surface, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: "min(420px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
               <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Share &quot;{shareTarget?.title}&quot;</div>
               <button onClick={() => setShareTarget(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
@@ -4110,7 +4122,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
         <div className={`flip-card${flipped ? " is-flipped" : ""}`} onClick={() => { setFlipped(!flipped); if (soundOn) playSound("flip"); }}
           style={{ minHeight: 240, cursor: "pointer" }}>
           {/* Front — prompt */}
-          <div className="flip-face" style={{ background: T.surface, borderRadius: 24, padding: "48px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${set.color || col.primary}` }}>
+          <div className="flip-face" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 24, padding: "48px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${set.color || col.primary}` }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 10, color: card.type === "tf" ? "#d97706" : T.textMuted, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{frontLabel}</div>
               <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.4, color: T.text }}>{mathify(frontText)}</div>
@@ -4118,7 +4130,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
             </div>
           </div>
           {/* Back — answer */}
-          <div className="flip-face flip-back" style={{ background: isDark ? col.primary + "1f" : col.light, borderRadius: 24, padding: "44px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${col.primary}` }}>
+          <div className="flip-face flip-back" style={{ background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${T.border}`, borderRadius: 24, padding: "44px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${col.primary}` }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 10, color: col.primary, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{backLabel}</div>
               <div style={{ fontSize: card.type === "tf" && !defFirst ? 26 : 19, fontWeight: card.type === "tf" && !defFirst ? 800 : 600, lineHeight: 1.5, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}>{mathify(backText)}</div>
@@ -6841,7 +6853,10 @@ Formatting rules (important):
   // while you're hovering (so a chip doesn't slide out from under your cursor) or right after
   // you touch them on mobile. The track is exactly TWO copies of the list; the @keyframes
   // slides it left by 50% — one whole copy — so the reset is pixel-identical and invisible.
-  const suggLoop = [...suggestions, ...suggestions];
+  // Minimal mode drops the self-crawling animation (a perpetual repaint loop — exactly the
+  // kind of thing that makes a page feel laggy on a slow device even at idle) — so it needs
+  // just the one copy, not the two the seamless loop requires.
+  const suggLoop = minimal ? suggestions : [...suggestions, ...suggestions];
   const suggTrackRef = useRef(null);
   const [suggPaused, setSuggPaused] = useState(false);
   // Duration set from the measured copy width so the crawl speed stays constant (~15px/s,
@@ -6937,7 +6952,9 @@ Formatting rules (important):
       onMouseLeave={() => setSuggPaused(false)}
       onTouchStart={pauseSuggestionsBriefly}
       style={{
-        overflow: "hidden", width: "100%",
+        // Minimal mode has no crawl to eventually reveal an overflowing chip, so it scrolls
+        // by hand instead of clipping them out of reach.
+        overflow: minimal ? "auto" : "hidden", width: "100%",
         WebkitMaskImage: minimal ? "linear-gradient(to right, black 92%, transparent 100%)" : "none",
         maskImage: minimal ? "linear-gradient(to right, black 92%, transparent 100%)" : "none",
       }}
@@ -6951,7 +6968,7 @@ Formatting rules (important):
           // an even gap at the seam — that's what makes the -50% loop pixel-seamless.
           // Longhand (not the `animation` shorthand) so it never conflicts with the
           // animationPlayState we toggle on hover — mixing the two warns in React.
-          animationName: suggDuration ? "suggMarquee" : "none",
+          animationName: (minimal || !suggDuration) ? "none" : "suggMarquee",
           animationDuration: suggDuration ? `${suggDuration}s` : "0s",
           animationTimingFunction: "linear",
           animationIterationCount: "infinite",
@@ -7127,7 +7144,10 @@ Formatting rules (important):
               {m.role === "ai" ? (
                 m.imageLoading ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0" }}>
-                    {[0, 1, 2].map(d => <span key={d} style={{ width: 6, height: 6, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `floatDot 1.9s ${d * 0.22}s infinite ease-in-out` }} />)}
+                    {/* Minimal mode swaps the organic transform+scale drift for a plain
+                        opacity blink — same "still working" signal, far cheaper to composite
+                        continuously while waiting on a slow connection. */}
+                    {[0, 1, 2].map(d => <span key={d} style={{ width: 6, height: 6, borderRadius: "50%", background: col.primary, display: "inline-block", animation: minimal ? `blink 1s ${d * 0.15}s steps(1) infinite` : `floatDot 1.9s ${d * 0.22}s infinite ease-in-out` }} />)}
                     <span style={{ fontSize: 12, color: T.textMuted, marginLeft: 4 }}>Generating image…</span>
                   </div>
                 ) : m.image ? (
@@ -7149,7 +7169,7 @@ Formatting rules (important):
             </div>
             <div style={{ padding: "12px 16px", background: T.surface, border: `1px solid ${T.border}`, borderRadius: "18px 18px 18px 4px", display: "flex", alignItems: "center", gap: 5 }}>
               {[0, 1, 2].map(d => (
-                <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `floatDot 1.9s ${d * 0.22}s infinite ease-in-out` }} />
+                <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, display: "inline-block", animation: minimal ? `blink 1s ${d * 0.15}s steps(1) infinite` : `floatDot 1.9s ${d * 0.22}s infinite ease-in-out` }} />
               ))}
             </div>
           </div>
@@ -7635,7 +7655,7 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
-      <div style={{ width: "min(520px, 100%)", background: T.surface, borderRadius: 20, padding: 18, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+      <div style={{ width: "min(520px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 18, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
           <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Take a photo</div>
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 0 }}>×</button>
@@ -8192,7 +8212,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // note setShareTarget was called with. Rendered by both the list and the note views.
   const renderShareMenu = () => shareMenu.rendered && (
     <div onClick={() => setShareTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", maxHeight: "85vh", overflowY: "auto", background: T.surface, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", maxHeight: "85vh", overflowY: "auto", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
           <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Share note</div>
           <button onClick={() => setShareTarget(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
