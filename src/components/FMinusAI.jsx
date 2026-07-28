@@ -729,6 +729,33 @@ const MINIMAL_T_DARK = {
   inputBg:   "#ffffff10",
   inputColor:"#e6e6e4",
 };
+// ============================================================
+// SPACED REPETITION
+// ============================================================
+// Every study mode already has the same three outcomes (Didn't know / Almost / Got it) —
+// this is what makes those actually decide WHEN a card comes back, not just how it looks in
+// Progress. A simple Leitner-box scheme: each consecutive "Got it" pushes the card further
+// out; anything less than a clean "Got it" pulls it back close (or resets it to due-now).
+const REVIEW_INTERVALS_DAYS = [1, 3, 7, 14, 30];
+function scheduleReview(card, confidence) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const dateStr = (d) => d.toISOString().slice(0, 10);
+  if (confidence <= 0) return { confidence: 0, box: 0, dueDate: dateStr(today) }; // due again right away
+  if (confidence === 1) {
+    const due = new Date(today); due.setDate(due.getDate() + 1);
+    return { confidence: 1, box: Math.max(1, card.box || 0), dueDate: dateStr(due) };
+  }
+  const box = Math.min((card.box || 0) + 1, REVIEW_INTERVALS_DAYS.length - 1);
+  const due = new Date(today); due.setDate(due.getDate() + REVIEW_INTERVALS_DAYS[box]);
+  return { confidence: 2, box, dueDate: dateStr(due) };
+}
+// No dueDate at all means it's never been studied — always due, same as an overdue one.
+function isCardDue(card) {
+  if (!card.dueDate) return true;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return new Date(card.dueDate + "T00:00:00") <= today;
+}
+
 function th(isDark, minimal) {
   if (minimal) return isDark ? MINIMAL_T_DARK : MINIMAL_T;
   return {
@@ -1550,6 +1577,11 @@ export default function FMinusAI() {
   ]);
   const [notes, setNotes] = useState([]);
   const [xp, setXp] = useState(120);
+  // One entry per calendar day the student has been active: { date: "YYYY-MM-DD", xp }.
+  // Today's entry is kept live (rewritten in place as xp changes below); every earlier day's
+  // entry is frozen the moment the day turns over, since nothing after that touches it —
+  // that's what actually makes it a real day-by-day history instead of just today's total.
+  const [xpHistory, setXpHistory] = useState([]);
   const [streak, setStreak] = useState(0);
   const [streakFreezes, setStreakFreezes] = useState(0);
   const [lastActiveDate, setLastActiveDate] = useState(null);
@@ -1927,7 +1959,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
+    name, sets: [], folders: [], folderColors: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
@@ -1943,6 +1975,7 @@ export default function FMinusAI() {
     setPerfectQuizCount(Number.isFinite(d.perfectQuizCount) ? d.perfectQuizCount : 0);
     setSessionsCompleted(Number.isFinite(d.sessionsCompleted) ? d.sessionsCompleted : 0);
     setXp(Number.isFinite(d.xp) ? d.xp : 0);
+    setXpHistory(Array.isArray(d.xpHistory) ? d.xpHistory : []);
     setEarnedBadges(Array.isArray(d.earnedBadges) ? d.earnedBadges : []);
     setBadgeEarnedDates(d.badgeEarnedDates && typeof d.badgeEarnedDates === "object" ? d.badgeEarnedDates : {});
     setNotes(Array.isArray(d.notes) ? d.notes : []);
@@ -2042,12 +2075,26 @@ export default function FMinusAI() {
     if (!bootLoaded || !account) return;
     const t = setTimeout(() => {
       saveUserData(account.id, {
-        name: userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
+        name: userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
         streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone,
       });
     }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone]);
+
+  // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
+  // (this only ever touches the entry matching today's date), which is what makes the
+  // history a real day-by-day record instead of one number that just keeps changing.
+  useEffect(() => {
+    if (!bootLoaded || !account) return;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    setXpHistory(prev => {
+      const idx = prev.findIndex(e => e.date === todayStr);
+      if (idx === -1) return [...prev, { date: todayStr, xp }].slice(-90);
+      if (prev[idx].xp === xp) return prev;
+      const next = [...prev]; next[idx] = { date: todayStr, xp }; return next;
+    });
+  }, [xp, bootLoaded, account]);
 
   // Create a new account with Supabase Auth (passwords are hashed server-side), then sign in.
   const signUp = async (name, email, password) => {
@@ -2134,7 +2181,11 @@ export default function FMinusAI() {
   const startQuick5 = () => {
     const all = sets.flatMap(s => s.cards.map(c => ({ ...c })));
     if (all.length < 3) { addNotification("Add a few study sets first — try Explore!"); navigate("explore"); return; }
+    // Cards actually due for review win over a pure confidence sort — the whole point of
+    // scheduling reviews is that a "Got it" card you're not due to see again yet shouldn't
+    // bump a card that IS due, even if the due one happens to have a higher confidence.
     all.sort(() => Math.random() - 0.5).sort((a, b) => (a.confidence || 0) - (b.confidence || 0));
+    all.sort((a, b) => Number(isCardDue(b)) - Number(isCardDue(a)));
     const quick = { id: "quick5", title: "Quick 5", subject: "Mixed", folder: "", color: col.primary, cards: all.slice(0, Math.min(5, all.length)) };
     setActiveSet(quick); setStudyMode("test"); if (soundOn) playSound("start"); setPage("study");
   };
@@ -2197,7 +2248,7 @@ export default function FMinusAI() {
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} {...sharedProps} />,
-    progress: <ProgressPage sets={sets} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
+    progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
   };
@@ -4006,7 +4057,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
   }, [card?.id]);
 
   const mark = (confidence) => {
-    setSets(prev => prev.map(s => s.id === set.id ? { ...s, cards: s.cards.map(c => c.id === card.id ? { ...c, confidence } : c) } : s));
+    setSets(prev => prev.map(s => s.id === set.id ? { ...s, cards: s.cards.map(c => c.id === card.id ? { ...c, ...scheduleReview(c, confidence) } : c) } : s));
     setSessionMarks(prev => ({ ...prev, [card.id]: confidence }));
     addXP(confidence >= 2 ? 5 : 2);
     if (soundOn) playSound(confidence >= 2 ? "correct" : "click");
@@ -4270,7 +4321,11 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   const updateConfidence = (card, correct) => {
     if (!setSets) return;
     // Match by card id across every set, so mixed sessions (like Quick 5) update the real cards too.
-    setSets(prev => prev.map(s => ({ ...s, cards: s.cards.map(c => c.id === card.id ? { ...c, confidence: correct ? Math.min(2, (c.confidence || 0) + 1) : 0 } : c) })));
+    setSets(prev => prev.map(s => ({ ...s, cards: s.cards.map(c => {
+      if (c.id !== card.id) return c;
+      const nextConfidence = correct ? Math.min(2, (c.confidence || 0) + 1) : 0;
+      return { ...c, ...scheduleReview(c, nextConfidence) };
+    }) })));
   };
 
   const explainWhy = async () => {
@@ -4589,7 +4644,11 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
     setResult({ verdict, feedback });
     setSessionResults(prev => [...prev, { term: q.card.term, verdict }]);
     const up = verdict === "correct" ? 1 : verdict === "close" ? 0 : -99;
-    setSets(prev => prev.map(s => s.id === set.id ? { ...s, cards: s.cards.map(c => c.id === q.card.id ? { ...c, confidence: verdict === "incorrect" ? 0 : Math.min(2, (c.confidence || 0) + (up > 0 ? 1 : 0)) } : c) } : s));
+    setSets(prev => prev.map(s => s.id === set.id ? { ...s, cards: s.cards.map(c => {
+      if (c.id !== q.card.id) return c;
+      const nextConfidence = verdict === "incorrect" ? 0 : Math.min(2, (c.confidence || 0) + (up > 0 ? 1 : 0));
+      return { ...c, ...scheduleReview(c, nextConfidence) };
+    }) } : s));
     if (verdict === "correct") { addXP(8); if (soundOn) playSound("correct"); }
     else if (soundOn) playSound(verdict === "close" ? "click" : "wrong");
   };
@@ -8533,7 +8592,88 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
 // ============================================================
 // PROGRESS PAGE
 // ============================================================
-function ProgressPage({ sets, xp, level, xpInLevel, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T }) {
+// A plain SVG line chart of XP over time — one series, so no legend, but a hover crosshair +
+// tooltip since a static line with no way to read an exact value at a point isn't much of a
+// chart. `history` is xpHistory: [{date, xp}], already in date order (today's entry is kept
+// live-updated, every earlier day frozen once it passes).
+function XPTrendChart({ history, col, isDark, T }) {
+  const [hoverIdx, setHoverIdx] = useState(null);
+  if (history.length < 2) {
+    return <div style={{ fontSize: 12, color: T.textMuted, textAlign: "center", padding: "28px 0" }}>Keep studying — your XP trend will show up here after a couple of days.</div>;
+  }
+  const w = 600, h = 160, padL = 4, padR = 4, padT = 14, padB = 22;
+  const xs = history.map((_, i) => padL + (history.length === 1 ? 0 : (i / (history.length - 1)) * (w - padL - padR)));
+  const minXp = Math.min(...history.map(p => p.xp));
+  const maxXp = Math.max(...history.map(p => p.xp));
+  const range = Math.max(1, maxXp - minXp);
+  const ys = history.map(p => padT + (1 - (p.xp - minXp) / range) * (h - padT - padB));
+  const linePath = xs.map((x, i) => `${i === 0 ? "M" : "L"} ${x} ${ys[i]}`).join(" ");
+  const areaPath = `${linePath} L ${xs[xs.length - 1]} ${h - padB} L ${xs[0]} ${h - padB} Z`;
+  const hover = hoverIdx != null ? history[hoverIdx] : null;
+
+  const onMove = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = ((e.clientX - rect.left) / rect.width) * w;
+    let best = 0, bestDist = Infinity;
+    xs.forEach((x, i) => { const d = Math.abs(x - relX); if (d < bestDist) { bestDist = d; best = i; } });
+    setHoverIdx(best);
+  };
+  const niceDate = (d) => new Date(d + "T00:00:00").toLocaleDateString("default", { month: "short", day: "numeric" });
+
+  return (
+    <div style={{ position: "relative" }}>
+      <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} onMouseMove={onMove} onMouseLeave={() => setHoverIdx(null)} style={{ display: "block", cursor: "crosshair", overflow: "visible" }}>
+        <line x1={padL} y1={h - padB} x2={w - padR} y2={h - padB} stroke={T.border} strokeWidth="1" />
+        <path d={areaPath} fill={col.primary} opacity={isDark ? 0.16 : 0.1} stroke="none" />
+        <path d={linePath} fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        {hover && (
+          <>
+            <line x1={xs[hoverIdx]} y1={padT} x2={xs[hoverIdx]} y2={h - padB} stroke={T.textMuted} strokeWidth="1" strokeDasharray="3,3" />
+            <circle cx={xs[hoverIdx]} cy={ys[hoverIdx]} r="4" fill={col.primary} stroke={T.surface} strokeWidth="2" />
+          </>
+        )}
+        <text x={padL} y={h - 6} fontSize="10" fill={T.textMuted}>{niceDate(history[0].date)}</text>
+        <text x={w - padR} y={h - 6} fontSize="10" fill={T.textMuted} textAnchor="end">{niceDate(history[history.length - 1].date)}</text>
+      </svg>
+      {hover && (
+        <div style={{
+          position: "absolute", left: `${(xs[hoverIdx] / w) * 100}%`, top: `${(ys[hoverIdx] / h) * 100}%`,
+          transform: "translate(-50%, calc(-100% - 10px))", background: T.surface, border: `1px solid ${T.border}`,
+          borderRadius: 8, padding: "5px 9px", fontSize: 11, color: T.text, whiteSpace: "nowrap", pointerEvents: "none", boxShadow: "var(--sh-sm)",
+        }}>
+          <div style={{ fontWeight: 700 }}>{hover.xp} XP</div>
+          <div style={{ color: T.textMuted, fontSize: 10 }}>{niceDate(hover.date)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+// A horizontal bar chart for mastery-by-subject — one hue (magnitude across categories, not
+// identity, so no per-bar color/legend is needed; the axis label already names each row).
+function SubjectMasteryChart({ rows, col, T }) {
+  const [hoverIdx, setHoverIdx] = useState(null);
+  if (!rows.length) return null;
+  const barH = 26, gap = 12, labelW = 108, w = 560, endW = 42;
+  const chartW = w - labelW - endW;
+  const h = rows.length * (barH + gap) - gap;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} style={{ display: "block", overflow: "visible" }}>
+      {rows.map((r, i) => {
+        const y = i * (barH + gap);
+        const barW = Math.max(3, (r.pct / 100) * chartW);
+        return (
+          <g key={r.subj} onMouseEnter={() => setHoverIdx(i)} onMouseLeave={() => setHoverIdx(null)} style={{ cursor: "default" }}>
+            <text x={0} y={y + barH / 2 + 4} fontSize="12" fontWeight="600" fill={T.text}>{r.subj.length > 13 ? r.subj.slice(0, 12) + "…" : r.subj}</text>
+            <rect x={labelW} y={y} width={chartW} height={barH} rx={6} fill={T.border} opacity="0.4" />
+            <rect x={labelW} y={y} width={barW} height={barH} rx={6} fill={col.primary} opacity={hoverIdx === i ? 1 : 0.85} />
+            <text x={labelW + chartW + 8} y={y + barH / 2 + 4} fontSize="12" fontWeight="700" fill={T.text}>{r.pct}%</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T }) {
   const minimal = useContext(MinimalModeContext);
   const stats = [
     { label: "Level", value: level },
@@ -8549,10 +8689,17 @@ function ProgressPage({ sets, xp, level, xpInLevel, streak, lastActiveDate, earn
   const masteryPct = totalCards ? Math.round((masteredCount / totalCards) * 100) : 0;
   const needsWork = allCards.filter(c => (c.confidence || 0) === 0).slice(0, 8);
   const improved = allCards.filter(c => (c.confidence || 0) >= 2).slice(-8).reverse();
+  // Spaced-repetition due list — separate from "Needs Work" (which is about confidence, not
+  // timing): a card can be confidently known and still due for its next scheduled review.
+  const dueCards = allCards.filter(isCardDue);
 
   // Practice just the flagged cards as a one-off test set, or ask the tutor about one directly.
   const practiceNeedsWork = () => {
     const quick = { id: "needswork" + Date.now(), title: "Needs Work Practice", subject: "Mixed", folder: "", color: "#ef4444", cards: needsWork.map(c => ({ ...c })) };
+    setActiveSet(quick); setStudyMode("test"); navigate("study");
+  };
+  const reviewDue = () => {
+    const quick = { id: "review" + Date.now(), title: "Scheduled Review", subject: "Mixed", folder: "", color: col.primary, cards: dueCards.slice(0, 20).map(c => ({ ...c })) };
     setActiveSet(quick); setStudyMode("test"); navigate("study");
   };
   const askTutorAboutCard = (c) => sendToTutor(`Help me understand "${c.term}": ${c.def}`, "explain");
@@ -8620,20 +8767,32 @@ function ProgressPage({ sets, xp, level, xpInLevel, streak, lastActiveDate, earn
         </div>
       </div>
 
+      {/* Scheduled review — spaced repetition, distinct from "Needs Work": a well-known card
+          can still be due for its next scheduled check-in. */}
+      {totalCards > 0 && (
+        <div className="card rise" style={panel}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Scheduled Review</div>
+              <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>
+                {dueCards.length ? `${dueCards.length} card${dueCards.length === 1 ? "" : "s"} due for review today` : "Nothing due — you're caught up."}
+              </div>
+            </div>
+            {dueCards.length > 0 && <Btn col={col} onClick={reviewDue} style={{ flexShrink: 0 }}>Review now</Btn>}
+          </div>
+        </div>
+      )}
+
+      {/* XP over time */}
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>XP Over Time</div>
+        <XPTrendChart history={xpHistory} col={col} isDark={isDark} T={T} />
+      </div>
+
       {/* Mastery by subject */}
       <div className="card rise" style={panel}>
-        <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 12 }}>Mastery by Subject</div>
-        {subjectRows.length ? subjectRows.map(r => (
-          <div key={r.subj} style={{ marginBottom: 10 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: T.text, marginBottom: 4 }}>
-              <span style={{ fontWeight: 600 }}>{r.subj}</span>
-              <span style={{ color: T.textMuted }}>{r.pct}% · {r.total} card{r.total === 1 ? "" : "s"}</span>
-            </div>
-            <div style={barTrack}>
-              <div style={{ width: `${r.pct}%`, background: col.primary, height: 8, borderRadius: 8, transition: "width 0.5s" }} />
-            </div>
-          </div>
-        )) : <div style={{ fontSize: 12, color: T.textMuted }}>Add a study set to see your mastery breakdown.</div>}
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 14 }}>Mastery by Subject</div>
+        {subjectRows.length ? <SubjectMasteryChart rows={subjectRows} col={col} T={T} /> : <div style={{ fontSize: 12, color: T.textMuted }}>Add a study set to see your mastery breakdown.</div>}
       </div>
 
       {/* What to work on vs. what's improved */}
