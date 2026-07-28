@@ -866,6 +866,13 @@ function useFolderDrag(onDrop) {
 
   const start = (id, label) => (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    // A pointerdown on a button/menu nested inside the draggable row/card (the "⋯" actions
+    // menu, "Start Flashcards", a folder-color swatch...) bubbles up here too, since pointerdown
+    // always fires and bubbles before the click does — arming the drag for what's actually just
+    // a button press is exactly what made every click "feel like" a drag attempt. The button's
+    // own onClick calling stopPropagation() doesn't help; that only stops the click, and by then
+    // this has already run.
+    if (e.target.closest("button, a, input, textarea, select, [data-no-drag]")) return;
     stateRef.current = { id, label, startX: e.clientX, startY: e.clientY, active: false };
     // Locks the gesture to this element for the rest of the drag — without it, a fast or
     // slightly-off-element finger movement on mobile can let the browser reclaim the gesture
