@@ -31,6 +31,35 @@ const AI_ENDPOINT = "/api/ai";
 // everywhere rather than several hand-tweaked variants, so it's actually uniform.
 const NO_HALLUCINATION_RULE = "Follow the source material EXACTLY. Do not add, invent, infer, or supplement with any fact, example, context, or detail that isn't explicitly present in what was given — even if it's commonly known, even if it seems obviously true, even to fill in what feels like an incomplete detail. Zero tolerance for going beyond exactly what's provided. If the material doesn't cover something, leave it out entirely rather than filling the gap.";
 
+// Tolerant JSON parse for model replies. They're asked for pure JSON but often aren't: fenced in
+// ```json, prefixed with "Here's your deck:", or trailing a stray line. Strip the obvious wrappers
+// and try a straight parse; if that fails, fall back to the first balanced {…} or […] span in the
+// text (scanning with string/escape awareness so a brace inside a value doesn't fool it). Throws
+// only when there's genuinely no JSON to find, so the existing try/catch around every call site
+// still fires on true garbage — this just makes them succeed on messy-but-valid replies.
+function parseAiJson(raw) {
+  const text = String(raw || "").replace(/```json|```/g, "").trim();
+  try { return JSON.parse(text); } catch { /* fall through to salvage */ }
+  const start = text.search(/[[{]/);
+  if (start !== -1) {
+    const open = text[start], close = open === "{" ? "}" : "]";
+    let depth = 0, inStr = false, esc = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === "\\") esc = true;
+        else if (ch === '"') inStr = false;
+      } else if (ch === '"') inStr = true;
+      else if (ch === open) depth++;
+      else if (ch === close && --depth === 0) {
+        return JSON.parse(text.slice(start, i + 1)); // may throw — caller's catch handles it
+      }
+    }
+  }
+  throw new SyntaxError("No valid JSON found in AI response");
+}
+
 // Second-pass audit, run every time something is generated FROM real source material: hands the
 // AI its own draft back next to the ORIGINAL source and has it strip anything not actually
 // grounded there. The first generation call can still slip in a plausible-sounding detail even
@@ -60,7 +89,7 @@ async function factCheckAgainstSource(draftItems, source) {
     } else {
       raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT:\n${draftJson}`, 2500);
     }
-    const checked = JSON.parse(raw.replace(/```json|```/g, "").trim());
+    const checked = parseAiJson(raw);
     return Array.isArray(checked) && checked.length ? checked : draftItems;
   } catch {
     return draftItems;
@@ -3879,6 +3908,48 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     setCards(editSet ? editSet.cards.map(c => ({ ...c })) : [{ term: "", def: "" }, { term: "", def: "" }]);
   }, [editSet]);
 
+  // Paste-import — the fastest way to get an existing list in (typed notes, a Quizlet export,
+  // a study guide). One card per line; term and definition separated by a Tab (Quizlet's copy
+  // format), a comma, or a dash. Cards land in the editable list below, same as everything else.
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const parsePastedCards = (raw) => {
+    const lines = String(raw || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (!lines.length) return [];
+    // Pick whichever separator shows up in the most lines; on a tie, earlier in this list wins.
+    // Order matters: a Tab (Quizlet's copy format) or a spaced dash is a deliberate delimiter,
+    // whereas commas and colons often live inside the definition itself — so those rank lower and
+    // only win when they're clearly the intended separator. Split on the FIRST occurrence so a
+    // definition that also contains commas/dashes stays intact.
+    const seps = [/\t/, /\s[–—-]\s/, /,/, /\s*:\s/];
+    let best = null, bestCount = 0;
+    for (const re of seps) {
+      const count = lines.filter(l => re.test(l)).length;
+      if (count > bestCount) { bestCount = count; best = re; }
+    }
+    if (!best) return [];
+    const out = [];
+    for (const line of lines) {
+      const m = line.match(best);
+      if (!m) continue;
+      const at = line.indexOf(m[0]);
+      const term = line.slice(0, at).trim();
+      const def = line.slice(at + m[0].length).trim();
+      if (term && def) out.push({ term, def });
+    }
+    return out;
+  };
+  const importPasted = () => {
+    const parsed = parsePastedCards(pasteText);
+    if (!parsed.length) { addNotification("Couldn't find term/definition pairs — put a Tab, comma, or dash between them."); return; }
+    setCards(prev => {
+      const kept = prev.filter(c => (c.term || "").trim() || (c.def || "").trim());
+      return [...kept, ...parsed];
+    });
+    setPasteText(""); setPasteOpen(false);
+    addNotification(`Added ${parsed.length} card${parsed.length === 1 ? "" : "s"} from your list.`);
+  };
+
   // Generate with AI — either a typed topic or an uploaded file goes in, a starter deck
   // comes out, still fully editable below before saving. The two are mutually exclusive:
   // picking a file clears the topic and vice versa.
@@ -3916,7 +3987,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           });
           const data = await resp.json();
           if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
-          built = JSON.parse((data.content?.[0]?.text || "").replace(/```json|```/g, "").trim());
+          built = parseAiJson(data.content?.[0]?.text);
           built = await factCheckAgainstSource(built, { image: base64, mediaType: uploadedFile.type });
         } else {
           const unsupported = unsupportedFormatReason(uploadedFile);
@@ -3924,7 +3995,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           if (content && content.trim().length >= 20) {
             const system = "You build a study flashcard deck from the student's own study material — cover the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
             const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 3000);
-            built = JSON.parse(out.replace(/```json|```/g, "").trim());
+            built = parseAiJson(out);
             built = await factCheckAgainstSource(built, { text: content });
           } else {
             // Couldn't read real text from this file — either a format with no real parser
@@ -3946,7 +4017,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       } else {
         const system = "You build a study flashcard deck for a student on the topic they give you. " + DECK_SCHEMA;
         const out = await callAI(system, `Build a flashcard deck for: "${topic.trim()}"`, 2000);
-        built = JSON.parse(out.replace(/```json|```/g, "").trim());
+        built = parseAiJson(out);
       }
       built = (Array.isArray(built) ? built : []).filter(c => c && c.term && c.def).map(c => ({ term: String(c.term), def: String(c.def) }));
       if (!built.length) throw new Error("empty");
@@ -4077,6 +4148,27 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           </Btn>
         </div>
       ) : (<>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+        <button onClick={() => setPasteOpen(o => !o)} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 13, fontWeight: 600, padding: 4 }}>
+          {pasteOpen ? "Close" : "⎘ Paste a list"}
+        </button>
+      </div>
+      {pasteOpen && (
+        <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: 12, marginBottom: 12 }}>
+          <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 8, lineHeight: 1.5 }}>One card per line. Put a <b>Tab</b>, comma, or dash between the term and its definition. Pasting straight from Quizlet works.</div>
+          <textarea
+            value={pasteText}
+            onChange={e => setPasteText(e.target.value)}
+            placeholder={"Photosynthesis, how plants turn light into food\nMitochondria - the powerhouse of the cell"}
+            rows={6}
+            style={{ width: "100%", boxSizing: "border-box", resize: "vertical", background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 10, padding: 10, fontSize: 13, fontFamily: "inherit", marginBottom: 8 }}
+          />
+          <div style={{ display: "flex", gap: 8 }}>
+            <Btn col={col} onClick={importPasted} style={{ padding: "8px 16px" }}>Add cards</Btn>
+            <button onClick={() => { setPasteOpen(false); setPasteText(""); }} style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 10, padding: "8px 16px", cursor: "pointer", color: T.textMuted, fontSize: 13 }}>Cancel</button>
+          </div>
+        </div>
+      )}
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
         {cards.map((card, i) => (
           <div key={i} style={{ background: T.surface, borderRadius: 12, padding: 12, border: `1px solid ${T.border}`, display: "flex", gap: 10, alignItems: "center" }}>
@@ -4370,7 +4462,7 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
           'You write challenging multiple-choice distractors for a student quiz. For each item, write exactly 3 WRONG answers that are genuinely tricky: same topic, same style and similar length as the correct answer, using commonly-confused concepts, near-misses, and plausible-sounding errors — but each one must be unambiguously incorrect. Never restate, paraphrase, or partially include the correct answer. Return ONLY a JSON array like [{"term":"...","wrong":["...","...","..."]}] with one entry per item, no other text.',
           listing, 2400
         );
-        const arr = JSON.parse(raw.replace(/```json|```/g, "").trim());
+        const arr = parseAiJson(raw);
         wrongMap = {};
         (arr || []).forEach(o => { if (o && o.term && Array.isArray(o.wrong)) wrongMap[o.term] = o.wrong; });
       } catch (e) { wrongMap = null; } // AI unavailable — fall back to same-set answers silently
@@ -4755,7 +4847,7 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
         `Question: ${q.prompt}\nExpected answer: ${q.answer}\nStudent's answer: ${ans}`,
         200
       );
-      const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
+      const parsed = parseAiJson(raw);
       const v = ["correct", "close", "incorrect"].includes(parsed.verdict) ? parsed.verdict : "close";
       applyResult(v, cleanTutor(parsed.feedback || ""));
     } catch {
@@ -5484,7 +5576,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           }),
         });
         const data = await resp.json();
-        cards = JSON.parse((data.content?.[0]?.text || "[]").replace(/```json|```/g, "").trim());
+        cards = parseAiJson(data.content?.[0]?.text || "[]");
         cards = await factCheckAgainstSource(cards, { image: base64, mediaType: file.type });
         earnBadge("b10");
       } else {
@@ -5496,7 +5588,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
             ? "You are a teacher writing a quiz from the student's own study material. " + NO_HALLUCINATION_RULE + " " + quizSchema
             : "You build a study deck from the student's own study material — include the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + flashSchema;
           const aiText = await callAI(system, `Material title: "${file.name}"\n\nContent:\n${content}`, 3000);
-          cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
+          cards = parseAiJson(aiText);
           cards = await factCheckAgainstSource(cards, { text: content });
           if (["PPT", "XLS"].includes(fileKind(file).label)) earnBadge("b25"); // Deep Diver
         } else {
@@ -6914,7 +7006,7 @@ Formatting rules (important):
       } else {
         out = await callAI(guide, `Material: "${doc.name}"\n\n${doc.text}`, 1500);
       }
-      let cards = JSON.parse(out.replace(/```json|```/g, "").trim());
+      let cards = parseAiJson(out);
       cards = await factCheckAgainstSource(cards, doc.image ? { image: doc.image, mediaType: doc.mediaType } : { text: doc.text });
       cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
@@ -6949,7 +7041,7 @@ Formatting rules (important):
       } else {
         out = await callAI(guide, `Topic: "${topic || "a general review"}"`, 1500);
       }
-      let cards = JSON.parse(out.replace(/```json|```/g, "").trim());
+      let cards = parseAiJson(out);
       if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : { text: source.text });
       cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
@@ -8396,7 +8488,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         `Title: "${note.title}"\n\nNotes:\n${note.content || "(no body text)"}\n\nTurn these notes into an appropriately sized flashcard deck.`,
         2000
       );
-      let cards = JSON.parse(aiText.replace(/```json|```/g, "").trim());
+      let cards = parseAiJson(aiText);
       cards = await factCheckAgainstSource(cards, { text: note.content || "(no body text)" });
       if (!cards.length) throw new Error("no cards");
       const set = {
