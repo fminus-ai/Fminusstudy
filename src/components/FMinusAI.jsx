@@ -3548,6 +3548,16 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
     earnBadge && earnBadge("b46"); // Organizer
   };
   const { draggedId: draggedSetId, dragOverFolder, ghostPos, draggedLabel, start: startDrag, guardClick } = useFolderDrag(moveSetToFolder);
+  // Clears every card's confidence + spaced-repetition state back to "never studied" — the
+  // manual escape hatch for a set whose mastery looks wrong (e.g. cards that got marked "known"
+  // by something other than actually rating them), since there's no way to tell after the fact
+  // which "Got it" marks were earned versus not, only to let the student wipe the slate clean.
+  const resetSetProgress = (id) => {
+    const target = sets.find(x => x.id === id);
+    if (!target) return;
+    setSets(prev => prev.map(x => x.id === id ? { ...x, cards: x.cards.map(c => ({ ...c, confidence: 0, box: 0, dueDate: null })) } : x));
+    addNotification(`Reset progress on "${target.title}" — every card starts fresh.`);
+  };
   // Encodes the whole set into the URL itself so a link works for anyone, on any device, with
   // no account or backend involved — they open it, the app reads the query param, imports a copy.
   const copyShareLink = async (set) => {
@@ -3670,6 +3680,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                 <div onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 8, top: "calc(100% + 2px)", zIndex: 20, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", minWidth: 110 }}>
                   <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
                   <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Share</button>
+                  <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Reset progress</button>
                   <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
                 </div>
               )}
@@ -3782,6 +3793,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                     <div data-menu-root style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
                       <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
                       <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Share</button>
+                      <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Reset progress</button>
                       <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
                     </div>,
                     document.body
