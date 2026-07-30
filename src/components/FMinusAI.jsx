@@ -3131,6 +3131,39 @@ function KbdHint({ T, children }) {
   );
 }
 
+// A "Quick controls" pill that opens a small popover of a study mode's shortcuts/how-to.
+// Keeps the hints one click away at the top of the mode instead of parked at the bottom of
+// the screen. Each item is { label, keys? } — keys render as pressable-looking pills.
+function QuickControls({ T, items, title = "Keyboard shortcuts" }) {
+  const [open, setOpen] = useState(false);
+  const { rendered, closing } = useExitAnimation(open, 150);
+  const ref = useRef();
+  useEffect(() => {
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, []);
+  return (
+    <div ref={ref} style={{ position: "relative", flexShrink: 0 }}>
+      <button onClick={() => setOpen(o => !o)} title="Show controls" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, border: `1px solid ${T.border}`, background: open ? T.surface2 : "transparent", color: T.textMuted, cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></svg>
+        Quick controls
+      </button>
+      {rendered && (
+        <div style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 60, width: 224, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: "var(--sh-lg)", padding: "10px 12px", transformOrigin: "top left", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
+          <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textMuted, marginBottom: 6 }}>{title}</div>
+          {items.map((it, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "5px 0" }}>
+              <span style={{ fontSize: 12.5, color: T.text, lineHeight: 1.4 }}>{it.label}</span>
+              {it.keys && <span style={{ display: "inline-flex", gap: 3, flexShrink: 0 }}>{it.keys.map((k, j) => <KbdHint key={j} T={T}>{k}</KbdHint>)}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EmptyState({ T, col, title, hint }) {
   const minimal = useContext(MinimalModeContext);
   // Notion's empty states skip illustration entirely — just quiet text.
@@ -4385,8 +4418,14 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
 
   return (
     <div>
-      {/* Term/definition-first setting */}
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+      {/* Quick controls (keyboard shortcuts) + term/definition-first setting */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8 }}>
+        <QuickControls T={T} items={[
+          { keys: ["Space"], label: "Flip card" },
+          { keys: ["←", "→"], label: "Previous / next" },
+          { keys: ["1", "2", "3"], label: "Rate the card" },
+          { keys: ["S"], label: "Shuffle" },
+        ]} />
         <div style={{ display: "flex", background: T.surface2, borderRadius: 20, padding: 3, gap: 2 }}>
           <button onClick={() => setFrontSide("term")} style={{ padding: "4px 10px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: frontSide === "term" ? col.primary : "transparent", color: frontSide === "term" ? "#fff" : T.textMuted }}>Term first</button>
           <button onClick={() => setFrontSide("def")} style={{ padding: "4px 10px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: frontSide === "def" ? col.primary : "transparent", color: frontSide === "def" ? "#fff" : T.textMuted }}>Definition first</button>
@@ -4444,10 +4483,6 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
         <button onClick={() => { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Prev</button>
         <button onClick={() => { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); addNotification("Cards shuffled!"); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Shuffle</button>
         <button onClick={() => { setIdx(i => (i + 1) % shuffled.length); setFlipped(false); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Next</button>
-      </div>
-
-      <div style={{ textAlign: "center", fontSize: 11, color: T.textMuted, marginTop: 12, opacity: 0.85 }}>
-        <KbdHint T={T}>Space</KbdHint> flip · <KbdHint T={T}>←</KbdHint> <KbdHint T={T}>→</KbdHint> move · <KbdHint T={T}>1</KbdHint>/<KbdHint T={T}>2</KbdHint>/<KbdHint T={T}>3</KbdHint> rate · <KbdHint T={T}>S</KbdHint> shuffle
       </div>
     </div>
   );
@@ -4695,7 +4730,13 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   const isWrong = selected && selected !== q.answer;
   return (
     <div>
-      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 8 }}>{qi + 1} / {questions.length} — Score: {score}</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8 }}>
+        <QuickControls T={T} items={[
+          { keys: [`1–${q.opts.length}`], label: "Pick an answer" },
+          { keys: ["Enter"], label: "Next after a miss" },
+        ]} />
+        <div style={{ fontSize: 12, color: T.textMuted }}>{qi + 1} / {questions.length} — Score: {score}</div>
+      </div>
       <div style={{ background: T.surface, borderRadius: 16, padding: 22, border: `1px solid ${T.border}`, marginBottom: 14 }}>
         <div style={{ fontSize: 11, color: isTF ? "#d97706" : T.textMuted, marginBottom: 6, fontWeight: isTF ? 700 : 400, textTransform: isTF ? "uppercase" : "none", letterSpacing: isTF ? "0.06em" : "0" }}>{q.prompt}</div>
         <div style={{ fontSize: 20, fontWeight: 700, color: T.text }}>{mathify(q.card.term)}</div>
@@ -4720,11 +4761,6 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
           );
         })}
       </div>
-      {!selected && (
-        <div style={{ textAlign: "center", fontSize: 11, color: T.textMuted, marginTop: 10, opacity: 0.85 }}>
-          Press <KbdHint T={T}>1</KbdHint>–<KbdHint T={T}>{q.opts.length}</KbdHint> to answer
-        </div>
-      )}
       {selected && q.card.note && (
         <div style={{ marginTop: 12, background: isDark ? col.primary + "14" : col.light, borderRadius: 10, padding: "10px 14px", fontSize: 12, color: T.text }}>
           <strong style={{ color: col.primary }}>Why:</strong> {mathify(q.card.note)}
@@ -4822,8 +4858,14 @@ function MatchMode({ set, addXP, earnBadge, setSessionsCompleted, col, isDark, T
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, fontSize: 13, color: T.textMuted }}>
-        <span>Matched {matched.length}/{cards.length}</span>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, fontSize: 13, color: T.textMuted, gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <QuickControls T={T} title="How to play" items={[
+            { label: "Click a term, then its matching definition." },
+            { label: "Clear the board as fast as you can." },
+          ]} />
+          <span>Matched {matched.length}/{cards.length}</span>
+        </div>
         <span>{elapsed}s</span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -4984,8 +5026,14 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-        <div style={{ fontSize: 12, color: T.textMuted }}>{qi + 1} of {questions.length}</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <QuickControls T={T} items={[
+            { keys: ["Enter"], label: "Check answer" },
+            { keys: ["Shift", "Enter"], label: "New line" },
+          ]} />
+          <div style={{ fontSize: 12, color: T.textMuted }}>{qi + 1} of {questions.length}</div>
+        </div>
         <div style={{ fontSize: 11, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, padding: "3px 10px", borderRadius: 20 }}>{q.label}</div>
       </div>
       <div style={{ background: T.surface, borderRadius: 16, padding: 24, border: `1px solid ${T.border}`, marginBottom: 14 }}>
