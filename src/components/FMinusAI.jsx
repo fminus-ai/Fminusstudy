@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useContext, createContext, Fragment } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
@@ -2886,7 +2886,7 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
         <BadgeIcon id={rarest.id} color="currentColor" size={20} />
       </button>
       {rendered && (
-        <div style={{ position: "absolute", top: "calc(100% + 8px)", left: "50%", transform: "translateX(-50%)", zIndex: 250, width: 236 }}>
+        <div style={{ position: "absolute", top: "100%", left: "50%", transform: "translateX(-50%)", zIndex: 250, width: 236, paddingTop: 8 }}>
           <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.22)", transformOrigin: "top center", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both`, userSelect: "none", WebkitUserSelect: "none" }}>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textMuted, marginBottom: 9 }}>Your badges · {earned.length}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 9 }}>
@@ -3124,6 +3124,13 @@ function FeedbackPanel({ col, isDark, T, addNotification }) {
 // ── Empty state (icon + message instead of plain gray text) ──
 // Soft gray line-art instead of an icon in a colored circle — reads as "workspace",
 // not "app chrome."
+// A single keyboard key rendered as a small pill, used in the study-mode shortcut hints.
+function KbdHint({ T, children }) {
+  return (
+    <kbd style={{ display: "inline-block", minWidth: 15, padding: "1px 5px", borderRadius: 5, background: T.surface2, border: `1px solid ${T.border}`, fontSize: 10.5, fontWeight: 700, fontFamily: "inherit", color: T.textMuted, lineHeight: 1.5, verticalAlign: "middle" }}>{children}</kbd>
+  );
+}
+
 function EmptyState({ T, col, title, hint }) {
   const minimal = useContext(MinimalModeContext);
   // Notion's empty states skip illustration entirely — just quiet text.
@@ -3470,7 +3477,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
               minimal ? (
                 <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
                   {sets.slice(0, 5).map((s, i) => {
-                    const mastPct = Math.round((s.cards.filter(c => (c.confidence || 0) >= 2).length / s.cards.length) * 100);
+                    const mastPct = s.cards.length ? Math.round((s.cards.filter(c => (c.confidence || 0) >= 2).length / s.cards.length) * 100) : 0;
                     return (
                     <div key={s.id} onClick={() => navigate("library")} style={{
                       display: "flex", alignItems: "center", height: 40, padding: "0 14px", cursor: "pointer",
@@ -3652,7 +3659,8 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
 
       {minimal ? (() => {
         const row = (s, i, borderTop) => {
-          const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
+          const total = s.cards.length;
+          const mastPct = total ? Math.round((s.cards.filter(c => c.confidence >= 2).length / total) * 100) : 0;
           return (
             <div key={s.id} data-menu-root
               onPointerDown={startDrag(s.id, s.title)}
@@ -3753,7 +3761,11 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         );
       })() : (() => {
         const card = (s, i) => {
-          const mastPct = Math.round((s.cards.filter(c => c.confidence >= 2).length / s.cards.length) * 100);
+          const total = s.cards.length;
+          const mastPct = total ? Math.round((s.cards.filter(c => c.confidence >= 2).length / total) * 100) : 0;
+          // Cards that were studied before and have come due again — the SRS's "review these now"
+          // signal. New, never-studied cards aren't counted here, so a brand-new set reads 0 due.
+          const dueCount = s.cards.filter(c => c.dueDate && isCardDue(c)).length;
           return (
             <div key={s.id} className="card rise"
               onPointerDown={startDrag(s.id, s.title)}
@@ -3769,7 +3781,10 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                     <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{s.cards.length} cards{s.folder ? ` — ${s.folder}` : ""} — {s.subject}</div>
                   </div>
                 </div>
-                <div className="stat-num" style={{ fontSize: 13, color: "#16a34a", fontWeight: 700, flexShrink: 0 }}>{mastPct}%</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                  {dueCount > 0 && <span title={`${dueCount} card${dueCount === 1 ? "" : "s"} due for review`} style={{ fontSize: 11, fontWeight: 700, color: "#d97706", background: isDark ? "#d9770622" : "#fffbeb", padding: "2px 8px", borderRadius: 20 }}>{dueCount} due</span>}
+                  <div className="stat-num" style={{ fontSize: 13, color: "#16a34a", fontWeight: 700 }}>{mastPct}%</div>
+                </div>
               </div>
               <div style={{ background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 6, height: 6, marginBottom: 14 }}>
                 <div style={{ width: `${mastPct}%`, background: "#16a34a", height: 6, borderRadius: 6, transition: "width 0.4s" }} />
@@ -4294,6 +4309,25 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done]);
 
+  // Keyboard control — a deck of cards begs to be flipped and rated without ever touching the
+  // mouse. Space/Enter flips, arrows move, 1/2/3 rate a flipped card, S shuffles. Ignore keys
+  // while typing in a field (there are none here today, but it keeps this safe if one is added).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (done) return;
+      const tag = (e.target?.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
+      if (e.key === " " || e.key === "Enter") { e.preventDefault(); setFlipped(f => !f); if (soundOn) playSound("flip"); }
+      else if (e.key === "ArrowRight") { setIdx(i => (i + 1) % shuffled.length); setFlipped(false); }
+      else if (e.key === "ArrowLeft") { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }
+      else if (e.key === "s" || e.key === "S") { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); }
+      else if (flipped && (e.key === "1" || e.key === "2" || e.key === "3")) { mark(Number(e.key) - 1); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flipped, done, idx, card, shuffled.length, soundOn]);
+
   if (done) {
     const hardCount = almost + didntKnow;
     const hardIds = new Set(Object.entries(sessionMarks).filter(([, c]) => c < 2).map(([id]) => id));
@@ -4410,6 +4444,10 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
         <button onClick={() => { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Prev</button>
         <button onClick={() => { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); addNotification("Cards shuffled!"); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Shuffle</button>
         <button onClick={() => { setIdx(i => (i + 1) % shuffled.length); setFlipped(false); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Next</button>
+      </div>
+
+      <div style={{ textAlign: "center", fontSize: 11, color: T.textMuted, marginTop: 12, opacity: 0.85 }}>
+        <KbdHint T={T}>Space</KbdHint> flip · <KbdHint T={T}>←</KbdHint> <KbdHint T={T}>→</KbdHint> move · <KbdHint T={T}>1</KbdHint>/<KbdHint T={T}>2</KbdHint>/<KbdHint T={T}>3</KbdHint> rate · <KbdHint T={T}>S</KbdHint> shuffle
       </div>
     </div>
   );
@@ -4565,6 +4603,26 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     }
   };
 
+  // Keyboard control — number keys pick an answer (1 = first option … up to how many there are),
+  // and once you've missed one, Enter moves on. Correct answers already auto-advance. Ignore keys
+  // while a field is focused (the "explain why" reasoning box) so typing there isn't hijacked.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!questions || done || !q) return;
+      const tag = (e.target?.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
+      if (!selected && /^[1-9]$/.test(e.key)) {
+        const i = Number(e.key) - 1;
+        if (i < q.opts.length) { e.preventDefault(); choose(q.opts[i]); }
+      } else if (selected && selected !== q.answer && e.key === "Enter") {
+        e.preventDefault(); goNext(0);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions, done, q, selected]);
+
   if (!settingsDone) return (
     <div style={{ textAlign: "center", padding: 32, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
       <div style={{ fontSize: 18, fontWeight: 800, color: T.text, marginBottom: 4 }}>Test settings</div>
@@ -4662,6 +4720,11 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
           );
         })}
       </div>
+      {!selected && (
+        <div style={{ textAlign: "center", fontSize: 11, color: T.textMuted, marginTop: 10, opacity: 0.85 }}>
+          Press <KbdHint T={T}>1</KbdHint>–<KbdHint T={T}>{q.opts.length}</KbdHint> to answer
+        </div>
+      )}
       {selected && q.card.note && (
         <div style={{ marginTop: 12, background: isDark ? col.primary + "14" : col.light, borderRadius: 10, padding: "10px 14px", fontSize: 12, color: T.text }}>
           <strong style={{ color: col.primary }}>Why:</strong> {mathify(q.card.note)}
@@ -4685,15 +4748,21 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
 
 function MatchMode({ set, addXP, earnBadge, setSessionsCompleted, col, isDark, T, soundOn, addNotification }) {
   const cards = set.cards.slice(0, 6);
-  const [pairs] = useState(() => ({
+  // `round` bumps on "Play again" so the board reshuffles into a fresh layout each time —
+  // useMemo keeps the pairs stable within a round (a plain render mustn't re-randomize them).
+  const [round, setRound] = useState(0);
+  const pairs = useMemo(() => ({
     terms: cards.map((c, i) => ({ id: "t" + i, text: c.term, pairId: i, type: "term" })),
     defs: cards.map((c, i) => ({ id: "d" + i, text: c.def.substring(0, 55), pairId: i, type: "def" })).sort(() => Math.random() - 0.5),
-  }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [round]);
   const [selected, setSelected] = useState(null);
   const [matched, setMatched] = useState([]);
+  const [mistakes, setMistakes] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [running, setRunning] = useState(true);
   const [done, setDone] = useState(false);
+  const playAgain = () => { setMatched([]); setSelected(null); setMistakes(0); setElapsed(0); setDone(false); setRunning(true); setRound(r => r + 1); };
 
   useEffect(() => {
     if (!running) return;
@@ -4709,7 +4778,7 @@ function MatchMode({ set, addXP, earnBadge, setSessionsCompleted, col, isDark, T
       const nm = [...matched, item.pairId];
       setMatched(nm); setSelected(null); addXP(15); if (soundOn) playSound("correct");
       if (nm.length === cards.length) { setRunning(false); setDone(true); setSessionsCompleted(n => n + 1); if (elapsed < 20) earnBadge("b6"); addNotification(`Match complete in ${elapsed}s!`); }
-    } else { if (soundOn) playSound("wrong"); setSelected(null); }
+    } else { if (soundOn) playSound("wrong"); setSelected(null); setMistakes(m => m + 1); }
   };
 
   const itemStyle = (item) => {
@@ -4724,12 +4793,32 @@ function MatchMode({ set, addXP, earnBadge, setSessionsCompleted, col, isDark, T
     };
   };
 
-  if (done) return (
-    <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
-      <div style={{ fontSize: 22, fontWeight: 800, color: T.text }}>Matched all in {elapsed}s!</div>
-      <div style={{ color: elapsed < 30 ? "#16a34a" : T.textMuted, marginTop: 4 }}>{elapsed < 30 ? "Speed Demon badge unlocked!" : "Great job!"}</div>
-    </div>
-  );
+  if (done) {
+    const perfect = mistakes === 0;
+    const stat = (label, value, color, bg, delay) => (
+      <div className="rise" style={{ background: bg, borderRadius: 14, padding: 14, textAlign: "center", animationDelay: `${delay}ms` }}>
+        <div style={{ fontWeight: 800, fontSize: 22, color }}>{value}</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{label}</div>
+      </div>
+    );
+    return (
+      <div className="rise" style={{ textAlign: "center", padding: "16px 0" }}>
+        <div style={{ width: 64, height: 64, borderRadius: "50%", margin: "0 auto 14px", display: "flex", alignItems: "center", justifyContent: "center", background: isDark ? col.primary + "22" : col.light, color: col.primary, animation: "checkPop 0.5s cubic-bezier(.34,1.56,.64,1) both" }}>
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+        </div>
+        <div style={{ fontSize: 20, fontWeight: 800, color: T.text, marginBottom: 4 }}>Matched all {cards.length}!</div>
+        <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{perfect ? "Not a single wrong tap — clean run." : "Nice work — you'll be quicker next time."}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, maxWidth: 300, margin: "0 auto 18px" }}>
+          {stat("Time", `${elapsed}s`, col.primary, isDark ? col.primary + "14" : col.light, 80)}
+          {stat("Wrong taps", mistakes, perfect ? "#16a34a" : "#ca8a04", perfect ? (isDark ? "#16a34a14" : "#f0fdf4") : (isDark ? "#ca8a0414" : "#fefce8"), 140)}
+        </div>
+        {elapsed < 20 && <div style={{ fontSize: 12, color: "#16a34a", fontWeight: 600, marginBottom: 16 }}>⚡ Speed Demon badge unlocked!</div>}
+        <div style={{ maxWidth: 300, margin: "0 auto" }}>
+          <Btn col={col} onClick={playAgain} style={{ width: "100%" }}>Play again</Btn>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
