@@ -6313,11 +6313,26 @@ function getHolidays(year) {
   ];
 }
 
+// Local-date "YYYY-MM-DD", not toISOString() — the latter converts through UTC, which can shift
+// the date by a day near midnight depending on the browser's timezone. Every event date in this
+// page is compared/stored as this exact local format, so range math has to match it.
+const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// Every calendar day a multi-day event (e.g. a week-long vacation) touches, start through end
+// inclusive — used to fan a single event out across every day it spans instead of only its
+// start date.
+function datesInRange(startStr, endStr) {
+  const out = [];
+  const d = new Date(startStr + "T00:00:00");
+  const end = new Date(endStr + "T00:00:00");
+  while (d <= end) { out.push(localDateStr(d)); d.setDate(d.getDate() + 1); }
+  return out;
+}
+
 function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, focusDate, clearFocusDate }) {
   const minimal = useContext(MinimalModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
-  const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", description: "", color: "#60a5fa", type: "test", customType: "" });
+  const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" });
   const [dayView, setDayView] = useState(null); // dateStr whose "Day" detail modal is open
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [plan, setPlan] = useState("");
@@ -6330,16 +6345,22 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const monthName = currentDate.toLocaleString("default", { month: "long" });
 
+  // A multi-day event (endDate set, e.g. a week-long vacation) shows up on EVERY day it spans,
+  // not just its start date — so it appears on the month grid and in the day view for any day
+  // in range, the same as a real all-day event on any other calendar.
   const eventsMap = {};
-  testEvents.forEach(e => { eventsMap[e.date] = [...(eventsMap[e.date] || []), e]; });
+  testEvents.forEach(e => {
+    const span = e.endDate && e.endDate > e.date ? datesInRange(e.date, e.endDate) : [e.date];
+    span.forEach(d => { eventsMap[d] = [...(eventsMap[d] || []), e]; });
+  });
   const holidayMap = {};
   getHolidays(year).forEach(h => { holidayMap[h.date] = h.name; });
 
-  const blankEvent = { id: null, title: "", date: "", description: "", color: "#60a5fa", type: "test", customType: "" };
+  const blankEvent = { id: null, title: "", date: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" };
   const startAddEvent = (dateStr) => { setNewEvent({ ...blankEvent, date: dateStr }); setShowAdd(true); };
   const startEditEvent = (event) => {
     setNewEvent({
-      id: event.id, title: event.title, date: event.date, description: event.description || "", color: event.color,
+      id: event.id, title: event.title, date: event.date, endDate: event.endDate || "", description: event.description || "", color: event.color,
       type: ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"].includes(event.type) ? event.type : "other",
       customType: ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"].includes(event.type) ? "" : event.type,
     });
@@ -6348,11 +6369,14 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const saveEvent = () => {
     if (!newEvent.title || !newEvent.date) return;
     const type = newEvent.type === "other" ? (newEvent.customType.trim() || "other") : newEvent.type;
+    // Only a real end date AFTER the start date counts as a span — an end date equal to (or
+    // before) the start is just a single-day event, so drop it rather than store a no-op range.
+    const endDate = newEvent.endDate && newEvent.endDate > newEvent.date ? newEvent.endDate : "";
     if (newEvent.id) {
-      setTestEvents(prev => prev.map(x => x.id === newEvent.id ? { ...x, title: newEvent.title, date: newEvent.date, description: newEvent.description, color: newEvent.color, type } : x));
+      setTestEvents(prev => prev.map(x => x.id === newEvent.id ? { ...x, title: newEvent.title, date: newEvent.date, endDate, description: newEvent.description, color: newEvent.color, type } : x));
       addNotification(`${newEvent.title} updated`);
     } else {
-      setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, description: newEvent.description, color: newEvent.color, type, id: "e" + Date.now() }]);
+      setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, endDate, description: newEvent.description, color: newEvent.color, type, id: "e" + Date.now() }]);
       if (testEvents.length >= 4) earnBadge("b11"); // Planner — 5 events (this is the 5th once added)
       addNotification(`${newEvent.title} added to calendar!`);
     }
@@ -6519,47 +6543,73 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
       </div>
 
       <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: T.text }}>All Events</div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {testEvents.sort((a, b) => new Date(a.date) - new Date(b.date)).map(e => {
-          const daysLeft = Math.ceil((new Date(e.date) - new Date()) / 86400000);
-          const overdue = daysLeft < 0;
-          return (
-            <div key={e.id} className="card" onClick={() => jumpToEvent(e.date)} title="View on calendar" style={{ background: T.surface, borderLeft: `4px solid ${overdue ? "#94a3b8" : e.color}`, borderRadius: 12, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, opacity: overdue ? 0.85 : 1, cursor: "pointer" }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{e.title}</div>
-                <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, textTransform: "capitalize" }}>{e.date} — {e.type}</div>
-              </div>
-              {overdue ? (
-                confirmId === e.id ? (
-                  <div onClick={ev => ev.stopPropagation()} style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
-                    <span style={{ fontSize: 11, color: T.textMuted }}>Remove?</span>
-                    <button onClick={() => { setTestEvents(prev => prev.filter(x => x.id !== e.id)); setConfirmId(null); addNotification("Removed from your calendar"); }} style={{ padding: "5px 12px", background: "#ef4444", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>Remove</button>
-                    <button onClick={() => setConfirmId(null)} style={{ padding: "5px 10px", background: "transparent", color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: 8, cursor: "pointer", fontSize: 11 }}>Keep</button>
-                  </div>
-                ) : (
-                  <button onClick={ev => { ev.stopPropagation(); setConfirmId(e.id); }} title="Click to remove from calendar" style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", border: "none", borderRadius: 20, cursor: "pointer", fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
-                    Overdue
-                    <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M3 3l6 6M9 3l-6 6" /></svg>
-                  </button>
-                )
-              ) : (
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: daysLeft <= 1 ? "#ef4444" : daysLeft <= 3 ? "#f97316" : T.textMuted }}>{daysLeft === 0 ? "Today" : `${daysLeft}d`}</div>
-                  <button onClick={ev => { ev.stopPropagation(); generatePlan(e); }} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>{e.plan ? "View Plan" : "Plan"}</button>
-                  <button onClick={ev => { ev.stopPropagation(); setTestEvents(prev => prev.filter(x => x.id !== e.id)); }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 14 }}>×</button>
-                </div>
-              )}
+      {(() => {
+        // Grouped by start date into a "June 29" subsection per day — only days that actually
+        // have an event get a subsection, since these groups come straight from real event
+        // dates rather than being generated for every day on the calendar.
+        const sorted = [...testEvents].sort((a, b) => new Date(a.date) - new Date(b.date));
+        const groups = [];
+        sorted.forEach(e => {
+          const g = groups[groups.length - 1];
+          if (g && g.date === e.date) g.events.push(e);
+          else groups.push({ date: e.date, events: [e] });
+        });
+        return groups.map(g => (
+          <div key={g.date} style={{ marginBottom: 18 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: T.textMuted, marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              {new Date(g.date + "T00:00:00").toLocaleDateString("default", { weekday: "long", month: "long", day: "numeric" })}
             </div>
-          );
-        })}
-      </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {g.events.map(e => {
+                const daysLeft = Math.ceil((new Date(e.date) - new Date()) / 86400000);
+                const overdue = daysLeft < 0;
+                return (
+                  <div key={e.id} className="card" onClick={() => jumpToEvent(e.date)} title="View on calendar" style={{ background: T.surface, borderLeft: `4px solid ${overdue ? "#94a3b8" : e.color}`, borderRadius: 12, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, opacity: overdue ? 0.85 : 1, cursor: "pointer" }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{e.title}</div>
+                      <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, textTransform: "capitalize" }}>{e.date}{e.endDate ? ` → ${e.endDate}` : ""} — {e.type}</div>
+                    </div>
+                    {overdue ? (
+                      confirmId === e.id ? (
+                        <div onClick={ev => ev.stopPropagation()} style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+                          <span style={{ fontSize: 11, color: T.textMuted }}>Remove?</span>
+                          <button onClick={() => { setTestEvents(prev => prev.filter(x => x.id !== e.id)); setConfirmId(null); addNotification("Removed from your calendar"); }} style={{ padding: "5px 12px", background: "#ef4444", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>Remove</button>
+                          <button onClick={() => setConfirmId(null)} style={{ padding: "5px 10px", background: "transparent", color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: 8, cursor: "pointer", fontSize: 11 }}>Keep</button>
+                        </div>
+                      ) : (
+                        <button onClick={ev => { ev.stopPropagation(); setConfirmId(e.id); }} title="Click to remove from calendar" style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", border: "none", borderRadius: 20, cursor: "pointer", fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
+                          Overdue
+                          <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+                        </button>
+                      )
+                    ) : (
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: daysLeft <= 1 ? "#ef4444" : daysLeft <= 3 ? "#f97316" : T.textMuted }}>{daysLeft === 0 ? "Today" : `${daysLeft}d`}</div>
+                        <button onClick={ev => { ev.stopPropagation(); generatePlan(e); }} style={{ padding: "5px 10px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>{e.plan ? "View Plan" : "Plan"}</button>
+                        <button onClick={ev => { ev.stopPropagation(); setTestEvents(prev => prev.filter(x => x.id !== e.id)); }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 14 }}>×</button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ));
+      })()}
 
       {showAdd && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 400, width: "100%", border: `1px solid ${T.border}` }}>
             <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 14, color: T.text }}>{newEvent.id ? "Edit Event" : "Add Event"}</div>
             <Input T={T} value={newEvent.title} onChange={e => setNewEvent(p => ({ ...p, title: e.target.value }))} placeholder="Event title" style={{ width: "100%", marginBottom: 10 }} />
-            <input type="date" value={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, date: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} />
+            <input type="date" value={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, date: e.target.value, endDate: p.endDate && p.endDate < e.target.value ? e.target.value : p.endDate }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} />
+            <label style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: newEvent.endDate ? 8 : 10, fontSize: 12.5, color: T.textMuted, cursor: "pointer" }}>
+              <input type="checkbox" checked={!!newEvent.endDate} onChange={e => setNewEvent(p => ({ ...p, endDate: e.target.checked ? p.date : "" }))} />
+              Multi-day event (e.g. a vacation)
+            </label>
+            {!!newEvent.endDate && (
+              <input type="date" value={newEvent.endDate} min={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, endDate: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} title="Last day of the event" />
+            )}
             <select value={newEvent.type} onChange={e => setNewEvent(p => ({ ...p, type: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: newEvent.type === "other" ? 8 : 10 }}>
               {["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out", "other"].map(t => <option key={t}>{t}</option>)}
             </select>
@@ -6601,7 +6651,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 700, fontSize: 13, color: T.text }}>{e.title}</div>
-                          <div style={{ fontSize: 11, color: T.textMuted, textTransform: "capitalize" }}>{e.type}</div>
+                          <div style={{ fontSize: 11, color: T.textMuted, textTransform: "capitalize" }}>{e.type}{e.endDate ? ` · ${e.date} → ${e.endDate}` : ""}</div>
                         </div>
                         <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                           <button onClick={() => { setDayView(null); startEditEvent(e); }} title="Edit" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, padding: 4, display: "flex" }}>
