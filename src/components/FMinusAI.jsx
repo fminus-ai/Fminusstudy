@@ -202,7 +202,11 @@ const playSound = (type) => {
 // ============================================================
 // AI HELPER
 // ============================================================
-async function callAI(systemPrompt, userMessage, maxTokens = 1000) {
+// `history` is prior turns as [{role: "user"|"assistant", content}, ...] — omit it for the many
+// one-shot callers (flashcard/quiz generation, explanations, ...) that only ever send a single
+// message and have no conversation to remember. The chat Tutor is the one caller that passes it,
+// so it can actually see what was said earlier instead of treating every turn as a fresh chat.
+async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = []) {
   const resp = await fetch(AI_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -210,7 +214,7 @@ async function callAI(systemPrompt, userMessage, maxTokens = 1000) {
       model: "claude-sonnet-4-6",
       max_tokens: maxTokens,
       system: systemPrompt,
-      messages: [{ role: "user", content: userMessage }],
+      messages: [...history, { role: "user", content: userMessage }],
     }),
   });
   const data = await resp.json();
@@ -2523,6 +2527,16 @@ export default function FMinusAI() {
         .flip-card.is-flipped { transform: rotateY(180deg); }
         .flip-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; display: flex; align-items: center; justify-content: center; }
         .flip-back { transform: rotateY(180deg); }
+        /* backface-visibility: hidden hides a rotated-away face visually, but doesn't reliably
+           stop it from hit-testing mid-rotation across browsers — so a hover-driven .lift
+           transform on an earned badge's front face could fire while it's rotating out of view,
+           popping/jumping right as the card flips. Only the currently-visible face may be hovered. */
+        .flip-card:not(.is-flipped) .flip-back { pointer-events: none; }
+        .flip-card.is-flipped .flip-face:not(.flip-back) { pointer-events: none; }
+        /* .lift's translateY hover is meant for flat cards resting on the page — stacked with
+           the parent .flip-card's own rotateY transform in the same 3D context, it fights that
+           rotation instead of just nudging the card, which is the other half of the flip glitch. */
+        .flip-card .lift:hover { transform: none; }
       `}</style>
 
       {/* ── SIDEBAR ── */}
@@ -2886,7 +2900,7 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
         <BadgeIcon id={rarest.id} color="currentColor" size={20} />
       </button>
       {rendered && (
-        <div style={{ position: "absolute", top: "100%", left: "50%", transform: "translateX(-50%)", zIndex: 250, width: 236, paddingTop: 8 }}>
+        <div style={{ position: "absolute", top: "100%", left: "50%", transform: "translateX(-50%)", zIndex: 9999, width: 236, paddingTop: 8 }}>
           <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.22)", transformOrigin: "top center", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both`, userSelect: "none", WebkitUserSelect: "none" }}>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textMuted, marginBottom: 9 }}>Your badges · {earned.length}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 9 }}>
@@ -4300,15 +4314,25 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
     onCardContextChange && onCardContextChange(`Flashcard — Term: "${card.term}" / Definition: "${card.def}"`);
   }, [card?.id]);
 
-  const mark = (confidence) => {
+  // Guards mark() against being re-entered while its 180ms transition is still pending — without
+  // this, spamming Next/a rating key queues several functional setIdx(i => i + 1) updates against
+  // the same stale `idx` each thought was "not the last card yet", which can compound past
+  // shuffled.length and leave `card` undefined (crashing the render below on card.type/card.term).
+  const marking = useRef(false);
+  const mark = (confidence, { skipped = false } = {}) => {
+    if (marking.current) return;
+    marking.current = true;
     setSets(prev => prev.map(s => s.id === set.id ? { ...s, cards: s.cards.map(c => c.id === card.id ? { ...c, ...scheduleReview(c, confidence) } : c) } : s));
     setSessionMarks(prev => ({ ...prev, [card.id]: confidence }));
-    addXP(confidence >= 2 ? 5 : 2);
+    // A plain "Next"/ArrowRight skip counts as Got it for scheduling purposes, but earns less XP
+    // than an actual rating — otherwise spamming Next with no real recall check is free infinite XP.
+    addXP(skipped ? 1 : (confidence >= 2 ? 5 : 2));
     if (soundOn) playSound(confidence >= 2 ? "correct" : "click");
     setFlipped(false);
     setTimeout(() => {
       if (idx + 1 >= shuffled.length) { setDone(true); if (soundOn) playSound("complete"); }
       else setIdx(i => i + 1);
+      marking.current = false;
     }, 180);
   };
 
@@ -4351,7 +4375,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
       const tag = (e.target?.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
       if (e.key === " " || e.key === "Enter") { e.preventDefault(); setFlipped(f => !f); if (soundOn) playSound("flip"); }
-      else if (e.key === "ArrowRight") { mark(2); }
+      else if (e.key === "ArrowRight") { mark(2, { skipped: true }); }
       else if (e.key === "ArrowLeft") { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }
       else if (e.key === "s" || e.key === "S") { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); }
       else if (flipped && (e.key === "1" || e.key === "2" || e.key === "3")) { mark(Number(e.key) - 1); }
@@ -4482,7 +4506,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
       <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
         <button onClick={() => { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Prev</button>
         <button onClick={() => { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); addNotification("Cards shuffled!"); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Shuffle</button>
-        <button onClick={() => mark(2)} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Next</button>
+        <button onClick={() => mark(2, { skipped: true })} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Next</button>
       </div>
     </div>
   );
@@ -6966,6 +6990,16 @@ Formatting rules (important):
 - Do NOT open every reply with a generic greeting like "Hey there!", "Hi!", or "Hey!" — that gets repetitive fast in an ongoing chat. Just get straight into the actual answer. A greeting is only fine in the very first message of a brand-new conversation.
 - Do NOT use emoji anywhere in your responses (no 🎉, 😊, ✅, etc.) — plain text only. Any icons in the app's UI are handled by the app itself, not by you.`;
 
+    // Prior turns of THIS conversation, translated to the API's role names, so the tutor actually
+    // remembers what was said earlier instead of every message being sent as a brand-new,
+    // single-turn chat. `messages` here is state from before this turn's user message was
+    // appended above, which is exactly the history that should precede `raw`. Capped to the most
+    // recent turns so a very long-running chat doesn't grow the request unbounded.
+    const history = messages
+      .filter(m => m.text && m.text.trim())
+      .slice(-40)
+      .map(m => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text }));
+
     try {
       let reply;
       if (doc && doc.image) {
@@ -6973,13 +7007,13 @@ Formatting rules (important):
         const resp = await fetch(AI_ENDPOINT, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1000, system: systemPrompt,
-            messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: doc.mediaType, data: doc.image } }, { type: "text", text: raw }] }] }),
+            messages: [...history, { role: "user", content: [{ type: "image", source: { type: "base64", media_type: doc.mediaType, data: doc.image } }, { type: "text", text: raw }] }] }),
         });
         const data = await resp.json();
         reply = data.content?.[0]?.text || "";
       } else {
         // A full rewritten note needs room, so allow longer replies while a note is open.
-        reply = await callAI(systemPrompt, raw, anote ? 2500 : 1000);
+        reply = await callAI(systemPrompt, raw, anote ? 2500 : 1000, history);
       }
       // If the tutor edited the open note, save the new version and confirm instead of dumping it in chat.
       if (anote && reply && reply.includes("<updated_note>")) {
