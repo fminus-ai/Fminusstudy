@@ -4351,7 +4351,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
       const tag = (e.target?.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
       if (e.key === " " || e.key === "Enter") { e.preventDefault(); setFlipped(f => !f); if (soundOn) playSound("flip"); }
-      else if (e.key === "ArrowRight") { setIdx(i => (i + 1) % shuffled.length); setFlipped(false); }
+      else if (e.key === "ArrowRight") { mark(2); }
       else if (e.key === "ArrowLeft") { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }
       else if (e.key === "s" || e.key === "S") { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); }
       else if (flipped && (e.key === "1" || e.key === "2" || e.key === "3")) { mark(Number(e.key) - 1); }
