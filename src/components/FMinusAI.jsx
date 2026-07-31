@@ -2880,6 +2880,18 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
   const [open, setOpen] = useState(false);
   const { rendered, closing } = useExitAnimation(open, 150);
   const earned = BADGES.filter(b => earnedBadges.includes(b.id));
+  // The header carries a backdrop-filter blur, which — like a transform or filter — creates its
+  // own stacking context. That traps this popover's z-index inside the header, so it always
+  // rendered *behind* the actual page content below (a later, also-stacking-context sibling),
+  // no matter how high the z-index went. Portaling straight to <body> (same fix already used for
+  // the Resource Bin's "Generate" menu, see that comment) escapes the trap entirely.
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+  const wrapRef = useRef(null);
+  const openDropdown = () => {
+    const r = wrapRef.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom, left: r.left + r.width / 2 });
+    setOpen(true);
+  };
 
   // Keep the middle grid column occupied even with no badges, so the header stays balanced.
   if (!earned.length) {
@@ -2895,12 +2907,12 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
   const rarest = sorted[0];
   const rc = RARITY_COLORS[rarest.rarity] || col.primary;
   return (
-    <div style={{ position: "relative", justifySelf: "center", flexShrink: 0 }} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+    <div ref={wrapRef} style={{ position: "relative", justifySelf: "center", flexShrink: 0 }} onMouseEnter={openDropdown} onMouseLeave={() => setOpen(false)}>
       <button onClick={() => navigate("badges")} title={`Rarest: ${rarest.name} · ${rarest.rarity}. Hover to see all.`} style={{ width: 36, height: 36, borderRadius: "50%", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, border: `2px solid ${rc}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: rc, padding: 0 }}>
         <BadgeIcon id={rarest.id} color="currentColor" size={20} />
       </button>
-      {rendered && (
-        <div style={{ position: "absolute", top: "100%", left: "50%", transform: "translateX(-50%)", zIndex: 9999, width: 236, paddingTop: 8 }}>
+      {rendered && createPortal(
+        <div onMouseEnter={openDropdown} onMouseLeave={() => setOpen(false)} style={{ position: "fixed", top: pos.top, left: pos.left, transform: "translateX(-50%)", zIndex: 9999, width: 236, paddingTop: 8 }}>
           <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.22)", transformOrigin: "top center", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both`, userSelect: "none", WebkitUserSelect: "none" }}>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textMuted, marginBottom: 9 }}>Your badges · {earned.length}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 9 }}>
@@ -2911,7 +2923,8 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
               ); })}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
