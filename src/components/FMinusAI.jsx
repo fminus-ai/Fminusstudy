@@ -782,6 +782,14 @@ function scheduleReview(card, confidence) {
   const due = new Date(today); due.setDate(due.getDate() + REVIEW_INTERVALS_DAYS[box]);
   return { confidence: 2, box, dueDate: dateStr(due) };
 }
+// The brief "Know! / Almost! / Didn't know" badge that pops up over a flashcard right after it's
+// marked — same three outcomes and colors as the rating buttons, so the flash reads as a direct
+// confirmation of what was just recorded rather than a new/separate thing.
+const CARD_FEEDBACK = {
+  0: { text: "Didn't know", color: "#ef4444" },
+  1: { text: "Almost!", color: "#ca8a04" },
+  2: { text: "Know!", color: "#16a34a" },
+};
 // No dueDate at all means it's never been studied — always due, same as an overdue one.
 function isCardDue(card) {
   if (!card.dueDate) return true;
@@ -1661,6 +1669,12 @@ export default function FMinusAI() {
   // mode is active — so the Tutor can see exactly what's on screen without the student having
   // to explain it, just by asking a plain question in the panel while still on the page.
   const [currentCardContext, setCurrentCardContext] = useState(null);
+  // Bumped every time the Tutor is asked to flip the current flashcard — FlashcardMode watches
+  // this and flips in response. A plain counter rather than a boolean so two "flip it" requests
+  // in a row (each toggling front→back→front) both register as real changes, not a no-op repeat
+  // of the same value.
+  const [flipCardSignal, setFlipCardSignal] = useState(0);
+  const flipCardFromTutor = () => setFlipCardSignal(n => n + 1);
   const [sidebarHovered, setSidebarHovered] = useState(false);
   // Multiple chat threads with Tutor, like ChatGPT/Claude's chat history —
   // `tutorChats` holds them all, `activeTutorChatId` picks which one is currently shown.
@@ -2345,13 +2359,13 @@ export default function FMinusAI() {
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} onViewEvent={(dateStr) => { setCalendarFocusDate(dateStr); navigate("calendar"); }} {...sharedProps} />,
     library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
-    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} returnTo={studyReturnTo} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} {...sharedProps} /> : null,
+    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} returnTo={studyReturnTo} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} flipCardSignal={flipCardSignal} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -2477,6 +2491,13 @@ export default function FMinusAI() {
         @keyframes badgeOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(90px); } }
         @keyframes badgePulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
         @keyframes checkPop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
+        @keyframes cardFeedback {
+          0%   { opacity: 0; transform: translateX(-50%) translateY(6px) scale(0.85); }
+          15%  { opacity: 1; transform: translateX(-50%) translateY(-4px) scale(1.05); }
+          25%  { transform: translateX(-50%) translateY(0) scale(1); }
+          75%  { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+          100% { opacity: 0; transform: translateX(-50%) translateY(-16px) scale(0.95); }
+        }
         @keyframes dropIn { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes dropOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-18px); } }
         @keyframes modalIn { from { opacity: 0; transform: scale(0.8) translateY(40px); } to { opacity: 1; transform: scale(1) translateY(0); } }
@@ -2748,7 +2769,7 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction}
+              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
@@ -4279,7 +4300,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
 // ============================================================
 // STUDY PAGE
 // ============================================================
-function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange }) {
+function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange, flipCardSignal }) {
   const backLabel = returnTo === "notes" ? "Back to Notes" : "Back to Sets";
   // Fires once per study session (not per card/question): records the set as studied — for
   // Bookworm — and checks Night Owl, which only makes sense to test right as a session opens.
@@ -4302,7 +4323,7 @@ function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, 
           regenerating a test with a new question count — actually resets local session state
           (built questions, index, score...) instead of an already-mounted component silently
           keeping its stale state while only the underlying set data changed. */}
-      {mode === "flashcards" && <FlashcardMode key={set.id} set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "flashcards" && <FlashcardMode key={set.id} set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} flipCardSignal={flipCardSignal} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "test"       && <QuizMode key={set.id} set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "match"      && <MatchMode key={set.id} set={set} addXP={addXP} earnBadge={earnBadge} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "learn"      && <LearnMode key={set.id} set={set} setSets={setSets} addXP={addXP} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
@@ -4310,7 +4331,7 @@ function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, 
   );
 }
 
-function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardContextChange, col, isDark, T, soundOn, addNotification }) {
+function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardContextChange, flipCardSignal, col, isDark, T, soundOn, addNotification }) {
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [shuffled, setShuffled] = useState([...set.cards]);
@@ -4318,6 +4339,8 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
   const [sessionMarks, setSessionMarks] = useState({}); // cardId -> last confidence marked this session
   const [done, setDone] = useState(false);
   const [barPct, setBarPct] = useState(0); // animates in on the completion screen — see the effect below
+  const [feedback, setFeedback] = useState(null); // { id, text, color } — the brief pop-up after marking a card
+  const feedbackSeq = useRef(0);
   const card = shuffled[idx];
 
   // Lets the Tutor see this exact card without being told — a plain "explain this" in the
@@ -4341,6 +4364,12 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
     // than an actual rating — otherwise spamming Next with no real recall check is free infinite XP.
     addXP(skipped ? 1 : (confidence >= 2 ? 5 : 2));
     if (soundOn) playSound(confidence >= 2 ? "correct" : "click");
+    // Brief "Know! / Almost! / Didn't know" pop-up confirming what was just recorded — a fresh
+    // id each time so spamming Next restarts the animation instead of it looking stuck.
+    feedbackSeq.current += 1;
+    const fid = feedbackSeq.current;
+    setFeedback({ id: fid, ...CARD_FEEDBACK[confidence] });
+    setTimeout(() => setFeedback(f => (f && f.id === fid ? null : f)), 900);
     setFlipped(false);
     setTimeout(() => {
       if (idx + 1 >= shuffled.length) { setDone(true); if (soundOn) playSound("complete"); }
@@ -4348,6 +4377,33 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
       marking.current = false;
     }, 180);
   };
+
+  // The 3D flip is a 600ms CSS transition (.flip-card's transform transition below) — toggling
+  // `flipped` again before that finishes reverses the rotation mid-flight, which is what reads as
+  // "glitching" when someone taps/spaces through cards fast. Ignore extra toggles until the
+  // current flip has actually finished.
+  const flipLock = useRef(false);
+  const toggleFlip = () => {
+    if (flipLock.current) return;
+    flipLock.current = true;
+    setFlipped(f => !f);
+    if (soundOn) playSound("flip");
+    setTimeout(() => { flipLock.current = false; }, 600);
+  };
+
+  // The Tutor can flip the current card on request ("flip it", "show me the answer") — it does
+  // this by bumping a shared counter (flipCardSignal) that lives above this component, since the
+  // chat panel and the card can be on screen at the same time. Compare against the value seen at
+  // mount, not just "is it nonzero," so switching to a different set (a fresh mount) doesn't
+  // replay an old flip request that already happened in a previous session.
+  const seenFlipSignal = useRef(flipCardSignal);
+  useEffect(() => {
+    if (flipCardSignal !== seenFlipSignal.current) {
+      seenFlipSignal.current = flipCardSignal;
+      toggleFlip();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flipCardSignal]);
 
   const restartAll = () => {
     setShuffled([...set.cards].sort(() => Math.random() - 0.5));
@@ -4387,7 +4443,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
       if (done) return;
       const tag = (e.target?.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
-      if (e.key === " " || e.key === "Enter") { e.preventDefault(); setFlipped(f => !f); if (soundOn) playSound("flip"); }
+      if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggleFlip(); }
       else if (e.key === "ArrowRight") { mark(2, { skipped: true }); }
       else if (e.key === "ArrowLeft") { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }
       else if (e.key === "s" || e.key === "S") { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); }
@@ -4475,8 +4531,13 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
       <div style={{ fontSize: 12, color: T.textMuted, textAlign: "center", marginBottom: 16 }}>{idx + 1} / {shuffled.length}</div>
 
       {/* True 3D flip */}
-      <div className="flip-scene" style={{ marginBottom: 16 }}>
-        <div className={`flip-card${flipped ? " is-flipped" : ""}`} onClick={() => { setFlipped(!flipped); if (soundOn) playSound("flip"); }}
+      <div className="flip-scene" style={{ marginBottom: 16, position: "relative" }}>
+        {feedback && (
+          <div key={feedback.id} style={{ position: "absolute", top: -8, left: "50%", transform: "translateX(-50%)", zIndex: 20, pointerEvents: "none", background: feedback.color, color: "#fff", fontWeight: 800, fontSize: 13, padding: "6px 16px", borderRadius: 20, boxShadow: `0 6px 18px ${feedback.color}55`, animation: "cardFeedback 0.9s ease forwards", whiteSpace: "nowrap" }}>
+            {feedback.text}
+          </div>
+        )}
+        <div className={`flip-card${flipped ? " is-flipped" : ""}`} onClick={toggleFlip}
           style={{ minHeight: 240, cursor: "pointer" }}>
           {/* Front — prompt */}
           <div className="flip-face" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 24, padding: "48px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${set.color || col.primary}` }}>
@@ -6543,7 +6604,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
                           <div style={{ fontSize: 11, color: T.textMuted, textTransform: "capitalize" }}>{e.type}</div>
                         </div>
                         <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                          <button onClick={() => startEditEvent(e)} title="Edit" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, padding: 4, display: "flex" }}>
+                          <button onClick={() => { setDayView(null); startEditEvent(e); }} title="Edit" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, padding: 4, display: "flex" }}>
                             <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
                           </button>
                           <button onClick={() => setTestEvents(prev => prev.filter(x => x.id !== e.id))} title="Delete" style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 15, lineHeight: 1, padding: "0 4px" }}>×</button>
@@ -6804,7 +6865,7 @@ function detectQuestionCount(text) {
   return m ? Math.max(1, Math.min(25, parseInt(m[1], 10))) : null;
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, onUndo, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -6991,6 +7052,8 @@ ${anote ? `The student has OPENED their note "${anote.title}" with you. Here is 
 
 Diagrams: when the student asks you to draw, diagram, visualize, graph, or "make a visual/image" of something, NEVER draw it yourself as an SVG or describe it in words — the app generates a real image. Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a clear, specific description of exactly what the image should show, including labels and layout</generate_image>. Do this immediately, don't ask for confirmation first.
 
+Flipping a flashcard: when "Currently on" above shows an active flashcard (starts with "Studying ... (flashcards mode) — currently showing: Flashcard — ...") and the student asks you to flip it, flip the card, turn it over, or show the answer/definition/back — do it yourself rather than just telling them to click it. Reply with ONE short confirming sentence and end with this exact tag: <flip_card></flip_card>. Do this immediately, don't ask for confirmation first. If they're not currently looking at a flashcard (a different page, a different study mode, or between cards), don't emit the tag — just tell them there's no card open to flip right now.
+
 Works cited: when the student asks for a works cited page, bibliography, references, or citations (MLA, APA, or Chicago) — especially right after you've helped with an essay or paper — produce a properly formatted citation list immediately. If you don't know the exact sources, ask the student to list them (title, author, year, URL/publisher), then format them correctly. Alphabetize entries and use hanging-indent style conventions.
 
 Always be encouraging, clear, and thorough. For math, show every step. For literature, explain the reasoning. Keep responses focused and under 250 words unless a detailed solution is needed.
@@ -7097,6 +7160,11 @@ Formatting rules (important):
         const gm = reply.match(/<generate_image>\s*([\s\S]*?)\s*<\/generate_image>/);
         if (gm && gm[1].trim()) { imagePrompt = gm[1].trim(); reply = reply.replace(gm[0], "").trim(); }
       }
+      let shouldFlipCard = false;
+      if (reply && reply.includes("<flip_card>")) {
+        const flm = reply.match(/<flip_card>\s*<\/flip_card>/);
+        if (flm) { shouldFlipCard = true; reply = reply.replace(flm[0], "").trim(); }
+      }
       // Deterministic reads, straight from what the student typed — these win when present.
       let studyToStart = detectStudyIntent(raw, sets);
       if (!studyToStart && modelStudy && modelStudy.setTitle && ["flashcards", "test", "match", "learn"].includes(modelStudy.mode)) {
@@ -7124,6 +7192,7 @@ Formatting rules (important):
         if (eventToCreate && eventToCreate.title && eventToCreate.date) said.push(`Added "${eventToCreate.title}" to your calendar for ${eventToCreate.date}.`);
         if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
         if (imagePrompt) said.push("Generating that image now.");
+        if (shouldFlipCard) said.push("Flipped it!");
         if (said.length) reply = said.join(" ");
       }
       if (soundOn) playSound("receive");
@@ -7137,6 +7206,7 @@ Formatting rules (important):
       if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
       if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count);
       if (imagePrompt) generateDiagramImage(imagePrompt);
+      if (shouldFlipCard) onFlipCard && onFlipCard();
     } catch {
       setLoading(false);
       await revealReply("Having trouble connecting right now. Check your connection and try again.");
@@ -9247,6 +9317,15 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
   const minimal = useContext(MinimalModeContext);
   const [flipped, setFlipped] = useState(false);
   const canFlip = earned && !hidden;
+  // Same 600ms flip transition as flashcards (.flip-card below) — without this guard, spam-tapping
+  // a badge reverses the rotation mid-flight on every extra click, which is the "glitch."
+  const flipLock = useRef(false);
+  const toggleFlip = () => {
+    if (!canFlip || flipLock.current) return;
+    flipLock.current = true;
+    setFlipped(f => !f);
+    setTimeout(() => { flipLock.current = false; }, 600);
+  };
 
   if (minimal) {
     // Single-accent system: unlocked badges get the app's one accent color, locked
@@ -9255,7 +9334,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
       <div className="flip-scene rise" style={{ animationDelay: `${i * 30}ms` }}>
         <div
           className={`flip-card${flipped ? " is-flipped" : ""}`}
-          onClick={() => canFlip && setFlipped(f => !f)}
+          onClick={toggleFlip}
           style={{ minHeight: 160, cursor: canFlip ? "pointer" : "default" }}
         >
           <div className="flip-face" style={{
@@ -9307,7 +9386,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
     <div className="flip-scene rise" style={{ animationDelay: `${i * 30}ms` }}>
       <div
         className={`flip-card${flipped ? " is-flipped" : ""}`}
-        onClick={() => canFlip && setFlipped(f => !f)}
+        onClick={toggleFlip}
         style={{ minHeight: 172, cursor: canFlip ? "pointer" : "default" }}
       >
         <div className={`flip-face card${earned ? " lift" : ""}`} style={{
