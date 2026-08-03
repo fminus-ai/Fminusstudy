@@ -2310,6 +2310,16 @@ export default function FMinusAI() {
     setActiveSet(quick); setStudyMode("test"); if (soundOn) playSound("start"); setPage("study");
   };
 
+  // Scheduled Review: only cards that have actually been studied (have a dueDate) and have come
+  // due again — never the "never-touched" cards that isCardDue() also treats as due, so the home
+  // nudge reflects real spaced-repetition load, not the whole library on day one.
+  const startReviewDue = () => {
+    const due = sets.flatMap(s => s.cards.map(c => ({ ...c }))).filter(c => c.dueDate && isCardDue(c));
+    if (!due.length) return;
+    const quick = { id: "review" + Date.now(), title: "Scheduled Review", subject: "Mixed", folder: "", color: col.primary, cards: due.slice(0, 20) };
+    setActiveSet(quick); setStudyMode("test"); if (soundOn) playSound("start"); setPage("study");
+  };
+
   // Send highlighted note text to the Tutor (mode "explain" or "diagram").
   const sendToTutor = (text, mode) => { setTutorPrompt({ text, mode }); navigate("tutor"); };
   // Same, but opens the floating quick-access panel over the current page instead of
@@ -2357,7 +2367,7 @@ export default function FMinusAI() {
   const goToCreateSet = () => { setEditingSetId(null); navigate("createSet"); };
   const goToEditSet = (id) => { setEditingSetId(id); navigate("createSet"); };
   const pages = {
-    home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onNewSet={goToCreateSet} onViewEvent={(dateStr) => { setCalendarFocusDate(dateStr); navigate("calendar"); }} {...sharedProps} />,
+    home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onReviewDue={startReviewDue} onNewSet={goToCreateSet} onViewEvent={(dateStr) => { setCalendarFocusDate(dateStr); navigate("calendar"); }} {...sharedProps} />,
     library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
     study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} returnTo={studyReturnTo} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} flipCardSignal={flipCardSignal} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
@@ -3027,9 +3037,9 @@ function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
 // decorative search box that does nothing.
 function QuickSearch({ open, onClose, navGroups, sets, navigate, setActiveSet, setStudyMode, col, T }) {
   const [q, setQ] = useState("");
+  const [sel, setSel] = useState(0);
   const inputRef = useRef(null);
-  useEffect(() => { if (open) { setQ(""); setTimeout(() => inputRef.current?.focus(), 10); } }, [open]);
-  if (!open) return null;
+  useEffect(() => { if (open) { setQ(""); setSel(0); setTimeout(() => inputRef.current?.focus(), 10); } }, [open]);
 
   const query = q.trim().toLowerCase();
   const pageItems = navGroups.flatMap(g => g.items).filter(it => !query || it.label.toLowerCase().includes(query));
@@ -3038,38 +3048,56 @@ function QuickSearch({ open, onClose, navGroups, sets, navigate, setActiveSet, s
   const goPage = (id) => { navigate(id); onClose(); };
   const goSet = (s) => { setActiveSet(s); setStudyMode(null); navigate("library"); onClose(); };
 
+  // One flat list of the selectable rows, in render order, so the keyboard can drive them.
+  const rows = [
+    ...pageItems.map(it => ({ run: () => goPage(it.id) })),
+    ...setItems.map(s => ({ run: () => goSet(s) })),
+  ];
+  // Keep the highlight in range as results shrink under a narrowing query.
+  useEffect(() => { setSel(s => (s > rows.length - 1 ? Math.max(0, rows.length - 1) : s)); }, [rows.length]);
+
+  if (!open) return null;
+
+  const onKey = (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setSel(i => Math.min(rows.length - 1, i + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setSel(i => Math.max(0, i - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); rows[sel]?.run(); }
+  };
+  const rowStyle = (active) => ({ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: active ? T.surface2 : "transparent", border: "none", cursor: "pointer", borderRadius: 6, fontSize: 13, color: T.text, textAlign: "left" });
+
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 500, background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "12vh" }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: "min(480px, 92vw)", background: "#fff", border: "1px solid #E9E9E7", borderRadius: 10, boxShadow: "0 24px 60px rgba(0,0,0,0.18)", overflow: "hidden" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderBottom: "1px solid #E9E9E7" }}>
-          <TablerIcon id="search" size={16} color="#9B9A97" />
-          <input ref={inputRef} value={q} onChange={e => setQ(e.target.value)} placeholder="Jump to a page or study set..." style={{ flex: 1, border: "none", outline: "none", fontSize: 14, background: "transparent", color: "#191919" }} />
-          <span style={{ fontSize: 11, color: "#9B9A97" }}>Esc</span>
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 500, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "12vh" }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(480px, 92vw)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: "var(--sh-lg)", overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderBottom: `1px solid ${T.border}` }}>
+          <TablerIcon id="search" size={16} color={T.textMuted} />
+          <input ref={inputRef} value={q} onChange={e => setQ(e.target.value)} onKeyDown={onKey} placeholder="Jump to a page or study set..." style={{ flex: 1, border: "none", outline: "none", fontSize: 14, background: "transparent", color: T.text }} />
+          <span style={{ fontSize: 11, color: T.textMuted }}>Esc</span>
         </div>
         <div style={{ maxHeight: "50vh", overflowY: "auto", padding: 6 }}>
           {pageItems.length > 0 && (
-            <div style={{ padding: "4px 8px", fontSize: 11, color: "#9B9A97", fontWeight: 600 }}>Pages</div>
+            <div style={{ padding: "4px 8px", fontSize: 11, color: T.textMuted, fontWeight: 600 }}>Pages</div>
           )}
-          {pageItems.map(it => (
-            <button key={it.id} onClick={() => goPage(it.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "none", border: "none", cursor: "pointer", borderRadius: 6, fontSize: 13, color: "#191919", textAlign: "left" }}
-              onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-              <TablerIcon id={it.id} size={15} color="#787774" />
+          {pageItems.map((it, i) => (
+            <button key={it.id} onClick={() => goPage(it.id)} onMouseEnter={() => setSel(i)} style={rowStyle(sel === i)}>
+              <TablerIcon id={it.id} size={15} color={T.textMuted} />
               {it.label}
             </button>
           ))}
           {setItems.length > 0 && (
-            <div style={{ padding: "8px 8px 4px", fontSize: 11, color: "#9B9A97", fontWeight: 600 }}>Study sets</div>
+            <div style={{ padding: "8px 8px 4px", fontSize: 11, color: T.textMuted, fontWeight: 600 }}>Study sets</div>
           )}
-          {setItems.map(s => (
-            <button key={s.id} onClick={() => goSet(s)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "none", border: "none", cursor: "pointer", borderRadius: 6, fontSize: 13, color: "#191919", textAlign: "left" }}
-              onMouseEnter={e => e.currentTarget.style.background = "#F7F7F5"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-              <TablerIcon id="library" size={15} color="#787774" />
-              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</span>
-              <span style={{ fontSize: 11, color: "#9B9A97" }}>{s.cards.length} cards</span>
-            </button>
-          ))}
+          {setItems.map((s, j) => {
+            const idx = pageItems.length + j;
+            return (
+              <button key={s.id} onClick={() => goSet(s)} onMouseEnter={() => setSel(idx)} style={rowStyle(sel === idx)}>
+                <TablerIcon id="library" size={15} color={T.textMuted} />
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</span>
+                <span style={{ fontSize: 11, color: T.textMuted }}>{s.cards.length} cards</span>
+              </button>
+            );
+          })}
           {!pageItems.length && !setItems.length && (
-            <div style={{ padding: "16px 10px", fontSize: 13, color: "#9B9A97", textAlign: "center" }}>No matches</div>
+            <div style={{ padding: "16px 10px", fontSize: 13, color: T.textMuted, textAlign: "center" }}>No matches</div>
           )}
         </div>
       </div>
@@ -3419,8 +3447,11 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 // ============================================================
 // HOME PAGE
 // ============================================================
-function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onNewSet, onViewEvent }) {
+function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onReviewDue, onNewSet, onViewEvent }) {
   const minimal = useContext(MinimalModeContext);
+  // Cards that have been studied before (have a dueDate) and are now due again — the genuine
+  // spaced-repetition backlog. Excludes never-touched cards, which isCardDue() also flags.
+  const dueForReview = sets.reduce((n, s) => n + s.cards.filter(c => c.dueDate && isCardDue(c)).length, 0);
   // Best-effort "in progress" signal — a set with at least one card that's been touched
   // but not yet mastered. No per-set "last studied" timestamp exists to do this precisely.
   const inProgress = sets.find(s => s.cards.some(c => (c.confidence || 0) > 0 && (c.confidence || 0) < 2));
@@ -3473,6 +3504,20 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
           <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.95 }}><span className="stat-num">{streak}</span> {tr("day streak")}</div>
         </div>
       </div>
+      )}
+
+      {/* Spaced-repetition nudge — only shows when real scheduled reviews have come due. */}
+      {dueForReview > 0 && (
+        <button onClick={onReviewDue} className="lift" style={{ width: "100%", display: "flex", alignItems: "center", gap: 14, textAlign: "left", cursor: "pointer", background: isDark ? "#d9770618" : "#fffbeb", border: `1px solid ${isDark ? "#d9770655" : "#fde68a"}`, borderRadius: minimal ? 8 : 16, padding: minimal ? "12px 16px" : "16px 20px", marginBottom: minimal ? 16 : 24 }}>
+          <div style={{ flexShrink: 0, width: minimal ? 34 : 42, height: minimal ? 34 : 42, borderRadius: "50%", background: isDark ? "#d9770633" : "#fef3c7", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <svg width={minimal ? 17 : 20} height={minimal ? 17 : 20} viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9 9 0 0 0-6.4 2.6L3 8" /><path d="M3 4v4h4" /><path d="M12 8v4l3 2" /></svg>
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: minimal ? 14 : 15, color: T.text }}>{dueForReview} card{dueForReview === 1 ? "" : "s"} due for review</div>
+            <div style={{ fontSize: minimal ? 12 : 13, color: T.textMuted, marginTop: 1 }}>Spaced repetition keeps these from slipping — a quick pass now locks them in.</div>
+          </div>
+          <span style={{ flexShrink: 0, fontWeight: 700, fontSize: 13, color: "#fff", background: "#d97706", padding: "8px 16px", borderRadius: 20 }}>Review now</span>
+        </button>
       )}
 
       {/* Activities */}
