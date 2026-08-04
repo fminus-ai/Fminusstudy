@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, useContext, createCo
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
+import DOMPurify from "dompurify";
 import { supabase } from "@/lib/supabase";
 
 // pdfjs-dist touches browser-only globals (DOMMatrix, etc.) as soon as its module body runs,
@@ -6887,19 +6888,29 @@ function TutorText({ text, color, headerColor }) {
   );
 }
 
+// The tutor diagram is raw model output injected as HTML below, so it's an untrusted string:
+// a crafted prompt (e.g. text pasted from a PDF) can steer the model into emitting an <svg> with
+// a <script>, an on*= handler, or a <foreignObject> that runs JS in the viewer's session. Run it
+// through DOMPurify's SVG profile first so only inert drawing markup survives. Returns "" during
+// SSR (no DOM) — the diagram is a post-interaction render, so this only matters for safety.
+function sanitizeSvg(svg) {
+  if (typeof window === "undefined") return "";
+  return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+}
+
 // Render an AI message: normal text, but if it contains an <svg> diagram, render that inline.
 function renderAiMessage(text, T, col) {
   const str = String(text || "");
   const start = str.indexOf("<svg");
   if (start === -1) return <TutorText text={str} color={T.text} headerColor={col.primary} />;
   const end = str.indexOf("</svg>");
-  const svg = end !== -1 ? str.slice(start, end + 6) : str.slice(start);
+  const svg = sanitizeSvg(end !== -1 ? str.slice(start, end + 6) : str.slice(start));
   const before = str.slice(0, start).trim();
   const after = end !== -1 ? str.slice(end + 6).trim() : "";
   return (
     <>
       {before && <TutorText text={before} color={T.text} headerColor={col.primary} />}
-      <div style={{ margin: "8px 0", padding: 10, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 12, overflowX: "auto", textAlign: "center" }} dangerouslySetInnerHTML={{ __html: svg }} />
+      {svg && <div style={{ margin: "8px 0", padding: 10, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 12, overflowX: "auto", textAlign: "center" }} dangerouslySetInnerHTML={{ __html: svg }} />}
       {after && <TutorText text={after} color={T.text} headerColor={col.primary} />}
     </>
   );
