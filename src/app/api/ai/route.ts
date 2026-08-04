@@ -4,9 +4,11 @@ import { createClient } from "@supabase/supabase-js";
 // ---- Auth gate ------------------------------------------------------------
 // /api/ai spends a real, rate-limited Gemini quota, so it must not be an open endpoint anyone
 // can script. We require a valid Supabase session token (the client attaches it as a Bearer
-// header). Secure by default; set AI_REQUIRE_AUTH=false in the environment as a kill switch if
-// the gate ever needs to be dropped without a redeploy.
-const REQUIRE_AUTH = process.env.AI_REQUIRE_AUTH !== "false";
+// header). Enforcement is OPT-IN via AI_REQUIRE_AUTH=true: the token is always parsed and used
+// for rate-limiting, but requests are only *rejected* for missing/invalid auth once the flag is
+// set — so turning the gate on is a deliberate env change, verified against a live token first,
+// rather than something that can silently lock every user out of the tutor on deploy.
+const REQUIRE_AUTH = process.env.AI_REQUIRE_AUTH === "true";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 // Server-side client used only to validate tokens (no session persistence). The anon key is
