@@ -6125,7 +6125,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
       {viewFile && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: viewFullscreen ? 0 : 20 }}>
-          <div style={viewFullscreen ? { background: T.surface, width: "100%", height: "100%", overflowY: "auto" } : { background: T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
+          <div style={viewFullscreen ? { background: isDark ? "#141a24" : T.surface, width: "100%", height: "100%", overflowY: "auto" } : { background: isDark ? "#141a24" : T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 10, padding: viewFullscreen ? "20px 24px 0" : 0 }}>
               <div style={{ fontWeight: 700, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{viewFile.name}</div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
@@ -6156,7 +6156,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
               return (
                 <>
                   {annotatable && (
-                    <div style={{ position: "sticky", top: 0, zIndex: 10, background: T.surface, paddingTop: 4, paddingBottom: 4 }}>
+                    <div style={{ position: "sticky", top: 0, zIndex: 10, background: isDark ? "#1c2433" : T.surface, paddingTop: 4, paddingBottom: 4 }}>
                     <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
                       <div style={{ display: "flex", gap: 2, background: T.surface2, borderRadius: 8, padding: 2 }}>
                         {[
@@ -6181,7 +6181,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                           <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
                         </button>
                         {editingColorCode && (
-                          <div onClick={e => e.stopPropagation()} style={{ position: "absolute", left: 0, top: "calc(100% + 6px)", zIndex: 25, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", padding: 10, width: 200 }}>
+                          <div onClick={e => e.stopPropagation()} style={{ position: "absolute", left: 0, top: "calc(100% + 6px)", zIndex: 25, background: isDark ? "#1c2433" : T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", padding: 10, width: 200 }}>
                             <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, marginBottom: 8 }}>Color code — master key</div>
                             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                               {MARK_COLORS.map(c => (
@@ -6211,7 +6211,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                               <span style={{ width: Math.min(current, 14), height: Math.min(current, 14), borderRadius: "50%", background: col.primary }} />
                             </button>
                             {pickingThickness && (
-                              <div onClick={e => e.stopPropagation()} style={{ position: "absolute", left: 0, top: "calc(100% + 6px)", zIndex: 25, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", padding: 12, display: "flex", gap: 14, alignItems: "flex-end" }}>
+                              <div onClick={e => e.stopPropagation()} style={{ position: "absolute", left: 0, top: "calc(100% + 6px)", zIndex: 25, background: isDark ? "#1c2433" : T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", padding: 12, display: "flex", gap: 14, alignItems: "flex-end" }}>
                                 {presets.map((w, i) => (
                                   <button key={w} onClick={() => { setCurrent(w); setPickingThickness(false); }} title={["Thin", "Medium", "Thick"][i]}
                                     style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, background: "none", border: "none", cursor: "pointer", padding: 0 }}>
@@ -6886,20 +6886,64 @@ function isHeaderLine(line) {
   if (t.length <= 40 && /[A-Z]/.test(t) && t === t.toUpperCase() && /^[A-Z0-9 ,'"\-:()]+$/.test(t)) return true;
   return false;
 }
+// A GitHub-style markdown table the tutor emitted (| a | b | \n |---|---| \n | 1 | 2 |),
+// rendered as a real scrollable table. Cells run through renderInlineMd so **bold**/`code`/math
+// inside a cell still formats. Theme colors come in via props so it matches light/dark.
+function TutorTable({ header, rows, color, headerColor }) {
+  return (
+    <div style={{ overflowX: "auto", margin: "10px 0" }}>
+      <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 14.5 }}>
+        <thead>
+          <tr>
+            {header.map((h, j) => (
+              <th key={j} style={{ textAlign: "left", padding: "7px 11px", borderBottom: `2px solid ${headerColor}`, color: headerColor, fontWeight: 800, whiteSpace: "nowrap" }}>{renderInlineMd(h, `th${j}`)}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, ri) => (
+            <tr key={ri}>
+              {header.map((_, ci) => (
+                <td key={ci} style={{ padding: "6px 11px", borderBottom: "1px solid rgba(127,127,127,0.22)", color, verticalAlign: "top" }}>{renderInlineMd(r[ci] || "", `td${ri}-${ci}`)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// A markdown table is a row of |cells|, then a |---|---| separator, then more |cell| rows.
+const isTableRow = (l) => /^\s*\|.*\|\s*$/.test(l);
+const isTableSeparator = (l) => l.includes("-") && /^\s*\|?[\s:|-]+\|?\s*$/.test(l);
+const splitTableCells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+
 function TutorText({ text, color, headerColor }) {
   const lines = cleanTutorRich(text).split("\n");
-  return (
-    <>
-      {lines.map((raw, i) => {
-        if (raw.trim() === "") return <div key={i} style={{ height: 8 }} />;
-        if (isHeaderLine(raw)) {
-          const clean = mathify(raw.replace(/^#{1,6}\s+/, "").replace(/\*\*|`/g, "").trim());
-          return <div key={i} style={{ fontSize: 17, fontWeight: 800, color: headerColor, margin: "10px 0 4px", lineHeight: 1.3 }}>{clean}</div>;
-        }
-        return <div key={i} style={{ fontSize: 16, lineHeight: 1.6, color }}>{renderInlineMd(raw, `t${i}`)}</div>;
-      })}
-    </>
-  );
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const raw = lines[i];
+    // Table block: a header row immediately followed by a separator row.
+    if (isTableRow(raw) && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const header = splitTableCells(raw);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && isTableRow(lines[i])) { rows.push(splitTableCells(lines[i])); i++; }
+      out.push(<TutorTable key={`tbl${i}`} header={header} rows={rows} color={color} headerColor={headerColor} />);
+      continue;
+    }
+    if (raw.trim() === "") { out.push(<div key={i} style={{ height: 8 }} />); i++; continue; }
+    if (isHeaderLine(raw)) {
+      const clean = mathify(raw.replace(/^#{1,6}\s+/, "").replace(/\*\*|`/g, "").trim());
+      out.push(<div key={i} style={{ fontSize: 17, fontWeight: 800, color: headerColor, margin: "10px 0 4px", lineHeight: 1.3 }}>{clean}</div>);
+      i++; continue;
+    }
+    out.push(<div key={i} style={{ fontSize: 16, lineHeight: 1.6, color }}>{renderInlineMd(raw, `t${i}`)}</div>);
+    i++;
+  }
+  return <>{out}</>;
 }
 
 // The tutor diagram is raw model output injected as HTML below, so it's an untrusted string:
@@ -7171,6 +7215,8 @@ ${doc ? `The student has ATTACHED a document to this conversation named "${doc.n
 ${anote ? `The student has OPENED their note "${anote.title}" with you. Here is its full current content:\n\n${String(anote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, or add to it, reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Keep the note's plain-text format: lines starting with "## " for headings and "• " for bullets, no markdown bold. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. For diagram/visual requests about the note, use the image-generation rule instead of editing.` : ""}
 
 Diagrams: when the student asks you to draw, diagram, visualize, graph, or "make a visual/image" of something, NEVER draw it yourself as an SVG or describe it in words — the app generates a real image. Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a clear, specific description of exactly what the image should show, including labels and layout</generate_image>. Do this immediately, don't ask for confirmation first.
+
+Tables: when the answer is genuinely tabular — a comparison, a timeline, verb conjugations, pros vs cons, formulas with meanings, or any grid of parallel facts — format it as a GitHub-style markdown table (a header row, then a |---|---| separator row, then the data rows); the app renders these as real tables. Keep them tight (ideally 2-4 columns) and put a heading line above the table. Use a table ONLY when the content is actually a grid — normal explanations, steps, and single lists should stay as prose or bullets, not tables.
 
 Flipping a flashcard: when "Currently on" above shows an active flashcard (starts with "Studying ... (flashcards mode) — currently showing: Flashcard — ...") and the student asks you to flip it, flip the card, turn it over, or show the answer/definition/back — do it yourself rather than just telling them to click it. Reply with ONE short confirming sentence and end with this exact tag: <flip_card></flip_card>. Do this immediately, don't ask for confirmation first. If they're not currently looking at a flashcard (a different page, a different study mode, or between cards), don't emit the tag — just tell them there's no card open to flip right now.
 
@@ -8480,6 +8526,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const [slash, setSlash] = useState(null); // { query, triggerStart, x, y, selected }
   // Which formatting-toolbar swatch popover ("text" or "highlight" color) is open, if any.
   const [colorMenuOpen, setColorMenuOpen] = useState(null);
+  // The editor is a plain textarea, so while editing you see the raw {{color}}/{{large}} tokens,
+  // not the styling — which makes color/size look like they "did nothing." A live preview renders
+  // the formatted result as you type so the formatting is actually visible. On by default.
+  const [showPreview, setShowPreview] = useState(true);
   const slashItems = slash
     ? SLASH_COMMANDS.filter(c => {
         const q = slash.query.toLowerCase();
@@ -8604,7 +8654,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     const el = contentRef.current;
     if (!el) return;
     const start = el.selectionStart, end = el.selectionEnd;
-    if (start === end) return;
+    // Size/color/highlight apply to a selection — silently doing nothing reads as "it's broken,"
+    // so tell the student what to do instead.
+    if (start === end) { addNotification("Select the text you want to change first, then pick a size or color."); return; }
     const pattern = new RegExp(`\\{\\{\\/?(?:${categoryNames.join("|")})\\}\\}`, "g");
     const stripped = content.slice(start, end).replace(pattern, "");
     const withChosen = chosen ? `{{${chosen}}}${stripped}{{/${chosen}}}` : stripped;
@@ -8915,13 +8967,20 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Note title..." style={{ width: "100%", padding: "12px 0", fontSize: 22, fontWeight: 800, border: "none", outline: "none", background: "transparent", marginBottom: 8, color: T.text }} />
         <div style={{ height: 1, background: T.border, marginBottom: 12 }} />
         {toolbar}
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
+          <button type="button" onClick={() => setShowPreview(p => !p)} title="Show a live, formatted preview of this note as you type — colors, sizes, and headings appear here"
+            style={{ display: "inline-flex", alignItems: "center", gap: 5, background: showPreview ? (isDark ? col.primary + "22" : col.light) : "transparent", color: showPreview ? col.primary : T.textMuted, border: `1px solid ${showPreview ? "transparent" : T.border}`, borderRadius: 7, padding: "4px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" /><circle cx="12" cy="12" r="3" /></svg>
+            {showPreview ? "Preview on" : "Preview"}
+          </button>
+        </div>
         <textarea
           ref={contentRef}
           value={content}
           onChange={onContentChange}
           onKeyDown={onContentKeyDown}
           placeholder="Start writing, or type / for commands..."
-          style={{ width: "100%", minHeight: "55vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", color: T.text }}
+          style={{ width: "100%", minHeight: showPreview ? "26vh" : "55vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", color: T.text }}
         />
         {slash && (
           <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
@@ -8930,6 +8989,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           ref={imageInputRef} type="file" accept="image/*" style={{ display: "none" }}
           onChange={e => { onImagePicked(e.target.files[0]); e.target.value = ""; }}
         />
+        {showPreview && (
+          <div style={{ marginTop: 12, borderTop: `1px dashed ${T.border}`, paddingTop: 12 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Live preview</div>
+            {content.trim()
+              ? <NoteText text={content} color={T.text} headingColor={col.primary} marks={[]} onMarkClick={() => {}} />
+              : <div style={{ fontSize: 13, color: T.textMuted }}>Your formatted note shows here as you type — pick a color or size and watch it apply.</div>}
+          </div>
+        )}
       </>) : (<>
         <div style={{ fontSize: 26, fontWeight: 800, color: T.text, marginBottom: 4 }}>{title || "Untitled"}</div>
         {activeNote.updated && <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>{activeNote.updated}</div>}
