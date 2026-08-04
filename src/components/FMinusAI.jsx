@@ -26,6 +26,20 @@ function loadPdfjs() {
 // NEVER put an Anthropic API key in front-end code.
 const AI_ENDPOINT = "/api/ai";
 
+// Headers for every AI request. Attaches the caller's Supabase access token so the /api/ai
+// proxy can verify a real signed-in user before spending the (paid, rate-limited) Gemini quota
+// — the whole app already sits behind auth, so a session token is always available here.
+// getSession() reads from local storage, so this adds no network round-trip.
+async function aiHeaders() {
+  const h = { "Content-Type": "application/json" };
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (token) h.Authorization = `Bearer ${token}`;
+  } catch { /* no session — the proxy will reject it */ }
+  return h;
+}
+
 // Appended to every prompt that generates flashcards/quizzes/notes FROM a real source (an
 // uploaded file, image, or the student's own notes) — never to free-form "build me a deck on
 // this topic" prompts, which have no source to be unfaithful to. One canonical wording reused
@@ -75,7 +89,7 @@ async function factCheckAgainstSource(draftItems, source) {
     let raw;
     if (source.image) {
       const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: await aiHeaders(),
         body: JSON.stringify({
           model: "claude-sonnet-4-6", max_tokens: 2500, system,
           messages: [{ role: "user", content: [
@@ -105,7 +119,7 @@ async function factCheckNotesAgainstSource(notesText, source) {
     let raw;
     if (source.image) {
       const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: await aiHeaders(),
         body: JSON.stringify({
           model: "claude-sonnet-4-6", max_tokens: 1600, system,
           messages: [{ role: "user", content: [
@@ -210,7 +224,7 @@ const playSound = (type) => {
 async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = []) {
   const resp = await fetch(AI_ENDPOINT, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await aiHeaders(),
     body: JSON.stringify({
       model: "claude-sonnet-4-6",
       max_tokens: maxTokens,
@@ -4132,7 +4146,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         if (fileKind(uploadedFile).image) {
           const base64 = await readBase64(uploadedFile);
           const resp = await fetch(AI_ENDPOINT, {
-            method: "POST", headers: { "Content-Type": "application/json" },
+            method: "POST", headers: await aiHeaders(),
             body: JSON.stringify({
               model: "claude-sonnet-4-6", max_tokens: 2000,
               system: "You build a study flashcard deck from the study material in an image. Read everything in the image and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
@@ -5862,7 +5876,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           : "You turn study material in an image into a thorough study deck. Read EVERYTHING in the image and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. " + NO_HALLUCINATION_RULE + " " + flashSchema;
         const resp = await fetch(AI_ENDPOINT, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: await aiHeaders(),
           body: JSON.stringify({
             model: "claude-sonnet-4-6", max_tokens: 2500, system,
             messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: file.type, data: base64 } }, { type: "text", text: isQuiz ? "Write a quiz from this image." : "Make a complete flashcard deck from this image." }] }],
@@ -5921,7 +5935,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       if (isImage && file.file) {
         const base64 = await readBase64(file.file);
         const resp = await fetch(AI_ENDPOINT, {
-          method: "POST", headers: { "Content-Type": "application/json" },
+          method: "POST", headers: await aiHeaders(),
           body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1600, system: guide,
             messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: file.type, data: base64 } }, { type: "text", text: "Read everything in this image and write study notes from it." }] }] }),
         });
@@ -7187,7 +7201,7 @@ Formatting rules (important):
       if (doc && doc.image) {
         // Attached screenshot/image → use vision so the tutor can actually read it.
         const resp = await fetch(AI_ENDPOINT, {
-          method: "POST", headers: { "Content-Type": "application/json" },
+          method: "POST", headers: await aiHeaders(),
           body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1000, system: systemPrompt,
             messages: [...history, { role: "user", content: [{ type: "image", source: { type: "base64", media_type: doc.mediaType, data: doc.image } }, { type: "text", text: raw }] }] }),
         });
@@ -7372,7 +7386,7 @@ Formatting rules (important):
     try {
       let out;
       if (doc.image) {
-        const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
+        const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: await aiHeaders(),
           body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1500, system: guide, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: doc.mediaType, data: doc.image } }, { type: "text", text: "Make a cited quiz from this." }] }] }) });
         const data = await resp.json(); out = data.content?.[0]?.text || "";
       } else {
@@ -7405,7 +7419,7 @@ Formatting rules (important):
     try {
       let out;
       if (source?.image) {
-        const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
+        const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: await aiHeaders(),
           body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1800, system: guide, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: source.mediaType, data: source.image } }, { type: "text", text: "Make a quiz from this." }] }] }) });
         const data = await resp.json(); out = data.content?.[0]?.text || "";
       } else if (source?.text) {
@@ -7435,7 +7449,7 @@ Formatting rules (important):
     setMessages(prev => [...prev, { role: "ai", text: "", imageLoading: true, id: placeholderId }]);
     try {
       const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: await aiHeaders(),
         body: JSON.stringify({ image: true, prompt: `A clear, simple, well-labeled educational diagram, clean and minimal, textbook style: ${prompt}` }),
       });
       const data = await resp.json();
@@ -8765,7 +8779,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         if (kind.image) {
           const b64 = await toB64(file);
           const resp = await fetch(AI_ENDPOINT, {
-            method: "POST", headers: { "Content-Type": "application/json" },
+            method: "POST", headers: await aiHeaders(),
             body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2200, system: guide,
               messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: file.type, data: b64 } }, { type: "text", text: "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." }] }] }),
           });

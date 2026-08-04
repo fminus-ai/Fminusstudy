@@ -1,4 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+
+// ---- Auth gate ------------------------------------------------------------
+// /api/ai spends a real, rate-limited Gemini quota, so it must not be an open endpoint anyone
+// can script. We require a valid Supabase session token (the client attaches it as a Bearer
+// header). Secure by default; set AI_REQUIRE_AUTH=false in the environment as a kill switch if
+// the gate ever needs to be dropped without a redeploy.
+const REQUIRE_AUTH = process.env.AI_REQUIRE_AUTH !== "false";
+const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+// Server-side client used only to validate tokens (no session persistence). The anon key is
+// already public and safe here — it can validate a token but grants no elevated access.
+const authClient =
+  SB_URL && SB_ANON
+    ? createClient(SB_URL, SB_ANON, { auth: { persistSession: false, autoRefreshToken: false } })
+    : null;
+
+// A study session fires AI calls in bursts (Learn grades every typed answer, quizzes explain each
+// miss). Validating the same token against Supabase on every one of those would add a network
+// round-trip per call, so accepted tokens are cached briefly. TTL is short so a signed-out /
+// revoked token stops working within a minute.
+const TOKEN_TTL_MS = 60_000;
+const tokenCache = new Map<string, { id: string; at: number }>();
+
+async function authedUserId(req: NextRequest): Promise<string | null> {
+  const header = req.headers.get("authorization") || "";
+  const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  if (!token || !authClient) return null;
+
+  const now = Date.now();
+  const cached = tokenCache.get(token);
+  if (cached && now - cached.at < TOKEN_TTL_MS) return cached.id;
+
+  try {
+    const { data, error } = await authClient.auth.getUser(token);
+    if (error || !data?.user) return null;
+    tokenCache.set(token, { id: data.user.id, at: now });
+    if (tokenCache.size > 5000) {
+      for (const [k, v] of tokenCache) if (now - v.at >= TOKEN_TTL_MS) tokenCache.delete(k);
+    }
+    return data.user.id;
+  } catch {
+    return null;
+  }
+}
 
 // Server-side proxy to the Google Gemini API (free tier). The browser still speaks
 // the Anthropic Messages shape it always has — model, max_tokens, system, messages,
@@ -117,7 +162,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (rateLimited(clientIp(req))) {
+  const userId = await authedUserId(req);
+  if (REQUIRE_AUTH && !userId) {
+    return NextResponse.json(
+      { error: { message: "Please sign in to use the AI features." } },
+      { status: 401 }
+    );
+  }
+
+  // Rate-limit per signed-in user when we have one — that ties abuse to an account we can act on,
+  // and stops many users behind one NAT'd IP from starving each other. Fall back to IP otherwise.
+  if (rateLimited(userId || clientIp(req))) {
     return NextResponse.json(
       { error: { message: "Too many requests — slow down and try again in a moment." } },
       { status: 429 }
