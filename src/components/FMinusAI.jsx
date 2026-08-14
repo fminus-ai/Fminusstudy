@@ -8005,10 +8005,13 @@ Formatting rules (important):
               fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap",
               boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
             } : {
-              // Tutor replies drop the bubble and read as a wide document column —
-              // no background/border, so long formatted answers get room to breathe
-              // and are visually distinct from the user's input bubbles.
-              maxWidth: "90%", padding: "1px 2px 1px 0",
+              // Tutor replies read as a wide document column (90%), but with a very
+              // subtle container — a faint tint + hairline border — so they still feel
+              // like a distinct surface without the heavy chat-bubble look.
+              maxWidth: "90%", padding: "9px 13px",
+              borderRadius: 12,
+              background: minimal ? T.surface2 : (isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.015)"),
+              border: `1px solid ${isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)"}`,
               color: T.text, fontSize: 13, lineHeight: 1.6, whiteSpace: "normal",
             }}>
               {m.role === "ai" ? (
