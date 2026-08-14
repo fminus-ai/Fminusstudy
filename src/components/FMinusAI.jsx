@@ -1557,11 +1557,13 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
           </div>
         </div>
 
-        {/* team — bios go here later; intentionally left minimal for now */}
+        {/* team */}
         <div id="team" style={{ maxWidth: 760, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", textAlign: "center", scrollMarginTop: 80 }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Team</div>
           <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Meet the co-founders</h2>
-          <p style={{ fontSize: 14.5, color: T.textMuted, marginTop: 14 }}>Bios coming soon.</p>
+          <p style={{ fontSize: 15.5, lineHeight: 1.7, color: T.textMuted, margin: "16px auto 0", maxWidth: 620, textWrap: "pretty" }}>
+            <strong style={{ color: T.text, fontWeight: 700 }}>F-Minus was built by William Hu and Jai Rajwat</strong> — two friends who were just 13, coding through the summer before 8th grade. They'd lived the scattered-notes, nothing-sticks version of studying themselves, so they set out to build the tool they wished they'd had: genuinely effective, actually connected, and free for everyone. Their goal is simple — help millions of students around the world learn better, wherever they are. ❤️
+          </p>
         </div>
 
         {/* donate */}
