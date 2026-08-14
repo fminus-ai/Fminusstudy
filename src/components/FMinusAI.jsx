@@ -6956,13 +6956,15 @@ function TutorText({ text, color, headerColor }) {
       out.push(<TutorTable key={`tbl${i}`} header={header} rows={rows} color={color} headerColor={headerColor} />);
       continue;
     }
-    if (raw.trim() === "") { out.push(<div key={i} style={{ height: 8 }} />); i++; continue; }
+    if (raw.trim() === "") { out.push(<div key={i} style={{ height: 12 }} />); i++; continue; }
     if (isHeaderLine(raw)) {
       const clean = mathify(raw.replace(/^#{1,6}\s+/, "").replace(/\*\*|`/g, "").trim());
-      out.push(<div key={i} style={{ fontSize: 17, fontWeight: 800, color: headerColor, margin: "10px 0 4px", lineHeight: 1.3 }}>{clean}</div>);
+      out.push(<div key={i} style={{ fontSize: 17, fontWeight: 800, color: headerColor, margin: "14px 0 6px", lineHeight: 1.3 }}>{clean}</div>);
       i++; continue;
     }
-    out.push(<div key={i} style={{ fontSize: 16, lineHeight: 1.6, color }}>{renderInlineMd(raw, `t${i}`)}</div>);
+    // A little vertical breathing room between consecutive lines so a dense reply doesn't read
+    // as one solid wall of text — paired with the roomier line-height below.
+    out.push(<div key={i} style={{ fontSize: 16, lineHeight: 1.7, color, margin: "0 0 7px" }}>{renderInlineMd(raw, `t${i}`)}</div>);
     i++;
   }
   return <>{out}</>;
@@ -7051,6 +7053,99 @@ function detectQuestionCount(text) {
   return m ? Math.max(1, Math.min(25, parseInt(m[1], 10))) : null;
 }
 
+// A worksheet is a longer generation than a normal chat reply, so we need to know it's coming
+// BEFORE the call to raise the token budget (a truncated JSON array = a broken worksheet).
+function detectWorksheetIntent(text) {
+  const t = String(text || "").toLowerCase();
+  return /\b(work\s?sheet|practice\s+(sheet|questions|problems)|study\s+questions|review\s+questions|printable)\b/.test(t);
+}
+
+// A fillable, printable worksheet the tutor built from the student's open note or attached
+// document. The student can type answers inline, print a clean blank copy, or have the tutor
+// grade what they wrote. `worksheet` = { title, source, questions: [{ q, answer, feedback, correct }] }.
+function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, isDark, T }) {
+  if (!worksheet) return null;
+  const qs = worksheet.questions;
+  const graded = qs.some(q => q.feedback != null);
+  const score = graded ? qs.filter(q => q.correct).length : 0;
+  const answeredCount = qs.filter(q => (q.answer || "").trim()).length;
+
+  // Print a clean, blank copy in a new tab — numbered questions with ruled answer lines and a
+  // name/date header, styled for paper (serif, black on white) rather than the app's theme.
+  const printWorksheet = () => {
+    const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    const items = qs.map((q) => `<li><div class="q">${esc(q.q)}</div><div class="ln"></div><div class="ln"></div><div class="ln"></div></li>`).join("");
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(worksheet.title)}</title><style>
+      *{box-sizing:border-box}body{font-family:Georgia,'Times New Roman',serif;color:#111;margin:48px;line-height:1.5}
+      h1{font-size:22px;margin:0 0 6px}.meta{display:flex;justify-content:space-between;font-size:13px;color:#333;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:22px}
+      ol{padding-left:24px}li{margin:0 0 22px}.q{font-weight:600;margin-bottom:10px}.ln{border-bottom:1px solid #999;height:26px}
+      @media print{body{margin:24px}}</style></head><body>
+      <h1>${esc(worksheet.title)}</h1>
+      <div class="meta"><span>Name: __________________________</span><span>Date: ______________</span></div>
+      <ol>${items}</ol></body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { alert("Please allow pop-ups to print the worksheet."); return; }
+    w.document.write(html); w.document.close(); w.focus();
+    setTimeout(() => { try { w.print(); } catch { /* user can print manually */ } }, 300);
+  };
+
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, animation: "backdropIn 0.15s ease both" }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 680, maxHeight: "90vh", display: "flex", flexDirection: "column", background: isDark ? "#161d29" : "#ffffff", borderRadius: 16, border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)", overflow: "hidden", animation: "panelIn 0.18s ease both" }}>
+        {/* Header */}
+        <div style={{ padding: "16px 20px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 800, fontSize: 17, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{worksheet.title}</div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>
+              {qs.length} question{qs.length === 1 ? "" : "s"}
+              {graded ? ` · scored ${score}/${qs.length}` : ` · ${answeredCount}/${qs.length} answered`}
+            </div>
+          </div>
+          <button onClick={printWorksheet} title="Print a blank copy" style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 12px", borderRadius: 9, background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", cursor: "pointer", fontSize: 12.5, fontWeight: 700, flexShrink: 0 }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            Print
+          </button>
+          <button onClick={onClose} title="Close" style={{ width: 32, height: 32, borderRadius: 8, background: "none", border: `1px solid ${T.border}`, color: T.textMuted, cursor: "pointer", fontSize: 16, flexShrink: 0 }}>×</button>
+        </div>
+
+        {/* Questions */}
+        <div style={{ padding: "16px 20px", overflowY: "auto", flex: 1 }}>
+          {qs.map((q, i) => (
+            <div key={i} style={{ marginBottom: 20 }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text, lineHeight: 1.5, marginBottom: 8 }}>
+                <span style={{ color: col.primary, fontWeight: 800 }}>{i + 1}.</span> {q.q}
+              </div>
+              <textarea
+                value={q.answer || ""}
+                onChange={e => onAnswer(i, e.target.value)}
+                placeholder="Type your answer…"
+                rows={2}
+                style={{ width: "100%", padding: "9px 11px", borderRadius: 9, border: `1px solid ${q.feedback != null ? (q.correct ? "#16a34a" : "#ef4444") : T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13.5, lineHeight: 1.5, resize: "vertical", boxSizing: "border-box", fontFamily: "inherit" }}
+              />
+              {q.feedback != null && (
+                <div style={{ marginTop: 6, display: "flex", gap: 7, alignItems: "flex-start", fontSize: 12.5, lineHeight: 1.5, color: q.correct ? "#15803d" : "#b91c1c", background: (q.correct ? "#16a34a" : "#ef4444") + "14", borderRadius: 8, padding: "7px 10px" }}>
+                  <span style={{ fontWeight: 800, flexShrink: 0 }}>{q.correct ? "✓" : "✗"}</span>
+                  <span>{q.feedback}</span>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Footer */}
+        <div style={{ padding: "14px 20px", borderTop: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
+          <div style={{ fontSize: 12, color: T.textMuted, flex: 1 }}>
+            {graded ? "Edit your answers and check again, or print a fresh copy." : "Answer what you can, then let the tutor check your work."}
+          </div>
+          <button onClick={onGrade} disabled={grading || !answeredCount} style={{ padding: "9px 18px", borderRadius: 10, background: grading || !answeredCount ? T.border : col.primary, color: "#fff", border: "none", cursor: grading || !answeredCount ? "default" : "pointer", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>
+            {grading ? "Checking…" : graded ? "Check again" : "Check my answers"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -7067,7 +7162,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   useEffect(() => {
     if (anote && announcedNote.current !== anote.id) {
       announcedNote.current = anote.id;
-      setMessages(prev => [...prev, { role: "ai", text: `I'm looking at your note "${anote.title}". Ask me to edit it, reorganize it, add to it, quiz you on it, or turn it into a diagram.` }]);
+      setMessages(prev => [...prev, { role: "ai", text: `I'm looking at your note "${anote.title}". Ask me to edit it, highlight or bold the key parts, tell you what's most important to study, make a printable worksheet from it, quiz you on it, or turn it into a diagram.` }]);
     }
   }, [attachedNoteId]);
   const [input, setInput] = useState("");
@@ -7090,6 +7185,9 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   }, [loading]);
   const [streaming, setStreaming] = useState(false);
   const [doc, setDoc] = useState(null); // { name, text, image, mediaType } attached document/screenshot
+  // A tutor-generated worksheet the student is filling in / getting graded — see WorksheetModal.
+  const [worksheet, setWorksheet] = useState(null);
+  const [grading, setGrading] = useState(false);
 
   // A one-time heads-up instead of the AI re-nagging about the same upcoming test on every
   // reply: shown once per test until thumbs-upped, then it's gone for good (dismissedTestReminders).
@@ -7175,6 +7273,10 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     msgCount.current++;
     if (msgCount.current >= 10) earnBadge("b9");
 
+    // A worksheet is a longer JSON payload than a normal reply — detect it up front so the call
+    // below gets enough tokens to finish the array instead of truncating it mid-question.
+    const wantsWorksheet = detectWorksheetIntent(raw);
+
     const weakCards = sets.flatMap(s => s.cards.filter(c => c.confidence === 0));
     const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
     // Every set or note already carries its own folder name — group here just to describe it,
@@ -7226,6 +7328,8 @@ Creating a calendar event: when the student asks you to add, create, or schedule
 
 Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and drops the student straight into it. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. Do this immediately, don't ask for confirmation first.
 
+Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag.
+
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. When "Currently on" shows a specific flashcard or question ("currently showing: ..."), that IS what a vague message like "explain this," "help me with this," or "I don't get it" is about — answer it directly using that card's actual term/definition, don't ask them what "this" refers to. Don't restate what page they're on unless it's useful context for your answer.
 
 Answer what was actually asked. Fully answer the student's actual question first — that's always the priority. The "Upcoming tests" and "Weak cards" context above is background for you to draw on IF they ask what to study, ask for a study plan, or their question is already about that test or material. Never use it to redirect an unrelated question toward "you should study X instead" — that's not what they asked, and the app already gives them a one-time heads-up about upcoming tests on its own, so you don't need to.
@@ -7234,7 +7338,10 @@ Study plans: when the student asks you to build a study plan (in chat, not the C
 
 ${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : " It is an image/screenshot — read it visually to answer."}${doc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${doc.annotation}` : ""}` : ""}
 
-${anote ? `The student has OPENED their note "${anote.title}" with you. Here is its full current content:\n\n${String(anote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, or add to it, reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Keep the note's plain-text format: lines starting with "## " for headings and "• " for bullets, no markdown bold. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. For diagram/visual requests about the note, use the image-generation rule instead of editing.` : ""}
+${anote ? `The student has OPENED their note "${anote.title}" with you. Here is its full current content:\n\n${String(anote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them.
+Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out.
+Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
+For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
 
 Diagrams: when the student asks you to draw, diagram, visualize, graph, or "make a visual/image" of something, NEVER draw it yourself as an SVG or describe it in words — the app generates a real image. Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a clear, specific description of exactly what the image should show, including labels and layout</generate_image>. Do this immediately, don't ask for confirmation first.
 
@@ -7270,14 +7377,14 @@ Formatting rules (important):
         // Attached screenshot/image → use vision so the tutor can actually read it.
         const resp = await fetch(AI_ENDPOINT, {
           method: "POST", headers: await aiHeaders(),
-          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1000, system: systemPrompt,
+          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: wantsWorksheet ? 3000 : 1000, system: systemPrompt,
             messages: [...history, { role: "user", content: [{ type: "image", source: { type: "base64", media_type: doc.mediaType, data: doc.image } }, { type: "text", text: raw }] }] }),
         });
         const data = await resp.json();
         reply = data.content?.[0]?.text || "";
       } else {
-        // A full rewritten note needs room, so allow longer replies while a note is open.
-        reply = await callAI(systemPrompt, raw, anote ? 2500 : 1000, history);
+        // A full rewritten note or a worksheet's question list needs room, so allow longer replies.
+        reply = await callAI(systemPrompt, raw, wantsWorksheet ? 3000 : anote ? 2500 : 1000, history);
       }
       // If the tutor edited the open note, save the new version and confirm instead of dumping it in chat.
       if (anote && reply && reply.includes("<updated_note>")) {
@@ -7343,6 +7450,14 @@ Formatting rules (important):
         const explicitCount = detectQuestionCount(raw);
         if (explicitCount) testToMake.count = explicitCount;
       }
+      let worksheetToMake = null;
+      if (reply && reply.includes("<make_worksheet>")) {
+        const wm = reply.match(/<make_worksheet>\s*([\s\S]*?)\s*<\/make_worksheet>/);
+        if (wm && wm[1].trim()) {
+          try { worksheetToMake = JSON.parse(wm[1].trim()); } catch { worksheetToMake = null; }
+          reply = reply.replace(wm[0], "").trim();
+        }
+      }
       let imagePrompt = null;
       if (reply && reply.includes("<generate_image>")) {
         const gm = reply.match(/<generate_image>\s*([\s\S]*?)\s*<\/generate_image>/);
@@ -7379,6 +7494,7 @@ Formatting rules (important):
         }
         if (eventToCreate && eventToCreate.title && eventToCreate.date) said.push(`Added "${eventToCreate.title}" to your calendar for ${eventToCreate.date}.`);
         if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
+        if (worksheetToMake) said.push("Made your worksheet — it's open now.");
         if (imagePrompt) said.push("Generating that image now.");
         if (shouldFlipCard) said.push("Flipped it!");
         if (said.length) reply = said.join(" ");
@@ -7393,6 +7509,7 @@ Formatting rules (important):
       else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
       if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
       if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count);
+      if (worksheetToMake) buildWorksheet(worksheetToMake);
       if (imagePrompt) generateDiagramImage(imagePrompt);
       if (shouldFlipCard) onFlipCard && onFlipCard();
     } catch {
@@ -7510,6 +7627,50 @@ Formatting rules (important):
     setQuizzing(false);
   };
 
+  // Turn the tag's JSON into a fillable worksheet the student sees in an overlay. The source
+  // (open note or attached doc) is captured now so grading later checks answers against the
+  // exact material the questions came from, even if the student detaches it in the meantime.
+  const buildWorksheet = (data) => {
+    const src = doc || (anote ? { name: anote.title, text: anote.content || "" } : null);
+    const questions = (Array.isArray(data?.questions) ? data.questions : [])
+      .map(q => (typeof q === "string" ? q : q?.q || q?.question || ""))
+      .map(q => String(q).trim())
+      .filter(Boolean)
+      .map(q => ({ q, answer: "", feedback: null, correct: null }));
+    if (!questions.length) { addNotification("Couldn't build a worksheet from that — try again, or open a note/attach a file first."); return; }
+    setWorksheet({ title: String(data?.title || (src ? `Worksheet: ${src.name.replace(/\.[^/.]+$/, "")}` : "Worksheet")), source: src, questions });
+    if (soundOn) playSound("complete");
+    addXP(10);
+    earnBadge && earnBadge("b48"); // On Demand
+  };
+
+  // Grade the student's typed answers against the worksheet's captured source material. The AI
+  // returns one verdict + one-line feedback per question, in order, which we fold back into the
+  // worksheet so each answer box shows a ✓/✗ and a short explanation.
+  const gradeWorksheet = async () => {
+    if (!worksheet || grading) return;
+    setGrading(true);
+    const qa = worksheet.questions.map((q, i) => `${i + 1}. Question: ${q.q}\n   Student's answer: ${(q.answer || "").trim() || "(left blank)"}`).join("\n\n");
+    const guide = `You are grading a student's short-answer worksheet based ONLY on the source material provided. For EACH numbered question, judge the student's answer as correct or not (accept answers that are essentially right even if worded differently or briefer), and write ONE short, encouraging sentence of feedback — for a wrong or blank answer, briefly state the correct answer. Return ONLY a JSON array, one object per question IN ORDER: [{"correct": true, "feedback": "..."}]. No markdown, no extra text.`;
+    try {
+      let out;
+      const src = worksheet.source;
+      if (src?.image) {
+        const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: await aiHeaders(),
+          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1800, system: guide, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: src.mediaType, data: src.image } }, { type: "text", text: `The source material is the attached image. Grade these answers:\n\n${qa}` }] }] }) });
+        const data = await resp.json(); out = data.content?.[0]?.text || "";
+      } else {
+        out = await callAI(guide, `Source material:\n\n${(src?.text || "").slice(0, 9000) || "(no source text — grade on general correctness)"}\n\nGrade these answers:\n\n${qa}`, 1800);
+      }
+      const results = parseAiJson(out) || [];
+      if (!Array.isArray(results) || !results.length) throw new Error("empty");
+      setWorksheet(w => w ? { ...w, questions: w.questions.map((q, i) => ({ ...q, correct: !!results[i]?.correct, feedback: results[i]?.feedback || "No feedback for this one." })) } : w);
+      if (soundOn) playSound("receive");
+      addXP(10);
+    } catch { addNotification("Couldn't grade the worksheet — try again in a moment."); }
+    setGrading(false);
+  };
+
   // Real generated image instead of the model hand-drawing an SVG — appends a placeholder
   // message that gets swapped for the actual image (or an honest failure note) once it's back.
   const generateDiagramImage = async (prompt) => {
@@ -7531,12 +7692,19 @@ Formatting rules (important):
   };
 
   const suggestions = anote ? [
+    "Make a worksheet from this note",
+    "Highlight the key terms in this note",
+    "What's most important to study here?",
     "Make a diagram of this note",
     "Clean up and organize this note",
-    "Summarize the key points",
-    "Add more detail where it's thin",
     "Quiz me on this note",
-    "Fix any mistakes in this note",
+  ] : doc ? [
+    "Make a worksheet from this",
+    "What are the most important points?",
+    "Quiz me on this",
+    "Summarize this for studying",
+    "Explain the hardest part",
+    "Make a diagram of this",
   ] : [
     "Quiz me on my weak cards",
     "Create a works cited page",
@@ -7888,6 +8056,14 @@ Formatting rules (important):
       </>)}
       </div>
       </div>
+      <WorksheetModal
+        worksheet={worksheet}
+        grading={grading}
+        onAnswer={(i, val) => setWorksheet(w => w ? { ...w, questions: w.questions.map((q, qi) => qi === i ? { ...q, answer: val } : q) } : w)}
+        onGrade={gradeWorksheet}
+        onClose={() => setWorksheet(null)}
+        col={col} isDark={isDark} T={T}
+      />
     </div>
   );
 }
