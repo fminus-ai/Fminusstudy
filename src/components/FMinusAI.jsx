@@ -697,6 +697,7 @@ const BADGES = [
   { id: "b46", name: "Organizer", desc: "Drag a set or note into a folder", icon: "OR", xp: 15, rarity: "common", cat: "Special" },
   { id: "b47", name: "Sharer", desc: "Make a set public", icon: "SH", xp: 25, rarity: "rare", cat: "Special" },
   { id: "b48", name: "On Demand", desc: "Ask the Tutor to build you a test", icon: "OD", xp: 25, rarity: "rare", cat: "Special" },
+  { id: "b49", name: "Early Bird", desc: "Study before 6 AM", icon: "EB", xp: 15, rarity: "common", cat: "Special" },
 ];
 
 const THEMES = {
@@ -4390,6 +4391,7 @@ function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, 
     onSessionStart && onSessionStart(set.id);
     const hour = new Date().getHours();
     if (hour >= 23 || hour < 4) earnBadge("b4"); // Night Owl
+    if (hour >= 4 && hour < 6) earnBadge("b49"); // Early Bird (before 6 AM; 0–3 stays Night Owl)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set.id]);
 
