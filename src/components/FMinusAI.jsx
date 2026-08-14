@@ -7991,20 +7991,25 @@ Formatting rules (important):
       {/* Messages */}
       <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         {messages.map((m, i) => (
-          <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-end" }}>
+          <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-start" }}>
             {m.role === "ai" && (
               <div style={{ width: 28, height: 28, borderRadius: "50%", background: minimal ? T.surface2 : (isDark ? col.primary + "33" : col.light), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <svg width="14" height="14" viewBox="0 0 14 15" fill="none" stroke={minimal ? T.textMuted : col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
               </div>
             )}
-            <div style={{
-              maxWidth: "76%", padding: "10px 14px",
-              borderRadius: minimal ? 8 : (m.role === "user" ? "18px 18px 4px 18px" : "18px 18px 18px 4px"),
-              background: m.role === "user" ? col.primary : (minimal ? T.surface2 : T.surface),
-              color: m.role === "user" ? "#fff" : T.text,
-              border: (m.role === "ai" && !minimal) ? `1px solid ${T.border}` : "none",
-              fontSize: 13, lineHeight: 1.6, whiteSpace: m.role === "user" ? "pre-wrap" : "normal",
+            <div style={m.role === "user" ? {
+              // User prompts stay as compact right-aligned bubbles — clearly "input".
+              maxWidth: "72%", padding: "10px 14px",
+              borderRadius: minimal ? 8 : "18px 18px 4px 18px",
+              background: col.primary, color: "#fff",
+              fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap",
               boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
+            } : {
+              // Tutor replies drop the bubble and read as a wide document column —
+              // no background/border, so long formatted answers get room to breathe
+              // and are visually distinct from the user's input bubbles.
+              maxWidth: "90%", padding: "1px 2px 1px 0",
+              color: T.text, fontSize: 13, lineHeight: 1.6, whiteSpace: "normal",
             }}>
               {m.role === "ai" ? (
                 m.imageLoading ? (
