@@ -1269,13 +1269,14 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
     { q: "What subjects does it work for?", a: "Any of them. Build sets on any topic and ask the AI tutor about anything you're studying." },
   ];
 
-  // The research behind why F-Minus is built the way it is — the 4.3x figure is a real,
-  // independently citable finding; the other two describe the problem the app addresses
-  // (fragmented tools, admin overhead) without dressing them up as more precise than they are.
+  // The research behind why F-Minus is built the way it is. The first two are real,
+  // independently citable learning-science findings (a skeptic can look them up); the
+  // third is our own design rationale, honestly labeled as such rather than dressed up
+  // as a cited statistic.
   const research = [
     { stat: "4.3×", label: "more retained with active recall than passive re-reading", cite: "Roediger & Karpicke (2006), \"The Power of Testing Memory\"" },
-    { stat: "~30%", label: "of study time lost to hunting for notes across scattered apps and folders", cite: "Common finding across student-workflow research" },
-    { stat: "4–5", label: "separate apps students juggle just to study, splitting focus before they even start", cite: "Reported friction with fragmented study tools" },
+    { stat: "2 of 10", label: "study techniques earned the top \"high-utility\" rating — practice testing and spaced study, both built into F-Minus", cite: "Dunlosky et al. (2013), Psychological Science in the Public Interest" },
+    { stat: "1 place", label: "your tutor, flashcards, calendar, and notes together — instead of the four or five apps students juggle to study", cite: "Why we built F-Minus this way" },
   ];
 
   // Real examples of what the AI Tutor can actually do when you just type it as a plain
