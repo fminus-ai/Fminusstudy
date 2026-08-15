@@ -1211,9 +1211,8 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
 function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
   const deep = col.deep || col.primary;
   const goTo = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
-  // No payment processor is wired up yet — clicking Donate acknowledges the click honestly
-  // instead of pretending to open a real checkout.
-  const [donateClicked, setDonateClicked] = useState(false);
+  // Live GoFundMe campaign — the Donate CTA opens it in a new tab.
+  const DONATE_URL = "https://www.gofundme.com/f/fund-fminus-a-nonprofit-study-app-for-all";
   const stroke = { fill: "none", stroke: col.primary, strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" };
   const wstroke = { fill: "none", stroke: "#fff", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" };
 
@@ -1577,19 +1576,18 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
               As a nonprofit, F-Minus runs on donations, not tuition or ads. Every contribution goes toward the AI and hosting costs that keep the tutor, flashcards, and every other tool free — and toward reaching more students who need them, in more places around the world.
             </p>
             <div style={{ marginTop: 24 }}>
-              <button
-                onClick={() => setDonateClicked(true)}
+              <a
+                href={DONATE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="lp-cta"
-                style={{ padding: "13px 28px", borderRadius: 12, fontSize: 15, opacity: donateClicked ? 0.7 : 1 }}
-                disabled={donateClicked}
+                style={{ display: "inline-block", padding: "13px 28px", borderRadius: 12, fontSize: 15, textDecoration: "none" }}
               >
-                {donateClicked ? "Thank you for your interest!" : "Donate"}
-              </button>
-              {donateClicked && (
-                <div style={{ fontSize: 13, color: T.textMuted, marginTop: 12 }}>
-                  Donation links aren't live yet — check back soon, or reach out if you'd like to support us directly.
-                </div>
-              )}
+                Donate on GoFundMe
+              </a>
+              <div style={{ fontSize: 13, color: T.textMuted, marginTop: 12 }}>
+                Secured by GoFundMe — opens in a new tab.
+              </div>
             </div>
           </div>
         </div>
