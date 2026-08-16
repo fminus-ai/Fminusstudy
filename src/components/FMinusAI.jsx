@@ -1645,6 +1645,10 @@ export default function FMinusAI() {
   // Set when the Tutor is asked to open a folder ("open the green folder") — the Library
   // reads and clears this once, so it can jump straight to (and expand) that folder.
   const [openFolderRequest, setOpenFolderRequest] = useState(null);
+  // Same pattern, for Notes — set right after a note is generated (from the Resource Bin) so
+  // landing on the Notes page also expands the folder that note was filed into, instead of
+  // just dropping the student on the flat, unscoped list.
+  const [openNotesFolderRequest, setOpenNotesFolderRequest] = useState(null);
   // Set when something outside the Calendar page (e.g. the Home "next test" card) wants
   // clicking an event to actually land on that event's day, not just the calendar's default
   // (today's) month — the Calendar reads and clears this once, same pattern as openFolderRequest.
@@ -1915,6 +1919,7 @@ export default function FMinusAI() {
     });
     setSets(prev => prev.map(s => (s.folder || "").trim() === oldName ? { ...s, folder: trimmed } : s));
     setNotes(prev => prev.map(n => (n.folder || "").trim() === oldName ? { ...n, folder: trimmed } : n));
+    setBinFiles(prev => prev.map(f => (f.folder || "").trim() === oldName ? { ...f, folder: trimmed } : f));
     setFolderColors(prev => {
       if (!(oldName in prev)) return prev;
       const { [oldName]: color, ...rest } = prev;
@@ -1925,9 +1930,11 @@ export default function FMinusAI() {
   const deleteFolder = (name) => {
     const setCount = sets.filter(s => (s.folder || "").trim() === name).length;
     const noteCount = notes.filter(n => (n.folder || "").trim() === name).length;
+    const fileCount = binFiles.filter(f => (f.folder || "").trim() === name).length;
     setFolders(prev => prev.filter(f => f !== name));
     setSets(prev => prev.filter(s => (s.folder || "").trim() !== name));
     setNotes(prev => prev.filter(n => (n.folder || "").trim() !== name));
+    setBinFiles(prev => prev.filter(f => (f.folder || "").trim() !== name));
     setFolderColors(prev => {
       if (!(name in prev)) return prev;
       const { [name]: _, ...rest } = prev;
@@ -1936,7 +1943,8 @@ export default function FMinusAI() {
     const parts = [];
     if (setCount) parts.push(`${setCount} set${setCount === 1 ? "" : "s"}`);
     if (noteCount) parts.push(`${noteCount} note${noteCount === 1 ? "" : "s"}`);
-    addNotification(parts.length ? `Folder "${name}" and ${parts.join(" and ")} inside it deleted` : `Folder "${name}" deleted`);
+    if (fileCount) parts.push(`${fileCount} file${fileCount === 1 ? "" : "s"}`);
+    addNotification(parts.length ? `Folder "${name}" and ${parts.join(", ")} inside it deleted` : `Folder "${name}" deleted`);
   };
   const setFolderColor = (name, color) => {
     setFolderColors(prev => {
@@ -2471,11 +2479,11 @@ export default function FMinusAI() {
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
-    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} {...sharedProps} />,
+    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} {...sharedProps} />,
+    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
@@ -5918,7 +5926,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated }) {
   const minimal = useContext(MinimalModeContext);
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
@@ -5950,8 +5958,30 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [genMenuPos, setGenMenuPos] = useState({ top: 0, left: 0 }); // portaled to <body>, so it's positioned in viewport coords
   const [editingColorCode, setEditingColorCode] = useState(false); // color-code legend popover
   const [pickingThickness, setPickingThickness] = useState(false); // thickness popover (circle sizes)
+  // Folders — same shared list as Library's and Notes', so a folder can hold sets, notes, AND
+  // bin files. openMoveMenu/moveMenuPos is the "Move to folder" dropdown, same portaled-to-body
+  // pattern as the Generate menu just above (rows here have a CSS animation that pins them to
+  // their own stacking context, so an un-portaled dropdown would render behind later rows).
+  const [expandedFolder, setExpandedFolder] = useState(null);
+  const [renamingFolder, setRenamingFolder] = useState(null);
+  const [folderRenameDraft, setFolderRenameDraft] = useState("");
+  const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(f); };
+  const commitRenameFolder = (f) => { renameFolder(f, folderRenameDraft); setRenamingFolder(null); };
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
+  const [colorPickerFolder, setColorPickerFolder] = useState(null);
+  const [openMoveMenu, setOpenMoveMenu] = useState(null); // file id whose "Move to folder" dropdown is open
+  const [moveMenuPos, setMoveMenuPos] = useState({ top: 0, left: 0 });
+  const moveFileToFolder = (id, folderName) => {
+    const target = binFiles.find(f => f.id === id);
+    if (!target || (target.folder || "") === folderName) return;
+    setBinFiles(prev => prev.map(f => f.id === id ? { ...f, folder: folderName } : f));
+    addNotification(folderName ? `Moved "${target.name}" to "${folderName}"` : `Removed "${target.name}" from its folder`);
+    earnBadge && earnBadge("b46"); // Organizer
+  };
   useEffect(() => {
-    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenGenMenu(null); setEditingColorCode(false); setPickingThickness(false); } };
+    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenGenMenu(null); setEditingColorCode(false); setPickingThickness(false); setOpenMoveMenu(null); } };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
@@ -5995,7 +6025,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
   const addFiles = (files) => {
     if (!files.length) return [];
-    const newFiles = files.map(f => ({ id: "f" + Date.now() + Math.random(), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, annotation: "", marks: [], added: new Date().toLocaleDateString() }));
+    const newFiles = files.map(f => ({ id: "f" + Date.now() + Math.random(), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }));
     setBinFiles(prev => [...prev, ...newFiles]);
     earnBadge("b8"); if (soundOn) playSound("add"); addNotification(`${files.length} file(s) added`); addXP(5);
     return newFiles;
@@ -6094,11 +6124,14 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       }
       content = cleanTutor(content); // strip any stray markdown / render real math symbols
       if (!content) throw new Error("empty");
-      const note = { id: "n" + Date.now(), title, content, subject: "Other", updated: new Date().toLocaleDateString() };
+      const noteFolder = "From Bin";
+      const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
       setNotes(prev => [...prev, note]);
       addXP(20); earnBadge("b16");
       addNotification(`Notes saved to your Notes tab from "${title}"`);
-      navigate("notes");
+      // Lands on Notes with the folder this note was just filed into already open, instead of
+      // the flat list — same as onNotesGenerated's caller wires up for the Library-equivalent.
+      onNotesGenerated ? onNotesGenerated(noteFolder) : navigate("notes");
     } catch {
       addNotification("Couldn't generate notes from that file — try another one.");
     }
@@ -6133,6 +6166,111 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
   const tile = { borderRadius: 16, padding: "26px 20px", textAlign: "center", cursor: "pointer", transition: "all 0.2s" };
 
+  // Folders — same shared list as Library's and Notes', so a folder can hold sets, notes, AND
+  // bin files. `folders` state can hold an empty folder; the merge with any `.folder` actually
+  // present on a file is what lets a folder still show even if only `folders` knows about it.
+  const folderNames = [...new Set([...folders, ...binFiles.map(f => (f.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+  const unfiledFiles = binFiles.filter(f => !(f.folder || "").trim());
+
+  const fileRow = (file, i) => {
+    const kind = fileKind(file);
+    return (
+      <div key={file.id} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.04em", color: "#fff", background: kind.color, borderRadius: 8, padding: "5px 7px", flexShrink: 0, minWidth: 34, textAlign: "center" }}>
+            {kind.label}
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {renamingFileId === file.id ? (
+              <input
+                autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter") commitRenameFile(file.id); if (e.key === "Escape") setRenamingFileId(null); }}
+                onBlur={() => commitRenameFile(file.id)}
+                style={{ width: "100%", fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "2px 6px", outline: "none" }}
+              />
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div style={{ fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: T.text }}>{file.name}</div>
+                <button onClick={() => startRenameFile(file)} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
+                  <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                </button>
+              </div>
+            )}
+            <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
+            <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); setViewFullscreen(false); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
+
+            {/* Generate — the three "turn this file into study material" actions grouped
+                under one menu instead of three separate buttons competing for attention.
+                Portaled to <body>: the row has a CSS animation (.rise) that ends on a
+                transform, which permanently pins the row to its own stacking context —
+                without a portal, this dropdown's z-index only wins against elements
+                inside that same row, so it'd render behind any later row. */}
+            <div style={{ position: "relative" }}>
+              <button onClick={(e) => {
+                if (openGenMenu === file.id) { setOpenGenMenu(null); return; }
+                const r = e.currentTarget.getBoundingClientRect();
+                setGenMenuPos({ top: r.bottom + 4, left: r.left });
+                setOpenGenMenu(file.id);
+              }} disabled={!!working} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
+                {working && working.id === file.id ? `Working (${working.mode})…` : "Generate"}
+                {!(working && working.id === file.id) && <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 3.5L5 6.5L8 3.5" /></svg>}
+              </button>
+              {openGenMenu === file.id && createPortal(
+                <div data-menu-root style={{ position: "fixed", top: genMenuPos.top, left: genMenuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 140 }}>
+                  <button onClick={() => { setOpenGenMenu(null); makeNotes(file); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Notes</button>
+                  <button onClick={() => { setOpenGenMenu(null); makeCards(file, "flashcards"); }} title="A study set — usable as flashcards, a test, match, or learn mode" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Sets</button>
+                </div>,
+                document.body
+              )}
+            </div>
+
+            {/* Move to folder — same portaled-dropdown pattern as Generate above. */}
+            <div style={{ position: "relative" }}>
+              <button onClick={(e) => {
+                if (openMoveMenu === file.id) { setOpenMoveMenu(null); return; }
+                const r = e.currentTarget.getBoundingClientRect();
+                setMoveMenuPos({ top: r.bottom + 4, left: r.right - 150 });
+                setOpenMoveMenu(file.id);
+              }} title="Move to folder" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <TablerIcon id="bin" size={14} />
+              </button>
+              {openMoveMenu === file.id && createPortal(
+                <div data-menu-root style={{ position: "fixed", top: moveMenuPos.top, left: moveMenuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 150, maxHeight: 240, overflowY: "auto" }}>
+                  <button onClick={() => { setOpenMoveMenu(null); moveFileToFolder(file.id, ""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: (file.folder || "").trim() ? 400 : 700, color: T.text }}>Unfiled</button>
+                  {folderNames.map(f => (
+                    <button key={f} onClick={() => { setOpenMoveMenu(null); moveFileToFolder(file.id, f); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: (file.folder || "").trim() === f ? 700 : 400, color: T.text }}>{f}</button>
+                  ))}
+                </div>,
+                document.body
+              )}
+            </div>
+
+            {openFileInTutor && (
+              <button onClick={() => openFileInTutor(file.id)} title="Ask the Tutor about this file" style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>
+                Ask Tutor
+              </button>
+            )}
+
+            <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); }} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
+            </button>
+          </div>
+        </div>
+        {ready && ready.fileId === file.id && (
+          <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.border}`, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: 12, color: T.textMuted, marginRight: 2 }}>Study as:</span>
+            {studyModes.map(m => (
+              <button key={m.id} onClick={() => { setActiveSet(ready.set); setStudyMode(m.id); navigate("study"); }} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
+            ))}
+            <button onClick={() => navigate("library")} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Sets →</button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 8, color: T.text }}>Resource Bin</div>
@@ -6157,84 +6295,76 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => e.target.files[0] && snap(e.target.files[0])} />
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {binFiles.map((file, i) => {
-          const kind = fileKind(file);
-          return (
-          <div key={file.id} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms` }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.04em", color: "#fff", background: kind.color, borderRadius: 8, padding: "5px 7px", flexShrink: 0, minWidth: 34, textAlign: "center" }}>
-                {kind.label}
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                {renamingFileId === file.id ? (
-                  <input
-                    autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
-                    onKeyDown={e => { if (e.key === "Enter") commitRenameFile(file.id); if (e.key === "Escape") setRenamingFileId(null); }}
-                    onBlur={() => commitRenameFile(file.id)}
-                    style={{ width: "100%", fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "2px 6px", outline: "none" }}
-                  />
-                ) : (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <div style={{ fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: T.text }}>{file.name}</div>
-                    <button onClick={() => startRenameFile(file)} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
-                      <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
-                    </button>
-                  </div>
-                )}
-                <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
-              </div>
-              <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
-                <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); setViewFullscreen(false); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
+      <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
+        <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
+      </div>
+      {addingFolder && (
+        <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+          <Input
+            T={T} autoFocus value={newFolderName} onChange={e => setNewFolderName(e.target.value)}
+            placeholder="Folder name"
+            onKeyDown={e => { if (e.key === "Enter") commitNewFolder(); if (e.key === "Escape") { setAddingFolder(false); setNewFolderName(""); } }}
+            style={{ flex: 1 }}
+          />
+          <Btn col={col} onClick={commitNewFolder}>Add</Btn>
+          <Btn col={col} variant="ghost" onClick={() => { setAddingFolder(false); setNewFolderName(""); }}>Cancel</Btn>
+        </div>
+      )}
 
-                {/* Generate — the three "turn this file into study material" actions grouped
-                    under one menu instead of three separate buttons competing for attention.
-                    Portaled to <body>: the row has a CSS animation (.rise) that ends on a
-                    transform, which permanently pins the row to its own stacking context —
-                    without a portal, this dropdown's z-index only wins against elements
-                    inside that same row, so it'd render behind any later row. */}
-                <div style={{ position: "relative" }}>
-                  <button onClick={(e) => {
-                    if (openGenMenu === file.id) { setOpenGenMenu(null); return; }
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setGenMenuPos({ top: r.bottom + 4, left: r.left });
-                    setOpenGenMenu(file.id);
-                  }} disabled={!!working} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
-                    {working && working.id === file.id ? `Working (${working.mode})…` : "Generate"}
-                    {!(working && working.id === file.id) && <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 3.5L5 6.5L8 3.5" /></svg>}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {folderNames.map(f => {
+          const items = binFiles.filter(file => (file.folder || "").trim() === f);
+          const open = expandedFolder === f;
+          const isRenaming = renamingFolder === f;
+          return (
+            <div key={f} style={{ border: `1px solid ${T.border}`, borderRadius: 10, overflow: "hidden" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 4, height: 42, padding: "0 8px 0 14px" }}>
+                <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
+                  <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
+                  {isRenaming ? (
+                    <input
+                      autoFocus value={folderRenameDraft} onChange={e => setFolderRenameDraft(e.target.value)}
+                      onClick={e => e.stopPropagation()}
+                      onKeyDown={e => { if (e.key === "Enter") commitRenameFolder(f); if (e.key === "Escape") setRenamingFolder(null); }}
+                      onBlur={() => commitRenameFolder(f)}
+                      style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none" }}
+                    />
+                  ) : (
+                    <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+                  )}
+                  {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted }}>{items.length}</span>}
+                  {!isRenaming && <span style={{ fontSize: 10, color: T.textMuted }}>{open ? "▲" : "▼"}</span>}
+                </button>
+                {!isRenaming && (
+                  <button onClick={() => setColorPickerFolder(o => o === f ? null : f)} title="Folder color" style={{ width: 14, height: 14, borderRadius: "50%", background: folderColors[f] || "transparent", border: `1.5px solid ${folderColors[f] || T.textMuted}`, cursor: "pointer", flexShrink: 0, padding: 0 }} />
+                )}
+                {!isRenaming && (
+                  <button onClick={() => startRenameFolder(f)} title="Rename folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 4, display: "flex" }}>
+                    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
                   </button>
-                  {openGenMenu === file.id && createPortal(
-                    <div data-menu-root style={{ position: "fixed", top: genMenuPos.top, left: genMenuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 140 }}>
-                      <button onClick={() => { setOpenGenMenu(null); makeNotes(file); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Notes</button>
-                      <button onClick={() => { setOpenGenMenu(null); makeCards(file, "flashcards"); }} title="A study set — usable as flashcards, a test, match, or learn mode" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Sets</button>
-                    </div>,
-                    document.body
+                )}
+                {!isRenaming && (
+                  <button onClick={() => deleteFolder(f)} title="Delete folder" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: "0 4px" }}>×</button>
+                )}
+              </div>
+              {colorPickerFolder === f && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px 10px", borderTop: `1px solid ${T.border}`, paddingTop: 10 }}>
+                  {FOLDER_COLORS.map(c => (
+                    <button key={c} onClick={() => { setFolderColor(f, folderColors[f] === c ? null : c); setColorPickerFolder(null); }} style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: folderColors[f] === c ? "2px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
+                  ))}
+                </div>
+              )}
+              {open && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 10, borderTop: `1px solid ${T.border}` }}>
+                  {items.length ? items.map((file, i) => fileRow(file, i)) : (
+                    <div style={{ padding: "6px 4px", fontSize: 12, color: T.textMuted }}>No files in this folder yet — use the folder icon on a file to move it here.</div>
                   )}
                 </div>
-
-                {openFileInTutor && (
-                  <button onClick={() => openFileInTutor(file.id)} title="Ask the Tutor about this file" style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>
-                    Ask Tutor
-                  </button>
-                )}
-
-                <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); }} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
-                </button>
-              </div>
+              )}
             </div>
-            {ready && ready.fileId === file.id && (
-              <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.border}`, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <span style={{ fontSize: 12, color: T.textMuted, marginRight: 2 }}>Study as:</span>
-                {studyModes.map(m => (
-                  <button key={m.id} onClick={() => { setActiveSet(ready.set); setStudyMode(m.id); navigate("study"); }} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
-                ))}
-                <button onClick={() => navigate("library")} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Sets →</button>
-              </div>
-            )}
-          </div>
           );
         })}
+        {unfiledFiles.map((file, i) => fileRow(file, i))}
         {binFiles.length === 0 && <EmptyState T={T} col={col} title="Your bin is empty" hint="Drop a file or snap a photo above to get started." />}
       </div>
 
@@ -7454,7 +7584,7 @@ Starting a study session: when the student asks to open, start, do, play, or beg
 
 Creating a calendar event: when the student asks you to add, create, or schedule a calendar event or test date (e.g. "make an event today called poop", "add a test next Friday"), resolve any relative date using Today's date above into an exact date, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event> — description is optional; omit it or use "" if they didn't give one. Do this immediately when they've clearly stated a title and a date — don't ask for confirmation first. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
-Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and drops the student straight into it. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. Do this immediately, don't ask for confirmation first.
+Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE"}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. Do this immediately, don't ask for confirmation first.
 
 Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag.
 
@@ -7636,7 +7766,7 @@ Formatting rules (important):
       if (studyToStart) onStartStudy && onStartStudy(studyToStart.setId, studyToStart.mode);
       else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
       if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
-      if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count);
+      if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count, testToMake.folder);
       if (worksheetToMake) buildWorksheet(worksheetToMake);
       if (imagePrompt) generateImage(imagePrompt);
       if (shouldFlipCard) onFlipCard && onFlipCard();
@@ -7737,7 +7867,7 @@ Formatting rules (important):
   // chat text with nothing behind them. Grounds itself in whatever's attached (a document or
   // an open note) when there is one, same as the cited-quiz button; otherwise builds from the
   // bare topic, same as a topic-only Create Set generation.
-  const makeTestFromTutor = async (topic, count) => {
+  const makeTestFromTutor = async (topic, count, folder) => {
     if (quizzing) return;
     const source = doc || (anote ? { name: anote.title, text: anote.content || "" } : null);
     setQuizzing(true);
@@ -7759,12 +7889,15 @@ Formatting rules (important):
       cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
       const title = source ? `Test: ${source.name.replace(/\.[^/.]+$/, "")}` : `Test: ${topic || "Review"}`;
-      const set = { id: "s" + Date.now(), title, subject: "Other", folder: "From Tutor", color: "#a78bfa", cards };
+      const setFolder = (folder || "").trim() || "From Tutor";
+      const set = { id: "s" + Date.now(), title, subject: "Other", folder: setFolder, color: "#a78bfa", cards };
       setSets(prev => [...prev, set]);
       addXP(15); if (soundOn) playSound("complete");
-      addNotification(`Made a ${cards.length}-question test — starting it now.`);
+      addNotification(`Made a ${cards.length}-question test in "${setFolder}" — find it in Sets.`);
       earnBadge && earnBadge("b48"); // On Demand
-      setActiveSet(set); setStudyMode("test"); navigate("study");
+      // Lands in Sets with the folder it was just filed into already open, instead of
+      // dropping straight into studying — matches the same teleport-and-open pattern notes get.
+      onOpenFolder && onOpenFolder(setFolder);
     } catch { addNotification("Couldn't build that test — try again, or be more specific about the topic."); }
     setQuizzing(false);
   };
@@ -8868,7 +9001,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest }) {
   const minimal = useContext(MinimalModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
@@ -8914,6 +9047,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const startRenameNote = (n) => { setRenamingNoteId(n.id); setRenameDraft(n.title); };
   // Folders — same shared list as the Library's, so a folder can hold both sets and notes.
   const [expandedFolder, setExpandedFolder] = useState(null);
+  // A note generated elsewhere (currently: the Resource Bin's "Notes" action) can ask to land
+  // here with its folder already expanded, instead of the flat list — same pattern as Library's
+  // openFolderRequest, consumed once then cleared.
+  useEffect(() => {
+    if (!openFolderRequest) return;
+    setExpandedFolder(openFolderRequest);
+    clearOpenFolderRequest && clearOpenFolderRequest();
+  }, [openFolderRequest, clearOpenFolderRequest]);
   const [renamingFolder, setRenamingFolder] = useState(null);
   const [folderRenameDraft, setFolderRenameDraft] = useState("");
   const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(f); };
