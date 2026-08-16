@@ -83,6 +83,11 @@ function toParts(content: string | AnthropicBlock[]): GeminiPart[] {
 // ---- Hardening knobs (all overridable via env, no redeploy of logic needed) ----
 // Abort a Gemini call that hangs instead of leaving the user's tutor spinning forever.
 const REQUEST_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 30000;
+// Image generation routinely takes longer than a text turn (it's the slower model call in this
+// app), so it gets its own, longer allowance instead of sharing the 30s text timeout — that
+// shared cap was aborting real-but-slow image generations, which surfaced to the student as a
+// generic "couldn't generate that image" with no way to tell it apart from an actual API error.
+const IMAGE_REQUEST_TIMEOUT_MS = Number(process.env.AI_IMAGE_TIMEOUT_MS) || 55000;
 // Per-IP fixed window — a safety valve against a scripted loop draining the free-tier quota,
 // NOT a usage throttle. It must sit well above what the UI can drive: Learn grades every typed
 // answer with its own call, quizzes explain each miss, the tutor streams, and generation +
@@ -127,9 +132,9 @@ function clientIp(req: NextRequest): string {
 
 // fetch() with an AbortController timeout. Throws a DOMException named "AbortError"
 // on timeout, which callers distinguish from a network failure to return 504 vs 502.
-async function fetchWithTimeout(url: string, payload: unknown, apiKey: string): Promise<Response> {
+async function fetchWithTimeout(url: string, payload: unknown, apiKey: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     return await fetch(url, {
       method: "POST",
@@ -202,7 +207,8 @@ export async function POST(req: NextRequest) {
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
         },
-        apiKey
+        apiKey,
+        IMAGE_REQUEST_TIMEOUT_MS
       );
     } catch (e) {
       return upstreamFailure(e);

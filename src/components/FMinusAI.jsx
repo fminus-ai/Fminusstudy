@@ -2643,6 +2643,12 @@ export default function FMinusAI() {
         @keyframes suggMarquee { from { transform: translate3d(0,0,0); } to { transform: translate3d(-50%,0,0); } }
         @media (prefers-reduced-motion: reduce) { .sugg-track { animation: none !important; } }
         .caret { display: inline-block; width: 7px; height: 1.05em; transform: translateY(2px); margin-left: 1px; border-radius: 2px; background: currentColor; animation: blink 1s steps(1) infinite; }
+        /* The Tutor's per-message edit (pencil) button — hidden until you hover the row it
+           belongs to, like ChatGPT's. Touch devices have no hover, so it stays visible there
+           instead of being permanently unreachable. */
+        .msg-edit-btn { opacity: 0; transition: opacity 0.12s; }
+        .tutor-msg-row:hover .msg-edit-btn { opacity: 1; }
+        @media (hover: none) { .msg-edit-btn { opacity: 1; } }
         /* Depth system: cards lead with shadow, not borders */
         /* Notion-style restraint: flat cards with a hairline border, not a shadow, by
            default — shadow is reserved for things that hover/lift or truly float above
@@ -7305,6 +7311,11 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     return () => clearTimeout(t);
   }, [loading]);
   const [streaming, setStreaming] = useState(false);
+  // Editing a past prompt (ChatGPT-style): which message index is being edited, and its
+  // in-progress draft text. Saving truncates the conversation back to just before that
+  // message and resends the edited text, so a stale exchange never lingers below it.
+  const [editingIndex, setEditingIndex] = useState(null);
+  const [editDraft, setEditDraft] = useState("");
   const [doc, setDoc] = useState(null); // { name, text, image, mediaType } attached document/screenshot
   // A tutor-generated worksheet the student is filling in / getting graded — see WorksheetModal.
   const [worksheet, setWorksheet] = useState(null);
@@ -7373,7 +7384,10 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     setStreaming(false);
   };
 
-  const send = async (overrideText) => {
+  // historyOverride lets an edited-and-resent message (see saveEditMessage below) supply the
+  // conversation truncated to just before it, instead of the full `messages` this closure
+  // otherwise reads — everything from the old version of that message onward is being replaced.
+  const send = async (overrideText, historyOverride) => {
     if (loading || streaming) return;
     const raw = (overrideText || input).trim();
     if (!raw) return;
@@ -7487,7 +7501,7 @@ Formatting rules (important):
     // single-turn chat. `messages` here is state from before this turn's user message was
     // appended above, which is exactly the history that should precede `raw`. Capped to the most
     // recent turns so a very long-running chat doesn't grow the request unbounded.
-    const history = messages
+    const history = (historyOverride || messages)
       .filter(m => m.text && m.text.trim())
       .slice(-40)
       .map(m => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text }));
@@ -7637,6 +7651,20 @@ Formatting rules (important):
       setLoading(false);
       await revealReply("Having trouble connecting right now. Check your connection and try again.");
     }
+  };
+
+  const startEditMessage = (i, text) => { if (loading || streaming) return; setEditingIndex(i); setEditDraft(text); };
+  const cancelEditMessage = () => { setEditingIndex(null); setEditDraft(""); };
+  // Saving an edit rewrites history rather than appending: everything from the old version of
+  // this message onward (including whatever the tutor replied) is dropped, then the edited text
+  // is resent as a fresh turn — same as ChatGPT's "edit and regenerate."
+  const saveEditMessage = (i) => {
+    const raw = editDraft.trim();
+    if (!raw || loading || streaming) return;
+    const before = messages.slice(0, i);
+    setEditingIndex(null); setEditDraft("");
+    setMessages(before);
+    send(raw, before);
   };
 
   const toB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
@@ -7806,12 +7834,16 @@ Formatting rules (important):
         body: JSON.stringify({ image: true, prompt }),
       });
       const data = await resp.json();
-      if (!resp.ok || !data.image) throw new Error(data?.error?.message || "no image");
+      if (!resp.ok || !data.image) throw new Error(data?.error?.message || "The model didn't return an image.");
       setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: "", image: data.image } : m));
       if (soundOn) playSound("receive");
       earnBadge && earnBadge("b45"); // Picture This
-    } catch {
-      setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: "Couldn't generate that image right now — try again in a moment." } : m));
+    } catch (e) {
+      // The generic "try again" message was swallowing the real cause (bad/missing key, model
+      // not enabled, quota) — surface it so a persistent failure is actually diagnosable.
+      console.error("Image generation failed:", e);
+      const detail = e instanceof Error && e.message ? e.message : "";
+      setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: `Couldn't generate that image right now${detail ? ` — ${detail}` : ""}.` } : m));
     }
   };
 
@@ -8115,31 +8147,24 @@ Formatting rules (important):
       {/* Messages */}
       <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         {messages.map((m, i) => (
-          <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-start" }}>
+          <div key={i} className="tutor-msg-row" style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-start" }}>
             {m.role === "ai" && (
               <div style={{ width: 28, height: 28, borderRadius: "50%", background: minimal ? T.surface2 : (isDark ? col.primary + "33" : col.light), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <svg width="14" height="14" viewBox="0 0 14 15" fill="none" stroke={minimal ? T.textMuted : col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
               </div>
             )}
-            <div style={m.role === "user" ? {
-              // User prompts stay as compact right-aligned bubbles — clearly "input".
-              maxWidth: "72%", padding: "10px 14px",
-              borderRadius: minimal ? 8 : "18px 18px 4px 18px",
-              background: col.primary, color: "#fff",
-              fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap",
-              boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
-            } : {
-              // Tutor replies read as a wide document column (90%), but with a very
-              // subtle container — a faint tint + hairline border — so they still feel
-              // like a distinct surface without the heavy chat-bubble look.
-              maxWidth: "90%", padding: "9px 13px",
-              borderRadius: 12,
-              background: minimal ? T.surface2 : (isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.015)"),
-              border: `1px solid ${isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)"}`,
-              color: T.text, fontSize: 13, lineHeight: 1.6, whiteSpace: "normal",
-            }}>
-              {m.role === "ai" ? (
-                m.imageLoading ? (
+            {m.role === "ai" ? (
+              <div style={{
+                // Tutor replies read as a wide document column (90%), but with a very
+                // subtle container — a faint tint + hairline border — so they still feel
+                // like a distinct surface without the heavy chat-bubble look.
+                maxWidth: "90%", padding: "9px 13px",
+                borderRadius: 12,
+                background: minimal ? T.surface2 : (isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.015)"),
+                border: `1px solid ${isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)"}`,
+                color: T.text, fontSize: 13, lineHeight: 1.6, whiteSpace: "normal",
+              }}>
+                {m.imageLoading ? (
                   // A soft, moving blob fills the space the image will land in — like ChatGPT's
                   // generating state — so it visibly reads as "still working," not frozen.
                   // Minimal mode swaps the blurred drifting blobs for a plain pulsing circle,
@@ -8163,9 +8188,65 @@ Formatting rules (important):
                   <img src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated image" style={{ maxWidth: "100%", borderRadius: 10, display: "block" }} />
                 ) : (
                   <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
-                )
-              ) : m.text}
-            </div>
+                )}
+              </div>
+            ) : editingIndex === i ? (
+              // Editing a past prompt — swaps the read-only bubble for a matching-styled
+              // textarea. Saving truncates everything from here on and resends (see
+              // saveEditMessage), same as ChatGPT's "edit and regenerate."
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, width: "min(420px, 72%)" }}>
+                <textarea
+                  autoFocus
+                  value={editDraft}
+                  onChange={e => setEditDraft(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveEditMessage(i); }
+                    else if (e.key === "Escape") { e.preventDefault(); cancelEditMessage(); }
+                  }}
+                  style={{
+                    width: "100%", minHeight: 44, maxHeight: 160, padding: "10px 14px",
+                    borderRadius: minimal ? 8 : "18px 18px 4px 18px",
+                    background: col.primary, color: "#fff", fontSize: 13, lineHeight: 1.6,
+                    border: "none", outline: "none", resize: "vertical", fontFamily: "inherit",
+                    boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
+                  }}
+                />
+                <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                  <button onClick={cancelEditMessage} style={{ padding: "5px 12px", borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.textMuted, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Cancel</button>
+                  <button onClick={() => saveEditMessage(i)} disabled={!editDraft.trim()} style={{ padding: "5px 12px", borderRadius: 8, border: "none", background: col.primary, color: "#fff", fontSize: 12, fontWeight: 700, cursor: editDraft.trim() ? "pointer" : "default", opacity: editDraft.trim() ? 1 : 0.6 }}>Save &amp; resend</button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <button
+                  className="msg-edit-btn"
+                  onClick={() => startEditMessage(i, m.text)}
+                  disabled={loading || streaming}
+                  title="Edit message"
+                  style={{
+                    width: 24, height: 24, borderRadius: "50%", border: "none",
+                    background: isDark ? "#ffffff14" : "#00000010", color: T.textMuted,
+                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                    cursor: (loading || streaming) ? "not-allowed" : "pointer",
+                    // Left unset (not 1) when enabled — an inline opacity would outrank the
+                    // .msg-edit-btn CSS rule that hides this until the row is hovered.
+                    ...((loading || streaming) ? { opacity: 0.4 } : {}),
+                  }}
+                >
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11 2l3 3-8 8H3v-3z"/></svg>
+                </button>
+                <div style={{
+                  // User prompts stay as compact right-aligned bubbles — clearly "input".
+                  maxWidth: "72%", padding: "10px 14px",
+                  borderRadius: minimal ? 8 : "18px 18px 4px 18px",
+                  background: col.primary, color: "#fff",
+                  fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap",
+                  boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
+                }}>
+                  {m.text}
+                </div>
+              </div>
+            )}
             {m.role === "user" && (
               <div style={{ width: 28, height: 28, borderRadius: "50%", background: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "#fff", fontSize: 10, fontWeight: 700 }}>You</div>
             )}
