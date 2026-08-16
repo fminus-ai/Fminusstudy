@@ -1751,30 +1751,63 @@ export default function FMinusAI() {
   const [tutorNoteId, setTutorNoteId] = useState(null); // note the tutor is currently "looking at"
   const [tutorFileId, setTutorFileId] = useState(null); // bin file the tutor is currently "looking at"
   const [tutorOpen, setTutorOpen] = useState(false); // quick-access panel; the full Tutor page is separate
-  // Horizontal position of the floating tutor panel — null means "docked to the default right
-  // edge" (the normal `right: 16` placement below); once dragged, holds a `left` pixel value and
-  // the panel switches to that instead. Only the X axis moves — top/bottom stay pinned at 16.
-  const [tutorPanelLeft, setTutorPanelLeft] = useState(null);
+  // Position + size of the floating tutor panel — null means "docked to the default" (the
+  // `top/right/bottom: 16, width: min(400px, ...)` placement below); once the user drags or
+  // resizes it, holds explicit pixel {left, top, width, height} and the panel switches to that
+  // instead, free to sit and size anywhere within the viewport.
+  const [tutorPanelRect, setTutorPanelRect] = useState(null);
   const tutorPanelRef = useRef(null);
-  const tutorDragRef = useRef({ startX: 0, startLeft: 0, width: 0 });
+  const tutorDragRef = useRef({ startX: 0, startY: 0, startLeft: 0, startTop: 0 });
+  const tutorResizeRef = useRef({ startX: 0, startY: 0, startWidth: 0, startHeight: 0, startLeft: 0, startTop: 0 });
   const [tutorDragging, setTutorDragging] = useState(false);
+  const [tutorResizing, setTutorResizing] = useState(false);
+  const TUTOR_PANEL_MIN_WIDTH = 320;
+  const TUTOR_PANEL_MIN_HEIGHT = 320;
   const startTutorPanelDrag = (e) => {
     const el = tutorPanelRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    tutorDragRef.current = { startX: e.clientX, startLeft: rect.left, width: rect.width };
+    tutorDragRef.current = { startX: e.clientX, startY: e.clientY, startLeft: rect.left, startTop: rect.top };
+    setTutorPanelRect(r => r || { left: rect.left, top: rect.top, width: rect.width, height: rect.height });
     setTutorDragging(true);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const moveTutorPanelDrag = (e) => {
     if (!tutorDragging) return;
-    const { startX, startLeft, width } = tutorDragRef.current;
+    const { startX, startY, startLeft, startTop } = tutorDragRef.current;
+    const { width, height } = tutorPanelRef.current.getBoundingClientRect();
     const maxLeft = window.innerWidth - width - 16;
+    const maxTop = window.innerHeight - height - 16;
     const nextLeft = Math.min(Math.max(startLeft + (e.clientX - startX), 16), Math.max(maxLeft, 16));
-    setTutorPanelLeft(nextLeft);
+    const nextTop = Math.min(Math.max(startTop + (e.clientY - startY), 16), Math.max(maxTop, 16));
+    setTutorPanelRect(r => ({ ...r, left: nextLeft, top: nextTop }));
   };
   const endTutorPanelDrag = (e) => {
     setTutorDragging(false);
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  // Bottom-right corner drag — resizes width/height while keeping the panel's top-left pinned.
+  const startTutorPanelResize = (e) => {
+    e.stopPropagation();
+    const el = tutorPanelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    tutorResizeRef.current = { startX: e.clientX, startY: e.clientY, startWidth: rect.width, startHeight: rect.height, startLeft: rect.left, startTop: rect.top };
+    setTutorPanelRect(r => r || { left: rect.left, top: rect.top, width: rect.width, height: rect.height });
+    setTutorResizing(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const moveTutorPanelResize = (e) => {
+    if (!tutorResizing) return;
+    const { startX, startY, startWidth, startHeight, startLeft, startTop } = tutorResizeRef.current;
+    const maxWidth = window.innerWidth - startLeft - 16;
+    const maxHeight = window.innerHeight - startTop - 16;
+    const nextWidth = Math.min(Math.max(startWidth + (e.clientX - startX), TUTOR_PANEL_MIN_WIDTH), Math.max(maxWidth, TUTOR_PANEL_MIN_WIDTH));
+    const nextHeight = Math.min(Math.max(startHeight + (e.clientY - startY), TUTOR_PANEL_MIN_HEIGHT), Math.max(maxHeight, TUTOR_PANEL_MIN_HEIGHT));
+    setTutorPanelRect(r => ({ ...r, width: nextWidth, height: nextHeight }));
+  };
+  const endTutorPanelResize = (e) => {
+    setTutorResizing(false);
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
   const [viewingBinFileId, setViewingBinFileId] = useState(null); // whichever Bin file's viewer modal is currently open, if any
@@ -2807,10 +2840,12 @@ export default function FMinusAI() {
           page (reachable from the sidebar/home, like any other page). */}
       {tutorPanelRendered && (
         <div ref={tutorPanelRef} style={{
-          position: "fixed", top: 16, bottom: 16, width: "min(400px, calc(100vw - 32px))", zIndex: 320,
-          ...(tutorPanelLeft == null ? { right: 16 } : { left: tutorPanelLeft }),
+          position: "fixed", zIndex: 320,
+          ...(tutorPanelRect
+            ? { top: tutorPanelRect.top, left: tutorPanelRect.left, width: tutorPanelRect.width, height: tutorPanelRect.height }
+            : { top: 16, bottom: 16, right: 16, width: "min(400px, calc(100vw - 32px))" }),
           animation: tutorPanelClosing ? "panelOut 0.4s cubic-bezier(.32,0,.67,0) both" : "panelIn 0.28s cubic-bezier(.22,.61,.36,1) both",
-          transition: tutorDragging ? "none" : undefined,
+          transition: (tutorDragging || tutorResizing) ? "none" : undefined,
         }}>
           {/* Side handle — a clear "push this away" arrow pointing the direction the panel
               slides when it closes. Solid brand color (not a neutral surface tone), since it
@@ -2831,8 +2866,8 @@ export default function FMinusAI() {
             position: "absolute", inset: 0, background: bgOpt.hex, borderRadius: 20, boxShadow: "var(--sh-lg)",
             border: `1px solid ${T.border}`, display: "flex", flexDirection: "column", overflow: "hidden",
           }}>
-            {/* Drag handle — grab and slide the whole panel left/right; top-center so it never
-                overlaps the chat-history button (top-left) or the nav/close buttons (top-right). */}
+            {/* Drag handle — grab and slide the whole panel anywhere in the viewport; top-center so
+                it never overlaps the chat-history button (top-left) or the nav/close buttons (top-right). */}
             <div
               onPointerDown={startTutorPanelDrag}
               onPointerMove={moveTutorPanelDrag}
@@ -2872,6 +2907,25 @@ export default function FMinusAI() {
               inPanel currentContext={tutorContext}
               {...sharedProps}
             />
+          </div>
+
+          {/* Resize handle — bottom-right corner, drag to resize width/height (top-left stays put).
+              Lives outside the card's overflow:hidden, same as the side handle above. */}
+          <div
+            onPointerDown={startTutorPanelResize}
+            onPointerMove={moveTutorPanelResize}
+            onPointerUp={endTutorPanelResize}
+            onPointerCancel={endTutorPanelResize}
+            title="Drag to resize"
+            style={{
+              position: "absolute", bottom: -2, right: -2, zIndex: 6,
+              width: 22, height: 22, cursor: "nwse-resize", touchAction: "none",
+              display: "flex", alignItems: "flex-end", justifyContent: "flex-end", padding: 5,
+            }}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+              <path d="M9 1L1 9M9 5L5 9" stroke={isDark ? "#ffffff55" : "#00000033"} strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
           </div>
         </div>
       )}
