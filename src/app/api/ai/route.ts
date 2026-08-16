@@ -56,10 +56,12 @@ async function authedUserId(req: NextRequest): Promise<string | null> {
 // keeps the tutor snappy and stretches the free-tier quota much further than the
 // thinking models. Override without a code change by setting GEMINI_MODEL.
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-// Only used for real image generation (the Tutor's diagram feature) — a distinct model from the
-// one above, since not every Gemini model can return image data. If Google renames or retires
-// this one, override it here without touching the client.
-const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
+// Image generation (the Tutor's diagram/picture feature) runs through SiliconFlow instead of
+// Gemini: Gemini's image-capable model has ZERO free-tier quota (it 400s with "limit: 0" on
+// every request unless the Google Cloud project has billing enabled), while SiliconFlow hosts
+// FLUX.1-schnell on a real free tier (starter credit, no card required). Override the model
+// here without touching the client.
+const SILICONFLOW_IMAGE_MODEL = process.env.SILICONFLOW_IMAGE_MODEL || "black-forest-labs/FLUX.1-schnell";
 
 type AnthropicBlock =
   | { type: "text"; text: string }
@@ -147,6 +149,35 @@ async function fetchWithTimeout(url: string, payload: unknown, apiKey: string, t
   }
 }
 
+// Same AbortController-timeout shape as fetchWithTimeout above, but for SiliconFlow: a Bearer
+// token instead of Gemini's x-goog-api-key header.
+async function fetchSiliconFlow(url: string, payload: unknown, apiKey: string, timeoutMs: number): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A plain timed GET — used to download the generated image's bytes (see the image branch
+// below: SiliconFlow returns a URL, not inline data).
+async function fetchBinaryWithTimeout(url: string, timeoutMs: number): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function upstreamFailure(e: unknown): NextResponse {
   if (e instanceof Error && e.name === "AbortError") {
     return NextResponse.json(
@@ -161,14 +192,6 @@ function upstreamFailure(e: unknown): NextResponse {
 }
 
 export async function POST(req: NextRequest) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: { message: "Server is missing GEMINI_API_KEY" } },
-      { status: 500 }
-    );
-  }
-
   const userId = await authedUserId(req);
   if (REQUIRE_AUTH && !userId) {
     return NextResponse.json(
@@ -193,21 +216,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: { message: "Invalid JSON body" } }, { status: 400 });
   }
 
-  // Real image generation (the Tutor's diagram feature) — a separate, simpler request shape
-  // than the chat path below, since it's a single text-in prompt with image data out.
+  // Real image generation (the Tutor's diagram/picture feature) — a separate, simpler request
+  // shape than the chat path below (a single text-in prompt, image data out), and a completely
+  // separate upstream (SiliconFlow, not Gemini) — see the SILICONFLOW_IMAGE_MODEL comment above.
   if (body?.image === true) {
+    const sfKey = process.env.SILICONFLOW_API_KEY;
+    if (!sfKey) {
+      return NextResponse.json(
+        { error: { message: "Server is missing SILICONFLOW_API_KEY" } },
+        { status: 500 }
+      );
+    }
     const prompt = String(body?.prompt || "").slice(0, 2000);
     if (!prompt) return NextResponse.json({ error: { message: "Missing prompt" } }, { status: 400 });
 
     let imgResp: Response;
     try {
-      imgResp = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_MODEL}:generateContent`,
-        {
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
-        },
-        apiKey,
+      imgResp = await fetchSiliconFlow(
+        "https://api.siliconflow.cn/v1/images/generations",
+        { model: SILICONFLOW_IMAGE_MODEL, prompt, image_size: "1024x1024", batch_size: 1 },
+        sfKey,
         IMAGE_REQUEST_TIMEOUT_MS
       );
     } catch (e) {
@@ -216,15 +244,44 @@ export async function POST(req: NextRequest) {
 
     const imgData = await imgResp.json();
     if (!imgResp.ok) {
-      const message = imgData?.error?.message || "The AI service returned an error.";
+      // SiliconFlow's error bodies aren't consistently shaped — sometimes a bare JSON string
+      // (e.g. "Invalid token"), sometimes an object — so check both instead of assuming one.
+      const message =
+        (typeof imgData === "string" ? imgData : null) ||
+        imgData?.error?.message ||
+        (typeof imgData?.error === "string" ? imgData.error : null) ||
+        imgData?.message ||
+        "The AI service returned an error.";
       return NextResponse.json({ error: { message } }, { status: imgResp.status });
     }
-    const parts = imgData?.candidates?.[0]?.content?.parts || [];
-    const imagePart = parts.find((p: { inlineData?: { data?: string } }) => p.inlineData?.data);
-    if (!imagePart?.inlineData) {
+    const imageUrl = imgData?.images?.[0]?.url;
+    if (!imageUrl) {
       return NextResponse.json({ error: { message: "The model didn't return an image." } }, { status: 502 });
     }
-    return NextResponse.json({ image: { mimeType: imagePart.inlineData.mimeType || "image/png", data: imagePart.inlineData.data } });
+
+    // SiliconFlow's URL expires in about an hour, but the app persists chat history (generated
+    // images included) indefinitely — so fetch the bytes now and hand the client a permanent
+    // base64 payload, same { image: { mimeType, data } } shape it already expected.
+    let fileResp: Response;
+    try {
+      fileResp = await fetchBinaryWithTimeout(imageUrl, IMAGE_REQUEST_TIMEOUT_MS);
+    } catch (e) {
+      return upstreamFailure(e);
+    }
+    if (!fileResp.ok) {
+      return NextResponse.json({ error: { message: "Couldn't download the generated image." } }, { status: 502 });
+    }
+    const mimeType = fileResp.headers.get("content-type") || "image/png";
+    const bytes = Buffer.from(await fileResp.arrayBuffer());
+    return NextResponse.json({ image: { mimeType, data: bytes.toString("base64") } });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return NextResponse.json(
+      { error: { message: "Server is missing GEMINI_API_KEY" } },
+      { status: 500 }
+    );
   }
 
   const messages = Array.isArray(body?.messages) ? body.messages : [];
