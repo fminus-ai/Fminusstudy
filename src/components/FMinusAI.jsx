@@ -5931,6 +5931,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
   const [review, setReview] = useState(null);     // { title, cards, fromImage, mode, fileId }
+  const [noteReview, setNoteReview] = useState(null); // { fileId, title, content } — same "edit before saving" step as the cards/quiz review above
   const [ready, setReady] = useState(null);       // { fileId, set } once a set is saved — same pattern as Notes
   const [viewFile, setViewFile] = useState(null);
   useEffect(() => { onViewFileChange && onViewFileChange(viewFile ? viewFile.id : null); }, [viewFile]);
@@ -6124,18 +6125,28 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       }
       content = cleanTutor(content); // strip any stray markdown / render real math symbols
       if (!content) throw new Error("empty");
-      const noteFolder = "From Bin";
-      const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
-      setNotes(prev => [...prev, note]);
-      addXP(20); earnBadge("b16");
-      addNotification(`Notes saved to your Notes tab from "${title}"`);
-      // Lands on Notes with the folder this note was just filed into already open, instead of
-      // the flat list — same as onNotesGenerated's caller wires up for the Library-equivalent.
-      onNotesGenerated ? onNotesGenerated(noteFolder) : navigate("notes");
+      // Same "review before it's saved" step the cards/quiz flow already gets — land in an
+      // editable draft first instead of writing straight to Notes.
+      setNoteReview({ fileId: file.id, title, content });
     } catch {
       addNotification("Couldn't generate notes from that file — try another one.");
     }
     setWorking(null);
+  };
+
+  const saveNoteReview = () => {
+    const title = noteReview.title.trim() || "New Note";
+    const content = noteReview.content.trim();
+    if (!content) { addNotification("Add some content before saving"); return; }
+    const noteFolder = "From Bin";
+    const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
+    setNotes(prev => [...prev, note]);
+    addXP(20); earnBadge("b16");
+    setNoteReview(null);
+    addNotification(`Notes saved to your Notes tab from "${title}"`);
+    // Lands on Notes with the folder this note was just filed into already open, instead of
+    // the flat list — same as onNotesGenerated's caller wires up for the Library-equivalent.
+    onNotesGenerated ? onNotesGenerated(noteFolder) : navigate("notes");
   };
 
   // Snap a photo and jump straight into card-making.
@@ -6391,6 +6402,27 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
               <button onClick={() => setReview(r => ({ ...r, cards: [...r.cards, { term: "", def: "" }] }))} style={{ flex: 1, padding: 10, background: T.surface2, border: `1px dashed ${T.border}`, borderRadius: 10, cursor: "pointer", fontSize: 13, color: T.textMuted }}>+ Add {review.mode === "quiz" ? "Question" : "Card"}</button>
               <Btn col={col} onClick={saveReview} style={{ flex: 2, padding: 10 }}>{review.mode === "quiz" ? "Start Quiz" : "Save to Library"}</Btn>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Same "review before it's saved" step as the cards/quiz modal above — generated notes
+          used to write straight to the Notes tab with no chance to fix anything first. */}
+      {noteReview && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 640, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>Review your notes</div>
+              <button onClick={() => setNoteReview(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted }}>×</button>
+            </div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Generated from your file. Edit anything before saving. Lines starting with &quot;## &quot; are headings and &quot;• &quot; are bullets.</div>
+            <Input T={T} value={noteReview.title} onChange={e => setNoteReview(r => ({ ...r, title: e.target.value }))} placeholder="Note title" style={{ width: "100%", marginBottom: 12, fontWeight: 600 }} />
+            <textarea
+              value={noteReview.content} onChange={e => setNoteReview(r => ({ ...r, content: e.target.value }))}
+              placeholder="Note content"
+              style={{ width: "100%", minHeight: 320, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, lineHeight: 1.6, fontFamily: "inherit", resize: "vertical", marginBottom: 12 }}
+            />
+            <Btn col={col} onClick={saveNoteReview} style={{ width: "100%", padding: 10 }}>Save to Notes</Btn>
           </div>
         </div>
       )}
