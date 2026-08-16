@@ -2595,6 +2595,26 @@ export default function FMinusAI() {
           75%  { transform: translate(-1px, -6px) scale(1.1); opacity: 1; }
           100% { transform: translate(0, 0) scale(1); opacity: .5; }
         }
+        /* The "generating image" indicator — a soft lava-lamp of blurred, overlapping
+           blobs drifting past each other, ChatGPT-style, so waiting reads as "working"
+           rather than "stuck." Each blob gets its own path/timing so they never sync up. */
+        @keyframes genBlobA {
+          0%   { transform: translate(-8%, -6%) scale(1); }
+          33%  { transform: translate(14%, -20%) scale(1.15); }
+          66%  { transform: translate(-20%, 12%) scale(0.9); }
+          100% { transform: translate(-8%, -6%) scale(1); }
+        }
+        @keyframes genBlobB {
+          0%   { transform: translate(10%, 8%) scale(1); }
+          33%  { transform: translate(-18%, 16%) scale(0.85); }
+          66%  { transform: translate(20%, -14%) scale(1.2); }
+          100% { transform: translate(10%, 8%) scale(1); }
+        }
+        @keyframes genBlobC {
+          0%   { transform: translate(0%, 14%) scale(1); }
+          50%  { transform: translate(-14%, -16%) scale(1.25); }
+          100% { transform: translate(0%, 14%) scale(1); }
+        }
         @keyframes badgeIn { from { opacity: 0; transform: translateX(90px); } to { opacity: 1; transform: translateX(0); } }
         @keyframes badgeOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(90px); } }
         @keyframes badgePulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
@@ -7444,7 +7464,7 @@ Note format: lines starting with "## " are headings and "• " are bullets. To e
 Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
 For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
 
-Diagrams: when the student asks you to draw, diagram, visualize, graph, or "make a visual/image" of something, NEVER draw it yourself as an SVG or describe it in words — the app generates a real image. Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a clear, specific description of exactly what the image should show, including labels and layout</generate_image>. Do this immediately, don't ask for confirmation first.
+Images: when the student asks you to draw, diagram, visualize, graph, generate, or make a picture/image/art of something — whether that's a labeled educational diagram or just a picture of something ("draw me a cat", "generate an image of a volcano erupting") — NEVER draw it yourself as an SVG or describe it in words; the app generates a real image. Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a full, vivid, self-contained description of exactly what the image should show</generate_image> — for a diagram, describe the labels and layout; for anything else, describe the subject, scene, and style like you're briefing an illustrator. Do this immediately, don't ask for confirmation first.
 
 Tables: when the answer is genuinely tabular — a comparison, a timeline, verb conjugations, pros vs cons, formulas with meanings, or any grid of parallel facts — format it as a GitHub-style markdown table (a header row, then a |---|---| separator row, then the data rows); the app renders these as real tables. Keep them tight (ideally 2-4 columns) and put a heading line above the table. Use a table ONLY when the content is actually a grid — normal explanations, steps, and single lists should stay as prose or bullets, not tables.
 
@@ -7611,7 +7631,7 @@ Formatting rules (important):
       if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
       if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count);
       if (worksheetToMake) buildWorksheet(worksheetToMake);
-      if (imagePrompt) generateDiagramImage(imagePrompt);
+      if (imagePrompt) generateImage(imagePrompt);
       if (shouldFlipCard) onFlipCard && onFlipCard();
     } catch {
       setLoading(false);
@@ -7774,13 +7794,16 @@ Formatting rules (important):
 
   // Real generated image instead of the model hand-drawing an SVG — appends a placeholder
   // message that gets swapped for the actual image (or an honest failure note) once it's back.
-  const generateDiagramImage = async (prompt) => {
+  // The tutor's own <generate_image> tag content is already a full, self-contained prompt (see
+  // the system prompt's Images rule) — diagram or otherwise — so it's sent through as-is rather
+  // than force-wrapped into "textbook diagram" styling, which would fight a plain "draw me a cat".
+  const generateImage = async (prompt) => {
     const placeholderId = "img" + Date.now();
     setMessages(prev => [...prev, { role: "ai", text: "", imageLoading: true, id: placeholderId }]);
     try {
       const resp = await fetch(AI_ENDPOINT, {
         method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({ image: true, prompt: `A clear, simple, well-labeled educational diagram, clean and minimal, textbook style: ${prompt}` }),
+        body: JSON.stringify({ image: true, prompt }),
       });
       const data = await resp.json();
       if (!resp.ok || !data.image) throw new Error(data?.error?.message || "no image");
@@ -8117,15 +8140,27 @@ Formatting rules (important):
             }}>
               {m.role === "ai" ? (
                 m.imageLoading ? (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0" }}>
-                    {/* Minimal mode swaps the organic transform+scale drift for a plain
-                        opacity blink — same "still working" signal, far cheaper to composite
-                        continuously while waiting on a slow connection. */}
-                    {[0, 1, 2].map(d => <span key={d} style={{ width: 6, height: 6, borderRadius: "50%", background: col.primary, display: "inline-block", animation: minimal ? `blink 1s ${d * 0.15}s steps(1) infinite` : `floatDot 1.9s ${d * 0.22}s infinite ease-in-out` }} />)}
-                    <span style={{ fontSize: 12, color: T.textMuted, marginLeft: 4 }}>Generating image…</span>
+                  // A soft, moving blob fills the space the image will land in — like ChatGPT's
+                  // generating state — so it visibly reads as "still working," not frozen.
+                  // Minimal mode swaps the blurred drifting blobs for a plain pulsing circle,
+                  // same signal, far cheaper to composite continuously.
+                  <div style={{ width: "100%", maxWidth: 220, aspectRatio: "1 / 1", borderRadius: 14, overflow: "hidden", position: "relative", background: isDark ? "#00000030" : "#00000010" }}>
+                    {minimal ? (
+                      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <div style={{ width: 32, height: 32, borderRadius: "50%", background: col.primary, animation: "blink 1.1s steps(1) infinite" }} />
+                      </div>
+                    ) : (
+                      <div style={{ position: "absolute", inset: -30, filter: "blur(22px)" }}>
+                        <div style={{ position: "absolute", top: "28%", left: "34%", width: "65%", height: "65%", borderRadius: "50%", background: col.primary, opacity: 0.9, animation: "genBlobA 6s ease-in-out infinite" }} />
+                        <div style={{ position: "absolute", top: "46%", left: "18%", width: "55%", height: "55%", borderRadius: "50%", background: col.light, opacity: 0.65, animation: "genBlobB 7.5s ease-in-out infinite" }} />
+                        <div style={{ position: "absolute", top: "18%", left: "50%", width: "45%", height: "45%", borderRadius: "50%", background: col.primary, opacity: 0.5, animation: "genBlobC 5.2s ease-in-out infinite" }} />
+                      </div>
+                    )}
+                    <div style={{ position: "absolute", inset: 0, background: `linear-gradient(200deg, transparent 45%, ${isDark ? "rgba(0,0,0,0.55)" : "rgba(0,0,0,0.32)"} 100%)` }} />
+                    <span style={{ position: "absolute", bottom: 9, left: 11, fontSize: 11.5, fontWeight: 700, color: "#fff", textShadow: "0 1px 4px rgba(0,0,0,0.35)" }}>Generating image…</span>
                   </div>
                 ) : m.image ? (
-                  <img src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated diagram" style={{ maxWidth: "100%", borderRadius: 10, display: "block" }} />
+                  <img src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated image" style={{ maxWidth: "100%", borderRadius: 10, display: "block" }} />
                 ) : (
                   <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
                 )
