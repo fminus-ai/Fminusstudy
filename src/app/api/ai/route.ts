@@ -56,12 +56,13 @@ async function authedUserId(req: NextRequest): Promise<string | null> {
 // keeps the tutor snappy and stretches the free-tier quota much further than the
 // thinking models. Override without a code change by setting GEMINI_MODEL.
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-// Image generation (the Tutor's diagram/picture feature) runs through Together AI instead of
-// Gemini: Gemini's image-capable model has ZERO free-tier quota (it 400s with "limit: 0" on
-// every request unless the Google Cloud project has billing enabled). Together AI hosts
-// FLUX.1-schnell on a genuinely free, unlimited endpoint (distinct model id, no billing) as
-// part of a Black Forest Labs partnership. Override the model here without touching the client.
-const TOGETHER_IMAGE_MODEL = process.env.TOGETHER_IMAGE_MODEL || "black-forest-labs/FLUX.1-schnell-Free";
+// Image generation (the Tutor's diagram/picture feature) runs through Pollinations.ai's public
+// FLUX endpoint instead of Gemini: Gemini's image model has ZERO free-tier quota (400s with
+// "limit: 0" unless the Google Cloud project has billing enabled), and every account-gated
+// alternative tried here (SiliconFlow, Together AI) turned out to need a signup or a card too.
+// Pollinations needs neither — it's a plain unauthenticated GET. POLLINATIONS_API_KEY is
+// entirely optional (raises the per-IP rate limit if set — see https://enter.pollinations.ai);
+// the feature works with zero configuration either way.
 
 type AnthropicBlock =
   | { type: "text"; text: string }
@@ -149,18 +150,13 @@ async function fetchWithTimeout(url: string, payload: unknown, apiKey: string, t
   }
 }
 
-// Same AbortController-timeout shape as fetchWithTimeout above, but for Together AI: a Bearer
-// token instead of Gemini's x-goog-api-key header.
-async function fetchTogetherAI(url: string, payload: unknown, apiKey: string, timeoutMs: number): Promise<Response> {
+// A plain timed GET — Pollinations' image endpoint takes the prompt in the URL and returns
+// the image bytes directly, no POST body and no auth header required.
+async function fetchBinaryWithTimeout(url: string, timeoutMs: number): Promise<Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    return await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
-      body: JSON.stringify(payload),
-      signal: ctrl.signal,
-    });
+    return await fetch(url, { signal: ctrl.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -206,48 +202,34 @@ export async function POST(req: NextRequest) {
 
   // Real image generation (the Tutor's diagram/picture feature) — a separate, simpler request
   // shape than the chat path below (a single text-in prompt, image data out), and a completely
-  // separate upstream (Together AI, not Gemini) — see the TOGETHER_IMAGE_MODEL comment above.
+  // separate, keyless upstream (Pollinations, not Gemini) — see the comment above MODEL.
   if (body?.image === true) {
-    const togetherKey = process.env.TOGETHER_API_KEY;
-    if (!togetherKey) {
-      return NextResponse.json(
-        { error: { message: "Server is missing TOGETHER_API_KEY" } },
-        { status: 500 }
-      );
-    }
     const prompt = String(body?.prompt || "").slice(0, 2000);
     if (!prompt) return NextResponse.json({ error: { message: "Missing prompt" } }, { status: 400 });
 
+    const params = new URLSearchParams({ width: "1024", height: "1024", model: "flux", nologo: "true" });
+    if (process.env.POLLINATIONS_API_KEY) params.set("key", process.env.POLLINATIONS_API_KEY);
+    const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?${params.toString()}`;
+
     let imgResp: Response;
     try {
-      imgResp = await fetchTogetherAI(
-        "https://api.together.ai/v1/images/generations",
-        // response_format: "base64" returns the image inline (data[0].b64_json) instead of a
-        // URL — simpler and avoids any URL-expiry concern for chat history the app persists
-        // indefinitely. steps: 4 matches "schnell"'s distilled, few-step design.
-        { model: TOGETHER_IMAGE_MODEL, prompt, response_format: "base64", steps: 4, n: 1, width: 1024, height: 1024 },
-        togetherKey,
-        IMAGE_REQUEST_TIMEOUT_MS
-      );
+      imgResp = await fetchBinaryWithTimeout(imageUrl, IMAGE_REQUEST_TIMEOUT_MS);
     } catch (e) {
       return upstreamFailure(e);
     }
-
-    const imgData = await imgResp.json();
-    if (!imgResp.ok) {
-      const message =
-        (typeof imgData === "string" ? imgData : null) ||
-        imgData?.error?.message ||
-        (typeof imgData?.error === "string" ? imgData.error : null) ||
-        imgData?.message ||
-        "The AI service returned an error.";
-      return NextResponse.json({ error: { message } }, { status: imgResp.status });
+    const mimeType = imgResp.headers.get("content-type") || "";
+    // A non-2xx, or a 2xx that isn't actually an image (a rate-limit page can come back as
+    // plain text/HTML with a 200), both mean no usable image came back.
+    if (!imgResp.ok || !mimeType.startsWith("image/")) {
+      let detail = "";
+      try { detail = (await imgResp.text()).slice(0, 300); } catch {}
+      return NextResponse.json(
+        { error: { message: detail || "The AI service returned an error." } },
+        { status: imgResp.ok ? 502 : imgResp.status }
+      );
     }
-    const b64 = imgData?.data?.[0]?.b64_json;
-    if (!b64) {
-      return NextResponse.json({ error: { message: "The model didn't return an image." } }, { status: 502 });
-    }
-    return NextResponse.json({ image: { mimeType: "image/png", data: b64 } });
+    const bytes = Buffer.from(await imgResp.arrayBuffer());
+    return NextResponse.json({ image: { mimeType, data: bytes.toString("base64") } });
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
