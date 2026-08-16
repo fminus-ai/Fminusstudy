@@ -1751,6 +1751,32 @@ export default function FMinusAI() {
   const [tutorNoteId, setTutorNoteId] = useState(null); // note the tutor is currently "looking at"
   const [tutorFileId, setTutorFileId] = useState(null); // bin file the tutor is currently "looking at"
   const [tutorOpen, setTutorOpen] = useState(false); // quick-access panel; the full Tutor page is separate
+  // Horizontal position of the floating tutor panel — null means "docked to the default right
+  // edge" (the normal `right: 16` placement below); once dragged, holds a `left` pixel value and
+  // the panel switches to that instead. Only the X axis moves — top/bottom stay pinned at 16.
+  const [tutorPanelLeft, setTutorPanelLeft] = useState(null);
+  const tutorPanelRef = useRef(null);
+  const tutorDragRef = useRef({ startX: 0, startLeft: 0, width: 0 });
+  const [tutorDragging, setTutorDragging] = useState(false);
+  const startTutorPanelDrag = (e) => {
+    const el = tutorPanelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    tutorDragRef.current = { startX: e.clientX, startLeft: rect.left, width: rect.width };
+    setTutorDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const moveTutorPanelDrag = (e) => {
+    if (!tutorDragging) return;
+    const { startX, startLeft, width } = tutorDragRef.current;
+    const maxLeft = window.innerWidth - width - 16;
+    const nextLeft = Math.min(Math.max(startLeft + (e.clientX - startX), 16), Math.max(maxLeft, 16));
+    setTutorPanelLeft(nextLeft);
+  };
+  const endTutorPanelDrag = (e) => {
+    setTutorDragging(false);
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
   const [viewingBinFileId, setViewingBinFileId] = useState(null); // whichever Bin file's viewer modal is currently open, if any
   const [account, setAccount] = useState(null);   // { id, name, email } once signed in
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
@@ -2780,9 +2806,11 @@ export default function FMinusAI() {
           question without leaving what you're doing. Separate from the full Tutor
           page (reachable from the sidebar/home, like any other page). */}
       {tutorPanelRendered && (
-        <div style={{
-          position: "fixed", top: 16, right: 16, bottom: 16, width: "min(400px, calc(100vw - 32px))", zIndex: 320,
+        <div ref={tutorPanelRef} style={{
+          position: "fixed", top: 16, bottom: 16, width: "min(400px, calc(100vw - 32px))", zIndex: 320,
+          ...(tutorPanelLeft == null ? { right: 16 } : { left: tutorPanelLeft }),
           animation: tutorPanelClosing ? "panelOut 0.4s cubic-bezier(.32,0,.67,0) both" : "panelIn 0.28s cubic-bezier(.22,.61,.36,1) both",
+          transition: tutorDragging ? "none" : undefined,
         }}>
           {/* Side handle — a clear "push this away" arrow pointing the direction the panel
               slides when it closes. Solid brand color (not a neutral surface tone), since it
@@ -2803,6 +2831,22 @@ export default function FMinusAI() {
             position: "absolute", inset: 0, background: bgOpt.hex, borderRadius: 20, boxShadow: "var(--sh-lg)",
             border: `1px solid ${T.border}`, display: "flex", flexDirection: "column", overflow: "hidden",
           }}>
+            {/* Drag handle — grab and slide the whole panel left/right; top-center so it never
+                overlaps the chat-history button (top-left) or the nav/close buttons (top-right). */}
+            <div
+              onPointerDown={startTutorPanelDrag}
+              onPointerMove={moveTutorPanelDrag}
+              onPointerUp={endTutorPanelDrag}
+              onPointerCancel={endTutorPanelDrag}
+              title="Drag to move"
+              style={{
+                position: "absolute", top: 9, left: "50%", transform: "translateX(-50%)", zIndex: 6,
+                width: 40, height: 16, display: "flex", alignItems: "center", justifyContent: "center",
+                cursor: tutorDragging ? "grabbing" : "grab", touchAction: "none",
+              }}
+            >
+              <div style={{ width: 34, height: 4, borderRadius: 2, background: isDark ? "#ffffff2a" : "#00000018" }} />
+            </div>
             <div style={{ position: "absolute", top: 12, right: 12, zIndex: 5, display: "flex", gap: 6 }}>
               <button onClick={() => navigate("tutor")} title="Open in the Tutor tab" style={{
                 width: 30, height: 30, borderRadius: "50%", background: isDark ? "#ffffff1a" : "#00000010", border: "none", cursor: "pointer",
