@@ -2595,25 +2595,18 @@ export default function FMinusAI() {
           75%  { transform: translate(-1px, -6px) scale(1.1); opacity: 1; }
           100% { transform: translate(0, 0) scale(1); opacity: .5; }
         }
-        /* The "generating image" indicator — a soft lava-lamp of blurred, overlapping
-           blobs drifting past each other, ChatGPT-style, so waiting reads as "working"
-           rather than "stuck." Each blob gets its own path/timing so they never sync up. */
-        @keyframes genBlobA {
-          0%   { transform: translate(-8%, -6%) scale(1); }
-          33%  { transform: translate(14%, -20%) scale(1.15); }
-          66%  { transform: translate(-20%, 12%) scale(0.9); }
-          100% { transform: translate(-8%, -6%) scale(1); }
+        /* The "generating image" indicator — a circular bubble with the F mark inside, filling
+           like a liquid gauge while the request is in flight. Eases toward ~90% and holds there
+           (real generation time is unknown, so this never claims to know when it'll finish) —
+           the moment the image actually lands, the bubble is swapped for it with imgPopIn below,
+           which reads as "it finished filling and became the picture." */
+        @keyframes tutorImgFill {
+          0%   { transform: translateY(0); }
+          100% { transform: translateY(-64px); }
         }
-        @keyframes genBlobB {
-          0%   { transform: translate(10%, 8%) scale(1); }
-          33%  { transform: translate(-18%, 16%) scale(0.85); }
-          66%  { transform: translate(20%, -14%) scale(1.2); }
-          100% { transform: translate(10%, 8%) scale(1); }
-        }
-        @keyframes genBlobC {
-          0%   { transform: translate(0%, 14%) scale(1); }
-          50%  { transform: translate(-14%, -16%) scale(1.25); }
-          100% { transform: translate(0%, 14%) scale(1); }
+        @keyframes imgPopIn {
+          from { opacity: 0; transform: scale(0.92); }
+          to   { opacity: 1; transform: scale(1); }
         }
         @keyframes badgeIn { from { opacity: 0; transform: translateX(90px); } to { opacity: 1; transform: translateX(0); } }
         @keyframes badgeOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(90px); } }
@@ -8165,27 +8158,27 @@ Formatting rules (important):
                 color: T.text, fontSize: 13, lineHeight: 1.6, whiteSpace: "normal",
               }}>
                 {m.imageLoading ? (
-                  // A soft, moving blob fills the space the image will land in — like ChatGPT's
-                  // generating state — so it visibly reads as "still working," not frozen.
-                  // Minimal mode swaps the blurred drifting blobs for a plain pulsing circle,
-                  // same signal, far cheaper to composite continuously.
-                  <div style={{ width: "100%", maxWidth: 220, aspectRatio: "1 / 1", borderRadius: 14, overflow: "hidden", position: "relative", background: isDark ? "#00000030" : "#00000010" }}>
-                    {minimal ? (
-                      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <div style={{ width: 32, height: 32, borderRadius: "50%", background: col.primary, animation: "blink 1.1s steps(1) infinite" }} />
-                      </div>
-                    ) : (
-                      <div style={{ position: "absolute", inset: -30, filter: "blur(22px)" }}>
-                        <div style={{ position: "absolute", top: "28%", left: "34%", width: "65%", height: "65%", borderRadius: "50%", background: col.primary, opacity: 0.9, animation: "genBlobA 6s ease-in-out infinite" }} />
-                        <div style={{ position: "absolute", top: "46%", left: "18%", width: "55%", height: "55%", borderRadius: "50%", background: col.light, opacity: 0.65, animation: "genBlobB 7.5s ease-in-out infinite" }} />
-                        <div style={{ position: "absolute", top: "18%", left: "50%", width: "45%", height: "45%", borderRadius: "50%", background: col.primary, opacity: 0.5, animation: "genBlobC 5.2s ease-in-out infinite" }} />
-                      </div>
-                    )}
-                    <div style={{ position: "absolute", inset: 0, background: `linear-gradient(200deg, transparent 45%, ${isDark ? "rgba(0,0,0,0.55)" : "rgba(0,0,0,0.32)"} 100%)` }} />
-                    <span style={{ position: "absolute", bottom: 9, left: 11, fontSize: 11.5, fontWeight: 700, color: "#fff", textShadow: "0 1px 4px rgba(0,0,0,0.35)" }}>Generating image…</span>
+                  // The F mark inside a circular bubble, filling like a liquid gauge while the
+                  // request is in flight — reads as "still working," not frozen. Eases toward
+                  // ~90% and holds (real generation time isn't known up front); the moment the
+                  // image lands below, it pops in over this same spot via imgPopIn.
+                  // Minimal mode swaps the continuous liquid rise for a static half-full bubble
+                  // with a plain opacity blink — same signal, far cheaper to composite.
+                  <div style={{ width: "100%", maxWidth: 220, aspectRatio: "1 / 1", borderRadius: 14, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, background: isDark ? "#00000030" : "#00000010" }}>
+                    <svg width="72" height="72" viewBox="0 0 72 72" style={{ animation: minimal ? "blink 1.4s steps(1) infinite" : undefined }}>
+                      <defs>
+                        <clipPath id={`bubbleClip-${m.id}`}><circle cx="36" cy="36" r="34" /></clipPath>
+                      </defs>
+                      <circle cx="36" cy="36" r="34" fill={isDark ? "#ffffff12" : "#00000008"} stroke={col.primary} strokeWidth="2" />
+                      <g clipPath={`url(#bubbleClip-${m.id})`}>
+                        <rect x="0" y="72" width="72" height="72" fill={col.primary} style={{ transform: minimal ? "translateY(-32px)" : undefined, animation: minimal ? undefined : "tutorImgFill 16s cubic-bezier(.16,.6,.35,1) forwards" }} />
+                      </g>
+                      <text x="36" y="45" textAnchor="middle" fontSize="26" fontWeight="800" fill="#fff" style={{ filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.45))" }}>F</text>
+                    </svg>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: T.textMuted }}>Generating image…</span>
                   </div>
                 ) : m.image ? (
-                  <img src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated image" style={{ maxWidth: "100%", borderRadius: 10, display: "block" }} />
+                  <img src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated image" style={{ maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
                 ) : (
                   <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
                 )}
