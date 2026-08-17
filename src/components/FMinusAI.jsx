@@ -4116,7 +4116,12 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                 opacity: (draggedSetId === s.id || (draggedSetId && selectMode && selectedSetIds.has(draggedSetId) && isSelected)) ? 0.4 : 1,
                 touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
               }}
-              onClick={guardClick(() => selectMode ? toggleSetSelected(s.id) : startStudy(s))}
+              // Only the "start studying" path is guarded — that's the one real click action
+              // a failed drag's trailing click could wrongly trigger. Select-mode toggling has
+              // nothing to guard against, and the guard was swallowing ordinary clicks whenever
+              // a click's natural cursor jitter (trackpads especially) crossed the drag-arm
+              // threshold, which made "click anywhere to select" feel broken.
+              onClick={selectMode ? (() => toggleSetSelected(s.id)) : guardClick(() => startStudy(s))}
               onMouseEnter={e => e.currentTarget.style.background = T.surface2}
               onMouseLeave={e => e.currentTarget.style.background = "transparent"}
             >
@@ -4235,7 +4240,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
           return (
             <div key={s.id} className="card rise" data-set-id={s.id}
               onPointerDown={startDrag(s.id, (selectMode && isSelected && selectedSetIds.size > 1) ? `${selectedSetIds.size} sets` : s.title)}
-              onClick={selectMode ? guardClick((e) => { if (!e.target.closest("button, a, input, textarea, select")) toggleSetSelected(s.id); }) : undefined}
+              // Not wrapped in guardClick here — see the matching comment in the Bin's file
+              // row. Nothing else competes for a click on this card while in Select mode.
+              onClick={selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) toggleSetSelected(s.id); }) : undefined}
               style={{
                 background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`,
                 opacity: (draggedSetId === s.id || (draggedSetId && selectMode && selectedSetIds.has(draggedSetId) && isSelected)) ? 0.4 : 1,
@@ -6245,7 +6252,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     onAttachFileToTutor(first.id);
     addNotification(group.size > 1 ? `Attached "${first.name}" to the Tutor (only one file at a time — the rest weren't attached).` : `Attached "${first.name}" to the Tutor`);
   };
-  const { draggedId: draggedFileId, dragOverFolder, ghostPos: fileGhostPos, draggedLabel: fileDraggedLabel, start: startFileDrag, guardClick: guardFileClick } = useFolderDrag(handleFileDrop, onAttachFileToTutor && attachDraggedFileToTutor);
+  const { draggedId: draggedFileId, dragOverFolder, ghostPos: fileGhostPos, draggedLabel: fileDraggedLabel, start: startFileDrag } = useFolderDrag(handleFileDrop, onAttachFileToTutor && attachDraggedFileToTutor);
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
   useEffect(() => {
@@ -6460,7 +6467,12 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         // In Select mode, tapping anywhere on the row (not just the small circle) toggles
         // it — guardClick skips the toggle when the pointer gesture that just ended was
         // actually a drag-to-folder, so a real drag doesn't also flip the checkmark.
-        onClick={selectMode ? guardFileClick((e) => { if (!e.target.closest("button, a, input, textarea, select")) toggleFileSelected(file.id); }) : undefined}
+        // Not wrapped in guardFileClick — that guard exists to stop a real drag's trailing
+        // click from double-firing, but it also swallowed ordinary clicks whenever a click's
+        // natural few pixels of cursor jitter (trackpads especially) crossed the drag-arm
+        // threshold, which made "click anywhere to select" feel broken. Nothing else competes
+        // for a click on this row while in Select mode, so there's nothing left to guard.
+        onClick={selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) toggleFileSelected(file.id); }) : undefined}
         style={{
           background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms`,
           opacity: (draggedFileId === file.id || (draggedFileId && selectMode && selectedFileIds.has(draggedFileId) && selectedFileIds.has(file.id))) ? 0.4 : 1,
@@ -10061,6 +10073,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           return (
           <div key={n.id} className={minimal ? "" : "card rise"} data-note-id={n.id}
             onPointerDown={startNoteDrag(n.id, (selectMode && isSelected && selectedNoteIds.size > 1) ? `${selectedNoteIds.size} notes` : n.title)}
+            // In Select mode, the whole card toggles it, not just the title/date block below —
+            // that inner div's own onClick still handles "open the note" outside Select mode,
+            // unchanged. Not guarded: nothing else competes for a click here in Select mode,
+            // and the guard was swallowing ordinary clicks whenever a click's natural cursor
+            // jitter (trackpads especially) crossed the drag-arm threshold.
+            onClick={selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) toggleNoteSelected(n.id); }) : undefined}
             style={minimal ? {
               padding: 14, borderTop: borderTop ? `1px solid ${T.border}` : "none",
               opacity: (draggedNoteId === n.id || (draggedNoteId && selectMode && selectedNoteIds.has(draggedNoteId) && isSelected)) ? 0.4 : 1,
@@ -10079,7 +10097,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 style={{ fontSize: 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none", marginBottom: 4, width: "100%" }}
               />
             ) : (
-              <div onClick={guardNoteClick(() => selectMode ? toggleNoteSelected(n.id) : openNote(n))} style={{ cursor: "pointer" }}>
+              <div onClick={!selectMode ? guardNoteClick(() => openNote(n)) : undefined} style={{ cursor: "pointer" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   {selectMode && (
                     <button
