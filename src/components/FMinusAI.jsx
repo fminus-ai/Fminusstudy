@@ -4125,12 +4125,12 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   onClick={e => { e.stopPropagation(); toggleSetSelected(s.id); }}
                   title={isSelected ? "Deselect" : "Select"}
                   style={{
-                    width: 18, height: 18, borderRadius: "50%", flexShrink: 0, padding: 0, marginRight: 10,
+                    width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0, marginRight: 10,
                     border: `2px solid ${isSelected ? col.primary : T.border}`, background: isSelected ? col.primary : "transparent",
                     cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
                   }}
                 >
-                  {isSelected && <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                  {isSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
                 </button>
               )}
               <span style={{ fontSize: 14, marginRight: 10, flexShrink: 0 }}>{SUBJECT_EMOJI[s.subject] || "📄"}</span>
@@ -4202,7 +4202,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       ))}
                     </div>
                   )}
-                  {open && <div style={{ borderTop: `1px solid ${T.border}` }}>{items.map((s, i) => row(s, i, i > 0))}</div>}
+                  {/* Also a drop target — not just the title bar above — so dropping a dragged
+                      set anywhere in the expanded box files it here, no need to hit the title. */}
+                  {open && <div data-drop-folder={f} style={{ borderTop: `1px solid ${T.border}`, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>{items.map((s, i) => row(s, i, i > 0))}</div>}
                 </div>
               );
             })}
@@ -4346,7 +4348,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       ))}
                     </div>
                   )}
-                  {open && <div style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12 }}>{items.map((s, i) => card(s, i))}</div>}
+                  {/* Also a drop target — not just the title bar above — so dropping a dragged
+                      set anywhere in the expanded box files it here, no need to hit the title. */}
+                  {open && <div data-drop-folder={f} style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>{items.map((s, i) => card(s, i))}</div>}
                 </div>
               );
             })}
@@ -6150,8 +6154,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [editingColorCode, setEditingColorCode] = useState(false); // color-code legend popover
   const [pickingThickness, setPickingThickness] = useState(false); // thickness popover (circle sizes)
   // Folders — same shared list as Library's and Notes', so a folder can hold sets, notes, AND
-  // bin files.
-  const [expandedFolder, setExpandedFolder] = useState(null);
+  // bin files. No expandedFolder here (unlike Library/Notes) — every Bin folder always shows
+  // its files, nothing ever collapses out of view.
   const [renamingFolder, setRenamingFolder] = useState(null);
   const [folderRenameDraft, setFolderRenameDraft] = useState("");
   const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(f); };
@@ -6584,17 +6588,17 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: 10, position: "relative", touchAction: selectMode ? "none" : undefined }}>
         {folderNames.map(f => {
           const items = binFiles.filter(file => (file.folder || "").trim() === f);
-          const open = expandedFolder === f;
           const isRenaming = renamingFolder === f;
           return (
             <div key={f} style={{ border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 10, overflow: "hidden" }}>
+              {/* Unlike Library/Notes, a Bin folder is never collapsed — every file always
+                  stays visible here, so nothing in the Bin can go missing behind a click. */}
               <div data-drop-folder={f} style={{ display: "flex", alignItems: "center", gap: 4, height: 42, padding: "0 8px 0 14px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}>
-                <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
+                <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%" }}>
                   <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                   {isRenaming ? (
                     <input
                       autoFocus value={folderRenameDraft} onChange={e => setFolderRenameDraft(e.target.value)}
-                      onClick={e => e.stopPropagation()}
                       onKeyDown={e => { if (e.key === "Enter") commitRenameFolder(f); if (e.key === "Escape") setRenamingFolder(null); }}
                       onBlur={() => commitRenameFolder(f)}
                       style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none" }}
@@ -6603,8 +6607,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                     <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
                   )}
                   {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted }}>{items.length}</span>}
-                  {!isRenaming && <span style={{ fontSize: 10, color: T.textMuted }}>{open ? "▲" : "▼"}</span>}
-                </button>
+                </div>
                 {!isRenaming && (
                   <button onClick={() => setColorPickerFolder(o => o === f ? null : f)} title="Folder color" style={{ width: 14, height: 14, borderRadius: "50%", background: folderColors[f] || "transparent", border: `1.5px solid ${folderColors[f] || T.textMuted}`, cursor: "pointer", flexShrink: 0, padding: 0 }} />
                 )}
@@ -6624,15 +6627,13 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                   ))}
                 </div>
               )}
-              {open && (
-                // Also a drop target — not just the title bar above — so dropping a dragged
-                // file anywhere in the expanded box files it here, no need to hit the title.
-                <div data-drop-folder={f} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 10, borderTop: `1px solid ${T.border}`, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>
-                  {items.length ? items.map((file, i) => fileRow(file, i)) : (
-                    <div style={{ padding: "6px 4px", fontSize: 12, color: T.textMuted }}>No files in this folder yet — drop one here, or use the folder icon on a file to move it.</div>
-                  )}
-                </div>
-              )}
+              {/* Also a drop target — not just the title bar above — so dropping a dragged
+                  file anywhere in the box files it here, no need to hit the title. */}
+              <div data-drop-folder={f} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 10, borderTop: `1px solid ${T.border}`, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>
+                {items.length ? items.map((file, i) => fileRow(file, i)) : (
+                  <div style={{ padding: "6px 4px", fontSize: 12, color: T.textMuted }}>No files in this folder yet — drop one here, or use the folder icon on a file to move it.</div>
+                )}
+              </div>
             </div>
           );
         })}
@@ -10036,12 +10037,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                       onClick={e => { e.stopPropagation(); toggleNoteSelected(n.id); }}
                       title={isSelected ? "Deselect" : "Select"}
                       style={{
-                        width: 18, height: 18, borderRadius: "50%", flexShrink: 0, padding: 0,
+                        width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0,
                         border: `2px solid ${isSelected ? col.primary : T.border}`, background: isSelected ? col.primary : "transparent",
                         cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
                       }}
                     >
-                      {isSelected && <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                      {isSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
                     </button>
                   )}
                   {/* Title truncates to "…" once it passes half the card width, so a very long
@@ -10131,8 +10132,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                       ))}
                     </div>
                   )}
+                  {/* Also a drop target — not just the title bar above — so dropping a dragged
+                      note anywhere in the expanded box files it here, no need to hit the title. */}
                   {open && (
-                    <div style={minimal ? { borderTop: `1px solid ${T.border}` } : { padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div data-drop-folder={f} style={minimal
+                      ? { borderTop: `1px solid ${T.border}`, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }
+                      : { padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>
                       {items.map((n, i) => noteCard(n, i, minimal && i > 0))}
                     </div>
                   )}
