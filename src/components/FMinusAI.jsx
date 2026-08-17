@@ -2565,14 +2565,14 @@ export default function FMinusAI() {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onReviewDue={startReviewDue} onNewSet={goToCreateSet} onViewEvent={(dateStr) => { setCalendarFocusDate(dateStr); navigate("calendar"); }} {...sharedProps} />,
     library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
     study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} returnTo={studyReturnTo} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} flipCardSignal={flipCardSignal} {...sharedProps} /> : null,
-    createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
+    createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} setBinFiles={setBinFiles} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} {...sharedProps} />,
+    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
@@ -4149,6 +4149,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
                   <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Share</button>
                   <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Reset progress</button>
+                  {(s.folder || "").trim() && (
+                    <button onClick={() => { moveSetToFolder(s.id, ""); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Remove from folder</button>
+                  )}
                   <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
                 </div>
               )}
@@ -4290,6 +4293,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
                       <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Share</button>
                       <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Reset progress</button>
+                      {(s.folder || "").trim() && (
+                        <button onClick={() => { moveSetToFolder(s.id, ""); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Remove from folder</button>
+                      )}
                       <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
                     </div>,
                     document.body
@@ -4397,7 +4403,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit }) {
+function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles }) {
   const minimal = useContext(MinimalModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
@@ -4468,14 +4474,24 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const [topic, setTopic] = useState("");
   const [uploadedFile, setUploadedFile] = useState(null); // raw File, when generating from an upload instead
   const [generating, setGenerating] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
   const fileInputRef = useRef(null);
   const readBase64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
-  const pickFile = (e) => {
-    const f = e.target.files?.[0];
-    e.target.value = ""; // allow re-selecting the same file later
+  // Same as Bin's and Notes' uploaders — whatever comes in here also lands in the Resource
+  // Bin, so a file uploaded while making a set is still there later.
+  const applyUploadedFile = (f) => {
     if (!f) return;
     setUploadedFile(f);
     setTopic("");
+    if (setBinFiles) {
+      setBinFiles(prev => [...prev, { id: "f" + Date.now(), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }]);
+    }
+  };
+  const pickFile = (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file later
+    applyUploadedFile(f);
   };
   const DECK_SCHEMA = "Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text.";
   const generate = async () => {
@@ -4651,7 +4667,23 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
               <button onClick={() => setUploadedFile(null)} title="Remove file" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 16, lineHeight: 1, flexShrink: 0 }}>×</button>
             </div>
           ) : (
-            <Btn col={col} variant="secondary" onClick={() => fileInputRef.current?.click()} style={{ width: "100%", marginBottom: 12 }}>Upload a file instead — notes, slides, a photo of a page…</Btn>
+            // Same drop-zone + camera pattern as the Resource Bin and Notes, so uploading
+            // works the same way no matter which page you're on.
+            <div style={{ display: "flex", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
+              <div onDrop={e => { e.preventDefault(); setDragOver(false); applyUploadedFile(e.dataTransfer.files?.[0]); }}
+                onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onClick={() => fileInputRef.current?.click()}
+                style={{ flex: "2 1 220px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px dashed ${dragOver ? col.primary : T.border}`, background: dragOver ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Drop a file here or click to upload</div>
+                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 3 }}>Notes, slides, a photo of a page…</div>
+              </div>
+              <div onClick={() => setShowCamera(true)}
+                style={{ flex: "1 1 160px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                <svg width="26" height="26" viewBox="0 0 30 30" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
+                <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Take a photo</div>
+              </div>
+            </div>
           )}
 
           <Btn col={col} onClick={generate} style={{ width: "100%", opacity: generating || (!topic.trim() && !uploadedFile) ? 0.6 : 1 }}>
@@ -4696,6 +4728,12 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         <Btn col={col} onClick={save} style={{ flex: 1, padding: 10 }}>{isEditing ? "Save Changes" : "Save Set"}</Btn>
       </div>
       </>)}
+      <CameraCapture
+        open={showCamera}
+        col={col} isDark={isDark} T={T}
+        onClose={() => setShowCamera(false)}
+        onCapture={(file) => { setShowCamera(false); applyUploadedFile(file); }}
+      />
     </div>
   );
 }
@@ -6497,6 +6535,11 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
               )}
             </div>
 
+            {(file.folder || "").trim() && (
+              <button onClick={() => moveFileToFolder(file.id, "")} title="Remove from folder" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><circle cx="7" cy="7" r="5.5" /><path d="M4.5 7h5" /></svg>
+              </button>
+            )}
             <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); setSelectedFileIds(prev => { if (!prev.has(file.id)) return prev; const next = new Set(prev); next.delete(file.id); return next; }); }} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
             </button>
@@ -9308,7 +9351,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles }) {
   const minimal = useContext(MinimalModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
@@ -9714,6 +9757,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     const files = Array.from(fileList || []);
     if (!files.length || transcribing) return;
     setTranscribing(true);
+    // Whatever you upload here also lands in the Resource Bin — one place all your files
+    // live, no matter which page you dropped them into.
+    if (setBinFiles) {
+      const stamp = new Date().toLocaleDateString();
+      setBinFiles(prev => [...prev, ...files.map((f, i) => ({ id: "f" + Date.now() + i, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, annotation: "", marks: [], folder: "", added: stamp }))]);
+    }
     const guide = "You are a faithful transcriber, not a summarizer. Transcribe ALL of the text exactly as it appears and keep every detail — every word, number, heading, bullet, list, label, and formula. Do NOT summarize, shorten, rephrase, reorder, correct, or leave anything out. Preserve the original structure. You may start a clear section heading line with \"## \" and list items with \"• \", but otherwise keep the wording verbatim. Output only the transcription as plain text.";
     let made = 0;
     for (const file of files) {
@@ -10069,7 +10118,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                   </button>
                 </>
               )}
-              <button onClick={() => setShareTarget(n)} style={{ marginLeft: "auto", padding: "6px 14px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Share</button>
+              {(n.folder || "").trim() && (
+                <button onClick={() => moveNoteToFolder(n.id, "")} title="Remove from folder" style={{ marginLeft: "auto", padding: "6px 14px", background: "none", border: minimal ? `1px solid ${T.border}` : "none", color: T.textMuted, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Remove from folder</button>
+              )}
+              <button onClick={() => setShareTarget(n)} style={{ marginLeft: (n.folder || "").trim() ? 0 : "auto", padding: "6px 14px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Share</button>
             </div>
           </div>
           );
