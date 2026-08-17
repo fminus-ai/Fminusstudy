@@ -5994,8 +5994,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     addNotification(folderName ? `Moved "${target.name}" to "${folderName}"` : `Removed "${target.name}" from its folder`);
     earnBadge && earnBadge("b46"); // Organizer
   };
-  // Multi-select — a circular checkmark per file (like Google Photos/Drive) instead of a
-  // separate "select mode" toggle, so picking files feels immediate rather than a mode switch.
+  // Multi-select — a "Select" button arms a circular checkmark on every file (like Photos
+  // apps); tapping one toggles it, and a bulk-action bar appears once at least one is checked.
+  const [selectMode, setSelectMode] = useState(false);
   const [selectedFileIds, setSelectedFileIds] = useState(() => new Set());
   const toggleFileSelected = (id) => setSelectedFileIds(prev => {
     const next = new Set(prev);
@@ -6003,6 +6004,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     return next;
   });
   const clearSelection = () => setSelectedFileIds(new Set());
+  const exitSelectMode = () => { setSelectMode(false); clearSelection(); };
+  // Drag a file onto a folder header (or the Unfiled bar) to file it there — same
+  // pointer-events-based hook Library and Notes already use for sets/notes.
+  const { draggedId: draggedFileId, dragOverFolder, ghostPos: fileGhostPos, draggedLabel: fileDraggedLabel, start: startFileDrag } = useFolderDrag(moveFileToFolder);
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
   const bulkMoveToFolder = (folderName) => {
@@ -6223,24 +6228,29 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const fileRow = (file, i) => {
     const kind = fileKind(file);
     return (
-      <div key={file.id} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms` }}>
+      <div key={file.id} className="card rise"
+        onPointerDown={startFileDrag(file.id, file.name)}
+        style={{ background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms`, opacity: draggedFileId === file.id ? 0.4 : 1, cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           {/* Circular selection mark — same shape as the photo-picker checkmarks in Google
-              Photos/Drive: an outlined circle that fills solid with a check once selected. */}
-          <button
-            onClick={() => toggleFileSelected(file.id)}
-            title={selectedFileIds.has(file.id) ? "Deselect" : "Select"}
-            style={{
-              width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0,
-              border: `2px solid ${selectedFileIds.has(file.id) ? col.primary : T.border}`,
-              background: selectedFileIds.has(file.id) ? col.primary : "transparent",
-              cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.12s, border-color 0.12s",
-            }}
-          >
-            {selectedFileIds.has(file.id) && (
-              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>
-            )}
-          </button>
+              Photos/Drive: an outlined circle that fills solid with a check once selected.
+              Only shown once "Select" is on, so the row stays uncluttered by default. */}
+          {selectMode && (
+            <button
+              onClick={() => toggleFileSelected(file.id)}
+              title={selectedFileIds.has(file.id) ? "Deselect" : "Select"}
+              style={{
+                width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0,
+                border: `2px solid ${selectedFileIds.has(file.id) ? col.primary : T.border}`,
+                background: selectedFileIds.has(file.id) ? col.primary : "transparent",
+                cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.12s, border-color 0.12s",
+              }}
+            >
+              {selectedFileIds.has(file.id) && (
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>
+              )}
+            </button>
+          )}
           <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.04em", color: "#fff", background: kind.color, borderRadius: 8, padding: "5px 7px", flexShrink: 0, minWidth: 34, textAlign: "center" }}>
             {kind.label}
           </div>
@@ -6340,7 +6350,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       {/* Title + "+ Folder" share one header row, same position as Notes' and Library's. */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Resource Bin</div>
-        <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
+          <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
+        </div>
       </div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files or snap a photo of your notes. F-Minus reads the content — including PowerPoint, Excel, Word, and images — and turns it into flashcards, a quiz, or ready-made study notes.</p>
 
@@ -6408,8 +6421,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           const open = expandedFolder === f;
           const isRenaming = renamingFolder === f;
           return (
-            <div key={f} style={{ border: `1px solid ${T.border}`, borderRadius: 10, overflow: "hidden" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 4, height: 42, padding: "0 8px 0 14px" }}>
+            <div key={f} style={{ border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 10, overflow: "hidden" }}>
+              <div data-drop-folder={f} style={{ display: "flex", alignItems: "center", gap: 4, height: 42, padding: "0 8px 0 14px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}>
                 <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
                   <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                   {isRenaming ? (
@@ -6455,9 +6468,21 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
             </div>
           );
         })}
-        {unfiledFiles.map((file, i) => fileRow(file, i))}
+        {(unfiledFiles.length > 0 || draggedFileId) && (
+          <div
+            data-drop-folder=""
+            style={{ border: `1px solid ${dragOverFolder === "" ? col.primary : "transparent"}`, borderRadius: 10, padding: dragOverFolder === "" && !unfiledFiles.length ? 10 : 0 }}
+          >
+            {unfiledFiles.length > 0 ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{unfiledFiles.map((file, i) => fileRow(file, i))}</div>
+            ) : (
+              <div style={{ padding: "10px 4px", fontSize: 12, color: T.textMuted, textAlign: "center" }}>Drop here to unfile</div>
+            )}
+          </div>
+        )}
         {binFiles.length === 0 && <EmptyState T={T} col={col} title="Your bin is empty" hint="Drop a file or snap a photo above to get started." />}
       </div>
+      <DragGhost ghostPos={fileGhostPos} label={fileDraggedLabel} col={col} T={T} />
 
       {review && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
