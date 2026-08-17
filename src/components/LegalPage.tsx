@@ -1,0 +1,70 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+// Shared shell for the standalone legal pages (Privacy, Terms). Server component —
+// no client hooks. Theme-aware via a scoped <style> block so it reads cleanly in
+// both light and dark without depending on the app's runtime theme system.
+export default function LegalPage({
+  title,
+  lastUpdated,
+  children,
+}: {
+  title: string;
+  lastUpdated: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="legal-root">
+      <style>{`
+        .legal-root {
+          --bg: #ffffff; --fg: #1a1a1a; --muted: #5f6672;
+          --border: #e6e8ec; --accent: #4f46e5; --surface: #f7f8fa;
+          min-height: 100%; background: var(--bg); color: var(--fg);
+          font-family: Inter, system-ui, -apple-system, sans-serif;
+          line-height: 1.7; -webkit-font-smoothing: antialiased;
+        }
+        @media (prefers-color-scheme: dark) {
+          .legal-root {
+            --bg: #0f172a; --fg: #e2e8f0; --muted: #94a3b8;
+            --border: #1e293b; --accent: #818cf8; --surface: #1e293b;
+          }
+        }
+        .legal-wrap { max-width: 760px; margin: 0 auto; padding: 32px 24px 80px; }
+        .legal-top { display: flex; align-items: center; justify-content: space-between;
+          padding-bottom: 24px; border-bottom: 1px solid var(--border); margin-bottom: 40px; }
+        .legal-brand { display: flex; align-items: center; gap: 10px; font-weight: 800;
+          font-size: 16px; color: var(--fg); text-decoration: none; letter-spacing: -0.02em; }
+        .legal-badge { width: 30px; height: 30px; border-radius: 8px; display: flex;
+          align-items: center; justify-content: center; color: #fff; font-weight: 800;
+          font-size: 17px; background: linear-gradient(135deg, #6366f1, #4f46e5); }
+        .legal-back { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+        .legal-back:hover { color: var(--accent); }
+        .legal-wrap h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 800;
+          letter-spacing: -0.03em; margin: 0 0 8px; }
+        .legal-updated { color: var(--muted); font-size: 14px; margin: 0 0 36px; }
+        .legal-wrap h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em;
+          margin: 40px 0 12px; }
+        .legal-wrap p { margin: 0 0 16px; color: var(--fg); }
+        .legal-wrap ul { margin: 0 0 16px; padding-left: 22px; }
+        .legal-wrap li { margin: 0 0 10px; }
+        .legal-wrap a { color: var(--accent); }
+        .legal-wrap strong { font-weight: 700; }
+        .legal-note { background: var(--surface); border: 1px solid var(--border);
+          border-radius: 12px; padding: 16px 18px; font-size: 14px; color: var(--muted);
+          margin: 32px 0 0; }
+      `}</style>
+      <div className="legal-wrap">
+        <div className="legal-top">
+          <Link href="/" className="legal-brand">
+            <span className="legal-badge">F</span>
+            F-Minus AI
+          </Link>
+          <Link href="/" className="legal-back">← Back to site</Link>
+        </div>
+        <h1>{title}</h1>
+        <p className="legal-updated">Last updated: {lastUpdated}</p>
+        {children}
+      </div>
+    </div>
+  );
+}

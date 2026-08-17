@@ -6,6 +6,7 @@ import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
 import DOMPurify from "dompurify";
 import { supabase } from "@/lib/supabase";
+import { CONTACT_EMAIL, GITHUB_URL } from "@/app/site";
 
 // pdfjs-dist touches browser-only globals (DOMMatrix, etc.) as soon as its module body runs,
 // which breaks Next.js's server-side prerender of this page even though this file is a client
@@ -1429,6 +1430,8 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
     @media (max-width: 860px) { .lp-navlinks { display: none; } }
     .lp-faq { border: 1px solid var(--lp-border); border-radius: 16px; background: var(--lp-surface); overflow: hidden; }
     .lp-faq + .lp-faq { margin-top: 12px; }
+    .lp-footlink { transition: color .18s ease; }
+    .lp-footlink:hover { color: var(--lp-p) !important; }
     .lp-preview { animation: lpFloat 15s ease-in-out infinite; }
     @media (prefers-reduced-motion: reduce) {
       .lp-in, .lp-glow-a, .lp-glow-b, .lp-preview { animation: none !important; opacity: 1 !important; }
@@ -1708,9 +1711,27 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", maxWidth: 1040, margin: "0 auto", padding: "22px clamp(16px, 5vw, 48px) 44px", borderTop: `1px solid ${T.border}`, fontSize: 12.5, color: T.textMuted }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap", maxWidth: 1040, margin: "0 auto", padding: "22px clamp(16px, 5vw, 48px) 44px", borderTop: `1px solid ${T.border}`, fontSize: 12.5, color: T.textMuted }}>
           {brandMark}
-          <span>© F-Minus AI · Made for students</span>
+          <nav style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+            {[
+              { label: "Privacy", href: "/privacy" },
+              { label: "Terms", href: "/terms" },
+              { label: "Contact", href: `mailto:${CONTACT_EMAIL}` },
+              { label: "GitHub", href: GITHUB_URL },
+            ].map((l) => (
+              <a
+                key={l.label}
+                href={l.href}
+                {...(l.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                className="lp-footlink"
+                style={{ color: T.textMuted, textDecoration: "none" }}
+              >
+                {l.label}
+              </a>
+            ))}
+          </nav>
+          <span>© {new Date().getFullYear()} F-Minus AI · Made for students</span>
         </div>
       </div>
     </div>
