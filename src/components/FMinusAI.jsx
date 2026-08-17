@@ -6459,9 +6459,11 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 </div>
               )}
               {open && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 10, borderTop: `1px solid ${T.border}` }}>
+                // Also a drop target — not just the title bar above — so dropping a dragged
+                // file anywhere in the expanded box files it here, no need to hit the title.
+                <div data-drop-folder={f} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 10, borderTop: `1px solid ${T.border}`, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>
                   {items.length ? items.map((file, i) => fileRow(file, i)) : (
-                    <div style={{ padding: "6px 4px", fontSize: 12, color: T.textMuted }}>No files in this folder yet — use the folder icon on a file to move it here.</div>
+                    <div style={{ padding: "6px 4px", fontSize: 12, color: T.textMuted }}>No files in this folder yet — drop one here, or use the folder icon on a file to move it.</div>
                   )}
                 </div>
               )}
