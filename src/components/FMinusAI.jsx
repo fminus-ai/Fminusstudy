@@ -3948,7 +3948,31 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
     addNotification(folderName ? `Moved "${target.title}" to "${folderName}"` : `Removed "${target.title}" from its folder`);
     earnBadge && earnBadge("b46"); // Organizer
   };
-  const { draggedId: draggedSetId, dragOverFolder, ghostPos, draggedLabel, start: startDrag, guardClick } = useFolderDrag(moveSetToFolder);
+  // Multi-select — see useMultiSelect above. A "Select" button arms a circular checkmark on
+  // every set; tapping one (or dragging a box over several) toggles them, and a bulk-action
+  // bar appears once at least one is checked.
+  const { selectMode, setSelectMode, selectedIds: selectedSetIds, toggleSelected: toggleSetSelected, clearSelection: clearSetSelection, exitSelectMode: exitSetSelectMode, marqueeBox, startMarquee } = useMultiSelect("data-set-id");
+  const bulkMoveSetsToFolder = (folderName) => {
+    setSets(prev => prev.map(x => selectedSetIds.has(x.id) ? { ...x, folder: folderName } : x));
+    addNotification(folderName ? `Moved ${selectedSetIds.size} set${selectedSetIds.size === 1 ? "" : "s"} to "${folderName}"` : `Removed ${selectedSetIds.size} set${selectedSetIds.size === 1 ? "" : "s"} from their folder`);
+    earnBadge && earnBadge("b46"); // Organizer
+    clearSetSelection();
+  };
+  const bulkDeleteSets = () => {
+    const count = selectedSetIds.size;
+    setSets(prev => prev.filter(x => !selectedSetIds.has(x.id)));
+    addNotification(`Deleted ${count} set${count === 1 ? "" : "s"}`);
+    clearSetSelection();
+  };
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
+  // Dragging a set that's part of the current selection moves the WHOLE selection, not just
+  // the one grabbed — same as dragging one selected icon among several in Finder/Explorer.
+  const handleSetDrop = (id, folderName) => {
+    if (selectMode && selectedSetIds.has(id) && selectedSetIds.size > 1) bulkMoveSetsToFolder(folderName);
+    else moveSetToFolder(id, folderName);
+  };
+  const { draggedId: draggedSetId, dragOverFolder, ghostPos, draggedLabel, start: startDrag, guardClick } = useFolderDrag(handleSetDrop);
   // Clears every card's confidence + spaced-repetition state back to "never studied" — the
   // manual escape hatch for a set whose mastery looks wrong (e.g. cards that got marked "known"
   // by something other than actually rating them), since there's no way to tell after the fact
@@ -3987,7 +4011,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
     clearOpenFolderRequest && clearOpenFolderRequest();
   }, [openFolderRequest, clearOpenFolderRequest]);
   useEffect(() => {
-    const h = (e) => { if (!e.target.closest("[data-menu-root]")) setOpenMenu(null); };
+    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenMenu(null); setBulkMoveOpen(false); } };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
@@ -4022,9 +4046,36 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
       <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ flex: 1 }} />
+        <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSetSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
         <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
         <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
       </div>
+
+      {/* Bulk-action bar — appears once at least one set is checked. */}
+      {selectedSetIds.size > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, padding: "8px 8px 8px 14px", background: isDark ? col.primary + "18" : col.light, borderRadius: 10 }}>
+          <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>{selectedSetIds.size} selected</span>
+          <div style={{ position: "relative", marginLeft: "auto" }}>
+            <button onClick={(e) => {
+              if (bulkMoveOpen) { setBulkMoveOpen(false); return; }
+              const r = e.currentTarget.getBoundingClientRect();
+              setBulkMovePos({ top: r.bottom + 4, left: r.right - 150 });
+              setBulkMoveOpen(true);
+            }} style={{ padding: "6px 12px", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: T.text }}>Move to folder</button>
+            {bulkMoveOpen && createPortal(
+              <div data-menu-root style={{ position: "fixed", top: bulkMovePos.top, left: bulkMovePos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 150, maxHeight: 240, overflowY: "auto" }}>
+                <button onClick={() => { setBulkMoveOpen(false); bulkMoveSetsToFolder(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Unfiled</button>
+                {folders.map(f => (
+                  <button key={f} onClick={() => { setBulkMoveOpen(false); bulkMoveSetsToFolder(f); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>{f}</button>
+                ))}
+              </div>,
+              document.body
+            )}
+          </div>
+          <button onClick={bulkDeleteSets} style={{ padding: "6px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#ef4444" }}>Delete</button>
+          <button onClick={clearSetSelection} style={{ padding: "6px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, color: T.textMuted }}>Cancel</button>
+        </div>
+      )}
 
       {addingFolder && (
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
@@ -4055,18 +4106,33 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         const row = (s, i, borderTop) => {
           const total = s.cards.length;
           const mastPct = total ? Math.round((s.cards.filter(c => c.confidence >= 2).length / total) * 100) : 0;
+          const isSelected = selectedSetIds.has(s.id);
           return (
-            <div key={s.id} data-menu-root
-              onPointerDown={startDrag(s.id, s.title)}
+            <div key={s.id} data-menu-root data-set-id={s.id}
+              onPointerDown={startDrag(s.id, (selectMode && isSelected && selectedSetIds.size > 1) ? `${selectedSetIds.size} sets` : s.title)}
               style={{
                 display: "flex", alignItems: "center", height: 40, padding: "0 14px",
-                borderTop: borderTop ? `1px solid ${T.border}` : "none", cursor: "grab", position: "relative",
-                opacity: draggedSetId === s.id ? 0.4 : 1, touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
+                borderTop: borderTop ? `1px solid ${T.border}` : "none", cursor: selectMode ? "pointer" : "grab", position: "relative",
+                opacity: (draggedSetId === s.id || (draggedSetId && selectMode && selectedSetIds.has(draggedSetId) && isSelected)) ? 0.4 : 1,
+                touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
               }}
-              onClick={guardClick(() => startStudy(s))}
+              onClick={guardClick(() => selectMode ? toggleSetSelected(s.id) : startStudy(s))}
               onMouseEnter={e => e.currentTarget.style.background = T.surface2}
               onMouseLeave={e => e.currentTarget.style.background = "transparent"}
             >
+              {selectMode && (
+                <button
+                  onClick={e => { e.stopPropagation(); toggleSetSelected(s.id); }}
+                  title={isSelected ? "Deselect" : "Select"}
+                  style={{
+                    width: 18, height: 18, borderRadius: "50%", flexShrink: 0, padding: 0, marginRight: 10,
+                    border: `2px solid ${isSelected ? col.primary : T.border}`, background: isSelected ? col.primary : "transparent",
+                    cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                  }}
+                >
+                  {isSelected && <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                </button>
+              )}
               <span style={{ fontSize: 14, marginRight: 10, flexShrink: 0 }}>{SUBJECT_EMOJI[s.subject] || "📄"}</span>
               <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{s.title}</span>
               <span style={{ fontSize: 12, color: T.textMuted, width: 70, flexShrink: 0 }}>{s.cards.length} cards</span>
@@ -4090,7 +4156,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
           );
         };
         return (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: 10, position: "relative" }}>
             {folderNames.map(f => {
               const items = filtered.filter(s => (s.folder || "").trim() === f);
               const open = isFolderOpen(f);
@@ -4160,13 +4226,32 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
           // Cards that were studied before and have come due again — the SRS's "review these now"
           // signal. New, never-studied cards aren't counted here, so a brand-new set reads 0 due.
           const dueCount = s.cards.filter(c => c.dueDate && isCardDue(c)).length;
+          const isSelected = selectedSetIds.has(s.id);
           return (
-            <div key={s.id} className="card rise"
-              onPointerDown={startDrag(s.id, s.title)}
-              style={{ background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`, opacity: draggedSetId === s.id ? 0.4 : 1, cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
+            <div key={s.id} className="card rise" data-set-id={s.id}
+              onPointerDown={startDrag(s.id, (selectMode && isSelected && selectedSetIds.size > 1) ? `${selectedSetIds.size} sets` : s.title)}
+              onClick={selectMode ? guardClick((e) => { if (!e.target.closest("button, a, input, textarea, select")) toggleSetSelected(s.id); }) : undefined}
+              style={{
+                background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`,
+                opacity: (draggedSetId === s.id || (draggedSetId && selectMode && selectedSetIds.has(draggedSetId) && isSelected)) ? 0.4 : 1,
+                cursor: selectMode ? "pointer" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
+              }}>
               <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: s.color }} />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10, gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
+                  {selectMode && (
+                    <button
+                      onClick={e => { e.stopPropagation(); toggleSetSelected(s.id); }}
+                      title={isSelected ? "Deselect" : "Select"}
+                      style={{
+                        width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0, marginTop: 6,
+                        border: `2px solid ${isSelected ? col.primary : T.border}`, background: isSelected ? col.primary : "transparent",
+                        cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                      }}
+                    >
+                      {isSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                    </button>
+                  )}
                   <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: `${s.color}1f`, color: s.color, fontWeight: 800, fontSize: 13 }}>
                     {(s.subject || "?").slice(0, 1).toUpperCase()}
                   </div>
@@ -4213,7 +4298,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
           );
         };
         return (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: 12, position: "relative" }}>
             {folderNames.map(f => {
               const items = filtered.filter(s => (s.folder || "").trim() === f);
               const open = isFolderOpen(f);
@@ -4281,6 +4366,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
       })()}
 
       <DragGhost ghostPos={ghostPos} label={draggedLabel} col={col} T={T} />
+      <MarqueeOverlay box={marqueeBox} col={col} isDark={isDark} />
 
       {shareMenu.rendered && (
         <div onClick={() => setShareTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
@@ -9290,7 +9376,36 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     addNotification(folderName ? `Moved "${target.title}" to "${folderName}"` : `Removed "${target.title}" from its folder`);
     earnBadge && earnBadge("b46"); // Organizer
   };
-  const { draggedId: draggedNoteId, dragOverFolder, ghostPos: noteGhostPos, draggedLabel: noteDraggedLabel, start: startNoteDrag, guardClick: guardNoteClick } = useFolderDrag(moveNoteToFolder);
+  // Multi-select — see useMultiSelect above. A "Select" button arms a circular checkmark on
+  // every note; tapping one (or dragging a box over several) toggles them, and a bulk-action
+  // bar appears once at least one is checked.
+  const { selectMode, setSelectMode, selectedIds: selectedNoteIds, toggleSelected: toggleNoteSelected, clearSelection: clearNoteSelection, exitSelectMode: exitNoteSelectMode, marqueeBox, startMarquee } = useMultiSelect("data-note-id");
+  const bulkMoveNotesToFolder = (folderName) => {
+    setNotes(prev => prev.map(n => selectedNoteIds.has(n.id) ? { ...n, folder: folderName } : n));
+    addNotification(folderName ? `Moved ${selectedNoteIds.size} note${selectedNoteIds.size === 1 ? "" : "s"} to "${folderName}"` : `Removed ${selectedNoteIds.size} note${selectedNoteIds.size === 1 ? "" : "s"} from their folder`);
+    earnBadge && earnBadge("b46"); // Organizer
+    clearNoteSelection();
+  };
+  const bulkDeleteNotes = () => {
+    const count = selectedNoteIds.size;
+    setNotes(prev => prev.filter(n => !selectedNoteIds.has(n.id)));
+    addNotification(`Deleted ${count} note${count === 1 ? "" : "s"}`);
+    clearNoteSelection();
+  };
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
+  // Dragging a note that's part of the current selection moves the WHOLE selection, not just
+  // the one grabbed — same as dragging one selected icon among several in Finder/Explorer.
+  const handleNoteDrop = (id, folderName) => {
+    if (selectMode && selectedNoteIds.has(id) && selectedNoteIds.size > 1) bulkMoveNotesToFolder(folderName);
+    else moveNoteToFolder(id, folderName);
+  };
+  const { draggedId: draggedNoteId, dragOverFolder, ghostPos: noteGhostPos, draggedLabel: noteDraggedLabel, start: startNoteDrag, guardClick: guardNoteClick } = useFolderDrag(handleNoteDrop);
+  useEffect(() => {
+    const h = (e) => { if (!e.target.closest("[data-menu-root]")) setBulkMoveOpen(false); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, []);
   const commitRenameNote = (id) => {
     setNotes(prev => prev.map(n => n.id === id ? { ...n, title: renameDraft.trim() || n.title } : n));
     setRenamingNoteId(null);
@@ -9817,10 +9932,37 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
         <div style={{ display: "flex", gap: 8 }}>
+          <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitNoteSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
           <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
           <Btn col={col} onClick={newNote}>+ New Note</Btn>
         </div>
       </div>
+
+      {/* Bulk-action bar — appears once at least one note is checked. */}
+      {selectedNoteIds.size > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, padding: "8px 8px 8px 14px", background: isDark ? col.primary + "18" : col.light, borderRadius: 10 }}>
+          <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>{selectedNoteIds.size} selected</span>
+          <div style={{ position: "relative", marginLeft: "auto" }} data-menu-root>
+            <button onClick={(e) => {
+              if (bulkMoveOpen) { setBulkMoveOpen(false); return; }
+              const r = e.currentTarget.getBoundingClientRect();
+              setBulkMovePos({ top: r.bottom + 4, left: r.right - 150 });
+              setBulkMoveOpen(true);
+            }} style={{ padding: "6px 12px", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: T.text }}>Move to folder</button>
+            {bulkMoveOpen && createPortal(
+              <div data-menu-root style={{ position: "fixed", top: bulkMovePos.top, left: bulkMovePos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 150, maxHeight: 240, overflowY: "auto" }}>
+                <button onClick={() => { setBulkMoveOpen(false); bulkMoveNotesToFolder(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Unfiled</button>
+                {folders.map(f => (
+                  <button key={f} onClick={() => { setBulkMoveOpen(false); bulkMoveNotesToFolder(f); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>{f}</button>
+                ))}
+              </div>,
+              document.body
+            )}
+          </div>
+          <button onClick={bulkDeleteNotes} style={{ padding: "6px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#ef4444" }}>Delete</button>
+          <button onClick={clearNoteSelection} style={{ padding: "6px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, color: T.textMuted }}>Cancel</button>
+        </div>
+      )}
 
       {addingFolder && (
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
@@ -9864,12 +10006,20 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       {(() => {
         // Drag a note onto a folder header (or the Unfiled bar) to file it there — same
         // mechanism and same shared `folders` list as dragging a set in the Library.
-        const noteCard = (n, i, borderTop) => (
-          <div key={n.id} className={minimal ? "" : "card rise"}
-            onPointerDown={startNoteDrag(n.id, n.title)}
+        const noteCard = (n, i, borderTop) => {
+          const isSelected = selectedNoteIds.has(n.id);
+          return (
+          <div key={n.id} className={minimal ? "" : "card rise"} data-note-id={n.id}
+            onPointerDown={startNoteDrag(n.id, (selectMode && isSelected && selectedNoteIds.size > 1) ? `${selectedNoteIds.size} notes` : n.title)}
             style={minimal ? {
-              padding: 14, borderTop: borderTop ? `1px solid ${T.border}` : "none", opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
-            } : { background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms`, opacity: draggedNoteId === n.id ? 0.4 : 1, cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
+              padding: 14, borderTop: borderTop ? `1px solid ${T.border}` : "none",
+              opacity: (draggedNoteId === n.id || (draggedNoteId && selectMode && selectedNoteIds.has(draggedNoteId) && isSelected)) ? 0.4 : 1,
+              cursor: selectMode ? "pointer" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
+            } : {
+              background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms`,
+              opacity: (draggedNoteId === n.id || (draggedNoteId && selectMode && selectedNoteIds.has(draggedNoteId) && isSelected)) ? 0.4 : 1,
+              cursor: selectMode ? "pointer" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
+            }}>
             {renamingNoteId === n.id ? (
               <input
                 autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
@@ -9879,8 +10029,21 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 style={{ fontSize: 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none", marginBottom: 4, width: "100%" }}
               />
             ) : (
-              <div onClick={guardNoteClick(() => openNote(n))} style={{ cursor: "pointer" }}>
+              <div onClick={guardNoteClick(() => selectMode ? toggleNoteSelected(n.id) : openNote(n))} style={{ cursor: "pointer" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  {selectMode && (
+                    <button
+                      onClick={e => { e.stopPropagation(); toggleNoteSelected(n.id); }}
+                      title={isSelected ? "Deselect" : "Select"}
+                      style={{
+                        width: 18, height: 18, borderRadius: "50%", flexShrink: 0, padding: 0,
+                        border: `2px solid ${isSelected ? col.primary : T.border}`, background: isSelected ? col.primary : "transparent",
+                        cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                      }}
+                    >
+                      {isSelected && <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                    </button>
+                  )}
                   {/* Title truncates to "…" once it passes half the card width, so a very long
                       title stays a clean one-line preview instead of wrapping. */}
                   <div style={{ fontWeight: 700, fontSize: 14, color: T.text, maxWidth: "50%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.title}</div>
@@ -9908,14 +10071,15 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               <button onClick={() => setShareTarget(n)} style={{ marginLeft: "auto", padding: "6px 14px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Share</button>
             </div>
           </div>
-        );
+          );
+        };
 
         const folderNames = [...new Set([...(folders || []), ...notes.map(n => (n.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
         const unfiled = notes.filter(n => !(n.folder || "").trim());
         const isFolderOpen = (f) => expandedFolder === f;
 
         return (
-          <div style={{ display: "flex", flexDirection: "column", gap: minimal ? 10 : 12 }}>
+          <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: minimal ? 10 : 12, position: "relative" }}>
             {folderNames.map(f => {
               const items = notes.filter(n => (n.folder || "").trim() === f);
               const open = isFolderOpen(f);
@@ -9992,6 +10156,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         );
       })()}
       <DragGhost ghostPos={noteGhostPos} label={noteDraggedLabel} col={col} T={T} />
+      <MarqueeOverlay box={marqueeBox} col={col} isDark={isDark} />
       <CameraCapture
         open={showCamera}
         col={col} isDark={isDark} T={T}
