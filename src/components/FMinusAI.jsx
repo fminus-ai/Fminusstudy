@@ -896,7 +896,11 @@ function hitTestDropFolder(x, y) {
 // work on a phone has to be built on pointer events instead, which fire uniformly for mouse and
 // touch. A drop target just needs a `data-drop-folder="FolderName"` attribute (empty string for
 // "unfiled").
-function useFolderDrag(onDrop) {
+// onAttachToTutor is optional — when given, dropping onto whatever's marked
+// data-drop-tutor (the floating Tutor panel) attaches the dragged item instead of filing
+// it into a folder. Checked with elementFromPoint since there's only ever one such target,
+// unlike the many possible data-drop-folder zones hitTestDropFolder searches.
+function useFolderDrag(onDrop, onAttachToTutor) {
   const [draggedId, setDraggedId] = useState(null);
   const [draggedLabel, setDraggedLabel] = useState("");
   const [dragOverFolder, setDragOverFolder] = useState(null);
@@ -904,6 +908,8 @@ function useFolderDrag(onDrop) {
   const stateRef = useRef({ id: null, label: "", startX: 0, startY: 0, active: false });
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
+  const onAttachRef = useRef(onAttachToTutor);
+  onAttachRef.current = onAttachToTutor;
   // Set right after a real drag completes so the tap-to-open click that naturally follows
   // pointerup doesn't also fire — consumed (and cleared) the moment it's checked.
   const suppressClickRef = useRef(false);
@@ -927,8 +933,13 @@ function useFolderDrag(onDrop) {
       const s = stateRef.current;
       if (s.active) {
         suppressClickRef.current = true;
-        const folder = hitTestDropFolder(e.clientX, e.clientY);
-        if (folder !== null) onDropRef.current(s.id, folder);
+        const tutorTarget = onAttachRef.current && document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-drop-tutor]");
+        if (tutorTarget) {
+          onAttachRef.current(s.id);
+        } else {
+          const folder = hitTestDropFolder(e.clientX, e.clientY);
+          if (folder !== null) onDropRef.current(s.id, folder);
+        }
       }
       stateRef.current = { id: null, label: "", startX: 0, startY: 0, active: false };
       setDraggedId(null); setDraggedLabel(""); setDragOverFolder(null); setGhostPos(null);
@@ -966,6 +977,84 @@ function useFolderDrag(onDrop) {
   };
 
   return { draggedId, draggedLabel, dragOverFolder, ghostPos, start, guardClick };
+}
+
+// Multi-select, shared by the Library, Notes, and Bin pages: a "Select" mode that arms a
+// circular checkmark per item (tap the item anywhere to toggle it, not just the mark), plus
+// rubber-band box selection — drag over empty space to select everything the box touches, like
+// dragging a selection box on a desktop. `itemAttr` is the DOM attribute (no brackets, e.g.
+// "data-set-id") each selectable row/card carries, used both to hit-test the marquee box against
+// and to exclude real items from starting a marquee (a marquee only starts from genuinely empty
+// space). Coordinates live in a ref, not state, so the pointermove listener isn't re-subscribed
+// every frame — marqueeBox state exists only to re-render the visible rectangle.
+function useMultiSelect(itemAttr) {
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const toggleSelected = (id) => setSelectedIds(prev => {
+    const next = new Set(prev);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  });
+  const clearSelection = () => setSelectedIds(new Set());
+  const exitSelectMode = () => { setSelectMode(false); clearSelection(); };
+
+  const marqueeRef = useRef({ active: false, startX: 0, startY: 0, x: 0, y: 0 });
+  const [marqueeBox, setMarqueeBox] = useState(null); // { x1, y1, x2, y2 } in viewport coords, while dragging
+  useEffect(() => {
+    const onMove = (e) => {
+      const s = marqueeRef.current;
+      if (!s.active) return;
+      s.x = e.clientX; s.y = e.clientY;
+      setMarqueeBox({ x1: Math.min(s.startX, s.x), y1: Math.min(s.startY, s.y), x2: Math.max(s.startX, s.x), y2: Math.max(s.startY, s.y) });
+    };
+    const onUp = () => {
+      const s = marqueeRef.current;
+      if (s.active) {
+        const x1 = Math.min(s.startX, s.x), x2 = Math.max(s.startX, s.x);
+        const y1 = Math.min(s.startY, s.y), y2 = Math.max(s.startY, s.y);
+        // A real drag, not just a stray click on empty space (which shouldn't wipe selection).
+        if (x2 - x1 > 4 || y2 - y1 > 4) {
+          const ids = new Set();
+          document.querySelectorAll(`[${itemAttr}]`).forEach(el => {
+            const r = el.getBoundingClientRect();
+            if (r.left < x2 && r.right > x1 && r.top < y2 && r.bottom > y1) ids.add(el.getAttribute(itemAttr));
+          });
+          setSelectedIds(ids);
+        }
+      }
+      marqueeRef.current = { active: false, startX: 0, startY: 0, x: 0, y: 0 };
+      setMarqueeBox(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [itemAttr]);
+  const startMarquee = (e) => {
+    if (!selectMode) return;
+    // Only from empty space — not an item, a button, an input, or a menu.
+    if (e.target.closest(`[${itemAttr}], button, a, input, textarea, select, [data-menu-root]`)) return;
+    marqueeRef.current = { active: true, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY };
+    setMarqueeBox({ x1: e.clientX, y1: e.clientY, x2: e.clientX, y2: e.clientY });
+  };
+
+  return { selectMode, setSelectMode, selectedIds, setSelectedIds, toggleSelected, clearSelection, exitSelectMode, marqueeBox, startMarquee };
+}
+
+// The visible rubber-band rectangle for useMultiSelect's marquee drag.
+function MarqueeOverlay({ box, col, isDark }) {
+  if (!box) return null;
+  return createPortal(
+    <div style={{
+      position: "fixed", left: box.x1, top: box.y1, width: box.x2 - box.x1, height: box.y2 - box.y1,
+      background: isDark ? col.primary + "22" : col.light, border: `1.5px solid ${col.primary}`, borderRadius: 4, zIndex: 9999, pointerEvents: "none",
+    }} />,
+    document.body
+  );
 }
 
 // The floating preview that follows the pointer while a drag from useFolderDrag is active —
@@ -2479,7 +2568,7 @@ export default function FMinusAI() {
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
-    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} {...sharedProps} />,
+    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
@@ -2888,8 +2977,10 @@ export default function FMinusAI() {
             <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
           </button>
 
-          {/* Card: rounded corners + clipping live here, not on the outer positioned wrapper */}
-          <div style={{
+          {/* Card: rounded corners + clipping live here, not on the outer positioned wrapper.
+              data-drop-tutor marks this as a drop target — dragging a Bin file (or a
+              multi-selection) here attaches it instead of filing it into a folder. */}
+          <div data-drop-tutor style={{
             position: "absolute", inset: 0, background: bgOpt.hex, borderRadius: 20, boxShadow: "var(--sh-lg)",
             border: `1px solid ${T.border}`, display: "flex", flexDirection: "column", overflow: "hidden",
           }}>
@@ -5939,7 +6030,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor }) {
   const minimal = useContext(MinimalModeContext);
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
@@ -5973,9 +6064,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [editingColorCode, setEditingColorCode] = useState(false); // color-code legend popover
   const [pickingThickness, setPickingThickness] = useState(false); // thickness popover (circle sizes)
   // Folders — same shared list as Library's and Notes', so a folder can hold sets, notes, AND
-  // bin files. openMoveMenu/moveMenuPos is the "Move to folder" dropdown, same portaled-to-body
-  // pattern as the Generate menu just above (rows here have a CSS animation that pins them to
-  // their own stacking context, so an un-portaled dropdown would render behind later rows).
+  // bin files.
   const [expandedFolder, setExpandedFolder] = useState(null);
   const [renamingFolder, setRenamingFolder] = useState(null);
   const [folderRenameDraft, setFolderRenameDraft] = useState("");
@@ -5985,8 +6074,6 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [newFolderName, setNewFolderName] = useState("");
   const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
   const [colorPickerFolder, setColorPickerFolder] = useState(null);
-  const [openMoveMenu, setOpenMoveMenu] = useState(null); // file id whose "Move to folder" dropdown is open
-  const [moveMenuPos, setMoveMenuPos] = useState({ top: 0, left: 0 });
   const moveFileToFolder = (id, folderName) => {
     const target = binFiles.find(f => f.id === id);
     if (!target || (target.folder || "") === folderName) return;
@@ -5994,22 +6081,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     addNotification(folderName ? `Moved "${target.name}" to "${folderName}"` : `Removed "${target.name}" from its folder`);
     earnBadge && earnBadge("b46"); // Organizer
   };
-  // Multi-select — a "Select" button arms a circular checkmark on every file (like Photos
-  // apps); tapping one toggles it, and a bulk-action bar appears once at least one is checked.
-  const [selectMode, setSelectMode] = useState(false);
-  const [selectedFileIds, setSelectedFileIds] = useState(() => new Set());
-  const toggleFileSelected = (id) => setSelectedFileIds(prev => {
-    const next = new Set(prev);
-    next.has(id) ? next.delete(id) : next.add(id);
-    return next;
-  });
-  const clearSelection = () => setSelectedFileIds(new Set());
-  const exitSelectMode = () => { setSelectMode(false); clearSelection(); };
-  // Drag a file onto a folder header (or the Unfiled bar) to file it there — same
-  // pointer-events-based hook Library and Notes already use for sets/notes.
-  const { draggedId: draggedFileId, dragOverFolder, ghostPos: fileGhostPos, draggedLabel: fileDraggedLabel, start: startFileDrag } = useFolderDrag(moveFileToFolder);
-  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
-  const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
+  // Multi-select — see useMultiSelect above. A "Select" button arms a circular checkmark on
+  // every file; tapping one (or dragging a box over several) toggles them, and a bulk-action
+  // bar appears once at least one is checked.
+  const { selectMode, setSelectMode, selectedIds: selectedFileIds, setSelectedIds: setSelectedFileIds, toggleSelected: toggleFileSelected, clearSelection, exitSelectMode, marqueeBox, startMarquee } = useMultiSelect("data-bin-file-id");
   const bulkMoveToFolder = (folderName) => {
     setBinFiles(prev => prev.map(f => selectedFileIds.has(f.id) ? { ...f, folder: folderName } : f));
     addNotification(folderName ? `Moved ${selectedFileIds.size} file${selectedFileIds.size === 1 ? "" : "s"} to "${folderName}"` : `Removed ${selectedFileIds.size} file${selectedFileIds.size === 1 ? "" : "s"} from their folder`);
@@ -6023,8 +6098,30 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     addNotification(`Deleted ${count} file${count === 1 ? "" : "s"}`);
     clearSelection();
   };
+  // Drag a file onto a folder header (or the Unfiled bar) to file it there — same
+  // pointer-events-based hook Library and Notes already use for sets/notes. Dragging a file
+  // that's part of the current multi-selection moves the WHOLE selection, not just the one
+  // grabbed — same as dragging one selected icon among several in Finder/Explorer.
+  const handleFileDrop = (id, folderName) => {
+    if (selectMode && selectedFileIds.has(id) && selectedFileIds.size > 1) bulkMoveToFolder(folderName);
+    else moveFileToFolder(id, folderName);
+  };
+  // Dropping a file (or the current multi-selection) onto the floating Tutor panel attaches
+  // it there instead — only the first is actually attachable (the tutor holds one document
+  // at a time), so a group drag attaches that one and lets the student know the rest didn't.
+  const attachDraggedFileToTutor = (id) => {
+    if (!onAttachFileToTutor) return;
+    const group = (selectMode && selectedFileIds.has(id) && selectedFileIds.size > 1) ? selectedFileIds : new Set([id]);
+    const first = binFiles.find(f => group.has(f.id));
+    if (!first) return;
+    onAttachFileToTutor(first.id);
+    addNotification(group.size > 1 ? `Attached "${first.name}" to the Tutor (only one file at a time — the rest weren't attached).` : `Attached "${first.name}" to the Tutor`);
+  };
+  const { draggedId: draggedFileId, dragOverFolder, ghostPos: fileGhostPos, draggedLabel: fileDraggedLabel, start: startFileDrag, guardClick: guardFileClick } = useFolderDrag(handleFileDrop, onAttachFileToTutor && attachDraggedFileToTutor);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
   useEffect(() => {
-    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenGenMenu(null); setEditingColorCode(false); setPickingThickness(false); setOpenMoveMenu(null); setBulkMoveOpen(false); } };
+    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenGenMenu(null); setEditingColorCode(false); setPickingThickness(false); setBulkMoveOpen(false); } };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
@@ -6228,9 +6325,19 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const fileRow = (file, i) => {
     const kind = fileKind(file);
     return (
-      <div key={file.id} className="card rise"
-        onPointerDown={startFileDrag(file.id, file.name)}
-        style={{ background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms`, opacity: draggedFileId === file.id ? 0.4 : 1, cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
+      <div key={file.id} className="card rise" data-bin-file-id={file.id}
+        // Dragging a file that's part of the current selection drags the whole group — the
+        // ghost label says "N files" and every selected row dims, not just the one grabbed.
+        onPointerDown={startFileDrag(file.id, (selectMode && selectedFileIds.has(file.id) && selectedFileIds.size > 1) ? `${selectedFileIds.size} files` : file.name)}
+        // In Select mode, tapping anywhere on the row (not just the small circle) toggles
+        // it — guardClick skips the toggle when the pointer gesture that just ended was
+        // actually a drag-to-folder, so a real drag doesn't also flip the checkmark.
+        onClick={selectMode ? guardFileClick((e) => { if (!e.target.closest("button, a, input, textarea, select")) toggleFileSelected(file.id); }) : undefined}
+        style={{
+          background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms`,
+          opacity: (draggedFileId === file.id || (draggedFileId && selectMode && selectedFileIds.has(draggedFileId) && selectedFileIds.has(file.id))) ? 0.4 : 1,
+          cursor: selectMode ? "pointer" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
+        }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           {/* Circular selection mark — same shape as the photo-picker checkmarks in Google
               Photos/Drive: an outlined circle that fills solid with a check once selected.
@@ -6299,33 +6406,6 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 document.body
               )}
             </div>
-
-            {/* Move to folder — same portaled-dropdown pattern as Generate above. */}
-            <div style={{ position: "relative" }}>
-              <button onClick={(e) => {
-                if (openMoveMenu === file.id) { setOpenMoveMenu(null); return; }
-                const r = e.currentTarget.getBoundingClientRect();
-                setMoveMenuPos({ top: r.bottom + 4, left: r.right - 150 });
-                setOpenMoveMenu(file.id);
-              }} title="Move to folder" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <TablerIcon id="bin" size={14} />
-              </button>
-              {openMoveMenu === file.id && createPortal(
-                <div data-menu-root style={{ position: "fixed", top: moveMenuPos.top, left: moveMenuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 150, maxHeight: 240, overflowY: "auto" }}>
-                  <button onClick={() => { setOpenMoveMenu(null); moveFileToFolder(file.id, ""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: (file.folder || "").trim() ? 400 : 700, color: T.text }}>Unfiled</button>
-                  {folderNames.map(f => (
-                    <button key={f} onClick={() => { setOpenMoveMenu(null); moveFileToFolder(file.id, f); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: (file.folder || "").trim() === f ? 700 : 400, color: T.text }}>{f}</button>
-                  ))}
-                </div>,
-                document.body
-              )}
-            </div>
-
-            {openFileInTutor && (
-              <button onClick={() => openFileInTutor(file.id)} title="Ask the Tutor about this file" style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>
-                Ask Tutor
-              </button>
-            )}
 
             <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); setSelectedFileIds(prev => { if (!prev.has(file.id)) return prev; const next = new Set(prev); next.delete(file.id); return next; }); }} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
@@ -6415,7 +6495,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         </div>
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: 10, position: "relative", touchAction: selectMode ? "none" : undefined }}>
         {folderNames.map(f => {
           const items = binFiles.filter(file => (file.folder || "").trim() === f);
           const open = expandedFolder === f;
@@ -6485,6 +6565,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         {binFiles.length === 0 && <EmptyState T={T} col={col} title="Your bin is empty" hint="Drop a file or snap a photo above to get started." />}
       </div>
       <DragGhost ghostPos={fileGhostPos} label={fileDraggedLabel} col={col} T={T} />
+      <MarqueeOverlay box={marqueeBox} col={col} isDark={isDark} />
 
       {review && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
