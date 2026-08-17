@@ -2893,8 +2893,10 @@ export default function FMinusAI() {
             position: "absolute", inset: 0, background: bgOpt.hex, borderRadius: 20, boxShadow: "var(--sh-lg)",
             border: `1px solid ${T.border}`, display: "flex", flexDirection: "column", overflow: "hidden",
           }}>
-            {/* Drag handle — grab and slide the whole panel anywhere in the viewport; top-center so
-                it never overlaps the chat-history button (top-left) or the nav/close buttons (top-right). */}
+            {/* Drag zone — the full top bar (not just a small handle), since a tiny 40px target
+                was hard to grab reliably. Sits below the nav/close buttons in z-order (z-index
+                5) so those stay clickable over it, and above the chat content beneath. The grip
+                dash is purely decorative — the whole bar is the real hit target. */}
             <div
               onPointerDown={startTutorPanelDrag}
               onPointerMove={moveTutorPanelDrag}
@@ -2902,8 +2904,8 @@ export default function FMinusAI() {
               onPointerCancel={endTutorPanelDrag}
               title="Drag to move"
               style={{
-                position: "absolute", top: 9, left: "50%", transform: "translateX(-50%)", zIndex: 6,
-                width: 40, height: 16, display: "flex", alignItems: "center", justifyContent: "center",
+                position: "absolute", top: 0, left: 0, right: 0, height: 40, zIndex: 4,
+                display: "flex", alignItems: "center", justifyContent: "center",
                 cursor: tutorDragging ? "grabbing" : "grab", touchAction: "none",
               }}
             >
@@ -2935,6 +2937,17 @@ export default function FMinusAI() {
               {...sharedProps}
             />
           </div>
+
+          {/* Drag zones along the left/right/bottom edges too — grab any side of the frame to
+              move the panel, not just the top bar. Kept clear of the bottom-right corner (26px)
+              so it doesn't fight the resize handle sitting there. Same z-index as the top bar:
+              above the card's content, below the nav/close buttons and the resize handle. */}
+          <div onPointerDown={startTutorPanelDrag} onPointerMove={moveTutorPanelDrag} onPointerUp={endTutorPanelDrag} onPointerCancel={endTutorPanelDrag}
+            style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 10, zIndex: 4, cursor: tutorDragging ? "grabbing" : "grab", touchAction: "none" }} />
+          <div onPointerDown={startTutorPanelDrag} onPointerMove={moveTutorPanelDrag} onPointerUp={endTutorPanelDrag} onPointerCancel={endTutorPanelDrag}
+            style={{ position: "absolute", top: 0, right: 0, width: 10, height: "calc(100% - 26px)", zIndex: 4, cursor: tutorDragging ? "grabbing" : "grab", touchAction: "none" }} />
+          <div onPointerDown={startTutorPanelDrag} onPointerMove={moveTutorPanelDrag} onPointerUp={endTutorPanelDrag} onPointerCancel={endTutorPanelDrag}
+            style={{ position: "absolute", bottom: 0, left: 0, right: 26, height: 10, zIndex: 4, cursor: tutorDragging ? "grabbing" : "grab", touchAction: "none" }} />
 
           {/* Resize handle — bottom-right corner, drag to resize width/height (top-left stays put).
               Lives outside the card's overflow:hidden, same as the side handle above. */}
@@ -5981,8 +5994,32 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     addNotification(folderName ? `Moved "${target.name}" to "${folderName}"` : `Removed "${target.name}" from its folder`);
     earnBadge && earnBadge("b46"); // Organizer
   };
+  // Multi-select — a circular checkmark per file (like Google Photos/Drive) instead of a
+  // separate "select mode" toggle, so picking files feels immediate rather than a mode switch.
+  const [selectedFileIds, setSelectedFileIds] = useState(() => new Set());
+  const toggleFileSelected = (id) => setSelectedFileIds(prev => {
+    const next = new Set(prev);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  });
+  const clearSelection = () => setSelectedFileIds(new Set());
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
+  const bulkMoveToFolder = (folderName) => {
+    setBinFiles(prev => prev.map(f => selectedFileIds.has(f.id) ? { ...f, folder: folderName } : f));
+    addNotification(folderName ? `Moved ${selectedFileIds.size} file${selectedFileIds.size === 1 ? "" : "s"} to "${folderName}"` : `Removed ${selectedFileIds.size} file${selectedFileIds.size === 1 ? "" : "s"} from their folder`);
+    earnBadge && earnBadge("b46"); // Organizer
+    clearSelection();
+  };
+  const bulkDelete = () => {
+    const count = selectedFileIds.size;
+    if (soundOn) playSound("trash");
+    setBinFiles(prev => prev.filter(f => !selectedFileIds.has(f.id)));
+    addNotification(`Deleted ${count} file${count === 1 ? "" : "s"}`);
+    clearSelection();
+  };
   useEffect(() => {
-    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenGenMenu(null); setEditingColorCode(false); setPickingThickness(false); setOpenMoveMenu(null); } };
+    const h = (e) => { if (!e.target.closest("[data-menu-root]")) { setOpenGenMenu(null); setEditingColorCode(false); setPickingThickness(false); setOpenMoveMenu(null); setBulkMoveOpen(false); } };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
@@ -6188,6 +6225,22 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     return (
       <div key={file.id} className="card rise" style={{ background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          {/* Circular selection mark — same shape as the photo-picker checkmarks in Google
+              Photos/Drive: an outlined circle that fills solid with a check once selected. */}
+          <button
+            onClick={() => toggleFileSelected(file.id)}
+            title={selectedFileIds.has(file.id) ? "Deselect" : "Select"}
+            style={{
+              width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0,
+              border: `2px solid ${selectedFileIds.has(file.id) ? col.primary : T.border}`,
+              background: selectedFileIds.has(file.id) ? col.primary : "transparent",
+              cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.12s, border-color 0.12s",
+            }}
+          >
+            {selectedFileIds.has(file.id) && (
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>
+            )}
+          </button>
           <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.04em", color: "#fff", background: kind.color, borderRadius: 8, padding: "5px 7px", flexShrink: 0, minWidth: 34, textAlign: "center" }}>
             {kind.label}
           </div>
@@ -6264,7 +6317,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
               </button>
             )}
 
-            <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); }} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); setSelectedFileIds(prev => { if (!prev.has(file.id)) return prev; const next = new Set(prev); next.delete(file.id); return next; }); }} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
             </button>
           </div>
@@ -6284,7 +6337,11 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
   return (
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
-      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 8, color: T.text }}>Resource Bin</div>
+      {/* Title + "+ Folder" share one header row, same position as Notes' and Library's. */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
+        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Resource Bin</div>
+        <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
+      </div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files or snap a photo of your notes. F-Minus reads the content — including PowerPoint, Excel, Word, and images — and turns it into flashcards, a quiz, or ready-made study notes.</p>
 
       <div data-tour="bin" style={{ display: "flex", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
@@ -6306,9 +6363,6 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => e.target.files[0] && snap(e.target.files[0])} />
       </div>
 
-      <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
-        <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
-      </div>
       {addingFolder && (
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           <Input
@@ -6319,6 +6373,32 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           />
           <Btn col={col} onClick={commitNewFolder}>Add</Btn>
           <Btn col={col} variant="ghost" onClick={() => { setAddingFolder(false); setNewFolderName(""); }}>Cancel</Btn>
+        </div>
+      )}
+
+      {/* Bulk-action bar — appears once at least one file is checked. */}
+      {selectedFileIds.size > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, padding: "8px 8px 8px 14px", background: isDark ? col.primary + "18" : col.light, borderRadius: 10 }}>
+          <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>{selectedFileIds.size} selected</span>
+          <div style={{ position: "relative", marginLeft: "auto" }}>
+            <button onClick={(e) => {
+              if (bulkMoveOpen) { setBulkMoveOpen(false); return; }
+              const r = e.currentTarget.getBoundingClientRect();
+              setBulkMovePos({ top: r.bottom + 4, left: r.right - 150 });
+              setBulkMoveOpen(true);
+            }} style={{ padding: "6px 12px", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: T.text }}>Move to folder</button>
+            {bulkMoveOpen && createPortal(
+              <div data-menu-root style={{ position: "fixed", top: bulkMovePos.top, left: bulkMovePos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 150, maxHeight: 240, overflowY: "auto" }}>
+                <button onClick={() => { setBulkMoveOpen(false); bulkMoveToFolder(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Unfiled</button>
+                {folderNames.map(f => (
+                  <button key={f} onClick={() => { setBulkMoveOpen(false); bulkMoveToFolder(f); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>{f}</button>
+                ))}
+              </div>,
+              document.body
+            )}
+          </div>
+          <button onClick={bulkDelete} style={{ padding: "6px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#ef4444" }}>Delete</button>
+          <button onClick={clearSelection} style={{ padding: "6px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, color: T.textMuted }}>Cancel</button>
         </div>
       )}
 
