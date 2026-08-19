@@ -7319,7 +7319,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
 
       {showAdd && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 400, width: "100%", border: `1px solid ${T.border}` }}>
+          <div style={{ background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 16, padding: 24, maxWidth: 400, width: "100%", border: `1px solid ${T.border}` }}>
             <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 14, color: T.text }}>{newEvent.id ? "Edit Event" : "Add Event"}</div>
             <Input T={T} value={newEvent.title} onChange={e => setNewEvent(p => ({ ...p, title: e.target.value }))} placeholder="Event title" style={{ width: "100%", marginBottom: 10 }} />
             <input type="date" value={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, date: e.target.value, endDate: p.endDate && p.endDate < e.target.value ? e.target.value : p.endDate }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} />
@@ -7357,7 +7357,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
         const niceDate = new Date(dayView + "T00:00:00").toLocaleDateString("default", { weekday: "long", month: "long", day: "numeric" });
         return (
           <div onClick={() => setDayView(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-            <div onClick={e => e.stopPropagation()} style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 440, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 16, padding: 24, maxWidth: 440, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: holiday ? 2 : 14 }}>
                 <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>{niceDate}</div>
                 <button onClick={() => setDayView(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted, lineHeight: 1 }}>×</button>
@@ -7397,7 +7397,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
 
       {selectedEvent && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 500, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
+          <div style={{ background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 16, padding: 24, maxWidth: 500, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
             <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: T.text }}>Study Plan: {selectedEvent.title}</div>
             {!plan && !loadingPlan ? (
               <>
