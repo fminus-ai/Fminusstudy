@@ -6602,7 +6602,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
         </div>
       </div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files or snap a photo of your notes. F-Minus reads the content — including PowerPoint, Excel, Word, and images — and turns it into flashcards, a quiz, or ready-made study notes.</p>
+      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files or snap a photo of your notes. We will turn them into flashcards, a quiz, or ready-made study notes.</p>
 
       <div data-tour="bin" style={{ display: "flex", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
         <div onDrop={e => { e.preventDefault(); setDragging(false); addFiles(Array.from(e.dataTransfer.files)); }}
