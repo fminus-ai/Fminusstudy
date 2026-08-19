@@ -5657,6 +5657,7 @@ function fileKind(file) {
   if (["doc", "docx", "pages", "rtf"].includes(ext) || t.includes("word")) return { label: "DOC", color: "#2563eb" };
   if (["txt", "md"].includes(ext)) return { label: "TXT", color: "#64748b" };
   if (["mp3", "wav", "m4a", "aac", "ogg"].includes(ext) || t.startsWith("audio")) return { label: "AUD", color: "#8b5cf6" };
+  if (["mp4", "mov", "webm", "mkv", "avi", "m4v", "ogv"].includes(ext) || t.startsWith("video")) return { label: "VID", color: "#ec4899", video: true };
   return { label: "FILE", color: "#94a3b8" };
 }
 
@@ -6297,7 +6298,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   useEffect(() => {
     if (!viewFile) { setViewFileText(null); return; }
     const kind = fileKind(viewFile);
-    if (kind.image || kind.label === "PDF") { setViewFileText(null); return; }
+    if (kind.image || kind.video || kind.label === "PDF") { setViewFileText(null); return; }
     let cancelled = false;
     setViewFileLoading(true);
     extractFileText(viewFile.file || viewFile).then(text => {
@@ -6549,7 +6550,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 transform, which permanently pins the row to its own stacking context —
                 without a portal, this dropdown's z-index only wins against elements
                 inside that same row, so it'd render behind any later row. */}
-            <div style={{ position: "relative" }}>
+            {!kind.video && <div style={{ position: "relative" }}>
               <button onClick={(e) => {
                 if (openGenMenu === file.id) { setOpenGenMenu(null); return; }
                 const r = e.currentTarget.getBoundingClientRect();
@@ -6566,7 +6567,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 </div>,
                 document.body
               )}
-            </div>
+            </div>}
 
             {(file.folder || "").trim() && (
               <button onClick={() => moveFileToFolder(file.id, "")} title="Remove from folder" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -6610,7 +6611,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           onClick={() => fileInput.current?.click()}
           style={{ ...tile, flex: "2 1 320px", border: `2px dashed ${dragging ? col.primary : T.border}`, background: dragging ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Drop files here or click to upload</div>
-          <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio</div>
+          <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>
         </div>
         <div onClick={() => cameraInput.current?.click()}
           style={{ ...tile, flex: "1 1 200px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
@@ -6804,9 +6805,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
             {(() => {
               const kind = fileKind(viewFile);
               const isImage = kind.image;
+              const isVideo = kind.video;
               const isPdf = kind.label === "PDF";
-              const isTextPreview = !isImage && !isPdf && !viewFileLoading && !!viewFileText;
-              const noPreview = !isImage && !isPdf && !viewFileLoading && !viewFileText;
+              const isTextPreview = !isImage && !isVideo && !isPdf && !viewFileLoading && !!viewFileText;
+              const noPreview = !isImage && !isVideo && !isPdf && !viewFileLoading && !viewFileText;
               const annotatable = isImage || isPdf || isTextPreview || noPreview;
               return (
                 <>
@@ -6906,6 +6908,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                     <MarkerLayer page={1} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col}>
                       <img src={viewFile.url} alt={viewFile.name} style={{ width: "100%", borderRadius: 8, display: "block" }} />
                     </MarkerLayer>
+                  )}
+                  {isVideo && (
+                    <video src={viewFile.url} controls playsInline style={{ width: "100%", maxHeight: "70vh", borderRadius: 8, display: "block", background: "#000" }} />
                   )}
                   {isPdf && (
                     <PdfAnnotator file={viewFile} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col} fullscreen={viewFullscreen} />
