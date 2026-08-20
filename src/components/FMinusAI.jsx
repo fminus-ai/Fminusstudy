@@ -939,7 +939,12 @@ function useFolderDrag(onDrop, onAttachToTutor) {
           onAttachRef.current(s.id);
         } else {
           const folder = hitTestDropFolder(e.clientX, e.clientY);
-          if (folder !== null) onDropRef.current(s.id, folder);
+          // Landing on a recognized zone (a folder's box, or the explicit Unfiled bar) files it
+          // there. Landing anywhere else — outside every folder box entirely — pulls it out of
+          // whatever folder it's currently in, the same as dropping on the Unfiled bar, so you
+          // don't have to hunt down that bar (which may be scrolled off-screen) just to get a
+          // file out of a folder.
+          onDropRef.current(s.id, folder !== null ? folder : "");
         }
       }
       stateRef.current = { id: null, label: "", startX: 0, startY: 0, active: false };
