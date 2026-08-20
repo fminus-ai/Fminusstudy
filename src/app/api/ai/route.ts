@@ -66,9 +66,18 @@ const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
 type AnthropicBlock =
   | { type: "text"; text: string }
-  | { type: "image"; source: { type: string; media_type: string; data: string } };
+  | { type: "image"; source: { type: string; media_type: string; data: string } }
+  // Same shape as "image", used for audio/video (lecture recordings and clips) so the wire
+  // format stays self-documenting. Gemini itself doesn't care — both map to inlineData below,
+  // and it reads the actual modality off media_type, not our block's type name.
+  | { type: "media"; source: { type: string; media_type: string; data: string } };
 
 type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+
+// Roughly Gemini's own inline (base64-in-request) cap. Applied server-side too, not just
+// client-side, so a request can't get here some other way and hang until it hits Gemini's own
+// rejection — this fails fast with a message that actually explains what's wrong.
+const MAX_INLINE_MEDIA_BYTES = 20 * 1024 * 1024;
 
 // Anthropic content — either a bare string or a list of typed blocks — to Gemini parts.
 function toParts(content: string | AnthropicBlock[]): GeminiPart[] {
@@ -76,11 +85,18 @@ function toParts(content: string | AnthropicBlock[]): GeminiPart[] {
   if (!Array.isArray(content)) return [];
   return content.flatMap((block): GeminiPart[] => {
     if (block.type === "text") return [{ text: block.text }];
-    if (block.type === "image" && block.source?.data) {
+    if ((block.type === "image" || block.type === "media") && block.source?.data) {
       return [{ inlineData: { mimeType: block.source.media_type, data: block.source.data } }];
     }
     return [];
   });
+}
+
+function oversizedMediaBlock(content: string | AnthropicBlock[]): boolean {
+  if (!Array.isArray(content)) return false;
+  return content.some(
+    (b) => (b.type === "image" || b.type === "media") && b.source?.data && b.source.data.length > MAX_INLINE_MEDIA_BYTES
+  );
 }
 
 // ---- Hardening knobs (all overridable via env, no redeploy of logic needed) ----
@@ -257,6 +273,12 @@ export async function POST(req: NextRequest) {
   if (textChars > MAX_TEXT_CHARS) {
     return NextResponse.json(
       { error: { message: "Request is too large." } },
+      { status: 413 }
+    );
+  }
+  if (messages.some((m: { content?: string | AnthropicBlock[] }) => oversizedMediaBlock(m?.content ?? []))) {
+    return NextResponse.json(
+      { error: { message: "That file is too large for the AI to read in one go. Trim it and try again." } },
       { status: 413 }
     );
   }

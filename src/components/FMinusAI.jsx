@@ -80,22 +80,25 @@ function parseAiJson(raw) {
 // AI its own draft back next to the ORIGINAL source and has it strip anything not actually
 // grounded there. The first generation call can still slip in a plausible-sounding detail even
 // with NO_HALLUCINATION_RULE in the prompt — this catches it before the student ever sees it,
-// rather than trusting one pass. `source` is { text } for real text, or { image, mediaType } for
-// a base64 image. Falls back to the original draft (never blocks) if the check itself fails.
+// rather than trusting one pass. `source` is { text } for real text, { image, mediaType } for a
+// base64 image, or { media, mediaType, kind: "audio"|"video" } for a lecture recording. Falls
+// back to the original draft (never blocks) if the check itself fails.
 async function factCheckAgainstSource(draftItems, source) {
   if (!Array.isArray(draftItems) || !draftItems.length) return draftItems;
   const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and a DRAFT JSON array of study items generated from it. Check each item one by one: keep it ONLY if its content is explicitly present in the source — not commonly true, not a reasonable guess, not something usually associated with the topic. Return ONLY the corrected JSON array, same shape and field names as the draft, with any item that isn't actually grounded in the source removed entirely. Don't rewrite items that pass — return them exactly as given, unchanged. If every item is grounded, return the draft unchanged.";
   const draftJson = JSON.stringify(draftItems);
   try {
     let raw;
-    if (source.image) {
+    if (source.image || source.media) {
+      const isMedia = !!source.media;
+      const label = isMedia ? (source.kind === "video" ? "video" : "audio recording") : "image";
       const resp = await fetch(AI_ENDPOINT, {
         method: "POST", headers: await aiHeaders(),
         body: JSON.stringify({
           model: "claude-sonnet-4-6", max_tokens: 2500, system,
           messages: [{ role: "user", content: [
-            { type: "image", source: { type: "base64", media_type: source.mediaType, data: source.image } },
-            { type: "text", text: "The attached image is the ORIGINAL source.\n\nDRAFT:\n" + draftJson },
+            { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
+            { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT:\n` + draftJson },
           ] }],
         }),
       });
@@ -118,14 +121,16 @@ async function factCheckNotesAgainstSource(notesText, source) {
   const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and DRAFT study notes generated from it. Rewrite the notes, keeping the exact same formatting (## headings, • bullets), but remove any statement, detail, or example that isn't explicitly present in the source — not commonly true, not a reasonable inference, not filling an incomplete detail. Return ONLY the corrected notes text, nothing else. If everything is already grounded, return the notes unchanged.";
   try {
     let raw;
-    if (source.image) {
+    if (source.image || source.media) {
+      const isMedia = !!source.media;
+      const label = isMedia ? (source.kind === "video" ? "video" : "audio recording") : "image";
       const resp = await fetch(AI_ENDPOINT, {
         method: "POST", headers: await aiHeaders(),
         body: JSON.stringify({
           model: "claude-sonnet-4-6", max_tokens: 1600, system,
           messages: [{ role: "user", content: [
-            { type: "image", source: { type: "base64", media_type: source.mediaType, data: source.image } },
-            { type: "text", text: "The attached image is the ORIGINAL source.\n\nDRAFT NOTES:\n" + notesText },
+            { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
+            { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT NOTES:\n` + notesText },
           ] }],
         }),
       });
@@ -4555,20 +4560,31 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       let derivedTitle = topic.trim();
       if (uploadedFile) {
         derivedTitle = uploadedFile.name.replace(/\.[^/.]+$/, "");
-        if (fileKind(uploadedFile).image) {
+        const kind = fileKind(uploadedFile);
+        const tooLarge = mediaTooLargeReason(uploadedFile, kind);
+        if (tooLarge) {
+          addNotification(tooLarge);
+          setGenerating(false);
+          return;
+        }
+        if (isMediaKind(kind)) {
+          const noun = mediaNoun(kind);
+          const verb = kind.image ? "Read everything in the image" : `Listen to (and, if it's a video, watch) the entire ${noun}`;
           const base64 = await readBase64(uploadedFile);
           const resp = await fetch(AI_ENDPOINT, {
             method: "POST", headers: await aiHeaders(),
             body: JSON.stringify({
               model: "claude-sonnet-4-6", max_tokens: 2000,
-              system: "You build a study flashcard deck from the study material in an image. Read everything in the image and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
-              messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: uploadedFile.type, data: base64 } }, { type: "text", text: "Build a flashcard deck from this image." }] }],
+              system: `You build a study flashcard deck from the study material in a ${noun}. ${verb} and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. ` + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
+              messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: uploadedFile.type, data: base64 } }, { type: "text", text: `Build a flashcard deck from this ${noun}.` }] }],
             }),
           });
           const data = await resp.json();
           if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
           built = parseAiJson(data.content?.[0]?.text);
-          built = await factCheckAgainstSource(built, { image: base64, mediaType: uploadedFile.type });
+          built = kind.image
+            ? await factCheckAgainstSource(built, { image: base64, mediaType: uploadedFile.type })
+            : await factCheckAgainstSource(built, { media: base64, mediaType: uploadedFile.type, kind: kind.video ? "video" : "audio" });
         } else {
           const unsupported = unsupportedFormatReason(uploadedFile);
           const content = unsupported ? "" : await extractFileText(uploadedFile);
@@ -5671,7 +5687,6 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
 // ============================================================
 // BIN PAGE
 // ============================================================
-// Recognize a file's kind (by extension, falling back to MIME) for the chip + handling
 // Reads a File into a base64 data: URI — this is what lets a Resource Bin upload survive a
 // reload/re-login. The raw File object and blob: URLs it starts life with can't be serialized
 // to Supabase/localStorage (and blob: URLs go invalid the moment the tab that made them closes),
@@ -5707,9 +5722,26 @@ function fileKind(file) {
   if (["xls", "xlsx", "xlsm", "csv", "tsv"].includes(ext) || t.includes("spreadsheet") || t.includes("excel")) return { label: "XLS", color: "#22c55e" };
   if (["doc", "docx", "pages", "rtf"].includes(ext) || t.includes("word")) return { label: "DOC", color: "#2563eb" };
   if (["txt", "md"].includes(ext)) return { label: "TXT", color: "#64748b" };
-  if (["mp3", "wav", "m4a", "aac", "ogg"].includes(ext) || t.startsWith("audio")) return { label: "AUD", color: "#8b5cf6" };
+  if (["mp3", "wav", "m4a", "aac", "ogg"].includes(ext) || t.startsWith("audio")) return { label: "AUD", color: "#8b5cf6", audio: true };
   if (["mp4", "mov", "webm", "mkv", "avi", "m4v", "ogv"].includes(ext) || t.startsWith("video")) return { label: "VID", color: "#ec4899", video: true };
   return { label: "FILE", color: "#94a3b8" };
+}
+
+// Audio and video are sent to the AI the same way a photo is — raw bytes (inlineData), not text
+// extraction, since there's no text layer to pull out of a lecture recording. Gemini reads the
+// modality from the file's mimeType, not from anything F-Minus labels it, so the only thing that
+// actually changes per kind is how the prompt describes what the AI is looking at/listening to.
+function isMediaKind(kind) { return !!(kind.image || kind.audio || kind.video); }
+function mediaNoun(kind) { return kind.video ? "video" : kind.audio ? "audio recording" : "image"; }
+// Gemini's inline (base64-in-request) limit is roughly 20MB after base64 inflates the payload
+// ~33% — capped well under that so a long lecture recording fails with a clear, actionable
+// message instead of a vague timeout or a request the server rejects outright.
+const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
+function mediaTooLargeReason(file, kind) {
+  if (!isMediaKind(kind) || kind.image) return null; // photos are never this big in practice
+  if (file.size <= MAX_MEDIA_BYTES) return null;
+  const mb = (file.size / (1024 * 1024)).toFixed(0);
+  return `"${file.name}" is ${mb}MB — too long for the AI to read in one go (limit is about ${Math.round(MAX_MEDIA_BYTES / (1024 * 1024))}MB). Trim the clip or split it into shorter parts, then try again.`;
 }
 
 // Pull readable text out of a .pptx (a ZIP of XML) with no external library:
@@ -6242,7 +6274,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const minimal = useContext(MinimalModeContext);
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
-  const [review, setReview] = useState(null);     // { title, cards, fromImage, mode, fileId }
+  const [review, setReview] = useState(null);     // { title, cards, sourceNoun, mode, fileId }
   const [noteReview, setNoteReview] = useState(null); // { fileId, title, content } — same "edit before saving" step as the cards/quiz review above
   const [ready, setReady] = useState(null);       // { fileId, set } once a set is saved — same pattern as Notes
   const [viewFile, setViewFile] = useState(null);
@@ -6389,31 +6421,39 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
   // Turn a file into flashcards OR a quiz, using the file's real content when we can read it.
   const makeCards = async (file, mode = "flashcards") => {
+    const kind = fileKind(file);
+    const isMedia = isMediaKind(kind); // image, audio (a lecture recording), or video
+    const tooLarge = mediaTooLargeReason(file, kind);
+    if (tooLarge) { addNotification(tooLarge); return; }
     setWorking({ id: file.id, mode });
-    const isImage = fileKind(file).image;
     const isQuiz = mode === "quiz";
     // Shared output schema so generated items can be definitions, real questions, or true/false facts.
     const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Include a real mix — at least a third of the items should be \"tf\". 8-14 items. No markdown, no extra text.";
     const flashSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a 1-2 sentence definition). Also include several \"tf\" items (term is a factual statement, some true and some false; def is exactly \"True\" or \"False\"; note explains why) and a few \"q\" items (term is a question, def is the answer). 10-20 items. No markdown, no extra text.";
     try {
       let cards = [];
-      if (isImage && file.file) {
+      if (isMedia && file.file) {
+        const noun = mediaNoun(kind); // "image" | "audio recording" | "video"
+        const verb = kind.image ? "Read EVERYTHING in the image" : `Listen to (and, if it's a video, watch) the entire ${noun}`;
         const base64 = await readBase64(file.file);
         const system = isQuiz
-          ? "You turn the study material in an image into a quiz. Read EVERYTHING in the image and test the key facts, terms, definitions, dates, formulas, and concepts. " + NO_HALLUCINATION_RULE + " " + quizSchema
-          : "You turn study material in an image into a thorough study deck. Read EVERYTHING in the image and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. " + NO_HALLUCINATION_RULE + " " + flashSchema;
+          ? `You turn the study material in a ${noun} into a quiz. ${verb} and test the key facts, terms, definitions, dates, formulas, and concepts covered. ` + NO_HALLUCINATION_RULE + " " + quizSchema
+          : `You turn study material in a ${noun} into a thorough study deck. ${verb} and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. ` + NO_HALLUCINATION_RULE + " " + flashSchema;
         const resp = await fetch(AI_ENDPOINT, {
           method: "POST",
           headers: await aiHeaders(),
           body: JSON.stringify({
             model: "claude-sonnet-4-6", max_tokens: 2500, system,
-            messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: file.type, data: base64 } }, { type: "text", text: isQuiz ? "Write a quiz from this image." : "Make a complete flashcard deck from this image." }] }],
+            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: file.type, data: base64 } }, { type: "text", text: isQuiz ? `Write a quiz from this ${noun}.` : `Make a complete flashcard deck from this ${noun}.` }] }],
           }),
         });
         const data = await resp.json();
+        if (!resp.ok) throw new Error(data?.error?.message || "generation failed");
         cards = parseAiJson(data.content?.[0]?.text || "[]");
-        cards = await factCheckAgainstSource(cards, { image: base64, mediaType: file.type });
-        earnBadge("b10");
+        cards = kind.image
+          ? await factCheckAgainstSource(cards, { image: base64, mediaType: file.type })
+          : await factCheckAgainstSource(cards, { media: base64, mediaType: file.type, kind: kind.video ? "video" : "audio" });
+        if (kind.image) earnBadge("b10"); // Snapper — flashcards from a photo specifically
       } else {
         const unsupported = unsupportedFormatReason(file.file || file);
         const content = unsupported ? "" : await extractFileText(file.file || file);
@@ -6432,7 +6472,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           // zero grounding in what the student actually uploaded — the exact hallucination
           // risk they don't want. Fail honestly with blank cards to fill in, not a guess.
           addNotification(unsupported || `Couldn't read the actual content of "${file.name}" — add cards manually so nothing gets invented.`);
-          setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], fromImage: isImage, mode, fileId: file.id });
+          setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun: kind.image ? "photo" : kind.audio ? "audio recording" : kind.video ? "video" : null, mode, fileId: file.id });
           setWorking(null);
           return;
         }
@@ -6444,32 +6484,40 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         return { term: String(c.term), def, type, note: c.note ? String(c.note) : "" };
       });
       if (!cards.length) throw new Error("no cards");
-      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards, fromImage: isImage, mode, fileId: file.id });
+      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards, sourceNoun: kind.image ? "photo" : kind.audio ? "audio recording" : kind.video ? "video" : null, mode, fileId: file.id });
     } catch {
       addNotification("Couldn't generate automatically — add items manually");
-      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], fromImage: isImage, mode, fileId: file.id });
+      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun: kind.image ? "photo" : kind.audio ? "audio recording" : kind.video ? "video" : null, mode, fileId: file.id });
     }
     setWorking(null);
   };
 
   // Read a file's content and write organized study notes straight into the Notes tab.
   const makeNotes = async (file) => {
+    const kind = fileKind(file);
+    const isMedia = isMediaKind(kind);
+    const tooLarge = mediaTooLargeReason(file, kind);
+    if (tooLarge) { addNotification(tooLarge); return; }
     setWorking({ id: file.id, mode: "notes" });
-    const isImage = fileKind(file).image;
     const title = file.name.replace(/\.[^/.]+$/, "");
     const guide = "Write clear, well-organized study notes a student can revise from. Use plain text only (no bold markers like ** and no markdown tables). Put each section heading on its own line starting with \"## \" in normal Title Case (not all capitals) — for example \"## Causes of the War\". Under each heading use concise bullet points starting with \"• \". Cover the key concepts, definitions, dates, formulas, names, and facts — the important details, not just the big ideas. " + NO_HALLUCINATION_RULE + " Start with a one-line overview at the very top (no heading), and end with a section titled exactly \"## Key Takeaways\" that only recaps points already covered above.";
     let content = "";
     try {
-      if (isImage && file.file) {
+      if (isMedia && file.file) {
+        const noun = mediaNoun(kind);
+        const verb = kind.image ? "Read everything in the image" : `Listen to (and, if it's a video, watch) the entire ${noun}`;
         const base64 = await readBase64(file.file);
         const resp = await fetch(AI_ENDPOINT, {
           method: "POST", headers: await aiHeaders(),
           body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1600, system: guide,
-            messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: file.type, data: base64 } }, { type: "text", text: "Read everything in this image and write study notes from it." }] }] }),
+            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: file.type, data: base64 } }, { type: "text", text: `${verb} and write study notes from it.` }] }] }),
         });
         const data = await resp.json();
+        if (!resp.ok) throw new Error(data?.error?.message || "generation failed");
         content = (data.content?.[0]?.text || "").trim();
-        content = await factCheckNotesAgainstSource(content, { image: base64, mediaType: file.type });
+        content = kind.image
+          ? await factCheckNotesAgainstSource(content, { image: base64, mediaType: file.type })
+          : await factCheckNotesAgainstSource(content, { media: base64, mediaType: file.type, kind: kind.video ? "video" : "audio" });
       } else {
         const text = await extractFileText(file.file || file);
         const prompt = text && text.trim().length > 40
@@ -6797,7 +6845,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
               <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>{review.mode === "quiz" ? "Review your quiz" : "Review your flashcards"}</div>
               <button onClick={() => setReview(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted }}>×</button>
             </div>
-            <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>{review.cards.length} {review.mode === "quiz" ? "questions" : "cards"} generated{review.fromImage ? " from your photo" : ""}. Edit anything before {review.mode === "quiz" ? "starting" : "saving"}.</div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>{review.cards.length} {review.mode === "quiz" ? "questions" : "cards"} generated{review.sourceNoun ? ` from your ${review.sourceNoun}` : ""}. Edit anything before {review.mode === "quiz" ? "starting" : "saving"}.</div>
             <Input T={T} value={review.title} onChange={e => setReview(r => ({ ...r, title: e.target.value }))} placeholder="Set title" style={{ width: "100%", marginBottom: 12, fontWeight: 600 }} />
             <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
               {review.cards.map((c, i) => (
@@ -7886,7 +7934,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // message and resends the edited text, so a stale exchange never lingers below it.
   const [editingIndex, setEditingIndex] = useState(null);
   const [editDraft, setEditDraft] = useState("");
-  const [doc, setDoc] = useState(null); // { name, text, image, mediaType } attached document/screenshot
+  const [doc, setDoc] = useState(null); // { name, text, image, media, mediaType, mediaKind } attached document/screenshot/recording — `media`+mediaKind ("audio"|"video") for a lecture recording, `image` for a photo/screenshot
   // A tutor-generated worksheet the student is filling in / getting graded — see WorksheetModal.
   const [worksheet, setWorksheet] = useState(null);
   const [grading, setGrading] = useState(false);
@@ -8041,7 +8089,7 @@ Answer what was actually asked. Fully answer the student's actual question first
 
 Study plans: when the student asks you to build a study plan (in chat, not the Calendar's own "Generate a study plan" flow, which already asks this itself), don't assume they have hours of free time. If they haven't already told you how much time they actually have and when, ask first — one short question — before writing the plan. Once you know, pace it realistically to that: a plan for "45 minutes tonight" should look nothing like a plan for "all weekend."
 
-${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : " It is an image/screenshot — read it visually to answer."}${doc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${doc.annotation}` : ""}` : ""}
+${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : doc.media ? ` It is a${doc.mediaKind === "video" ? " video" : "n audio recording"} (e.g. a lecture) — listen to${doc.mediaKind === "video" ? "/watch" : ""} it to answer.` : " It is an image/screenshot — read it visually to answer."}${doc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${doc.annotation}` : ""}` : ""}
 
 ${anote ? `The student has OPENED their note "${anote.title}" with you. Here is its full current content:\n\n${String(anote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them.
 Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out.
@@ -8078,12 +8126,13 @@ Formatting rules (important):
 
     try {
       let reply;
-      if (doc && doc.image) {
-        // Attached screenshot/image → use vision so the tutor can actually read it.
+      if (doc && (doc.image || doc.media)) {
+        // Attached screenshot/image or audio/video recording → use vision/listening so the
+        // tutor can actually read/hear it, instead of just seeing its filename.
         const resp = await fetch(AI_ENDPOINT, {
           method: "POST", headers: await aiHeaders(),
           body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: wantsWorksheet ? 3000 : 1000, system: systemPrompt,
-            messages: [...history, { role: "user", content: [{ type: "image", source: { type: "base64", media_type: doc.mediaType, data: doc.image } }, { type: "text", text: raw }] }] }),
+            messages: [...history, { role: "user", content: [{ type: doc.image ? "image" : "media", source: { type: "base64", media_type: doc.mediaType, data: doc.image || doc.media } }, { type: "text", text: raw }] }] }),
         });
         const data = await resp.json();
         reply = data.content?.[0]?.text || "";
@@ -8239,14 +8288,20 @@ Formatting rules (important):
 
   const toB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
 
-  // Attach a document/screenshot so the tutor can read it and cite it.
+  // Attach a document/screenshot/recording so the tutor can read (or listen to) it and cite it.
   const attachFile = async (file) => {
     if (!file) return;
     const kind = fileKind(file);
+    const tooLarge = mediaTooLargeReason(file, kind);
+    if (tooLarge) { addNotification(tooLarge); return; }
     try {
       if (kind.image) {
         const image = await toB64(file);
         setDoc({ name: file.name, image, mediaType: file.type });
+      } else if (kind.audio || kind.video) {
+        addNotification(kind.video ? "Reading video…" : "Listening to audio…");
+        const media = await toB64(file);
+        setDoc({ name: file.name, media, mediaType: file.type, mediaKind: kind.video ? "video" : "audio" });
       } else {
         addNotification("Reading document…");
         const text = await extractFileText(file);
@@ -8268,11 +8323,16 @@ Formatting rules (important):
     (async () => {
       try {
         const kind = fileKind(afile);
+        const tooLarge = mediaTooLargeReason(afile, kind);
+        if (tooLarge) { addNotification(tooLarge); return; }
         const marksNote = (afile.marks || []).filter(m => m.note && m.note.trim()).map(m => `${m.starred ? "★ " : ""}${m.note.trim()}`).join("\n");
         const combinedNote = [afile.annotation, marksNote].filter(Boolean).join("\n\n");
         if (kind.image) {
           const image = await toB64(afile.file || afile);
           setDoc({ name: afile.name, image, mediaType: afile.type, annotation: combinedNote });
+        } else if (kind.audio || kind.video) {
+          const media = await toB64(afile.file || afile);
+          setDoc({ name: afile.name, media, mediaType: afile.type, mediaKind: kind.video ? "video" : "audio", annotation: combinedNote });
         } else {
           const text = await extractFileText(afile.file || afile);
           setDoc({ name: afile.name, text: text || "", annotation: combinedNote });
@@ -8289,15 +8349,15 @@ Formatting rules (important):
     const guide = 'Create a quiz from the provided study material. ' + NO_HALLUCINATION_RULE + ' Return ONLY a JSON array of 6-12 questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation; when [Page N] markers are present in the material, cite the page like (p. 3)"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text.';
     try {
       let out;
-      if (doc.image) {
+      if (doc.image || doc.media) {
         const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: await aiHeaders(),
-          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1500, system: guide, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: doc.mediaType, data: doc.image } }, { type: "text", text: "Make a cited quiz from this." }] }] }) });
+          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1500, system: guide, messages: [{ role: "user", content: [{ type: doc.image ? "image" : "media", source: { type: "base64", media_type: doc.mediaType, data: doc.image || doc.media } }, { type: "text", text: "Make a cited quiz from this." }] }] }) });
         const data = await resp.json(); out = data.content?.[0]?.text || "";
       } else {
         out = await callAI(guide, `Material: "${doc.name}"\n\n${doc.text}`, 1500);
       }
       let cards = parseAiJson(out);
-      cards = await factCheckAgainstSource(cards, doc.image ? { image: doc.image, mediaType: doc.mediaType } : { text: doc.text });
+      cards = await factCheckAgainstSource(cards, doc.image ? { image: doc.image, mediaType: doc.mediaType } : doc.media ? { media: doc.media, mediaType: doc.mediaType, kind: doc.mediaKind } : { text: doc.text });
       cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
       const set = { id: "s" + Date.now(), title: `Quiz: ${doc.name.replace(/\.[^/.]+$/, "")}`, subject: "Other", folder: "From Documents", color: "#a78bfa", cards };
@@ -8322,9 +8382,9 @@ Formatting rules (important):
     const guide = "Create a quiz. " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text.`;
     try {
       let out;
-      if (source?.image) {
+      if (source?.image || source?.media) {
         const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: await aiHeaders(),
-          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1800, system: guide, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: source.mediaType, data: source.image } }, { type: "text", text: "Make a quiz from this." }] }] }) });
+          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1800, system: guide, messages: [{ role: "user", content: [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Make a quiz from this." }] }] }) });
         const data = await resp.json(); out = data.content?.[0]?.text || "";
       } else if (source?.text) {
         out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, 1800);
@@ -8332,7 +8392,7 @@ Formatting rules (important):
         out = await callAI(guide, `Topic: "${topic || "a general review"}"`, 1500);
       }
       let cards = parseAiJson(out);
-      if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : { text: source.text });
+      if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : source.media ? { media: source.media, mediaType: source.mediaType, kind: source.mediaKind } : { text: source.text });
       cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
       const title = source ? `Test: ${source.name.replace(/\.[^/.]+$/, "")}` : `Test: ${topic || "Review"}`;
@@ -9869,20 +9929,25 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       });
     }
     const guide = "You are a faithful transcriber, not a summarizer. Transcribe ALL of the text exactly as it appears and keep every detail — every word, number, heading, bullet, list, label, and formula. Do NOT summarize, shorten, rephrase, reorder, correct, or leave anything out. Preserve the original structure. You may start a clear section heading line with \"## \" and list items with \"• \", but otherwise keep the wording verbatim. Output only the transcription as plain text.";
+    const audioGuide = "You are a faithful transcriber, not a summarizer. Transcribe the ENTIRE spoken content word-for-word, like a lecture transcript — every sentence, in order, nothing paraphrased or condensed. If a speaker writes or reads out headings/sections, you may start those lines with \"## \"; otherwise write it as it's spoken. Do NOT summarize, skip filler, or leave anything out.";
     let made = 0;
     for (const file of files) {
       try {
         const kind = fileKind(file);
         const title = (file.name || "Transcribed note").replace(/\.[^/.]+$/, "");
         let content = "";
-        if (kind.image) {
+        const tooLarge = mediaTooLargeReason(file, kind);
+        if (tooLarge) { addNotification(tooLarge); continue; }
+        if (isMediaKind(kind)) {
+          const noun = mediaNoun(kind);
           const b64 = await toB64(file);
           const resp = await fetch(AI_ENDPOINT, {
             method: "POST", headers: await aiHeaders(),
-            body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2200, system: guide,
-              messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: file.type, data: b64 } }, { type: "text", text: "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." }] }] }),
+            body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2200, system: kind.image ? guide : audioGuide,
+              messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: file.type, data: b64 } }, { type: "text", text: kind.image ? "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." : `Transcribe this ${noun} word-for-word. Do not summarize.` }] }] }),
           });
           const data = await resp.json();
+          if (!resp.ok) throw new Error(data?.error?.message || "transcription failed");
           content = (data.content?.[0]?.text || "").trim();
         } else {
           // Text-based files: the extracted text IS the transcription — keep it verbatim.
