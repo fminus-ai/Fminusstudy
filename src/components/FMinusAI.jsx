@@ -2238,12 +2238,16 @@ export default function FMinusAI() {
   // is for text progress, and the images live in the cloud, reappearing once it's reachable.
   const stripHeavy = (blob) => {
     try {
-      if (!Array.isArray(blob?.sets)) return blob;
+      if (!Array.isArray(blob?.sets) && !Array.isArray(blob?.binFiles)) return blob;
       return {
         ...blob,
-        sets: blob.sets.map(s => Array.isArray(s.cards)
+        sets: Array.isArray(blob.sets) ? blob.sets.map(s => Array.isArray(s.cards)
           ? { ...s, cards: s.cards.map(({ termImage, defImage, frontImage, backImage, image, ...c }) => c) }
-          : s),
+          : s) : blob.sets,
+        // Same reasoning as card images above: bin files' base64 content is what actually blows
+        // the quota. The cloud copy (saveUserData, unstripped) is the real, permanent home for
+        // it — this local mirror only needs to be good enough to survive a network blip.
+        binFiles: Array.isArray(blob.binFiles) ? blob.binFiles.map(({ dataUrl, ...f }) => f) : blob.binFiles,
       };
     } catch { return blob; }
   };
@@ -2295,7 +2299,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [],
+    name, sets: [], folders: [], folderColors: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [],
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
@@ -2316,6 +2320,13 @@ export default function FMinusAI() {
     setBadgeEarnedDates(d.badgeEarnedDates && typeof d.badgeEarnedDates === "object" ? d.badgeEarnedDates : {});
     setNotes(Array.isArray(d.notes) ? d.notes : []);
     setTestEvents(Array.isArray(d.testEvents) ? d.testEvents : []);
+    // Reconstruct a real, usable File from each file's persisted data: URI — without this a
+    // reload would restore the Resource Bin's rows but leave every file dead (unreadable,
+    // unviewable, un-generate-from-able), which looks exactly like the file having vanished.
+    setBinFiles(Array.isArray(d.binFiles) ? d.binFiles.map(f => {
+      if (!f.dataUrl) return f; // no content was ever captured/synced (e.g. offline local mirror) — keep the row, not usable until re-uploaded
+      return { ...f, file: dataUrlToFile(f.dataUrl, f.name, f.type), url: f.dataUrl };
+    }) : []);
     setAvatar(d.avatar || "bob");
     setTheme(d.theme || "teal");
     setBgKey(d.bgKey || "cream");
@@ -2412,11 +2423,14 @@ export default function FMinusAI() {
     const blob = {
       name: userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone,
+      // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
+      // FileReader conversion kicked off at upload time finishes) actually persists the content.
+      binFiles: binFiles.map(({ file, url, ...f }) => f),
     };
     lastBlobRef.current = blob;
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles]);
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -4513,7 +4527,13 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     setUploadedFile(f);
     setTopic("");
     if (setBinFiles) {
-      setBinFiles(prev => [...prev, { id: "f" + Date.now(), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }]);
+      const id = "f" + Date.now();
+      setBinFiles(prev => [...prev, { id, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }]);
+      // Fills in the persistable content in the background so this file is still in the bin
+      // (readable, not just listed) after a reload — see fileToDataUrl's comment for why.
+      fileToDataUrl(f).then(dataUrl => {
+        setBinFiles(prev => prev.map(x => x.id === id ? { ...x, dataUrl } : x));
+      }).catch(() => {});
     }
   };
   const pickFile = (e) => {
@@ -5647,6 +5667,32 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
 // BIN PAGE
 // ============================================================
 // Recognize a file's kind (by extension, falling back to MIME) for the chip + handling
+// Reads a File into a base64 data: URI — this is what lets a Resource Bin upload survive a
+// reload/re-login. The raw File object and blob: URLs it starts life with can't be serialized
+// to Supabase/localStorage (and blob: URLs go invalid the moment the tab that made them closes),
+// so the data: URI is the actual persisted form of the file's content.
+function fileToDataUrl(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
+}
+
+// The inverse: turns a persisted data: URI back into a real File once a reload restores it, so
+// every existing file-reading code path (extractFileText, vision base64, PDF/PPTX parsing) keeps
+// working on a file that's been through a save/load cycle exactly like a freshly-uploaded one.
+function dataUrlToFile(dataUrl, name, type) {
+  try {
+    const base64 = dataUrl.split(",")[1];
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new File([bytes], name, { type });
+  } catch { return null; }
+}
+
 function fileKind(file) {
   const ext = (file.name.split(".").pop() || "").toLowerCase();
   const t = file.type || "";
@@ -6322,9 +6368,17 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
   const addFiles = (files) => {
     if (!files.length) return [];
-    const newFiles = files.map(f => ({ id: "f" + Date.now() + Math.random(), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }));
+    const newFiles = files.map(f => ({ id: "f" + Date.now() + Math.random(), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }));
     setBinFiles(prev => [...prev, ...newFiles]);
     earnBadge("b8"); if (soundOn) playSound("add"); addNotification(`${files.length} file(s) added`); addXP(5);
+    // Capture each file's persistable content in the background — the row and its blob: URL
+    // are already usable immediately above; this just fills in what a save actually needs so
+    // the file survives a reload instead of quietly disappearing next time you sign in.
+    newFiles.forEach(nf => {
+      fileToDataUrl(nf.file).then(dataUrl => {
+        setBinFiles(prev => prev.map(f => f.id === nf.id ? { ...f, dataUrl } : f));
+      }).catch(() => {});
+    });
     return newFiles;
   };
 
@@ -9799,7 +9853,15 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     // live, no matter which page you dropped them into.
     if (setBinFiles) {
       const stamp = new Date().toLocaleDateString();
-      setBinFiles(prev => [...prev, ...files.map((f, i) => ({ id: "f" + Date.now() + i, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, annotation: "", marks: [], folder: "", added: stamp }))]);
+      const newFiles = files.map((f, i) => ({ id: "f" + Date.now() + i, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: stamp }));
+      setBinFiles(prev => [...prev, ...newFiles]);
+      // Fills in each file's persistable content in the background — see fileToDataUrl's
+      // comment for why this is what actually keeps it in the bin across a reload.
+      newFiles.forEach(nf => {
+        fileToDataUrl(nf.file).then(dataUrl => {
+          setBinFiles(prev => prev.map(x => x.id === nf.id ? { ...x, dataUrl } : x));
+        }).catch(() => {});
+      });
     }
     const guide = "You are a faithful transcriber, not a summarizer. Transcribe ALL of the text exactly as it appears and keep every detail — every word, number, heading, bullet, list, label, and formula. Do NOT summarize, shorten, rephrase, reorder, correct, or leave anything out. Preserve the original structure. You may start a clear section heading line with \"## \" and list items with \"• \", but otherwise keep the wording verbatim. Output only the transcription as plain text.";
     let made = 0;
