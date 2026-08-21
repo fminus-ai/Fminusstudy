@@ -2576,12 +2576,16 @@ export default function FMinusAI() {
   // "Ask AI" on a specific highlight/pin/drawing — attaches the file AND auto-sends a
   // question about that particular mark, instead of just opening an empty chat.
   const askAIAboutMark = (fileId, mark) => {
-    setTutorFileId(fileId);
     let q;
     const selected = mark.selectedText && mark.selectedText.trim();
     if (selected) {
       const userNote = mark.kind !== "box" && mark.note && mark.note.trim();
       q = `Can you help me understand this exact part of the file — "${selected}"?${userNote ? ` My note on it: "${userNote}".` : ""}`;
+    } else if (mark.image) {
+      // A boxed region with no text under it (a photo, or an image/diagram inside a PDF) —
+      // the crop itself (attached below) is what actually shows the AI what was selected, so
+      // the question doesn't need to describe a vague on-page location anymore.
+      q = "Can you look at what I selected (attached) and help me understand it?";
     } else if (mark.kind === "box") {
       q = `Can you look at ${mark.note ? mark.note.replace(/^\(|\)$/g, "").replace(/^boxed region — /, "") : "the part of this file I selected"} and help me understand it?`;
     } else if (mark.note && mark.note.trim()) {
@@ -2589,7 +2593,15 @@ export default function FMinusAI() {
     } else {
       q = "I marked something on this file but didn't leave a note — can you look at the file and help me understand the part I've highlighted or drawn on?";
     }
-    setTutorPrompt({ text: q, mode: "explain" });
+    if (mark.image) {
+      // The crop IS the whole answer to "what did they select" — attach exactly that instead
+      // of the whole file, so there's no whole-file attach effect racing to overwrite it.
+      setTutorFileId(null);
+      setTutorPrompt({ text: q, mode: "explain", image: mark.image, mediaType: mark.mediaType, name: "Selected part of the file" });
+    } else {
+      setTutorFileId(fileId);
+      setTutorPrompt({ text: q, mode: "explain" });
+    }
     setTutorOpen(true);
   };
   // What the tutor should know the student is currently doing, for context-aware help
@@ -5977,11 +5989,36 @@ function NotePopover({ mark, onUpdate, onDelete, onClose, onAskAI, style, T, col
   );
 }
 
+// Crops a normalized region {x,y,w,h} (0-1, relative to the full image) out of a full-resolution
+// source image — a PDF page render or a plain uploaded photo — into its own small image. This is
+// what lets "Ask AI about this" on a boxed region hand the AI exactly what's inside the box
+// instead of only a vague on-page location description ("the top-left area").
+function cropImageToDataUrl(srcUrl, box) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const sx = Math.max(0, box.x * img.naturalWidth), sy = Math.max(0, box.y * img.naturalHeight);
+        const sw = Math.max(1, Math.min(img.naturalWidth - sx, box.w * img.naturalWidth));
+        const sh = Math.max(1, Math.min(img.naturalHeight - sy, box.h * img.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(sw); canvas.height = Math.round(sh);
+        canvas.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/png"));
+      } catch (e) { reject(e); }
+    };
+    img.onerror = reject;
+    img.src = srcUrl;
+  });
+}
+
 // Wraps one image or one rendered PDF-page canvas with a highlight/pin/draw overlay.
 // Highlight and Draw are both freehand strokes (drag = paint, like a real highlighter/pen) —
 // they only differ in stroke weight/opacity. Both are click-to-select in Select mode via an
 // invisible wide hit-path, so a stroke can always be starred, noted, or deleted afterward.
-function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onDelete, onAskAI, pageText, T, col, children }) {
+// `imageUrl` is the full-resolution source (the same URL `children` renders) — used only to
+// crop out a boxed region for "Ask AI about this" when there's no text layer to quote instead.
+function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onDelete, onAskAI, pageText, imageUrl, T, col, children }) {
   const containerRef = useRef(null);
   const [drawPoints, setDrawPoints] = useState(null);
   const [openNoteId, setOpenNoteId] = useState(null);
@@ -5989,6 +6026,7 @@ function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onD
   const [selStart, setSelStart] = useState(null); // "select" tool dragging a fresh region to ask about
   const [selNow, setSelNow] = useState(null);
   const [askBox, setAskBox] = useState(null); // { x, y, w, h } — the finished selection, showing the Ask AI prompt
+  const [cropping, setCropping] = useState(false);
 
   const toNorm = (e) => {
     const rect = containerRef.current.getBoundingClientRect();
@@ -6137,18 +6175,31 @@ function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onD
           transform: "translate(-50%,8px)", display: "flex", gap: 6, background: T.surface, border: `1px solid ${T.border}`,
           borderRadius: 8, padding: 6, boxShadow: "var(--sh-md)", zIndex: 21,
         }}>
-          <button onClick={() => {
-            const selectedText = extractBoxText(askBox);
-            onAskAI({
-              id: "box" + Date.now(), kind: "box", page, selectedText: selectedText || undefined,
-              note: selectedText ? `(selected text: "${selectedText.length > 300 ? selectedText.slice(0, 300) + "…" : selectedText}")` : `(boxed region — ${describeRegion(askBox)})`,
-              starred: false,
-            });
+          <button disabled={cropping} onClick={async () => {
+            const box = askBox;
+            const selectedText = extractBoxText(box);
+            const base = { id: "box" + Date.now(), kind: "box", page, selectedText: selectedText || undefined };
+            // Real text under the box (a PDF's text layer) is exact and cheap to quote — no need
+            // to also crop an image for it. Without text (a plain photo, or a box drawn over an
+            // image/diagram inside a PDF), crop the actual pixels so the AI sees exactly what was
+            // boxed instead of just guessing from a vague "top-left area" description.
+            if (!selectedText && imageUrl) {
+              setCropping(true);
+              try {
+                const dataUrl = await cropImageToDataUrl(imageUrl, box);
+                onAskAI({ ...base, note: "(a specific part of this file I selected — see the attached crop)", image: dataUrl.split(",")[1], mediaType: "image/png" });
+              } catch {
+                onAskAI({ ...base, note: `(boxed region — ${describeRegion(box)})` });
+              }
+              setCropping(false);
+            } else {
+              onAskAI({ ...base, note: selectedText ? `(selected text: "${selectedText.length > 300 ? selectedText.slice(0, 300) + "…" : selectedText}")` : `(boxed region — ${describeRegion(box)})` });
+            }
             setAskBox(null);
           }}
-            style={{ display: "flex", alignItems: "center", gap: 5, background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>
+            style={{ display: "flex", alignItems: "center", gap: 5, background: "none", border: "none", color: col.primary, cursor: cropping ? "default" : "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", opacity: cropping ? 0.6 : 1 }}>
             <svg width="12" height="12" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
-            Ask AI about this
+            {cropping ? "Reading selection…" : "Ask AI about this"}
           </button>
           <button onClick={() => setAskBox(null)} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 14, lineHeight: 1 }}>×</button>
         </div>
@@ -6309,7 +6360,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 3l5 5-5 5" /></svg>
           </button>
         </div>
-        <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} pageText={p.textItems} T={T} col={col}>
+        <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} pageText={p.textItems} imageUrl={p.url} T={T} col={col}>
           <img src={p.url} alt={`Slide ${p.num}`} style={{ width: "100%", display: "block", borderRadius: 8, border: `1px solid ${T.border}` }} />
         </MarkerLayer>
         {/* Filmstrip — jump straight to any slide */}
@@ -6329,7 +6380,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
       {pages.map(p => (
         <div key={p.num}>
           <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 4, fontWeight: 700 }}>Page {p.num}</div>
-          <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} pageText={p.textItems} T={T} col={col}>
+          <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} pageText={p.textItems} imageUrl={p.url} T={T} col={col}>
             <img src={p.url} alt={`Page ${p.num}`} style={{ width: "100%", display: "block", borderRadius: 6, border: `1px solid ${T.border}` }} />
           </MarkerLayer>
         </div>
@@ -7097,7 +7148,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                     </div>
                   )}
                   {isImage && (
-                    <MarkerLayer page={1} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col}>
+                    <MarkerLayer page={1} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} imageUrl={viewFile.url} T={T} col={col}>
                       <img src={viewFile.url} alt={viewFile.name} style={{ width: "100%", borderRadius: 8, display: "block" }} />
                     </MarkerLayer>
                   )}
@@ -8057,12 +8108,21 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   useEffect(() => {
     if (!initialPrompt || sentPrompt.current) return;
     sentPrompt.current = true;
-    const { text, mode } = initialPrompt;
+    const { text, mode, image, mediaType, name } = initialPrompt;
     const msg = mode === "diagram"
       ? `Make a diagram that visualizes this:\n\n"${text}"`
       : `Explain this clearly:\n\n"${text}"`;
+    // A cropped selection (e.g. a boxed region in the Bin's annotator) rides along on the
+    // prompt itself. setDoc shows it as the attached chip and keeps it around for any
+    // follow-up messages, but send() also gets it directly as an override — reading `doc` off
+    // state inside send() at fire time would still see whatever was attached before this, since
+    // setDoc's update won't have committed by then.
+    const attachedDoc = image ? { name: name || "Selection", image, mediaType } : null;
     clearPrompt && clearPrompt();
-    setTimeout(() => send(msg), 150);
+    setTimeout(() => {
+      if (attachedDoc) setDoc(attachedDoc);
+      send(msg, undefined, attachedDoc);
+    }, 150);
   }, [initialPrompt]);
 
   // Update the most recent message (the one currently being streamed in)
@@ -8090,10 +8150,15 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // historyOverride lets an edited-and-resent message (see saveEditMessage below) supply the
   // conversation truncated to just before it, instead of the full `messages` this closure
   // otherwise reads — everything from the old version of that message onward is being replaced.
-  const send = async (overrideText, historyOverride) => {
+  const send = async (overrideText, historyOverride, overrideDoc) => {
     if (loading || streaming) return;
     const raw = (overrideText || input).trim();
     if (!raw) return;
+    // `overrideDoc` lets a caller attach something in the very same call that sends the first
+    // message about it (see the initialPrompt effect below) — reading `doc` state here instead
+    // would race: setDoc's update hasn't committed to a re-render yet when a setTimeout'd send()
+    // fires moments later, so this closure would still see the OLD doc, not what was just set.
+    const activeDoc = overrideDoc || doc;
     setInput("");
     setMessages(prev => [...prev, { role: "user", text: raw }]);
     if (soundOn) playSound("send");
@@ -8174,7 +8239,7 @@ Answer what was actually asked. Fully answer the student's actual question first
 
 Study plans: when the student asks you to build a study plan (in chat, not the Calendar's own "Generate a study plan" flow, which already asks this itself), don't assume they have hours of free time. If they haven't already told you how much time they actually have and when, ask first — one short question — before writing the plan. Once you know, pace it realistically to that: a plan for "45 minutes tonight" should look nothing like a plan for "all weekend."
 
-${doc ? `The student has ATTACHED a document to this conversation named "${doc.name}".${doc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${doc.text.slice(0, 9000)}` : doc.media ? ` It is a${doc.mediaKind === "video" ? " video" : "n audio recording"} (e.g. a lecture) — listen to${doc.mediaKind === "video" ? "/watch" : ""} it to answer.` : " It is an image/screenshot — read it visually to answer."}${doc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${doc.annotation}` : ""}` : ""}
+${activeDoc ? `The student has ATTACHED a document to this conversation named "${activeDoc.name}".${activeDoc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${activeDoc.text.slice(0, 9000)}` : activeDoc.media ? ` It is a${activeDoc.mediaKind === "video" ? " video" : "n audio recording"} (e.g. a lecture) — listen to${activeDoc.mediaKind === "video" ? "/watch" : ""} it to answer.` : " It is an image/screenshot — read it visually to answer."}${activeDoc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${activeDoc.annotation}` : ""}` : ""}
 
 ${anote ? `The student has OPENED their note "${anote.title}" with you. Here is its full current content:\n\n${String(anote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them.
 Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out.
@@ -8211,13 +8276,13 @@ Formatting rules (important):
 
     try {
       let reply;
-      if (doc && (doc.image || doc.media)) {
+      if (activeDoc && (activeDoc.image || activeDoc.media)) {
         // Attached screenshot/image or audio/video recording → use vision/listening so the
         // tutor can actually read/hear it, instead of just seeing its filename.
         const resp = await fetch(AI_ENDPOINT, {
           method: "POST", headers: await aiHeaders(),
           body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: wantsWorksheet ? 3000 : 1000, system: systemPrompt,
-            messages: [...history, { role: "user", content: [{ type: doc.image ? "image" : "media", source: { type: "base64", media_type: doc.mediaType, data: doc.image || doc.media } }, { type: "text", text: raw }] }] }),
+            messages: [...history, { role: "user", content: [{ type: activeDoc.image ? "image" : "media", source: { type: "base64", media_type: activeDoc.mediaType, data: activeDoc.image || activeDoc.media } }, { type: "text", text: raw }] }] }),
         });
         const data = await resp.json();
         reply = data.content?.[0]?.text || "";
