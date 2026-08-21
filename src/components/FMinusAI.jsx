@@ -1068,6 +1068,29 @@ function MarqueeOverlay({ box, col, isDark }) {
   );
 }
 
+// A shared confirmation step for anything destructive and permanent (deleting a file, a set, a
+// folder and everything filed in it, a bulk selection) — previously every one of those fired
+// instantly on a single click with no way to back out and no undo, the exact "accidental
+// activation" trap this closes. Triggered via requestConfirm({ title, message, confirmLabel,
+// onConfirm }) from anywhere in the tree (piped through sharedProps); Cancel or clicking the
+// backdrop dismisses it with no side effects.
+function ConfirmModal({ confirm, onCancel, onConfirm, T, isDark }) {
+  if (!confirm) return null;
+  return createPortal(
+    <div onClick={onCancel} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: isDark ? "#141a24" : T.surface, borderRadius: 16, padding: 24, maxWidth: 380, width: "100%", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)" }}>
+        <div style={{ fontWeight: 700, fontSize: 16, color: T.text, marginBottom: confirm.message ? 8 : 20 }}>{confirm.title}</div>
+        {confirm.message && <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20, lineHeight: 1.5 }}>{confirm.message}</div>}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button onClick={onCancel} style={{ flex: 1, padding: "10px 0", borderRadius: 10, border: `1px solid ${T.border}`, background: "none", color: T.text, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Cancel</button>
+          <button onClick={onConfirm} style={{ flex: 1, padding: "10px 0", borderRadius: 10, border: "none", background: "#ef4444", color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>{confirm.confirmLabel || "Delete"}</button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 // The floating preview that follows the pointer while a drag from useFolderDrag is active —
 // styled to actually look like the card being moved (not just a text pill), centered on the
 // pointer so it reads as "this is the thing you're holding," not a separate status indicator.
@@ -2047,7 +2070,17 @@ export default function FMinusAI() {
     });
     addNotification(`Folder renamed to "${trimmed}"`);
   };
-  const deleteFolder = (name) => {
+  // A shared confirmation step for anything destructive and permanent — see ConfirmModal's own
+  // comment. Piped down to every page via sharedProps so any delete action anywhere can use it
+  // without its own bespoke confirm state.
+  const [confirmDialog, setConfirmDialog] = useState(null); // { title, message, confirmLabel, onConfirm }
+  const requestConfirm = (opts) => setConfirmDialog(opts);
+  // Deleting a folder doesn't just remove the folder — it deletes every set, note, and file
+  // filed in it, permanently, in one click. That's the single biggest accidental-activation risk
+  // in the app (a bare "×" button gave zero warning it would do that), so this asks first
+  // whenever there's actually something at stake — an empty folder still deletes immediately,
+  // since there's nothing to lose and a confirm there would just be friction for no reason.
+  const deleteFolderNow = (name) => {
     const setCount = sets.filter(s => (s.folder || "").trim() === name).length;
     const noteCount = notes.filter(n => (n.folder || "").trim() === name).length;
     const fileCount = binFiles.filter(f => (f.folder || "").trim() === name).length;
@@ -2065,6 +2098,22 @@ export default function FMinusAI() {
     if (noteCount) parts.push(`${noteCount} note${noteCount === 1 ? "" : "s"}`);
     if (fileCount) parts.push(`${fileCount} file${fileCount === 1 ? "" : "s"}`);
     addNotification(parts.length ? `Folder "${name}" and ${parts.join(", ")} inside it deleted` : `Folder "${name}" deleted`);
+  };
+  const deleteFolder = (name) => {
+    const setCount = sets.filter(s => (s.folder || "").trim() === name).length;
+    const noteCount = notes.filter(n => (n.folder || "").trim() === name).length;
+    const fileCount = binFiles.filter(f => (f.folder || "").trim() === name).length;
+    const parts = [];
+    if (setCount) parts.push(`${setCount} set${setCount === 1 ? "" : "s"}`);
+    if (noteCount) parts.push(`${noteCount} note${noteCount === 1 ? "" : "s"}`);
+    if (fileCount) parts.push(`${fileCount} file${fileCount === 1 ? "" : "s"}`);
+    if (!parts.length) { deleteFolderNow(name); return; }
+    requestConfirm({
+      title: `Delete "${name}"?`,
+      message: `This also permanently deletes everything filed in it — ${parts.join(", ")}. This can't be undone.`,
+      confirmLabel: "Delete Folder",
+      onConfirm: () => deleteFolderNow(name),
+    });
   };
   const setFolderColor = (name, color) => {
     setFolderColors(prev => {
@@ -2535,7 +2584,7 @@ export default function FMinusAI() {
   const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
-  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr };
+  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -3175,6 +3224,7 @@ export default function FMinusAI() {
         </div>
       )}
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
+      <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={() => { confirmDialog?.onConfirm(); setConfirmDialog(null); }} T={T} isDark={isDark} />
     </div>
     </DarkModeContext.Provider>
     </MinimalModeContext.Provider>
@@ -3979,7 +4029,7 @@ const FOLDER_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#
 // Lets the Library search box double as a color filter — typing "green" surfaces every
 // folder you've colored green, not just ones whose name/subject literally says "green".
 const FOLDER_COLOR_NAMES = { "#60a5fa": "blue", "#4ade80": "green", "#f97316": "orange", "#c084fc": "purple", "#fb7185": "pink", "#34d399": "teal", "#94a3b8": "gray" };
-function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge }) {
+function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm }) {
   const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
@@ -4017,9 +4067,16 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   };
   const bulkDeleteSets = () => {
     const count = selectedSetIds.size;
-    setSets(prev => prev.filter(x => !selectedSetIds.has(x.id)));
-    addNotification(`Deleted ${count} set${count === 1 ? "" : "s"}`);
-    clearSetSelection();
+    requestConfirm({
+      title: `Delete ${count} set${count === 1 ? "" : "s"}?`,
+      message: "Every card in them goes too. This can't be undone.",
+      confirmLabel: "Delete",
+      onConfirm: () => {
+        setSets(prev => prev.filter(x => !selectedSetIds.has(x.id)));
+        addNotification(`Deleted ${count} set${count === 1 ? "" : "s"}`);
+        clearSetSelection();
+      },
+    });
   };
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
@@ -4214,7 +4271,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   {(s.folder || "").trim() && (
                     <button onClick={() => { moveSetToFolder(s.id, ""); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Remove from folder</button>
                   )}
-                  <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
+                  <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
                 </div>
               )}
             </div>
@@ -4360,7 +4417,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       {(s.folder || "").trim() && (
                         <button onClick={() => { moveSetToFolder(s.id, ""); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Remove from folder</button>
                       )}
-                      <button onClick={() => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
+                      <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
                     </div>,
                     document.body
                   )}
@@ -6389,7 +6446,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm }) {
   const minimal = useContext(MinimalModeContext);
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
@@ -6453,10 +6510,17 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   };
   const bulkDelete = () => {
     const count = selectedFileIds.size;
-    if (soundOn) playSound("trash");
-    setBinFiles(prev => prev.filter(f => !selectedFileIds.has(f.id)));
-    addNotification(`Deleted ${count} file${count === 1 ? "" : "s"}`);
-    clearSelection();
+    requestConfirm({
+      title: `Delete ${count} file${count === 1 ? "" : "s"}?`,
+      message: "This can't be undone.",
+      confirmLabel: "Delete",
+      onConfirm: () => {
+        if (soundOn) playSound("trash");
+        setBinFiles(prev => prev.filter(f => !selectedFileIds.has(f.id)));
+        addNotification(`Deleted ${count} file${count === 1 ? "" : "s"}`);
+        clearSelection();
+      },
+    });
   };
   // Drag a file onto a folder header (or the Unfiled bar) to file it there — same
   // pointer-events-based hook Library and Notes already use for sets/notes. Dragging a file
@@ -6805,7 +6869,16 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><circle cx="7" cy="7" r="5.5" /><path d="M4.5 7h5" /></svg>
               </button>
             )}
-            <button onClick={() => { if (soundOn) playSound("trash"); setBinFiles(prev => prev.filter(f => f.id !== file.id)); setSelectedFileIds(prev => { if (!prev.has(file.id)) return prev; const next = new Set(prev); next.delete(file.id); return next; }); }} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <button onClick={() => requestConfirm({
+              title: `Delete "${file.name}"?`,
+              message: "This can't be undone.",
+              confirmLabel: "Delete",
+              onConfirm: () => {
+                if (soundOn) playSound("trash");
+                setBinFiles(prev => prev.filter(f => f.id !== file.id));
+                setSelectedFileIds(prev => { if (!prev.has(file.id)) return prev; const next = new Set(prev); next.delete(file.id); return next; });
+              },
+            })} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
             </button>
           </div>
@@ -9658,7 +9731,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm }) {
   const minimal = useContext(MinimalModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
@@ -9740,9 +9813,16 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   };
   const bulkDeleteNotes = () => {
     const count = selectedNoteIds.size;
-    setNotes(prev => prev.filter(n => !selectedNoteIds.has(n.id)));
-    addNotification(`Deleted ${count} note${count === 1 ? "" : "s"}`);
-    clearNoteSelection();
+    requestConfirm({
+      title: `Delete ${count} note${count === 1 ? "" : "s"}?`,
+      message: "This can't be undone.",
+      confirmLabel: "Delete",
+      onConfirm: () => {
+        setNotes(prev => prev.filter(n => !selectedNoteIds.has(n.id)));
+        addNotification(`Deleted ${count} note${count === 1 ? "" : "s"}`);
+        clearNoteSelection();
+      },
+    });
   };
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
