@@ -81,15 +81,28 @@ function parseAiJson(raw) {
 // grounded there. The first generation call can still slip in a plausible-sounding detail even
 // with NO_HALLUCINATION_RULE in the prompt — this catches it before the student ever sees it,
 // rather than trusting one pass. `source` is { text } for real text, { image, mediaType } for a
-// base64 image, or { media, mediaType, kind: "audio"|"video" } for a lecture recording. Falls
-// back to the original draft (never blocks) if the check itself fails.
+// base64 image, { media, mediaType, kind: "audio"|"video" } for a lecture recording, or
+// { blocks } — a ready-made array of Anthropic-style content blocks (text/image/media mixed) —
+// when the material came from more than one file merged together. Falls back to the original
+// draft (never blocks) if the check itself fails.
 async function factCheckAgainstSource(draftItems, source) {
   if (!Array.isArray(draftItems) || !draftItems.length) return draftItems;
   const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and a DRAFT JSON array of study items generated from it. Check each item one by one: keep it ONLY if its content is explicitly present in the source — not commonly true, not a reasonable guess, not something usually associated with the topic. Return ONLY the corrected JSON array, same shape and field names as the draft, with any item that isn't actually grounded in the source removed entirely. Don't rewrite items that pass — return them exactly as given, unchanged. If every item is grounded, return the draft unchanged.";
   const draftJson = JSON.stringify(draftItems);
   try {
     let raw;
-    if (source.image || source.media) {
+    if (source.blocks) {
+      const resp = await fetch(AI_ENDPOINT, {
+        method: "POST", headers: await aiHeaders(),
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6", max_tokens: 2500, system,
+          messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT:\n" + draftJson }] }],
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
+      raw = data.content?.[0]?.text || "";
+    } else if (source.image || source.media) {
       const isMedia = !!source.media;
       const label = isMedia ? (source.kind === "video" ? "video" : "audio recording") : "image";
       const resp = await fetch(AI_ENDPOINT, {
@@ -121,7 +134,18 @@ async function factCheckNotesAgainstSource(notesText, source) {
   const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and DRAFT study notes generated from it. Rewrite the notes, keeping the exact same formatting (## headings, • bullets), but remove any statement, detail, or example that isn't explicitly present in the source — not commonly true, not a reasonable inference, not filling an incomplete detail. Return ONLY the corrected notes text, nothing else. If everything is already grounded, return the notes unchanged.";
   try {
     let raw;
-    if (source.image || source.media) {
+    if (source.blocks) {
+      const resp = await fetch(AI_ENDPOINT, {
+        method: "POST", headers: await aiHeaders(),
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6", max_tokens: 1600, system,
+          messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT NOTES:\n" + notesText }] }],
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
+      raw = data.content?.[0]?.text || "";
+    } else if (source.image || source.media) {
       const isMedia = !!source.media;
       const label = isMedia ? (source.kind === "video" ? "video" : "audio recording") : "image";
       const resp = await fetch(AI_ENDPOINT, {
@@ -4268,9 +4292,6 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
                   <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Share</button>
                   <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Reset progress</button>
-                  {(s.folder || "").trim() && (
-                    <button onClick={() => { moveSetToFolder(s.id, ""); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Remove from folder</button>
-                  )}
                   <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
                 </div>
               )}
@@ -4414,9 +4435,6 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
                       <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Share</button>
                       <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Reset progress</button>
-                      {(s.folder || "").trim() && (
-                        <button onClick={() => { moveSetToFolder(s.id, ""); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Remove from folder</button>
-                      )}
                       <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
                     </div>,
                     document.body
@@ -6605,63 +6623,87 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   };
 
   // Turn a file into flashcards OR a quiz, using the file's real content when we can read it.
-  const makeCards = async (file, mode = "flashcards") => {
-    const kind = fileKind(file);
-    const isMedia = isMediaKind(kind); // image, audio (a lecture recording), or video
-    const tooLarge = mediaTooLargeReason(file, kind);
-    if (tooLarge) { addNotification(tooLarge); return; }
-    setWorking({ id: file.id, mode });
+  // A title for whatever got generated — one file keeps its own name; several use a count, same
+  // convention the drag ghost already uses for a multi-selection ("3 files").
+  const materialTitle = (files) => files.length > 1 ? `${files.length} files` : files[0].name.replace(/\.[^/.]+$/, "");
+
+  // Turns a list of files into one ordered set of Anthropic-style content blocks — a labeled text
+  // block per readable text file, or a labeled text block plus an image/media block per photo,
+  // audio, or video file — so a single AI call can be grounded in ALL of them at once instead of
+  // just one. Files that are too large or have no real parser are skipped (and reported), not
+  // silently dropped or guessed from just their filename.
+  const buildMaterialBlocks = async (files) => {
+    const blocks = [], readableNames = [], skippedNames = [];
+    let n = 0;
+    for (const file of files) {
+      const kind = fileKind(file);
+      const tooLarge = mediaTooLargeReason(file, kind);
+      if (tooLarge) { addNotification(tooLarge); skippedNames.push(file.name); continue; }
+      if (isMediaKind(kind) && file.file) {
+        n++;
+        const base64 = await readBase64(file.file);
+        blocks.push({ type: "text", text: `Material ${n}: "${file.name}" (${mediaNoun(kind)}, attached below)` });
+        blocks.push({ type: kind.image ? "image" : "media", source: { type: "base64", media_type: file.type, data: base64 } });
+        readableNames.push(file.name);
+      } else {
+        const unsupported = unsupportedFormatReason(file.file || file);
+        const text = unsupported ? "" : await extractFileText(file.file || file);
+        if (text && text.trim().length > 40) {
+          n++;
+          blocks.push({ type: "text", text: `Material ${n}: "${file.name}"\n\n${text}` });
+          readableNames.push(file.name);
+        } else {
+          if (unsupported) addNotification(unsupported);
+          skippedNames.push(file.name);
+        }
+      }
+    }
+    return { blocks, readableNames, skippedNames };
+  };
+
+  // Turn one or more files into flashcards OR a quiz, using their real content when it can be
+  // read. Selecting several files and generating from any one of them covers all of them
+  // together in a single deck — the same "acts on the whole selection" rule dragging one
+  // selected file already follows, not just the one whose button was clicked.
+  const makeCards = async (files, mode = "flashcards") => {
+    setWorking({ id: files[0].id, mode });
     const isQuiz = mode === "quiz";
     // Shared output schema so generated items can be definitions, real questions, or true/false facts.
     const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Include a real mix — at least a third of the items should be \"tf\". 8-14 items. No markdown, no extra text.";
     const flashSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a 1-2 sentence definition). Also include several \"tf\" items (term is a factual statement, some true and some false; def is exactly \"True\" or \"False\"; note explains why) and a few \"q\" items (term is a question, def is the answer). 10-20 items. No markdown, no extra text.";
+    const title = materialTitle(files);
+    const sourceNoun = files.length === 1 ? (fileKind(files[0]).image ? "photo" : fileKind(files[0]).audio ? "audio recording" : fileKind(files[0]).video ? "video" : null) : null;
     try {
-      let cards = [];
-      if (isMedia && file.file) {
-        const noun = mediaNoun(kind); // "image" | "audio recording" | "video"
-        const verb = kind.image ? "Read EVERYTHING in the image" : `Listen to (and, if it's a video, watch) the entire ${noun}`;
-        const base64 = await readBase64(file.file);
-        const system = isQuiz
-          ? `You turn the study material in a ${noun} into a quiz. ${verb} and test the key facts, terms, definitions, dates, formulas, and concepts covered. ` + NO_HALLUCINATION_RULE + " " + quizSchema
-          : `You turn study material in a ${noun} into a thorough study deck. ${verb} and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. ` + NO_HALLUCINATION_RULE + " " + flashSchema;
-        const resp = await fetch(AI_ENDPOINT, {
-          method: "POST",
-          headers: await aiHeaders(),
-          body: JSON.stringify({
-            model: "claude-sonnet-4-6", max_tokens: 2500, system,
-            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: file.type, data: base64 } }, { type: "text", text: isQuiz ? `Write a quiz from this ${noun}.` : `Make a complete flashcard deck from this ${noun}.` }] }],
-          }),
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data?.error?.message || "generation failed");
-        cards = parseAiJson(data.content?.[0]?.text || "[]");
-        cards = kind.image
-          ? await factCheckAgainstSource(cards, { image: base64, mediaType: file.type })
-          : await factCheckAgainstSource(cards, { media: base64, mediaType: file.type, kind: kind.video ? "video" : "audio" });
-        if (kind.image) earnBadge("b10"); // Snapper — flashcards from a photo specifically
-      } else {
-        const unsupported = unsupportedFormatReason(file.file || file);
-        const content = unsupported ? "" : await extractFileText(file.file || file);
-        if (content && content.trim().length > 40) {
-          // We have the real text — build from the actual content.
-          const system = isQuiz
-            ? "You are a teacher writing a quiz from the student's own study material. " + NO_HALLUCINATION_RULE + " " + quizSchema
-            : "You build a study deck from the student's own study material — include the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + flashSchema;
-          const aiText = await callAI(system, `Material title: "${file.name}"\n\nContent:\n${content}`, 3000);
-          cards = parseAiJson(aiText);
-          cards = await factCheckAgainstSource(cards, { text: content });
-          if (["PPT", "XLS"].includes(fileKind(file).label)) earnBadge("b25"); // Deep Diver
-        } else {
-          // Couldn't read real text (e.g. image-only slides, or an unsupported format).
-          // Generating from just the filename/topic here would mean inventing content with
-          // zero grounding in what the student actually uploaded — the exact hallucination
-          // risk they don't want. Fail honestly with blank cards to fill in, not a guess.
-          addNotification(unsupported || `Couldn't read the actual content of "${file.name}" — add cards manually so nothing gets invented.`);
-          setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun: kind.image ? "photo" : kind.audio ? "audio recording" : kind.video ? "video" : null, mode, fileId: file.id });
-          setWorking(null);
-          return;
-        }
+      const { blocks, readableNames, skippedNames } = await buildMaterialBlocks(files);
+      if (!blocks.length) {
+        // Couldn't read real content from any of them. Generating from just the filename(s) here
+        // would mean inventing content with zero grounding in what was actually uploaded — the
+        // exact hallucination risk this app refuses to take. Fail honestly with blank cards to
+        // fill in, not a guess.
+        addNotification(files.length > 1 ? "Couldn't read the actual content of any of the selected files — add cards manually so nothing gets invented." : `Couldn't read the actual content of "${files[0].name}" — add cards manually so nothing gets invented.`);
+        setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
+        setWorking(null);
+        return;
       }
+      const multi = files.length > 1;
+      const system = isQuiz
+        ? `You turn the attached study material${multi ? " (several files, labeled Material 1, 2, ...)" : ""} into a single quiz covering all of it. Read/watch/listen to everything provided and test the key facts, terms, definitions, dates, formulas, and concepts covered. ` + NO_HALLUCINATION_RULE + " " + quizSchema
+        : `You turn the attached study material${multi ? " (several files, labeled Material 1, 2, ...)" : ""} into a single thorough study deck covering all of it. Read/watch/listen to everything provided and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. ` + NO_HALLUCINATION_RULE + " " + flashSchema;
+      const resp = await fetch(AI_ENDPOINT, {
+        method: "POST",
+        headers: await aiHeaders(),
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6", max_tokens: 2500,
+          system,
+          messages: [{ role: "user", content: [...blocks, { type: "text", text: isQuiz ? "Write one quiz covering everything above." : "Make one complete flashcard deck covering everything above." }] }],
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.error?.message || "generation failed");
+      let cards = parseAiJson(data.content?.[0]?.text || "[]");
+      cards = await factCheckAgainstSource(cards, { blocks });
+      if (files.some(f => fileKind(f).image)) earnBadge("b10"); // Snapper — flashcards from a photo specifically
+      if (files.some(f => ["PPT", "XLS"].includes(fileKind(f).label))) earnBadge("b25"); // Deep Diver
       cards = (Array.isArray(cards) ? cards : []).filter(c => c && c.term && c.def).map(c => {
         const type = ["def", "q", "tf"].includes(c.type) ? c.type : "def";
         let def = String(c.def);
@@ -6669,53 +6711,45 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         return { term: String(c.term), def, type, note: c.note ? String(c.note) : "" };
       });
       if (!cards.length) throw new Error("no cards");
-      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards, sourceNoun: kind.image ? "photo" : kind.audio ? "audio recording" : kind.video ? "video" : null, mode, fileId: file.id });
+      setReview({ title, cards, sourceNoun, mode, fileId: files[0].id });
+      if (skippedNames.length) addNotification(`Generated from ${readableNames.length} of ${files.length} files — couldn't read "${skippedNames.join('", "')}".`);
     } catch {
       addNotification("Couldn't generate automatically — add items manually");
-      setReview({ title: file.name.replace(/\.[^/.]+$/, ""), cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun: kind.image ? "photo" : kind.audio ? "audio recording" : kind.video ? "video" : null, mode, fileId: file.id });
+      setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
     }
     setWorking(null);
   };
 
-  // Read a file's content and write organized study notes straight into the Notes tab.
-  const makeNotes = async (file) => {
-    const kind = fileKind(file);
-    const isMedia = isMediaKind(kind);
-    const tooLarge = mediaTooLargeReason(file, kind);
-    if (tooLarge) { addNotification(tooLarge); return; }
-    setWorking({ id: file.id, mode: "notes" });
-    const title = file.name.replace(/\.[^/.]+$/, "");
+  // Read one or more files' content and write organized study notes straight into the Notes tab —
+  // several files land as one combined note, same "whole selection" rule as makeCards above.
+  const makeNotes = async (files) => {
+    setWorking({ id: files[0].id, mode: "notes" });
+    const title = materialTitle(files);
     const guide = "Write clear, well-organized study notes a student can revise from. Use plain text only (no bold markers like ** and no markdown tables). Put each section heading on its own line starting with \"## \" in normal Title Case (not all capitals) — for example \"## Causes of the War\". Under each heading use concise bullet points starting with \"• \". Cover the key concepts, definitions, dates, formulas, names, and facts — the important details, not just the big ideas. " + NO_HALLUCINATION_RULE + " Start with a one-line overview at the very top (no heading), and end with a section titled exactly \"## Key Takeaways\" that only recaps points already covered above.";
     let content = "";
     try {
-      if (isMedia && file.file) {
-        const noun = mediaNoun(kind);
-        const verb = kind.image ? "Read everything in the image" : `Listen to (and, if it's a video, watch) the entire ${noun}`;
-        const base64 = await readBase64(file.file);
-        const resp = await fetch(AI_ENDPOINT, {
-          method: "POST", headers: await aiHeaders(),
-          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1600, system: guide,
-            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: file.type, data: base64 } }, { type: "text", text: `${verb} and write study notes from it.` }] }] }),
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data?.error?.message || "generation failed");
-        content = (data.content?.[0]?.text || "").trim();
-        content = kind.image
-          ? await factCheckNotesAgainstSource(content, { image: base64, mediaType: file.type })
-          : await factCheckNotesAgainstSource(content, { media: base64, mediaType: file.type, kind: kind.video ? "video" : "audio" });
-      } else {
-        const text = await extractFileText(file.file || file);
-        const prompt = text && text.trim().length > 40
-          ? `Material title: "${file.name}"\n\nContent:\n${text}\n\nWrite study notes from this content.`
-          : `Write study notes for study material titled: "${file.name}".`;
-        content = (await callAI(guide, prompt, 1600)).trim();
-        if (text && text.trim().length > 40) content = await factCheckNotesAgainstSource(content, { text });
+      const { blocks, readableNames, skippedNames } = await buildMaterialBlocks(files);
+      if (!blocks.length) {
+        addNotification(files.length > 1 ? "Couldn't read the actual content of any of the selected files — try others." : `Couldn't read the actual content of "${files[0].name}" — try another file.`);
+        setWorking(null);
+        return;
       }
+      const multi = files.length > 1;
+      const resp = await fetch(AI_ENDPOINT, {
+        method: "POST", headers: await aiHeaders(),
+        body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1600, system: guide,
+          messages: [{ role: "user", content: [...blocks, { type: "text", text: multi ? "Read/watch/listen to everything above and write one set of study notes covering all of it." : "Read/watch/listen to everything above and write study notes from it." }] }] }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.error?.message || "generation failed");
+      content = (data.content?.[0]?.text || "").trim();
+      content = await factCheckNotesAgainstSource(content, { blocks });
       content = cleanTutor(content); // strip any stray markdown / render real math symbols
       if (!content) throw new Error("empty");
       // Same "review before it's saved" step the cards/quiz flow already gets — land in an
       // editable draft first instead of writing straight to Notes.
-      setNoteReview({ fileId: file.id, title, content });
+      setNoteReview({ fileId: files[0].id, title, content });
+      if (skippedNames.length) addNotification(`Notes generated from ${readableNames.length} of ${files.length} files — couldn't read "${skippedNames.join('", "')}".`);
     } catch {
       addNotification("Couldn't generate notes from that file — try another one.");
     }
@@ -6740,7 +6774,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // Snap a photo and jump straight into card-making.
   const snap = (file) => {
     const added = addFiles([file]);
-    if (added[0]) makeCards(added[0]);
+    if (added[0]) makeCards([added[0]]);
   };
 
   const updateCard = (i, key, val) => setReview(r => ({ ...r, cards: r.cards.map((c, j) => j === i ? { ...c, [key]: val } : c) }));
@@ -6855,20 +6889,25 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 {working && working.id === file.id ? `Working (${working.mode})…` : "Generate"}
                 {!(working && working.id === file.id) && <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 3.5L5 6.5L8 3.5" /></svg>}
               </button>
-              {openGenMenu === file.id && createPortal(
+              {openGenMenu === file.id && (() => {
+                // Generating from a file that's part of the current multi-selection covers the
+                // WHOLE selection, not just the one whose "Generate" button was clicked — same
+                // "acts on the whole group" rule dragging a selected file already follows.
+                // The clicked file goes first so the "Working…" indicator lands on the row that
+                // was actually clicked, not wherever the first selected file happens to sit.
+                const group = (selectMode && selectedFileIds.has(file.id) && selectedFileIds.size > 1)
+                  ? [file, ...binFiles.filter(f => selectedFileIds.has(f.id) && f.id !== file.id)]
+                  : [file];
+                const suffix = group.length > 1 ? ` (${group.length} files)` : "";
+                return createPortal(
                 <div data-menu-root style={{ position: "fixed", top: genMenuPos.top, left: genMenuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 140 }}>
-                  <button onClick={() => { setOpenGenMenu(null); makeNotes(file); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Notes</button>
-                  <button onClick={() => { setOpenGenMenu(null); makeCards(file, "flashcards"); }} title="A study set — usable as flashcards, a test, match, or learn mode" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Sets</button>
+                  <button onClick={() => { setOpenGenMenu(null); makeNotes(group); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Notes{suffix}</button>
+                  <button onClick={() => { setOpenGenMenu(null); makeCards(group, "flashcards"); }} title="A study set — usable as flashcards, a test, match, or learn mode" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Sets{suffix}</button>
                 </div>,
                 document.body
-              )}
+                );
+              })()}
             </div>}
-
-            {(file.folder || "").trim() && (
-              <button onClick={() => moveFileToFolder(file.id, "")} title="Remove from folder" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><circle cx="7" cy="7" r="5.5" /><path d="M4.5 7h5" /></svg>
-              </button>
-            )}
             <button onClick={() => requestConfirm({
               title: `Delete "${file.name}"?`,
               message: "This can't be undone.",
@@ -10529,10 +10568,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                   </button>
                 </>
               )}
-              {(n.folder || "").trim() && (
-                <button onClick={() => moveNoteToFolder(n.id, "")} title="Remove from folder" style={{ marginLeft: "auto", padding: "6px 14px", background: "none", border: minimal ? `1px solid ${T.border}` : "none", color: T.textMuted, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Remove from folder</button>
-              )}
-              <button onClick={() => setShareTarget(n)} style={{ marginLeft: (n.folder || "").trim() ? 0 : "auto", padding: "6px 14px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Share</button>
+              <button onClick={() => setShareTarget(n)} style={{ marginLeft: "auto", padding: "6px 14px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Share</button>
             </div>
           </div>
           );
