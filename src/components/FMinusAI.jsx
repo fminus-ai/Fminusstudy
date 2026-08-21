@@ -3370,7 +3370,7 @@ function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
   }, []);
   return (
     <div ref={ref} style={{ position: "relative" }}>
-      <button onClick={() => setOpen(!open)} style={{ background: "none", border: "none", cursor: "pointer", padding: 6, position: "relative", color: T.textMuted, display: "flex", alignItems: "center" }}>
+      <button onClick={() => setOpen(!open)} title="Notifications" style={{ background: "none", border: "none", cursor: "pointer", padding: 6, position: "relative", color: T.textMuted, display: "flex", alignItems: "center" }}>
         <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M9 2a6 6 0 016 6v3l1.5 3H1.5L3 11V8a6 6 0 016-6z"/><path d="M7 17a2 2 0 004 0"/></svg>
         {notifications.length > 0 && <span style={{ position: "absolute", top: 4, right: 4, width: 8, height: 8, background: "#ef4444", borderRadius: "50%" }} />}
       </button>
@@ -6593,10 +6593,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     return () => { cancelled = true; };
   }, [viewFile]);
   const studyModes = [
-    { id: "flashcards", label: "Flashcards" },
-    { id: "test",       label: "Test" },
-    { id: "match",      label: "Match" },
-    { id: "learn",      label: "Learn" },
+    { id: "flashcards", label: "Flashcards", desc: "Flip through cards and rate how well you know each one." },
+    { id: "test",       label: "Test", desc: "A multiple-choice test — questions and answers are shuffled every attempt." },
+    { id: "match",      label: "Match", desc: "Race the clock to pair every term with its definition." },
+    { id: "learn",      label: "Learn", desc: "Type each definition from memory to lock it in." },
   ];
 
   const readBase64 = (file) => new Promise((res, rej) => {
@@ -6926,7 +6926,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.border}`, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <span style={{ fontSize: 12, color: T.textMuted, marginRight: 2 }}>Study as:</span>
             {studyModes.map(m => (
-              <button key={m.id} onClick={() => { setActiveSet(ready.set); setStudyMode(m.id); navigate("study"); }} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
+              <button key={m.id} onClick={() => { setActiveSet(ready.set); setStudyMode(m.id); navigate("study"); }} title={m.desc} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
             ))}
             <button onClick={() => navigate("library")} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>View in Sets →</button>
           </div>
@@ -10328,10 +10328,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // Studying a set made from a note should return the student to Notes when they finish, not to Sets.
   const study = (set, mode) => { setActiveSet(set); setStudyMode(mode); setStudyReturnTo && setStudyReturnTo("notes"); navigate("study"); };
   const modes = [
-    { id: "flashcards", label: "Flashcards" },
-    { id: "test",       label: "Test" },
-    { id: "match",      label: "Match" },
-    { id: "learn",      label: "Learn" },
+    { id: "flashcards", label: "Flashcards", desc: "Flip through cards and rate how well you know each one." },
+    { id: "test",       label: "Test", desc: "A multiple-choice test — questions and answers are shuffled every attempt." },
+    { id: "match",      label: "Match", desc: "Race the clock to pair every term with its definition." },
+    { id: "learn",      label: "Learn", desc: "Type each definition from memory to lock it in." },
   ];
 
   if (activeNote !== null) return (
@@ -10557,7 +10557,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 <>
                   <span style={{ fontSize: 12, color: T.textMuted, marginRight: 2 }}>Study as:</span>
                   {modes.map(m => (
-                    <button key={m.id} onClick={() => study(ready.set, m.id)} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
+                    <button key={m.id} onClick={() => study(ready.set, m.id)} title={m.desc} style={{ padding: "6px 14px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{m.label}</button>
                   ))}
                 </>
               ) : (
