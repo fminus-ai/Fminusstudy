@@ -4529,6 +4529,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const [dragOver, setDragOver] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
   const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
   const readBase64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
   // Same as Bin's and Notes' uploaders — whatever comes in here also lands in the Resource
   // Bin, so a file uploaded while making a set is still there later.
@@ -4546,10 +4547,38 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       }).catch(() => {});
     }
   };
+  // Only one file at a time actually drives deck generation here, but dropping/picking a whole
+  // folder shouldn't just discard everything past the first — every other file in it still lands
+  // straight in the Bin, same as if it had been uploaded there directly.
+  const addExtraBinFiles = (files) => {
+    if (!setBinFiles || !files.length) return;
+    const stamp = new Date().toLocaleDateString();
+    const newFiles = files.map((f, i) => ({ id: "f" + Date.now() + i, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: stamp }));
+    setBinFiles(prev => [...prev, ...newFiles]);
+    newFiles.forEach(nf => {
+      fileToDataUrl(nf.file).then(dataUrl => {
+        setBinFiles(prev => prev.map(x => x.id === nf.id ? { ...x, dataUrl } : x));
+      }).catch(() => {});
+    });
+  };
+  const applyUploadedFiles = (files) => {
+    const list = Array.from(files || []).filter(Boolean);
+    if (!list.length) return;
+    applyUploadedFile(list[0]);
+    if (list.length > 1) {
+      addExtraBinFiles(list.slice(1));
+      addNotification(`"${list[0].name}" will generate the deck — the other ${list.length - 1} file${list.length - 1 === 1 ? "" : "s"} went straight to your Bin.`);
+    }
+  };
   const pickFile = (e) => {
     const f = e.target.files?.[0];
     e.target.value = ""; // allow re-selecting the same file later
     applyUploadedFile(f);
+  };
+  const pickFolder = (e) => {
+    const files = e.target.files;
+    e.target.value = "";
+    applyUploadedFiles(files);
   };
   const DECK_SCHEMA = "Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text.";
   const generate = async () => {
@@ -4729,6 +4758,9 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           </div>
 
           <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.tsv,.xls,.xlsx" onChange={pickFile} style={{ display: "none" }} />
+          {/* webkitdirectory opens the OS's folder picker instead of a file picker — every file
+              inside the chosen folder (recursively) lands in e.target.files already flattened. */}
+          <input ref={folderInputRef} type="file" webkitdirectory="" directory="" multiple onChange={pickFolder} style={{ display: "none" }} />
           {uploadedFile ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, marginBottom: 12 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: fileKind(uploadedFile).color, flexShrink: 0 }}>{fileKind(uploadedFile).label}</span>
@@ -4739,16 +4771,21 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             // Same drop-zone + camera pattern as the Resource Bin and Notes, so uploading
             // works the same way no matter which page you're on.
             <div style={{ display: "flex", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
-              <div onDrop={e => { e.preventDefault(); setDragOver(false); applyUploadedFile(e.dataTransfer.files?.[0]); }}
+              <div onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(applyUploadedFiles); }}
                 onDragOver={e => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onClick={() => fileInputRef.current?.click()}
                 style={{ flex: "2 1 220px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px dashed ${dragOver ? col.primary : T.border}`, background: dragOver ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Drop a file here or click to upload</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Drop a file (or a folder) here or click to upload</div>
                 <div style={{ fontSize: 11, color: T.textMuted, marginTop: 3 }}>Notes, slides, a photo of a page…</div>
               </div>
+              <div onClick={() => folderInputRef.current?.click()}
+                style={{ flex: "1 1 140px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: 6 }}><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Add a folder</div>
+              </div>
               <div onClick={() => setShowCamera(true)}
-                style={{ flex: "1 1 160px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                style={{ flex: "1 1 140px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
                 <svg width="26" height="26" viewBox="0 0 30 30" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Take a photo</div>
               </div>
@@ -5687,6 +5724,37 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
 // ============================================================
 // BIN PAGE
 // ============================================================
+// Resolves a drop's items into a flat list of real Files, recursing into any dropped folder so
+// every file inside it (at any depth) comes along too — a plain `dataTransfer.files` list only
+// ever sees files dropped directly, never anything inside a dropped directory. Falls back to the
+// flat file list on a browser that doesn't support the entry API at all.
+async function filesFromDataTransfer(dataTransfer) {
+  const items = dataTransfer?.items;
+  if (!items || !items.length) return Array.from(dataTransfer?.files || []);
+  const entries = Array.from(items).map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return Array.from(dataTransfer.files || []);
+  const readAllEntries = (reader) => new Promise((resolve, reject) => {
+    const all = [];
+    // readEntries only returns a batch at a time (spec'd, and real in Chrome for large folders)
+    // — has to be called repeatedly until it comes back empty, not just once.
+    const readBatch = () => reader.readEntries((batch) => {
+      if (!batch.length) { resolve(all); return; }
+      all.push(...batch);
+      readBatch();
+    }, reject);
+    readBatch();
+  });
+  const out = [];
+  const walk = async (entry) => {
+    if (entry.isFile) out.push(await new Promise((res, rej) => entry.file(res, rej)));
+    else if (entry.isDirectory) {
+      for (const child of await readAllEntries(entry.createReader())) await walk(child);
+    }
+  };
+  await Promise.all(entries.map(walk));
+  return out;
+}
+
 // Reads a File into a base64 data: URI — this is what lets a Resource Bin upload survive a
 // reload/re-login. The raw File object and blob: URLs it starts life with can't be serialized
 // to Supabase/localStorage (and blob: URLs go invalid the moment the tab that made them closes),
@@ -6367,6 +6435,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   }, []);
   const fileInput = useRef();
   const cameraInput = useRef();
+  const folderInput = useRef();
 
   const startRenameFile = (file) => { setRenamingFileId(file.id); setRenameDraft(file.name); };
   const commitRenameFile = (id) => {
@@ -6709,24 +6778,33 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
         </div>
       </div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files or snap a photo of your notes. We will turn them into flashcards, a quiz, or ready-made study notes.</p>
+      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files (or a whole folder) or snap a photo of your notes. We will turn them into flashcards, a quiz, or ready-made study notes.</p>
 
       <div data-tour="bin" style={{ display: "flex", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
-        <div onDrop={e => { e.preventDefault(); setDragging(false); addFiles(Array.from(e.dataTransfer.files)); }}
+        <div onDrop={e => { e.preventDefault(); setDragging(false); filesFromDataTransfer(e.dataTransfer).then(addFiles); }}
           onDragOver={e => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onClick={() => fileInput.current?.click()}
           style={{ ...tile, flex: "2 1 320px", border: `2px dashed ${dragging ? col.primary : T.border}`, background: dragging ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Drop files here or click to upload</div>
+          <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Drop files (or a folder) here or click to upload</div>
           <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>
         </div>
+        <div onClick={() => folderInput.current?.click()}
+          style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: 6 }}><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Add a folder</div>
+          <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Every file inside, at once</div>
+        </div>
         <div onClick={() => cameraInput.current?.click()}
-          style={{ ...tile, flex: "1 1 200px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+          style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
           <svg width="30" height="30" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Snap a photo</div>
           <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Notes, textbook, whiteboard</div>
         </div>
         <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => addFiles(Array.from(e.target.files))} />
+        {/* webkitdirectory opens the OS's folder picker instead of a file picker — every file
+            inside the chosen folder (recursively) lands in e.target.files already flattened. */}
+        <input ref={folderInput} type="file" webkitdirectory="" directory="" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => e.target.files[0] && snap(e.target.files[0])} />
       </div>
 
@@ -9545,6 +9623,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const [transcribing, setTranscribing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
+  const transcribeFolderInputRef = useRef(null);
   // The note whose share menu (subject + public/private) is open — openable from the note
   // list, the read view, or the editor. {} means an unsaved draft (menu says "save first").
   const [shareTarget, setShareTarget] = useState(null);
@@ -10202,18 +10281,22 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         data-tour="notes"
         onDragOver={e => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
-        onDrop={e => { e.preventDefault(); setDragOver(false); transcribeFiles(e.dataTransfer.files); }}
+        onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(transcribeFiles); }}
         style={{ border: `2px dashed ${dragOver ? col.primary : T.border}`, borderRadius: 16, padding: "20px 18px", textAlign: "center", marginBottom: 20, background: dragOver ? (isDark ? col.primary + "14" : col.light) : T.surface, transition: "all 0.15s" }}
       >
         <input id="notes-file-input" type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { transcribeFiles(e.target.files); e.target.value = ""; }} />
+        {/* webkitdirectory opens the OS's folder picker instead of a file picker — every file
+            inside the chosen folder (recursively) lands in e.target.files already flattened. */}
+        <input ref={transcribeFolderInputRef} type="file" webkitdirectory="" directory="" multiple style={{ display: "none" }} onChange={e => { transcribeFiles(e.target.files); e.target.value = ""; }} />
         <div style={{ width: 42, height: 42, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
           <svg width="22" height="22" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>
         </div>
-        <div style={{ fontWeight: 700, color: T.text }}>{transcribing ? "Transcribing your notes…" : "Drop paper notes or files here"}</div>
+        <div style={{ fontWeight: 700, color: T.text }}>{transcribing ? "Transcribing your notes…" : "Drop paper notes, files, or a whole folder here"}</div>
         <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
         {!transcribing && (
           <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
             <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
+            <button type="button" onClick={() => transcribeFolderInputRef.current?.click()} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose a folder</button>
             <button type="button" onClick={() => setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
           </div>
         )}
