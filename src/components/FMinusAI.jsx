@@ -6353,6 +6353,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [annotation, setAnnotation] = useState("");
   const [marks, setMarks] = useState([]);
   const [markTool, setMarkTool] = useState("select");
+  const openFile = (file) => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); setViewFullscreen(false); };
   const [markColor, setMarkColor] = useState(MARK_COLORS[0]);
   const [highlightWidth, setHighlightWidth] = useState(14);
   const [drawWidth, setDrawWidth] = useState(2.4);
@@ -6671,6 +6672,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         // threshold, which made "click anywhere to select" feel broken. Nothing else competes
         // for a click on this row while in Select mode, so there's nothing left to guard.
         onClick={selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) toggleFileSelected(file.id); }) : undefined}
+        // Double-click opens the same preview the "View" button does — skipped in Select mode,
+        // where a click already means something else (toggling the checkmark).
+        onDoubleClick={!selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) openFile(file); }) : undefined}
         style={{
           background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms`,
           opacity: (draggedFileId === file.id || (draggedFileId && selectMode && selectedFileIds.has(draggedFileId) && selectedFileIds.has(file.id))) ? 0.4 : 1,
@@ -6718,7 +6722,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
             <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
           </div>
           <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
-            <button onClick={() => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); setViewFullscreen(false); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
+            <button onClick={() => openFile(file)} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
 
             {/* Generate — the three "turn this file into study material" actions grouped
                 under one menu instead of three separate buttons competing for attention.
@@ -6965,8 +6969,11 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       )}
 
       {viewFile && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: viewFullscreen ? 0 : 20 }}>
-          <div style={viewFullscreen ? { background: isDark ? "#141a24" : T.surface, width: "100%", height: "100%", overflowY: "auto" } : { background: isDark ? "#141a24" : T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
+        // Clicking the backdrop closes the preview, same as the × button — the content panel
+        // stops the click from bubbling up to here, so clicking inside (including annotation
+        // tools) never accidentally closes it.
+        <div onClick={() => setViewFile(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: viewFullscreen ? 0 : 20 }}>
+          <div onClick={e => e.stopPropagation()} style={viewFullscreen ? { background: isDark ? "#141a24" : T.surface, width: "100%", height: "100%", overflowY: "auto" } : { background: isDark ? "#141a24" : T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 10, padding: viewFullscreen ? "20px 24px 0" : 0 }}>
               <div style={{ fontWeight: 700, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{viewFile.name}</div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
