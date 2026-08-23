@@ -9965,7 +9965,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // The editor is a plain textarea, so while editing you see the raw {{color}}/{{large}} tokens,
   // not the styling — which makes color/size look like they "did nothing." A live preview renders
   // the formatted result as you type so the formatting is actually visible. On by default.
-  const [showPreview, setShowPreview] = useState(true);
   const slashItems = slash
     ? SLASH_COMMANDS.filter(c => {
         const q = slash.query.toLowerCase();
@@ -10422,20 +10421,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Note title..." style={{ width: "100%", padding: "12px 0", fontSize: 22, fontWeight: 800, border: "none", outline: "none", background: "transparent", marginBottom: 8, color: T.text }} />
         <div style={{ height: 1, background: T.border, marginBottom: 12 }} />
         {toolbar}
-        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
-          <button type="button" onClick={() => setShowPreview(p => !p)} title="Show a live, formatted preview of this note as you type — colors, sizes, and headings appear here"
-            style={{ display: "inline-flex", alignItems: "center", gap: 5, background: showPreview ? (isDark ? col.primary + "22" : col.light) : "transparent", color: showPreview ? col.primary : T.textMuted, border: `1px solid ${showPreview ? "transparent" : T.border}`, borderRadius: 7, padding: "4px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" /><circle cx="12" cy="12" r="3" /></svg>
-            {showPreview ? "Preview on" : "Preview"}
-          </button>
-        </div>
         <textarea
           ref={contentRef}
           value={content}
           onChange={onContentChange}
           onKeyDown={onContentKeyDown}
           placeholder="Start writing, or type / for commands..."
-          style={{ width: "100%", minHeight: showPreview ? "26vh" : "55vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", color: T.text }}
+          style={{ width: "100%", minHeight: "60vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", color: T.text }}
         />
         {slash && (
           <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
@@ -10444,14 +10436,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           ref={imageInputRef} type="file" accept="image/*" style={{ display: "none" }}
           onChange={e => { onImagePicked(e.target.files[0]); e.target.value = ""; }}
         />
-        {showPreview && (
-          <div style={{ marginTop: 12, borderTop: `1px dashed ${T.border}`, paddingTop: 12 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Live preview</div>
-            {content.trim()
-              ? <NoteText text={content} color={T.text} headingColor={col.primary} marks={[]} onMarkClick={() => {}} />
-              : <div style={{ fontSize: 13, color: T.textMuted }}>Your formatted note shows here as you type — pick a color or size and watch it apply.</div>}
-          </div>
-        )}
       </>) : (<>
         <div style={{ fontSize: 26, fontWeight: 800, color: T.text, marginBottom: 4 }}>{title || "Untitled"}</div>
         {activeNote.updated && <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>{activeNote.updated}</div>}
