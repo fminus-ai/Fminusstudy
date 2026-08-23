@@ -886,6 +886,31 @@ const MinimalModeContext = createContext(false);
 // Same idea for dark backgrounds — minimal mode needs it to pick light-vs-dark flat styles.
 const DarkModeContext = createContext(false);
 
+// Animated loading ellipsis for pending states ("Signing in", "Generating terms", …).
+// Renders three dots that reveal in sequence then reset, driven by the .fm-dots CSS
+// (defined in the global <style> block). Drop it right after a label with no trailing
+// period: <>Signing in<Dots /></>. Screen readers get a static "…" so the animation
+// isn't announced as changing text.
+function Dots() {
+  return (
+    <span className="fm-dots"><b aria-hidden="true">.</b><b aria-hidden="true">.</b><b aria-hidden="true">.</b><span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>…</span></span>
+  );
+}
+// CSS that drives <Dots />. Kept as one string so it can be injected into every
+// <style> block the app renders (the main app AND the pre-login shared block), so
+// the animation works on the sign-in screen too — not just inside the app shell.
+const FM_DOTS_CSS = `
+  .fm-dots { display: inline-block; width: 1.05em; text-align: left; letter-spacing: 0.02em; }
+  .fm-dots > b { font-weight: inherit; opacity: 0; }
+  .fm-dots > b:nth-child(1) { animation: fmDots1 1.4s infinite; }
+  .fm-dots > b:nth-child(2) { animation: fmDots2 1.4s infinite; }
+  .fm-dots > b:nth-child(3) { animation: fmDots3 1.4s infinite; }
+  @keyframes fmDots1 { 0%,20%{opacity:0} 25%,95%{opacity:1} 100%{opacity:0} }
+  @keyframes fmDots2 { 0%,45%{opacity:0} 50%,95%{opacity:1} 100%{opacity:0} }
+  @keyframes fmDots3 { 0%,70%{opacity:0} 75%,95%{opacity:1} 100%{opacity:0} }
+  @media (prefers-reduced-motion: reduce) { .fm-dots > b { opacity: 1; animation: none; } }
+`;
+
 // Keeps a popup/modal/dropdown mounted for a bit after it's told to close, so it can play
 // an exit animation instead of just vanishing. `open` drives entrance/exit; `rendered`
 // tells the caller whether to render at all; `closing` tells it which animation to play.
@@ -1287,7 +1312,7 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
           <label style={label}>Email</label>
           <Input T={T} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" onKeyDown={e => e.key === "Enter" && reset()} style={{ width: "100%", marginTop: 5, marginBottom: 6 }} />
           {err && <div style={{ fontSize: 12, color: "#ef4444", marginBottom: 6 }}>{err}</div>}
-          <Btn col={col} onClick={reset} style={{ width: "100%", padding: 12, marginTop: 10, fontSize: 15, opacity: busy ? 0.7 : 1 }}>{busy ? "Sending…" : "Send reset link"}</Btn>
+          <Btn col={col} onClick={reset} style={{ width: "100%", padding: 12, marginTop: 10, fontSize: 15, opacity: busy ? 0.7 : 1 }}>{busy ? <>Sending<Dots /></> : "Send reset link"}</Btn>
         </>)}
         <div style={{ fontSize: 13, color: T.textMuted, marginTop: 16, textAlign: "center" }}>
           <button onClick={() => go("signin")} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 13 }}>Back to sign in</button>
@@ -1328,7 +1353,7 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
       {notice && <div style={{ fontSize: 12, color: "#16a34a", marginBottom: 6, marginTop: 4 }}>{notice}</div>}
 
       <Btn col={col} onClick={onEnter} style={{ width: "100%", padding: 12, marginTop: 10, fontSize: 15, opacity: busy ? 0.7 : 1 }}>
-        {isSignup ? (busy ? "Creating…" : "Create account & start") : (busy ? "Signing in…" : "Sign in")}
+        {isSignup ? (busy ? <>Creating<Dots /></> : "Create account & start") : (busy ? <>Signing in<Dots /></> : "Sign in")}
       </Btn>
 
       <div style={{ fontSize: 13, color: T.textMuted, marginTop: 16, textAlign: "center" }}>
@@ -2751,6 +2776,7 @@ export default function FMinusAI() {
         button:hover:not(:disabled) { filter: brightness(0.93); }
         button:active:not(:disabled) { transform: translateY(1px); }
         input { color-scheme: ${isDark ? "dark" : "light"}; }
+        ${FM_DOTS_CSS}
       `}</style>
     );
 
@@ -2772,7 +2798,7 @@ export default function FMinusAI() {
       <div style={{ minHeight: "100vh", background: bgOpt.hex, color: T.text, fontFamily: "'Inter', system-ui, sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
         {sharedStyle}
         {!bootLoaded
-          ? <div style={{ color: T.textMuted, fontSize: 14 }}>Loading your account…</div>
+          ? <div style={{ color: T.textMuted, fontSize: 14 }}>Loading your account<Dots /></div>
           : <AuthScreen col={col} isDark={isDark} T={T} onSignUp={signUp} onSignIn={signInExisting} onResetPassword={resetPassword} initialMode={authMode} onBack={() => setShowAuth(false)} />}
       </div>
     );
@@ -2846,6 +2872,7 @@ export default function FMinusAI() {
           75%  { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
           100% { opacity: 0; transform: translateX(-50%) translateY(-16px) scale(0.95); }
         }
+        ${FM_DOTS_CSS}
         @keyframes dropIn { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes dropOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-18px); } }
         @keyframes modalIn { from { opacity: 0; transform: scale(0.8) translateY(40px); } to { opacity: 1; transform: scale(1) translateY(0); } }
@@ -4880,7 +4907,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           )}
 
           <Btn col={col} onClick={generate} style={{ width: "100%", opacity: generating || (!topic.trim() && !uploadedFile) ? 0.6 : 1 }}>
-            {generating ? "Generating…" : "Generate deck"}
+            {generating ? <>Generating<Dots /></> : "Generate deck"}
           </Btn>
         </div>
       ) : (<>
@@ -5790,7 +5817,7 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
               <div style={{ marginBottom: 12 }}>
                 <textarea value={reasoning} onChange={e => setReasoning(e.target.value)} placeholder="Why did you answer that? (optional — pinpoints what you don't know yet)" style={{ width: "100%", height: 50, padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 12.5, fontStyle: "italic", resize: "none", marginBottom: 8, background: T.inputBg, color: T.textMuted }} />
                 {reasoning.trim() && (
-                  <Btn col={col} variant="secondary" onClick={explainReasoning} style={{ width: "100%", padding: 10, opacity: explaining ? 0.6 : 1 }} disabled={explaining}>{explaining ? "Thinking…" : "Explain my reasoning"}</Btn>
+                  <Btn col={col} variant="secondary" onClick={explainReasoning} style={{ width: "100%", padding: 10, opacity: explaining ? 0.6 : 1 }} disabled={explaining}>{explaining ? <>Thinking<Dots /></> : "Explain my reasoning"}</Btn>
                 )}
               </div>
             )
@@ -5801,7 +5828,7 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
       ) : (
         <div>
           <textarea value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); check(); } }} placeholder={q.kind === "blank" ? "Type the missing word..." : "Type your answer in your own words..."} style={{ width: "100%", height: 80, padding: 12, borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 14, resize: "none", marginBottom: 10, background: T.inputBg, color: T.inputColor }} />
-          <Btn col={col} onClick={check} style={{ width: "100%", padding: 12, opacity: input.trim() && !checking ? 1 : 0.5 }} disabled={!input.trim() || checking}>{checking ? "Checking…" : "Check answer"}</Btn>
+          <Btn col={col} onClick={check} style={{ width: "100%", padding: 12, opacity: input.trim() && !checking ? 1 : 0.5 }} disabled={!input.trim() || checking}>{checking ? <>Checking<Dots /></> : "Check answer"}</Btn>
         </div>
       )}
     </div>
@@ -6274,7 +6301,7 @@ function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onD
           }}
             style={{ display: "flex", alignItems: "center", gap: 5, background: "none", border: "none", color: col.primary, cursor: cropping ? "default" : "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", opacity: cropping ? 0.6 : 1 }}>
             <svg width="12" height="12" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
-            {cropping ? "Reading selection…" : "Ask AI about this"}
+            {cropping ? <>Reading selection<Dots /></> : "Ask AI about this"}
           </button>
           <button onClick={() => setAskBox(null)} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 14, lineHeight: 1 }}>×</button>
         </div>
@@ -6886,7 +6913,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                 setGenMenuPos({ top: r.bottom + 4, left: r.left });
                 setOpenGenMenu(file.id);
               }} disabled={!!working} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
-                {working && working.id === file.id ? `Working (${working.mode})…` : "Generate"}
+                {working && working.id === file.id ? <>Working ({working.mode})<Dots /></> : "Generate"}
                 {!(working && working.id === file.id) && <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 3.5L5 6.5L8 3.5" /></svg>}
               </button>
               {openGenMenu === file.id && (() => {
@@ -7271,7 +7298,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                     <PdfAnnotator file={viewFile} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col} fullscreen={viewFullscreen} />
                   )}
                   {!isImage && !isPdf && viewFileLoading && (
-                    <div style={{ padding: "30px 0", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Reading this file…</div>
+                    <div style={{ padding: "30px 0", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Reading this file<Dots /></div>
                   )}
                   {isTextPreview && (
                     <AnnotatableText text={viewFileText} marks={marks} tool={markTool} color={markColor} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col} />
@@ -7767,7 +7794,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
             ) : (
               <>
                 {loadingPlan
-                  ? <div style={{ textAlign: "center", padding: 32, color: T.textMuted }}>Generating your plan...</div>
+                  ? <div style={{ textAlign: "center", padding: 32, color: T.textMuted }}>Generating your plan<Dots /></div>
                   : <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.7, color: T.text, background: T.surface2, borderRadius: 10, padding: 16 }}>{plan}</div>
                 }
                 {!loadingPlan && selectedEvent.plan === plan && (
@@ -8131,7 +8158,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
             {graded ? "Edit your answers and check again, or print a fresh copy." : "Answer what you can, then let the tutor check your work."}
           </div>
           <button onClick={onGrade} disabled={grading || !answeredCount} style={{ padding: "9px 18px", borderRadius: 10, background: grading || !answeredCount ? T.border : col.primary, color: "#fff", border: "none", cursor: grading || !answeredCount ? "default" : "pointer", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>
-            {grading ? "Checking…" : graded ? "Check again" : "Check my answers"}
+            {grading ? <>Checking<Dots /></> : graded ? "Check again" : "Check my answers"}
           </button>
         </div>
       </div>
@@ -8821,7 +8848,7 @@ Formatting rules (important):
               &quot;{doc.annotation}&quot;
             </span>
           )}
-          <button onClick={makeCitedQuiz} disabled={quizzing} style={{ padding: "5px 12px", background: quizzing ? T.border : col.primary, color: "#fff", border: "none", borderRadius: 20, cursor: quizzing ? "default" : "pointer", fontSize: 12, fontWeight: 700 }}>{quizzing ? "Building quiz…" : "Make a cited quiz"}</button>
+          <button onClick={makeCitedQuiz} disabled={quizzing} style={{ padding: "5px 12px", background: quizzing ? T.border : col.primary, color: "#fff", border: "none", borderRadius: 20, cursor: quizzing ? "default" : "pointer", fontSize: 12, fontWeight: 700 }}>{quizzing ? <>Building quiz<Dots /></> :"Make a cited quiz"}</button>
         </div>
       )}
     </>
@@ -9077,7 +9104,7 @@ Formatting rules (important):
                       </g>
                       <text x="36" y="45" textAnchor="middle" fontSize="26" fontWeight="800" fill="#fff" style={{ filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.45))" }}>F</text>
                     </svg>
-                    <span style={{ fontSize: 11.5, fontWeight: 700, color: T.textMuted }}>Generating image…</span>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: T.textMuted }}>Generating image<Dots /></span>
                   </div>
                 ) : m.image ? (
                   <img src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated image" style={{ maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
@@ -10482,7 +10509,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <div style={{ width: 42, height: 42, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
           <svg width="22" height="22" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>
         </div>
-        <div style={{ fontWeight: 700, color: T.text }}>{transcribing ? "Transcribing your notes…" : "Drop paper notes, files, or a whole folder here"}</div>
+        <div style={{ fontWeight: 700, color: T.text }}>{transcribing ? <>Transcribing your notes<Dots /></> : "Drop paper notes, files, or a whole folder here"}</div>
         <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
         {!transcribing && (
           <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
@@ -10564,7 +10591,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 <>
                   <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
                   <button onClick={() => makeCards(n)} disabled={!!working} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
-                    {working === n.id ? "Generating terms…" : "Generate Terms"}
+                    {working === n.id ? <>Generating terms<Dots /></> : "Generate Terms"}
                   </button>
                 </>
               )}
