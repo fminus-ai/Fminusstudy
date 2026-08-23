@@ -3288,7 +3288,9 @@ export default function FMinusAI() {
           Stays in this one fixed spot always (never duplicated elsewhere) — if a Bin file's viewer
           is open when clicked, it attaches that file instead of opening an empty chat. Sits above
           modals (which are z-index 300) so it's still reachable while a file viewer is open. */}
-      {tutorBubbleRendered && (
+      {/* Hidden on phones — the floating pill eats scarce screen space there; the Tutor
+          is still reachable from the sidebar drawer. Kept on desktop. */}
+      {tutorBubbleRendered && !isMobile && (
         <button onClick={() => { if (soundOn) playSound("nav"); viewingBinFileId ? askTutorInPanel(viewingBinFileId) : setTutorOpen(true); }} title={viewingBinFileId ? "Ask the Tutor about this file" : "Tutor — quick access"} style={{
           position: "fixed", bottom: 24, right: 24, height: 60, padding: "0 22px 0 18px", borderRadius: 30,
           background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, color: "#fff", border: "none",
