@@ -3093,20 +3093,6 @@ export default function FMinusAI() {
           animation: tutorPanelClosing ? "panelOut 0.4s cubic-bezier(.32,0,.67,0) both" : "panelIn 0.28s cubic-bezier(.22,.61,.36,1) both",
           transition: (tutorDragging || tutorResizing) ? "none" : undefined,
         }}>
-          {/* Side handle — a clear "push this away" arrow pointing the direction the panel
-              slides when it closes. Solid brand color (not a neutral surface tone), since it
-              sits outside the panel over the page background and needs to actually stand out.
-              Lives OUTSIDE the overflow:hidden card below (a sibling, not a child) — it was
-              previously clipped and invisible because it sat outside that card's own bounds. */}
-          <button onClick={() => setTutorOpen(false)} title="Push the panel away" style={{
-            position: "absolute", top: "50%", left: -28, transform: "translateY(-50%)", zIndex: 5,
-            width: 28, height: 68, borderRadius: "14px 0 0 14px", background: col.primary, border: "none",
-            cursor: "pointer", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "var(--sh-lift)",
-            transition: "width 0.15s, filter 0.15s",
-          }}>
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
-          </button>
-
           {/* Card: rounded corners + clipping live here, not on the outer positioned wrapper.
               data-drop-tutor marks this as a drop target — dragging a Bin file (or a
               multi-selection) here attaches it instead of filing it into a folder. */}
@@ -11373,15 +11359,8 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
             }}>{lang}</button>
           ))}
         </div>
-        <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <Btn col={col} onClick={() => window.location.reload()} style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <svg width="15" height="15" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 7a5.5 5.5 0 1 0 .4 4"/><path d="M13.5 2.5V7H9"/></svg>
-            Reload app
-          </Btn>
-          <span style={{ fontSize: 11, color: T.textMuted }}>Current: <strong style={{ color: T.text }}>{language}</strong></span>
-        </div>
-        <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted, lineHeight: 1.5 }}>
-          Navigation and titles switch instantly. Your choice is saved, so reload anytime to refresh the whole app.
+        <div style={{ marginTop: 12, fontSize: 11, color: T.textMuted }}>
+          Current: <strong style={{ color: T.text }}>{language}</strong> — navigation and titles switch instantly.
         </div>
       </div>
       )}
