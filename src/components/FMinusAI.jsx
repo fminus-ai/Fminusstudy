@@ -889,6 +889,9 @@ const DarkModeContext = createContext(false);
 // fallback. Read by <MathText> deep in the render tree without prop-threading; toggled
 // from Settings. Defaults on so math looks right out of the box.
 const LatexModeContext = createContext(true);
+// Narrow / touch layout. Read deep in the tree (HomePage etc.) so pages can drop
+// nonessential chrome and shrink controls on phones without prop-threading.
+const MobileModeContext = createContext(false);
 
 // Animated loading ellipsis for pending states ("Signing in", "Generating terms", …).
 // Renders three dots that reveal in sequence then reset, driven by the .fm-dots CSS
@@ -2831,6 +2834,7 @@ export default function FMinusAI() {
     <MinimalModeContext.Provider value={minimalMode}>
     <DarkModeContext.Provider value={isDark}>
     <LatexModeContext.Provider value={latexMath}>
+    <MobileModeContext.Provider value={isMobile}>
     <div style={{
       display: "flex", height: "100dvh", background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
@@ -3338,6 +3342,7 @@ export default function FMinusAI() {
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={() => { confirmDialog?.onConfirm(); setConfirmDialog(null); }} T={T} isDark={isDark} />
     </div>
+    </MobileModeContext.Provider>
     </LatexModeContext.Provider>
     </DarkModeContext.Provider>
     </MinimalModeContext.Provider>
@@ -3937,6 +3942,7 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 // ============================================================
 function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onReviewDue, onNewSet, onViewEvent }) {
   const minimal = useContext(MinimalModeContext);
+  const mobile = useContext(MobileModeContext);
   // Cards that have been studied before (have a dueDate) and are now due again — the genuine
   // spaced-repetition backlog. Excludes never-touched cards, which isCardDue() also flags.
   const dueForReview = sets.reduce((n, s) => n + s.cards.filter(c => c.dueDate && isCardDue(c)).length, 0);
@@ -3983,14 +3989,18 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
           )}
         </div>
       ) : (
-      <div style={{ background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, borderRadius: 20, padding: "28px 28px", color: "#fff", marginBottom: 32, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
-        <div style={{ fontSize: 26, fontWeight: 800 }}>{tr("Welcome back!")}</div>
+      <div style={{ background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, borderRadius: mobile ? 16 : 20, padding: mobile ? "18px 20px" : "28px 28px", color: "#fff", marginBottom: mobile ? 20 : 32, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
+        <div style={{ fontSize: mobile ? 20 : 26, fontWeight: 800 }}>{tr("Welcome back!")}</div>
+        {/* Streak card is redundant on phones — it also lives in the streak modal and on
+            Progress — so drop it here to reclaim width and stop the header from overflowing. */}
+        {!mobile && (
         <div data-tour="streak" style={{ flexShrink: 0, background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.4)", borderRadius: 18, padding: "14px 22px", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, minWidth: 92 }}>
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 2c1.2 3.5 4.6 4.9 4.6 8.6a4.6 4.6 0 1 1-9.2 0c0-2 .9-3.4 2.1-4.5.5 2.2 1.3 3.2 2.9 3.4C13 7 11.5 5 12 2z" />
           </svg>
           <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.95 }}><span className="stat-num">{streak}</span> {tr("day streak")}</div>
         </div>
+        )}
       </div>
       )}
 
@@ -4011,13 +4021,13 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       {/* Activities */}
       <div style={{ marginBottom: minimal ? 20 : 24 }}>
         {!minimal && <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>{tr("Activities")}</div>}
-        <div data-tour="activities" style={{ display: "grid", gridTemplateColumns: minimal ? "repeat(4, minmax(0, 1fr))" : "repeat(auto-fill, minmax(140px, 1fr))", gap: minimal ? 10 : 16 }}>
+        <div data-tour="activities" style={{ display: "grid", gridTemplateColumns: minimal ? "repeat(4, minmax(0, 1fr))" : (mobile ? "repeat(4, minmax(0, 1fr))" : "repeat(auto-fill, minmax(140px, 1fr))"), gap: minimal ? 10 : (mobile ? 8 : 16) }}>
           {activities.map((a, i) => (
             <button key={a.id} onClick={() => navigate(a.id)} className={minimal ? "" : "card lift rise"} style={minimal ? {
               padding: 12, background: "transparent", borderRadius: 8, border: `1px solid ${T.border}`, cursor: "pointer",
               textAlign: "left",
             } : {
-              padding: "20px 12px", background: T.surface, borderRadius: 16,
+              padding: mobile ? "12px 6px" : "20px 12px", background: T.surface, borderRadius: mobile ? 12 : 16,
               textAlign: "center", animationDelay: `${i * 45}ms`,
             }}>
               {minimal ? (
@@ -4027,10 +4037,10 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
                 </>
               ) : (
                 <>
-                  <div style={{ width: 44, height: 44, borderRadius: 13, margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: a.accent + "1f" }}>
+                  <div style={{ width: mobile ? 34 : 44, height: mobile ? 34 : 44, borderRadius: mobile ? 10 : 13, margin: mobile ? "0 auto 7px" : "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: a.accent + "1f" }}>
                     <NavIcon id={a.id} col={{ primary: a.accent }} active />
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{a.label}</div>
+                  <div style={{ fontSize: mobile ? 11 : 13, fontWeight: 600, color: T.text, lineHeight: 1.2 }}>{mobile ? a.minimalLabel : a.label}</div>
                 </>
               )}
             </button>
