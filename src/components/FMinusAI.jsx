@@ -3163,7 +3163,9 @@ export default function FMinusAI() {
       {tutorPanelRendered && (
         <div ref={tutorPanelRef} style={{
           position: "fixed", zIndex: 320,
-          ...(tutorPanelRect
+          ...(isMobile
+            ? { top: 0, left: 0, right: 0, bottom: 0, width: "auto", height: "auto" }
+            : tutorPanelRect
             ? { top: tutorPanelRect.top, left: tutorPanelRect.left, width: tutorPanelRect.width, height: tutorPanelRect.height }
             : { top: 16, bottom: 16, right: 16, width: "min(400px, calc(100vw - 32px))" }),
           animation: tutorPanelClosing ? "panelOut 0.4s cubic-bezier(.32,0,.67,0) both" : "panelIn 0.28s cubic-bezier(.22,.61,.36,1) both",
@@ -3173,7 +3175,10 @@ export default function FMinusAI() {
               slides when it closes. Solid brand color (not a neutral surface tone), since it
               sits outside the panel over the page background and needs to actually stand out.
               Lives OUTSIDE the overflow:hidden card below (a sibling, not a child) — it was
-              previously clipped and invisible because it sat outside that card's own bounds. */}
+              previously clipped and invisible because it sat outside that card's own bounds.
+              Desktop-only: on mobile the panel is full-screen, so there's no page background
+              beside it for a tab to sit on — the in-card × close button below covers it. */}
+          {!isMobile && (
           <button onClick={() => setTutorOpen(false)} title="Push the panel away" style={{
             position: "absolute", top: "50%", left: -28, transform: "translateY(-50%)", zIndex: 5,
             width: 28, height: 68, borderRadius: "14px 0 0 14px", background: col.primary, border: "none",
@@ -3182,31 +3187,33 @@ export default function FMinusAI() {
           }}>
             <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
           </button>
+          )}
 
           {/* Card: rounded corners + clipping live here, not on the outer positioned wrapper.
               data-drop-tutor marks this as a drop target — dragging a Bin file (or a
-              multi-selection) here attaches it instead of filing it into a folder. */}
+              multi-selection) here attaches it instead of filing it into a folder. Full-bleed,
+              square corners on mobile since the wrapper is already the whole screen. */}
           <div data-drop-tutor style={{
-            position: "absolute", inset: 0, background: bgOpt.hex, borderRadius: 20, boxShadow: "var(--sh-lg)",
-            border: `1px solid ${T.border}`, display: "flex", flexDirection: "column", overflow: "hidden",
+            position: "absolute", inset: 0, background: bgOpt.hex, borderRadius: isMobile ? 0 : 20, boxShadow: isMobile ? "none" : "var(--sh-lg)",
+            border: isMobile ? "none" : `1px solid ${T.border}`, display: "flex", flexDirection: "column", overflow: "hidden",
           }}>
             {/* Drag zone — the full top bar (not just a small handle), since a tiny 40px target
                 was hard to grab reliably. Sits below the nav/close buttons in z-order (z-index
                 5) so those stay clickable over it, and above the chat content beneath. The grip
-                dash is purely decorative — the whole bar is the real hit target. */}
+                dash is purely decorative — the whole bar is the real hit target. Dragging is a
+                desktop-only affordance (there's nowhere to drag a full-screen mobile panel to),
+                so the pointer handlers are only attached when !isMobile — otherwise this bar's
+                touchAction:none would swallow the touch that should scroll the chat beneath it. */}
             <div
-              onPointerDown={startTutorPanelDrag}
-              onPointerMove={moveTutorPanelDrag}
-              onPointerUp={endTutorPanelDrag}
-              onPointerCancel={endTutorPanelDrag}
-              title="Drag to move"
+              {...(!isMobile ? { onPointerDown: startTutorPanelDrag, onPointerMove: moveTutorPanelDrag, onPointerUp: endTutorPanelDrag, onPointerCancel: endTutorPanelDrag } : {})}
+              title={isMobile ? undefined : "Drag to move"}
               style={{
                 position: "absolute", top: 0, left: 0, right: 0, height: 40, zIndex: 4,
                 display: "flex", alignItems: "center", justifyContent: "center",
-                cursor: tutorDragging ? "grabbing" : "grab", touchAction: "none",
+                cursor: isMobile ? "default" : (tutorDragging ? "grabbing" : "grab"), touchAction: isMobile ? "auto" : "none",
               }}
             >
-              <div style={{ width: 34, height: 4, borderRadius: 2, background: isDark ? "#ffffff2a" : "#00000018" }} />
+              {!isMobile && <div style={{ width: 34, height: 4, borderRadius: 2, background: isDark ? "#ffffff2a" : "#00000018" }} />}
             </div>
             <div style={{ position: "absolute", top: 12, right: 12, zIndex: 5, display: "flex", gap: 6 }}>
               <button onClick={() => navigate("tutor")} title="Open in the Tutor tab" style={{
@@ -3239,6 +3246,10 @@ export default function FMinusAI() {
               move the panel, not just the top bar. Kept clear of the bottom-right corner (26px)
               so it doesn't fight the resize handle sitting there. Same z-index as the top bar:
               above the card's content, below the nav/close buttons and the resize handle. */}
+          {/* Edge drag strips + resize handle are desktop-only — there's nothing to drag or
+              resize a full-screen mobile panel to/into, and these touchAction:none strips
+              would otherwise block edge-swipe scrolling on a phone. */}
+          {!isMobile && (<>
           <div onPointerDown={startTutorPanelDrag} onPointerMove={moveTutorPanelDrag} onPointerUp={endTutorPanelDrag} onPointerCancel={endTutorPanelDrag}
             style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 10, zIndex: 4, cursor: tutorDragging ? "grabbing" : "grab", touchAction: "none" }} />
           <div onPointerDown={startTutorPanelDrag} onPointerMove={moveTutorPanelDrag} onPointerUp={endTutorPanelDrag} onPointerCancel={endTutorPanelDrag}
@@ -3264,6 +3275,7 @@ export default function FMinusAI() {
               <path d="M9 1L1 9M9 5L5 9" stroke={isDark ? "#ffffff55" : "#00000033"} strokeWidth="1.4" strokeLinecap="round" />
             </svg>
           </div>
+          </>)}
         </div>
       )}
 
