@@ -18,7 +18,7 @@ export default function Image() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          background: "linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #0f172a 100%)",
+          background: "linear-gradient(135deg, #FEFBF3 0%, #F3E9D0 100%)",
           padding: "72px 80px",
           fontFamily: "sans-serif",
         }}
@@ -41,7 +41,7 @@ export default function Image() {
           >
             F
           </div>
-          <div style={{ color: "#e2e8f0", fontSize: 34, fontWeight: 700, letterSpacing: -1 }}>
+          <div style={{ color: "#0f766e", fontSize: 34, fontWeight: 700, letterSpacing: -1 }}>
             F-Minus AI
           </div>
         </div>
@@ -50,7 +50,7 @@ export default function Image() {
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div
             style={{
-              color: "#fff",
+              color: "#134e48",
               fontSize: 68,
               fontWeight: 800,
               lineHeight: 1.05,
@@ -60,7 +60,7 @@ export default function Image() {
           >
             Everything you need to actually learn
           </div>
-          <div style={{ color: "#94a3b8", fontSize: 30, fontWeight: 500, marginTop: 24, maxWidth: 880 }}>
+          <div style={{ color: "#5b6b62", fontSize: 30, fontWeight: 500, marginTop: 24, maxWidth: 880 }}>
             An AI tutor, flashcards, a calendar, and notes — in one connected place.
           </div>
         </div>
@@ -70,13 +70,12 @@ export default function Image() {
           <div
             style={{
               display: "flex",
-              padding: "10px 22px",
+              padding: "11px 24px",
               borderRadius: 999,
-              background: "rgba(20,184,166,0.18)",
-              border: "1px solid rgba(20,184,166,0.45)",
-              color: "#99f6e4",
+              background: "#0d9488",
+              color: "#fff",
               fontSize: 26,
-              fontWeight: 600,
+              fontWeight: 700,
             }}
           >
             100% Free
@@ -86,9 +85,9 @@ export default function Image() {
               display: "flex",
               padding: "10px 22px",
               borderRadius: 999,
-              background: "rgba(148,163,184,0.14)",
-              border: "1px solid rgba(148,163,184,0.3)",
-              color: "#cbd5e1",
+              background: "#FFFDF7",
+              border: "1px solid rgba(13,148,136,0.4)",
+              color: "#0f766e",
               fontSize: 26,
               fontWeight: 600,
             }}
