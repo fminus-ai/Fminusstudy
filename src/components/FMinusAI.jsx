@@ -885,6 +885,10 @@ function th(isDark, minimal) {
 const MinimalModeContext = createContext(false);
 // Same idea for dark backgrounds — minimal mode needs it to pick light-vs-dark flat styles.
 const DarkModeContext = createContext(false);
+// Whether to render math as real LaTeX (stacked fractions etc.) vs the plain Unicode
+// fallback. Read by <MathText> deep in the render tree without prop-threading; toggled
+// from Settings. Defaults on so math looks right out of the box.
+const LatexModeContext = createContext(true);
 
 // Animated loading ellipsis for pending states ("Signing in", "Generating terms", …).
 // Renders three dots that reveal in sequence then reset, driven by the .fm-dots CSS
@@ -1889,6 +1893,7 @@ export default function FMinusAI() {
   const [minimalMode, setMinimalMode] = useState(false); // Notion-style flat mode — reversible, see MINIMAL_T
   const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
   const [soundOn, setSoundOn] = useState(true);
+  const [latexMath, setLatexMath] = useState(true); // render math as real LaTeX (stacked fractions); see LatexModeContext
   const [language, setLanguage] = useState("English");
   const [avatar, setAvatar] = useState("bob");
   const [userName, setUserName] = useState("Student");
@@ -2730,7 +2735,7 @@ export default function FMinusAI() {
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
+    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -2807,6 +2812,7 @@ export default function FMinusAI() {
   return (
     <MinimalModeContext.Provider value={minimalMode}>
     <DarkModeContext.Provider value={isDark}>
+    <LatexModeContext.Provider value={latexMath}>
     <div style={{
       display: "flex", height: "100vh", background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
@@ -3277,6 +3283,7 @@ export default function FMinusAI() {
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={() => { confirmDialog?.onConfirm(); setConfirmDialog(null); }} T={T} isDark={isDark} />
     </div>
+    </LatexModeContext.Provider>
     </DarkModeContext.Provider>
     </MinimalModeContext.Provider>
   );
@@ -5147,7 +5154,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
           <div style={{ textAlign: "left", background: T.surface2, borderRadius: 12, padding: 14, marginBottom: 18, maxWidth: 340, marginLeft: "auto", marginRight: "auto" }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>What to work on</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {hardTerms.slice(0, 8).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}>{mathify(t)}</span>)}
+              {hardTerms.slice(0, 8).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}><MathText>{t}</MathText></span>)}
               {hardTerms.length > 8 && <span style={{ fontSize: 12, color: T.textMuted, alignSelf: "center" }}>+{hardTerms.length - 8} more</span>}
             </div>
           </div>
@@ -5205,7 +5212,7 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
           <div className="flip-face" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 24, padding: "48px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${set.color || col.primary}` }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 10, color: card.type === "tf" ? "#d97706" : T.textMuted, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{frontLabel}</div>
-              <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.4, color: T.text }}>{mathify(frontText)}</div>
+              <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.4, color: T.text }}>{<MathText>{frontText}</MathText>}</div>
               <div style={{ fontSize: 12, color: T.textMuted, marginTop: 16 }}>Tap to flip</div>
             </div>
           </div>
@@ -5213,8 +5220,8 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
           <div className="flip-face flip-back" style={{ background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${T.border}`, borderRadius: 24, padding: "44px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${col.primary}` }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 10, color: col.primary, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{backLabel}</div>
-              <div style={{ fontSize: card.type === "tf" && !defFirst ? 26 : 19, fontWeight: card.type === "tf" && !defFirst ? 800 : 600, lineHeight: 1.5, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}>{mathify(backText)}</div>
-              {card.note && <div style={{ fontSize: 13, color: T.textMuted, marginTop: 12, lineHeight: 1.5 }}>{mathify(card.note)}</div>}
+              <div style={{ fontSize: card.type === "tf" && !defFirst ? 26 : 19, fontWeight: card.type === "tf" && !defFirst ? 800 : 600, lineHeight: 1.5, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}>{<MathText>{backText}</MathText>}</div>
+              {card.note && <div style={{ fontSize: 13, color: T.textMuted, marginTop: 12, lineHeight: 1.5 }}>{<MathText>{card.note}</MathText>}</div>}
             </div>
           </div>
         </div>
@@ -5470,7 +5477,7 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
             <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>What to work on — tap one to drill it</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {missedCards.slice(0, 8).map(c => (
-                <button key={c.id} onClick={() => retryCards([c])} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600, border: "none", cursor: "pointer" }}>{mathify(c.term)}</button>
+                <button key={c.id} onClick={() => retryCards([c])} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600, border: "none", cursor: "pointer" }}>{<MathText>{c.term}</MathText>}</button>
               ))}
               {missedCards.length > 8 && <span style={{ fontSize: 12, color: T.textMuted, alignSelf: "center" }}>+{missedCards.length - 8} more</span>}
             </div>
@@ -5499,7 +5506,7 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
       </div>
       <div style={{ background: T.surface, borderRadius: 16, padding: 22, border: `1px solid ${T.border}`, marginBottom: 14 }}>
         <div style={{ fontSize: 11, color: isTF ? "#d97706" : T.textMuted, marginBottom: 6, fontWeight: isTF ? 700 : 400, textTransform: isTF ? "uppercase" : "none", letterSpacing: isTF ? "0.06em" : "0" }}>{q.prompt}</div>
-        <div style={{ fontSize: 20, fontWeight: 700, color: T.text }}>{mathify(q.card.term)}</div>
+        <div style={{ fontSize: 20, fontWeight: 700, color: T.text }}>{<MathText>{q.card.term}</MathText>}</div>
       </div>
       <div style={{ textAlign: "center", marginBottom: 12 }}>
         <button onClick={() => sendToTutor && sendToTutor(`Quiz question —\n${q.prompt} "${q.card.term}"`, "explain")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -5516,14 +5523,14 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
           }
           return (
             <button key={i} onClick={() => choose(opt)} style={{ flex: isTF ? 1 : "none", minHeight: 48, padding: isTF ? "18px 16px" : "14px 16px", background: bg, border: `2px solid ${border}`, borderRadius: 12, cursor: "pointer", textAlign: isTF ? "center" : "left", fontSize: isTF ? 18 : 16, lineHeight: 1.5, fontWeight: isTF || (selected && opt === q.answer) ? 700 : 400, color, transition: "all 0.15s" }}>
-              {isTF ? opt : `${String.fromCharCode(65 + i)}. ${mathify(opt)}`}
+              {isTF ? opt : <>{String.fromCharCode(65 + i)}. <MathText>{opt}</MathText></>}
             </button>
           );
         })}
       </div>
       {selected && q.card.note && (
         <div style={{ marginTop: 12, background: isDark ? col.primary + "14" : col.light, borderRadius: 10, padding: "10px 14px", fontSize: 12, color: T.text }}>
-          <strong style={{ color: col.primary }}>Why:</strong> {mathify(q.card.note)}
+          <strong style={{ color: col.primary }}>Why:</strong> <MathText>{q.card.note}</MathText>
         </div>
       )}
       {isWrong && (
@@ -5717,7 +5724,7 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
           <div style={{ textAlign: "left", background: T.surface2, borderRadius: 12, padding: 14, marginBottom: 4 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>What to work on</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {toWorkOn.slice(0, 8).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}>{mathify(t)}</span>)}
+              {toWorkOn.slice(0, 8).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}><MathText>{t}</MathText></span>)}
               {toWorkOn.length > 8 && <span style={{ fontSize: 12, color: T.textMuted, alignSelf: "center" }}>+{toWorkOn.length - 8} more</span>}
             </div>
           </div>
@@ -5797,21 +5804,21 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
         <div style={{ fontSize: 11, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, padding: "3px 10px", borderRadius: 20 }}>{q.label}</div>
       </div>
       <div style={{ background: T.surface, borderRadius: 16, padding: 24, border: `1px solid ${T.border}`, marginBottom: 14 }}>
-        <div style={{ fontSize: q.kind === "blank" ? 18 : 22, fontWeight: 700, color: T.text, lineHeight: 1.5 }}>{mathify(q.prompt)}</div>
+        <div style={{ fontSize: q.kind === "blank" ? 18 : 22, fontWeight: 700, color: T.text, lineHeight: 1.5 }}>{<MathText>{q.prompt}</MathText>}</div>
         {q.kind === "blank" && q.hint && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 8 }}>Topic: {q.hint}</div>}
       </div>
       {result ? (
         <div>
           <div style={{ padding: 16, borderRadius: 12, background: vBg, color: vColor, marginBottom: 12, fontWeight: 600, lineHeight: 1.5 }}>
             {result.verdict === "correct" ? "Correct! " : result.verdict === "close" ? "Close! " : "Not quite. "}
-            <span style={{ fontWeight: 400, fontSize: 13, color: T.text }}>{mathify(result.feedback)}</span>
-            <div style={{ marginTop: 8, fontSize: 12, color: T.textMuted }}><strong style={{ color: T.text }}>Answer:</strong> {mathify(q.kind === "blank" ? q.answer : q.card.def)}</div>
+            <span style={{ fontWeight: 400, fontSize: 13, color: T.text }}>{<MathText>{result.feedback}</MathText>}</span>
+            <div style={{ marginTop: 8, fontSize: 12, color: T.textMuted }}><strong style={{ color: T.text }}>Answer:</strong> <MathText>{q.kind === "blank" ? q.answer : q.card.def}</MathText></div>
           </div>
 
           {result.verdict !== "correct" && (
             extraFeedback ? (
               <div style={{ padding: 14, borderRadius: 12, background: isDark ? col.primary + "14" : col.light, marginBottom: 12, fontSize: 13, lineHeight: 1.6, color: T.text }}>
-                <strong style={{ color: col.primary }}>On your reasoning:</strong> {mathify(extraFeedback)}
+                <strong style={{ color: col.primary }}>On your reasoning:</strong> <MathText>{extraFeedback}</MathText>
               </div>
             ) : (
               <div style={{ marginBottom: 12 }}>
@@ -7862,6 +7869,45 @@ function mathify(input) {
   return s;
 }
 
+// A real stacked fraction — numerator over a rule over the denominator — used when the
+// LaTeX toggle is on. Inline so it flows mid-sentence; sized/centered to sit on the text baseline.
+function Frac({ num, den }) {
+  return (
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", verticalAlign: "middle", textAlign: "center", margin: "0 0.18em", fontSize: "0.92em" }}>
+      <span style={{ padding: "0 0.35em", lineHeight: 1.08 }}>{num}</span>
+      <span style={{ padding: "0.04em 0.35em 0", lineHeight: 1.08, borderTop: "0.07em solid currentColor", width: "100%" }}>{den}</span>
+    </span>
+  );
+}
+// Split a string into Unicode-mathified text plus real stacked <Frac> nodes, for
+// \frac{a}{b} / frac{a}{b} / \frac(a)(b) / frac(a,b). The numerator and denominator are
+// themselves mathify'd (exponents, roots, greek); a nested fraction inside one of them
+// falls back to inline a/b (rare in everyday math). Returns an array of nodes.
+function mathNodesFrac(input, keyBase = "mf") {
+  const s = String(input ?? "");
+  const re = /\\?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}|\\?frac\s*\(([^()]*)\)\s*\(([^()]*)\)|\\?frac\s*\(([^(),]*),\s*([^()]*)\)/g;
+  const out = [];
+  let last = 0, m, k = 0;
+  while ((m = re.exec(s)) !== null) {
+    if (m.index > last) out.push(mathify(s.slice(last, m.index)));
+    const a = m[1] ?? m[3] ?? m[5] ?? "";
+    const b = m[2] ?? m[4] ?? m[6] ?? "";
+    out.push(<Frac key={`${keyBase}-${k}`} num={mathify(a)} den={mathify(b)} />);
+    last = re.lastIndex; k++;
+  }
+  if (last < s.length) out.push(mathify(s.slice(last)));
+  return out;
+}
+// Renders one text fragment's math. LaTeX toggle OFF → the original Unicode-only behavior
+// (fractions collapse to a/b). ON → fractions render as real stacked fractions; everything
+// else is unchanged. Reads the toggle from context so callers don't thread a prop.
+function MathText({ children }) {
+  const latex = useContext(LatexModeContext);
+  const s = String(children ?? "");
+  if (!latex || !/frac/i.test(s)) return <>{mathify(s)}</>;
+  return <>{mathNodesFrac(s)}</>;
+}
+
 // Strip markdown bold/asterisks and any LaTeX delimiters; normalize bullets; render real math
 // symbols. Also a backstop for two prompt rules the model can still slip on: dropping any
 // generic "Hey there!" opener, and stripping emoji — the app uses real icons, not emoji.
@@ -7907,14 +7953,14 @@ function renderInlineMd(text, keyBase) {
   const re = /\*\*([^*]+?)\*\*|`([^`]+?)`|\*([^*\s](?:[^*\n]*?[^*\s])?)\*/g;
   let last = 0, m, k = 0;
   while ((m = re.exec(text)) !== null) {
-    if (m.index > last) out.push(mathify(text.slice(last, m.index)));
-    if (m[1] !== undefined) out.push(<strong key={`${keyBase}-${k}`}>{mathify(m[1])}</strong>);
+    if (m.index > last) out.push(<MathText key={`${keyBase}-p${k}`}>{text.slice(last, m.index)}</MathText>);
+    if (m[1] !== undefined) out.push(<strong key={`${keyBase}-${k}`}><MathText>{m[1]}</MathText></strong>);
     else if (m[2] !== undefined) out.push(<code key={`${keyBase}-${k}`} style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.9em", background: "rgba(127,127,127,0.15)", padding: "1px 5px", borderRadius: 5 }}>{m[2]}</code>);
-    else if (m[3] !== undefined) out.push(<em key={`${keyBase}-${k}`}>{mathify(m[3])}</em>);
+    else if (m[3] !== undefined) out.push(<em key={`${keyBase}-${k}`}><MathText>{m[3]}</MathText></em>);
     last = m.index + m[0].length;
     k++;
   }
-  if (last < text.length) out.push(mathify(text.slice(last)));
+  if (last < text.length) out.push(<MathText key={`${keyBase}-p${k}`}>{text.slice(last)}</MathText>);
   return out;
 }
 
@@ -7978,8 +8024,8 @@ function TutorText({ text, color, headerColor }) {
     }
     if (raw.trim() === "") { out.push(<div key={i} style={{ height: 12 }} />); i++; continue; }
     if (isHeaderLine(raw)) {
-      const clean = mathify(raw.replace(/^#{1,6}\s+/, "").replace(/\*\*|`/g, "").trim());
-      out.push(<div key={i} style={{ fontSize: 17, fontWeight: 800, color: headerColor, margin: "14px 0 6px", lineHeight: 1.3 }}>{clean}</div>);
+      const clean = raw.replace(/^#{1,6}\s+/, "").replace(/\*\*|`/g, "").trim();
+      out.push(<div key={i} style={{ fontSize: 17, fontWeight: 800, color: headerColor, margin: "14px 0 6px", lineHeight: 1.3 }}><MathText>{clean}</MathText></div>);
       i++; continue;
     }
     // A little vertical breathing room between consecutive lines so a dense reply doesn't read
@@ -11305,7 +11351,7 @@ function TourIntro({ onYes, onNo, col, isDark }) {
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr }) {
+function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -11457,6 +11503,18 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, m
           </div>
           <button onClick={() => { const next = !soundOn; setSoundOn(next); if (next) playSound("toggle"); }} style={{ width: 48, height: 26, borderRadius: 13, background: soundOn ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: soundOn ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
+          </button>
+        </div>
+      </div>
+
+      <div className="card rise" style={panel}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Math (LaTeX)</div>
+            <div style={{ fontSize: 12, color: T.textMuted }}>Show fractions and equations as proper stacked math — e.g. ½ renders as a real fraction, not <span style={{ fontFamily: "ui-monospace, monospace" }}>1/2</span>.</div>
+          </div>
+          <button onClick={() => { const next = !latexMath; setLatexMath(next); if (soundOn) playSound("toggle"); }} title={latexMath ? "Turn off LaTeX math" : "Turn on LaTeX math"} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: latexMath ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
+            <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: latexMath ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
         </div>
       </div>

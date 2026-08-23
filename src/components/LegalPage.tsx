@@ -17,8 +17,8 @@ export default function LegalPage({
     <div className="legal-root">
       <style>{`
         .legal-root {
-          --bg: #f4fbf9; --fg: #1a2b28; --muted: #5c6b67;
-          --border: #d3ece7; --accent: #0d9488; --surface: #e8f7f3;
+          --bg: #e3f4ee; --fg: #16302a; --muted: #4f6560;
+          --border: #bfe3d9; --accent: #0d7d70; --surface: #d3ece5;
           min-height: 100%; background: var(--bg); color: var(--fg);
           font-family: Inter, system-ui, -apple-system, sans-serif;
           line-height: 1.7; -webkit-font-smoothing: antialiased;
