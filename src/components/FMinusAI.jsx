@@ -1916,6 +1916,21 @@ export default function FMinusAI() {
   const [flipCardSignal, setFlipCardSignal] = useState(0);
   const flipCardFromTutor = () => setFlipCardSignal(n => n + 1);
   const [sidebarHovered, setSidebarHovered] = useState(false);
+  // Mobile / touch layout: the hover-to-expand rail is meaningless without a mouse,
+  // so on narrow screens the sidebar becomes a slide-out drawer toggled by a hamburger,
+  // and the header sheds its gamification chrome so it can't overflow a phone width.
+  const [isMobile, setIsMobile] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 700px)");
+    const apply = () => setIsMobile(mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
+  // Never leave the drawer open once we're back on a wide screen.
+  useEffect(() => { if (!isMobile) setMobileNavOpen(false); }, [isMobile]);
   // Multiple chat threads with Tutor, like ChatGPT/Claude's chat history —
   // `tutorChats` holds them all, `activeTutorChatId` picks which one is currently shown.
   const [tutorChats, setTutorChats] = useState([
@@ -2319,6 +2334,7 @@ export default function FMinusAI() {
     // stays "notes" for the single session launched straight from Notes.
     if (p !== "study") setStudyReturnTo("library");
     setPage(p);
+    setMobileNavOpen(false); // picking a destination closes the mobile drawer
   };
 
   const tr = makeTr(language);
@@ -2766,8 +2782,10 @@ export default function FMinusAI() {
   // Material Design standard: 256px navigation drawer, 56px collapsed icon rail
   // Minimal mode instead uses a fixed-width, always-labeled sidebar (per the reference
   // mockup) — normal mode's hover-collapse rail is untouched.
-  const sidebarW = minimalMode ? 220 : (sidebarHovered ? 256 : 56);
-  const sidebarExpanded = minimalMode || sidebarHovered;
+  // On mobile the sidebar floats over the page (position:fixed) as a 260px drawer, so it
+  // no longer occupies layout width — main content gets the full viewport.
+  const sidebarW = isMobile ? 260 : (minimalMode ? 220 : (sidebarHovered ? 256 : 56));
+  const sidebarExpanded = isMobile ? mobileNavOpen : (minimalMode || sidebarHovered);
 
   // Before the app shows, wait for storage, then require an account. A first-time
   // visitor sees the marketing LandingScreen; a CTA there reveals the AuthScreen.
@@ -2814,7 +2832,7 @@ export default function FMinusAI() {
     <DarkModeContext.Provider value={isDark}>
     <LatexModeContext.Provider value={latexMath}>
     <div style={{
-      display: "flex", height: "100vh", background: bgOpt.hex, color: T.text,
+      display: "flex", height: "100dvh", background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
       "--sh-md": minimalMode ? "none" : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
@@ -2902,6 +2920,11 @@ export default function FMinusAI() {
         .msg-edit-btn { opacity: 0; transition: opacity 0.12s; }
         .tutor-msg-row:hover .msg-edit-btn { opacity: 1; }
         @media (hover: none) { .msg-edit-btn { opacity: 1; } }
+        /* Phone layout: the generous 24px page gutters cost too much of a narrow screen,
+           so trim the horizontal padding of each page's root wrapper (top/bottom keep theirs). */
+        @media (max-width: 700px) {
+          .fm-main > div { padding-left: 14px !important; padding-right: 14px !important; }
+        }
         /* Depth system: cards lead with shadow, not borders */
         /* Notion-style restraint: flat cards with a hairline border, not a shadow, by
            default — shadow is reserved for things that hover/lift or truly float above
@@ -2947,11 +2970,24 @@ export default function FMinusAI() {
         .flip-card .lift:hover { transform: none; }
       `}</style>
 
+      {/* Mobile drawer backdrop — tap outside the drawer to dismiss it. */}
+      {isMobile && mobileNavOpen && (
+        <div onClick={() => setMobileNavOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 190, animation: "backdropIn 0.2s ease both" }} />
+      )}
+
       {/* ── SIDEBAR ── */}
       <aside
-        onMouseEnter={() => setSidebarHovered(true)}
-        onMouseLeave={() => setSidebarHovered(false)}
-        style={{
+        onMouseEnter={() => !isMobile && setSidebarHovered(true)}
+        onMouseLeave={() => !isMobile && setSidebarHovered(false)}
+        style={isMobile ? {
+          position: "fixed", top: 0, bottom: 0, left: 0, width: sidebarW,
+          transform: mobileNavOpen ? "translateX(0)" : "translateX(-100%)",
+          transition: "transform 0.26s cubic-bezier(.4,0,.2,1)",
+          background: T.header, borderRight: `1px solid ${T.border}`,
+          display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 200,
+          boxShadow: mobileNavOpen ? "0 12px 40px rgba(0,0,0,0.35)" : "none",
+          backdropFilter: minimalMode ? "none" : "blur(12px)",
+        } : {
           width: sidebarW, flexShrink: 0, flexGrow: 0, willChange: "width",
           transition: minimalMode ? "none" : "width 0.24s cubic-bezier(.4,0,.2,1)",
           background: T.header, borderRight: `1px solid ${T.border}`,
@@ -3035,12 +3071,19 @@ export default function FMinusAI() {
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
         {/* Top bar */}
         <header style={{
-          height: 56, display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", padding: "0 20px", gap: 12,
+          height: 56, display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: isMobile ? "0 12px" : "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
           flexShrink: 0, backdropFilter: minimalMode ? "none" : "blur(12px)",
         }}>
-          {/* Left: breadcrumb — shows where the current page sits, Notion-style */}
+          {/* Left: hamburger (mobile) + breadcrumb — shows where the current page sits, Notion-style */}
           <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
+            {isMobile && (
+              <button onClick={() => setMobileNavOpen(true)} title="Menu" aria-label="Open navigation menu" style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 4, width: 38, height: 38, marginRight: 2, padding: "0 9px", borderRadius: 9, background: "none", border: "none", cursor: "pointer", flexShrink: 0 }}>
+                <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
+                <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
+                <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
+              </button>
+            )}
             {(page === "home"
               ? [{ label: "Home", id: null }]
               : page === "study" && activeSet
@@ -3064,12 +3107,12 @@ export default function FMinusAI() {
           {/* Middle: your rarest earned badge — hover it to reveal every badge you've earned.
               A dedicated grid column, so it's genuinely centered and never overlaps anything.
               Minimal mode moves gamification chrome out of the header entirely (see sidebar). */}
-          {!minimalMode && <RarestBadge earnedBadges={earnedBadges} navigate={navigate} col={col} T={T} />}
-          {minimalMode && <div />}
+          {!minimalMode && !isMobile && <RarestBadge earnedBadges={earnedBadges} navigate={navigate} col={col} T={T} />}
+          {minimalMode && !isMobile && <div />}
 
           {/* Right: level, streak, notifications, profile */}
           <div style={{ display: "flex", alignItems: "center", gap: 12, justifyContent: "flex-end", minWidth: 0 }}>
-            {!minimalMode && (<>
+            {!minimalMode && !isMobile && (<>
             {/* Level + XP — click to see full mastery breakdown on Progress */}
             <button onClick={() => navigate("progress")} title={`Level ${level} — ${xp} XP. Click for your progress.`} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 12px", borderRadius: 20, background: isDark ? col.primary + "1a" : col.light, border: "none", cursor: "pointer", flexShrink: 0 }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 3z" /></svg>
@@ -3108,7 +3151,7 @@ export default function FMinusAI() {
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
-        <main style={{ flex: 1, overflowY: "auto", padding: 0 }}>
+        <main className="fm-main" style={{ flex: 1, overflowY: "auto", padding: 0 }}>
           {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
         </main>
       </div>
