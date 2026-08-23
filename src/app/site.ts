@@ -6,12 +6,11 @@ export const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL || "https://f-minus.onrender.com"
 ).replace(/\/$/, "");
 
-// Public contact address, shown in the footer and legal pages. NOTE: this is the
-// *intended* address on the upcoming custom domain — it does not receive mail until
-// that domain + inbox are set up. Until then, swap in a working address (e.g. a
-// Gmail) so contact links don't bounce.
+// Public contact address, shown in the footer and legal pages. This is the live
+// project inbox; when a custom domain + branded mailbox are set up, either point
+// NEXT_PUBLIC_CONTACT_EMAIL at the new address or update the fallback here.
 export const CONTACT_EMAIL =
-  process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hello@f-minus.org";
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL || "fminusstudy@gmail.com";
 
 // Public source repository.
 export const GITHUB_URL = "https://github.com/jai-raj12/F-minus";

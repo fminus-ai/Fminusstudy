@@ -17,16 +17,16 @@ export default function LegalPage({
     <div className="legal-root">
       <style>{`
         .legal-root {
-          --bg: #ffffff; --fg: #1a1a1a; --muted: #5f6672;
-          --border: #e6e8ec; --accent: #4f46e5; --surface: #f7f8fa;
+          --bg: #f4fbf9; --fg: #1a2b28; --muted: #5c6b67;
+          --border: #d3ece7; --accent: #0d9488; --surface: #e8f7f3;
           min-height: 100%; background: var(--bg); color: var(--fg);
           font-family: Inter, system-ui, -apple-system, sans-serif;
           line-height: 1.7; -webkit-font-smoothing: antialiased;
         }
         @media (prefers-color-scheme: dark) {
           .legal-root {
-            --bg: #0f172a; --fg: #e2e8f0; --muted: #94a3b8;
-            --border: #1e293b; --accent: #818cf8; --surface: #1e293b;
+            --bg: #0c1f1c; --fg: #e2f0ed; --muted: #8fa6a1;
+            --border: #1d3f3a; --accent: #5eead4; --surface: #123330;
           }
         }
         .legal-wrap { max-width: 760px; margin: 0 auto; padding: 32px 24px 80px; }
@@ -36,7 +36,7 @@ export default function LegalPage({
           font-size: 16px; color: var(--fg); text-decoration: none; letter-spacing: -0.02em; }
         .legal-badge { width: 30px; height: 30px; border-radius: 8px; display: flex;
           align-items: center; justify-content: center; color: #fff; font-weight: 800;
-          font-size: 17px; background: linear-gradient(135deg, #6366f1, #4f46e5); }
+          font-size: 17px; background: linear-gradient(135deg, #14b8a6, #0d9488); }
         .legal-back { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
         .legal-back:hover { color: var(--accent); }
         .legal-wrap h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 800;
