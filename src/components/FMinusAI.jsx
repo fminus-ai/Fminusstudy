@@ -6113,13 +6113,20 @@ async function extractPdfText(file) {
     const content = await page.getTextContent();
     // Rebuild lines: pdf.js gives items with positions; join, breaking on end-of-line markers.
     let line = "";
+    let pageText = "";
     for (const item of content.items) {
       line += item.str;
-      if (item.hasEOL) { out += line + "\n"; line = ""; }
+      if (item.hasEOL) { pageText += line + "\n"; line = ""; }
       else line += " ";
     }
-    if (line.trim()) out += line + "\n";
-    out += `\n[Page ${p}]\n\n`;
+    if (line.trim()) pageText += line + "\n";
+    // Only append this page (and its "[Page N]" marker) if it actually had text. Without this
+    // check, a page with zero selectable text — a scan, a photo saved as PDF — still got its
+    // marker appended unconditionally, so a completely textless PDF came back as "[Page 1]"
+    // instead of "": non-empty, so every caller's `if (text)` treated it as real content found,
+    // even though there's nothing in it — the exact silent-failure this function's own doc
+    // comment above promises callers won't happen.
+    if (pageText.trim()) out += pageText + `\n[Page ${p}]\n\n`;
   }
   return out.trim();
 }
