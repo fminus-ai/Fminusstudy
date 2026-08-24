@@ -1934,6 +1934,24 @@ export default function FMinusAI() {
   }, []);
   // Never leave the drawer open once we're back on a wide screen.
   useEffect(() => { if (!isMobile) setMobileNavOpen(false); }, [isMobile]);
+  // A third device class between phone and mouse-driven desktop: a tablet (iPad and
+  // similar) is wide enough that the phone's slide-out drawer would waste space, but —
+  // same root problem as the phone comment above — a touchscreen has no hover, so the
+  // desktop rail's hover-to-expand would leave the sidebar stuck collapsed to bare icons
+  // with no way to ever reveal labels. Detected by capability (no hover + coarse pointer),
+  // not a width range, so it still matches an iPad turned to landscape at a laptop-like
+  // width. The header/homescreen/floating-panel simplifications above are about narrow
+  // WIDTH specifically (phone), so a tablet — which has the room — keeps those as-is;
+  // only the sidebar's interaction model needs a touch-specific fix.
+  const [isTablet, setIsTablet] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(hover: none) and (pointer: coarse)");
+    const apply = () => setIsTablet(mq.matches && !isMobile);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [isMobile]);
   // Multiple chat threads with Tutor, like ChatGPT/Claude's chat history —
   // `tutorChats` holds them all, `activeTutorChatId` picks which one is currently shown.
   const [tutorChats, setTutorChats] = useState([
@@ -2786,9 +2804,11 @@ export default function FMinusAI() {
   // Minimal mode instead uses a fixed-width, always-labeled sidebar (per the reference
   // mockup) — normal mode's hover-collapse rail is untouched.
   // On mobile the sidebar floats over the page (position:fixed) as a 260px drawer, so it
-  // no longer occupies layout width — main content gets the full viewport.
-  const sidebarW = isMobile ? 260 : (minimalMode ? 220 : (sidebarHovered ? 256 : 56));
-  const sidebarExpanded = isMobile ? mobileNavOpen : (minimalMode || sidebarHovered);
+  // no longer occupies layout width — main content gets the full viewport. On tablet
+  // there's no hover to expand the rail with, but plenty of width to not need a drawer —
+  // so it's simply always shown at the expanded, labeled width instead.
+  const sidebarW = isMobile ? 260 : (minimalMode || isTablet ? 220 : (sidebarHovered ? 256 : 56));
+  const sidebarExpanded = isMobile ? mobileNavOpen : (minimalMode || isTablet || sidebarHovered);
 
   // Before the app shows, wait for storage, then require an account. A first-time
   // visitor sees the marketing LandingScreen; a CTA there reveals the AuthScreen.
