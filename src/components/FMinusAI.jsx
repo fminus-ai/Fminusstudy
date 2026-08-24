@@ -4829,15 +4829,28 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         } else {
           const unsupported = unsupportedFormatReason(uploadedFile);
           const content = unsupported ? "" : await extractFileText(uploadedFile);
+          const scannedImages = (!unsupported && !content && kind.label === "PDF") ? await scannedPdfPageImages(uploadedFile) : [];
           if (content && content.trim().length >= 20) {
             const system = "You build a study flashcard deck from the student's own study material — cover the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
             const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 3000);
             built = parseAiJson(out);
             built = await factCheckAgainstSource(built, { text: content });
+          } else if (scannedImages.length) {
+            // No text layer — a scan/photo saved as PDF, not actually unreadable. See scannedPdfPageImages.
+            const system = "You build a study flashcard deck from the study material shown in the attached scanned page image(s). Read everything in them and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
+            const blocks = scannedImages.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
+            const resp = await fetch(AI_ENDPOINT, {
+              method: "POST", headers: await aiHeaders(),
+              body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 3000, system, messages: [{ role: "user", content: [...blocks, { type: "text", text: `Build a flashcard deck from this scanned document ("${uploadedFile.name}").` }] }] }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
+            built = parseAiJson(data.content?.[0]?.text);
+            built = await factCheckAgainstSource(built, { blocks });
           } else {
             // Couldn't read real text from this file — either a format with no real parser
-            // (unsupported explains exactly which and what to do) or something else (an
-            // image-only PDF, etc). Generating from just the filename/topic here would mean
+            // (unsupported explains exactly which and what to do) or a scanned PDF whose pages
+            // failed to render. Generating from just the filename/topic here would mean
             // inventing content with zero grounding in what the student actually uploaded —
             // that's how the hallucination happened. But dead-ending on an error here instead
             // of doing anything felt broken too — so land in manual mode with a blank deck and
@@ -6111,6 +6124,36 @@ async function extractPdfText(file) {
   return out.trim();
 }
 
+// A PDF with no embedded text layer — a phone-scanned worksheet, a photocopied handout, a
+// textbook page saved straight to PDF from a scanner app — isn't actually unreadable, it's
+// just pictures rather than text. extractPdfText above correctly returns "" for one of these
+// (there's genuinely no text to pull out), but every caller used to treat that the same as a
+// truly broken file: skip it, tell the student "couldn't read this." A plain photo of the exact
+// same page already works fine because it goes through vision — this renders each page to an
+// image so a scanned PDF can go through that same path instead of being silently given up on.
+// Capped at a handful of pages: a whole scanned textbook chapter would blow the request payload,
+// and the material actually being asked about is almost always in the first several pages.
+const MAX_SCANNED_PDF_PAGES = 8;
+async function scannedPdfPageImages(file) {
+  try {
+    const pdfjsLib = await loadPdfjs();
+    const data = new Uint8Array(await file.arrayBuffer());
+    const pdf = await pdfjsLib.getDocument({ data }).promise;
+    const maxPages = Math.min(pdf.numPages, MAX_SCANNED_PDF_PAGES);
+    const images = [];
+    for (let p = 1; p <= maxPages; p++) {
+      const page = await pdf.getPage(p);
+      const viewport = page.getViewport({ scale: 1.5 });
+      const canvas = document.createElement("canvas");
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      images.push(canvas.toDataURL("image/png").split(",")[1]);
+    }
+    return images;
+  } catch { return []; } // caller falls back to its existing "couldn't read" handling
+}
+
 // Formats the app RECOGNIZES (file picker accepts them, fileKind labels them) but has no
 // actual parser for — old binary Office formats, Keynote, Pages, RTF. Without this check,
 // uploading one of these silently produces zero extracted text every single time (not an
@@ -6778,6 +6821,17 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           n++;
           blocks.push({ type: "text", text: `Material ${n}: "${file.name}"\n\n${text}` });
           readableNames.push(file.name);
+        } else if (!unsupported && kind.label === "PDF") {
+          // No text layer — a scan/photo saved as PDF, not a broken file. See scannedPdfPageImages.
+          const images = await scannedPdfPageImages(file.file || file);
+          if (images.length) {
+            n++;
+            blocks.push({ type: "text", text: `Material ${n}: "${file.name}" (scanned — ${images.length} page image${images.length === 1 ? "" : "s"} attached below)` });
+            images.forEach(img => blocks.push({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
+            readableNames.push(file.name);
+          } else {
+            skippedNames.push(file.name);
+          }
         } else {
           if (unsupported) addNotification(unsupported);
           skippedNames.push(file.name);
@@ -8745,8 +8799,21 @@ Formatting rules (important):
       } else {
         addNotification("Reading document…");
         const text = await extractFileText(file);
-        if (!text) { addNotification(`Couldn't read text from "${file.name}".`); return; }
-        setDoc({ name: file.name, text });
+        if (text) {
+          setDoc({ name: file.name, text });
+        } else if (fileKind(file).label === "PDF") {
+          // No text layer — a scan/photo saved as PDF. Attach its first page as an image instead
+          // of giving up; the Tutor can then read it the same way it reads a plain photo. Only
+          // page 1 (unlike the Bin's multi-file generate, `doc` here only has room for one image) —
+          // covers the very common single-page worksheet/note case even if a longer scan loses
+          // its later pages.
+          const [firstPage] = await scannedPdfPageImages(file);
+          if (!firstPage) { addNotification(`Couldn't read "${file.name}".`); return; }
+          setDoc({ name: file.name, image: firstPage, mediaType: "image/png" });
+        } else {
+          addNotification(`Couldn't read text from "${file.name}".`);
+          return;
+        }
       }
       if (soundOn) playSound("add");
       addNotification(`Attached "${file.name}" — ask about it or make a cited quiz.`);
@@ -8775,7 +8842,18 @@ Formatting rules (important):
           setDoc({ name: afile.name, media, mediaType: afile.type, mediaKind: kind.video ? "video" : "audio", annotation: combinedNote });
         } else {
           const text = await extractFileText(afile.file || afile);
-          setDoc({ name: afile.name, text: text || "", annotation: combinedNote });
+          if (text) {
+            setDoc({ name: afile.name, text, annotation: combinedNote });
+          } else if (kind.label === "PDF") {
+            // No text layer — a scan/photo saved as PDF; see scannedPdfPageImages. Only its
+            // first page (same single-image limit as attachFile's own PDF fallback above).
+            const [firstPage] = await scannedPdfPageImages(afile.file || afile);
+            setDoc(firstPage
+              ? { name: afile.name, image: firstPage, mediaType: "image/png", annotation: combinedNote }
+              : { name: afile.name, text: "", annotation: combinedNote });
+          } else {
+            setDoc({ name: afile.name, text: "", annotation: combinedNote });
+          }
         }
         setMessages(prev => [...prev, { role: "ai", text: `I'm looking at "${afile.name}" from your Bin${combinedNote ? ", including the notes you added on it" : ""}. Ask me anything about it.` }]);
       } catch { addNotification(`Couldn't read "${afile.name}".`); }
@@ -10419,8 +10497,24 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         } else {
           // Text-based files: the extracted text IS the transcription — keep it verbatim.
           const unsupported = unsupportedFormatReason(file.file || file);
-          content = unsupported ? "" : (await extractFileText(file.file || file) || "").trim();
           if (unsupported) { addNotification(unsupported); continue; }
+          content = (await extractFileText(file.file || file) || "").trim();
+          if (!content && kind.label === "PDF") {
+            // No text layer — a scan/photo saved as PDF; see scannedPdfPageImages. Transcribe
+            // the rendered pages the same way a plain photo above already gets transcribed.
+            const images = await scannedPdfPageImages(file.file || file);
+            if (images.length) {
+              const blocks = images.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
+              const resp = await fetch(AI_ENDPOINT, {
+                method: "POST", headers: await aiHeaders(),
+                body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2200, system: guide,
+                  messages: [{ role: "user", content: [...blocks, { type: "text", text: "Transcribe every word of text in these scanned page images exactly, keeping all information and structure. Do not summarize." }] }] }),
+              });
+              const data = await resp.json();
+              if (!resp.ok) throw new Error(data?.error?.message || "transcription failed");
+              content = (data.content?.[0]?.text || "").trim();
+            }
+          }
         }
         if (!content) { addNotification(`Couldn't read text from "${file.name}"`); continue; }
         const note = { id: "n" + Date.now() + made, title, content, updated: new Date().toLocaleDateString() };
