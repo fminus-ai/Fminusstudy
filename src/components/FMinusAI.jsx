@@ -4768,21 +4768,26 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         if (isMediaKind(kind)) {
           const noun = mediaNoun(kind);
           const verb = kind.image ? "Read everything in the image" : `Listen to (and, if it's a video, watch) the entire ${noun}`;
-          const base64 = await readBase64(uploadedFile);
+          // Photos are downscaled before ever leaving the browser — see resizeImageForAI's
+          // comment for why a full-size phone photo made this call (and the fact-check pass
+          // below, which re-sends the same data) unreasonably slow.
+          const { base64, mediaType } = kind.image
+            ? await resizeImageForAI(uploadedFile)
+            : { base64: await readBase64(uploadedFile), mediaType: uploadedFile.type };
           const resp = await fetch(AI_ENDPOINT, {
             method: "POST", headers: await aiHeaders(),
             body: JSON.stringify({
               model: "claude-sonnet-4-6", max_tokens: 2000,
               system: `You build a study flashcard deck from the study material in a ${noun}. ${verb} and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. ` + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
-              messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: uploadedFile.type, data: base64 } }, { type: "text", text: `Build a flashcard deck from this ${noun}.` }] }],
+              messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: `Build a flashcard deck from this ${noun}.` }] }],
             }),
           });
           const data = await resp.json();
           if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
           built = parseAiJson(data.content?.[0]?.text);
           built = kind.image
-            ? await factCheckAgainstSource(built, { image: base64, mediaType: uploadedFile.type })
-            : await factCheckAgainstSource(built, { media: base64, mediaType: uploadedFile.type, kind: kind.video ? "video" : "audio" });
+            ? await factCheckAgainstSource(built, { image: base64, mediaType })
+            : await factCheckAgainstSource(built, { media: base64, mediaType, kind: kind.video ? "video" : "audio" });
         } else {
           const unsupported = unsupportedFormatReason(uploadedFile);
           const content = unsupported ? "" : await extractFileText(uploadedFile);
@@ -6118,6 +6123,39 @@ async function scannedPdfPageImages(file) {
   } catch { return []; } // caller falls back to its existing "couldn't read" handling
 }
 
+// A real phone photo runs 8-25MB at 3000-4000+px on the long edge — nothing like the small
+// test images this app was mostly built and checked against. The vision model doesn't need
+// that resolution to read a page of text or a diagram; it just needs the content legible, and
+// sending it full-size was making every image-based AI call painfully slow (a real ~9MB photo
+// measured at over a minute for a single call, in a Bin generate that fires the same image
+// through TWO calls back to back — generation, then fact-check), slow enough on a real mobile
+// upload to plausibly exceed the server's own request timeout and land as a hard failure rather
+// than just a wait. Downscaling to a still-plenty-legible size before it ever leaves the browser
+// fixes the cause instead of the symptom. Returns the ORIGINAL file's own type/data unresized if
+// anything about the resize fails (a corrupt image, an unsupported format) — a slow request that
+// still works beats a fast one that doesn't happen at all.
+async function resizeImageForAI(file, maxDim = 1600, quality = 0.85) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, w, h);
+    bitmap.close();
+    const dataUrl = canvas.toDataURL("image/jpeg", quality);
+    return { base64: dataUrl.split(",")[1], mediaType: "image/jpeg" };
+  } catch {
+    return { base64: await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result.split(",")[1]);
+      r.onerror = rej;
+      r.readAsDataURL(file);
+    }), mediaType: file.type };
+  }
+}
+
 // Formats the app RECOGNIZES (file picker accepts them, fileKind labels them) but has no
 // actual parser for — old binary Office formats, Keynote, Pages, RTF. Without this check,
 // uploading one of these silently produces zero extracted text every single time (not an
@@ -6774,9 +6812,12 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       if (tooLarge) { addNotification(tooLarge); skippedNames.push(file.name); continue; }
       if (isMediaKind(kind) && file.file) {
         n++;
-        const base64 = await readBase64(file.file);
+        // Photos are downscaled before ever leaving the browser — see resizeImageForAI.
+        const { base64, mediaType } = kind.image
+          ? await resizeImageForAI(file.file)
+          : { base64: await readBase64(file.file), mediaType: file.type };
         blocks.push({ type: "text", text: `Material ${n}: "${file.name}" (${mediaNoun(kind)}, attached below)` });
-        blocks.push({ type: kind.image ? "image" : "media", source: { type: "base64", media_type: file.type, data: base64 } });
+        blocks.push({ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } });
         readableNames.push(file.name);
       } else {
         const unsupported = unsupportedFormatReason(file.file || file);
@@ -8754,8 +8795,8 @@ Formatting rules (important):
     if (tooLarge) { addNotification(tooLarge); return; }
     try {
       if (kind.image) {
-        const image = await toB64(file);
-        setDoc({ name: file.name, image, mediaType: file.type });
+        const { base64: image, mediaType } = await resizeImageForAI(file);
+        setDoc({ name: file.name, image, mediaType });
       } else if (kind.audio || kind.video) {
         addNotification(kind.video ? "Reading video…" : "Listening to audio…");
         const media = await toB64(file);
@@ -8799,8 +8840,8 @@ Formatting rules (important):
         const marksNote = (afile.marks || []).filter(m => m.note && m.note.trim()).map(m => `${m.starred ? "★ " : ""}${m.note.trim()}`).join("\n");
         const combinedNote = [afile.annotation, marksNote].filter(Boolean).join("\n\n");
         if (kind.image) {
-          const image = await toB64(afile.file || afile);
-          setDoc({ name: afile.name, image, mediaType: afile.type, annotation: combinedNote });
+          const { base64: image, mediaType } = await resizeImageForAI(afile.file || afile);
+          setDoc({ name: afile.name, image, mediaType, annotation: combinedNote });
         } else if (kind.audio || kind.video) {
           const media = await toB64(afile.file || afile);
           setDoc({ name: afile.name, media, mediaType: afile.type, mediaKind: kind.video ? "video" : "audio", annotation: combinedNote });
@@ -10449,11 +10490,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         if (tooLarge) { addNotification(tooLarge); continue; }
         if (isMediaKind(kind)) {
           const noun = mediaNoun(kind);
-          const b64 = await toB64(file);
+          const { base64: b64, mediaType } = kind.image
+            ? await resizeImageForAI(file)
+            : { base64: await toB64(file), mediaType: file.type };
           const resp = await fetch(AI_ENDPOINT, {
             method: "POST", headers: await aiHeaders(),
             body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2200, system: kind.image ? guide : audioGuide,
-              messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: file.type, data: b64 } }, { type: "text", text: kind.image ? "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." : `Transcribe this ${noun} word-for-word. Do not summarize.` }] }] }),
+              messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: b64 } }, { type: "text", text: kind.image ? "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." : `Transcribe this ${noun} word-for-word. Do not summarize.` }] }] }),
           });
           const data = await resp.json();
           if (!resp.ok) throw new Error(data?.error?.message || "transcription failed");
