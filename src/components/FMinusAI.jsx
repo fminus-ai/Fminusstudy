@@ -6709,7 +6709,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   useEffect(() => {
     if (!viewFile) { setViewFileText(null); return; }
     const kind = fileKind(viewFile);
-    if (kind.image || kind.video || kind.label === "PDF") { setViewFileText(null); return; }
+    if (kind.image || kind.video || kind.audio || kind.label === "PDF") { setViewFileText(null); return; }
     let cancelled = false;
     setViewFileLoading(true);
     extractFileText(viewFile.file || viewFile).then(text => {
@@ -7293,9 +7293,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
               const kind = fileKind(viewFile);
               const isImage = kind.image;
               const isVideo = kind.video;
+              const isAudio = kind.audio;
               const isPdf = kind.label === "PDF";
-              const isTextPreview = !isImage && !isVideo && !isPdf && !viewFileLoading && !!viewFileText;
-              const noPreview = !isImage && !isVideo && !isPdf && !viewFileLoading && !viewFileText;
+              const isTextPreview = !isImage && !isVideo && !isAudio && !isPdf && !viewFileLoading && !!viewFileText;
+              const noPreview = !isImage && !isVideo && !isAudio && !isPdf && !viewFileLoading && !viewFileText;
               const annotatable = isImage || isPdf || isTextPreview || noPreview;
               return (
                 <>
@@ -7398,6 +7399,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
                   )}
                   {isVideo && (
                     <video src={viewFile.url} controls playsInline style={{ width: "100%", maxHeight: "70vh", borderRadius: 8, display: "block", background: "#000" }} />
+                  )}
+                  {isAudio && (
+                    <audio src={viewFile.url} controls style={{ width: "100%", display: "block" }} />
                   )}
                   {isPdf && (
                     <PdfAnnotator file={viewFile} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col} fullscreen={viewFullscreen} />
