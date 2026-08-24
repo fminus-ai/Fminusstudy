@@ -6591,6 +6591,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
 
 function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm }) {
   const minimal = useContext(MinimalModeContext);
+  const mobile = useContext(MobileModeContext);
   const [dragging, setDragging] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
   const [review, setReview] = useState(null);     // { title, cards, sourceNoun, mode, fileId }
@@ -6922,7 +6923,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     addNotification(`"${newSet.title}" saved with ${cards.length} ${isQuiz ? "questions" : "cards"} — pick a study mode below.`);
   };
 
-  const tile = { borderRadius: 16, padding: "26px 20px", textAlign: "center", cursor: "pointer", transition: "all 0.2s" };
+  const tile = { borderRadius: 16, padding: mobile ? "12px 12px" : "26px 20px", textAlign: "center", cursor: "pointer", transition: "all 0.2s" };
 
   // Folders — same shared list as Library's and Notes', so a folder can hold sets, notes, AND
   // bin files. `folders` state can hold an empty folder; the merge with any `.folder` actually
@@ -7077,28 +7078,29 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
         </div>
       </div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files (or a whole folder) or snap a photo of your notes. We will turn them into flashcards, a quiz, or ready-made study notes.</p>
+      {/* The explainer paragraph is helpful on desktop but just eats a phone screen — hide it there. */}
+      {!mobile && <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files (or a whole folder) or snap a photo of your notes. We will turn them into flashcards, a quiz, or ready-made study notes.</p>}
 
-      <div data-tour="bin" style={{ display: "flex", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
+      <div data-tour="bin" style={{ display: "flex", gap: mobile ? 8 : 12, marginBottom: mobile ? 12 : 18, marginTop: mobile ? 12 : 0, flexWrap: "wrap" }}>
         <div onDrop={e => { e.preventDefault(); setDragging(false); filesFromDataTransfer(e.dataTransfer).then(addFiles); }}
           onDragOver={e => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onClick={() => fileInput.current?.click()}
           style={{ ...tile, flex: "2 1 320px", border: `2px dashed ${dragging ? col.primary : T.border}`, background: dragging ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Drop files (or a folder) here or click to upload</div>
-          <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>
+          <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{mobile ? "Tap to upload files" : "Drop files (or a folder) here or click to upload"}</div>
+          {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>}
         </div>
         <div onClick={() => folderInput.current?.click()}
-          style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: 6 }}><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
+          <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: mobile ? 0 : 6 }}><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Add a folder</div>
-          <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Every file inside, at once</div>
+          {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Every file inside, at once</div>}
         </div>
         <div onClick={() => cameraInput.current?.click()}
-          style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-          <svg width="30" height="30" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
+          style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
+          <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: mobile ? 0 : 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Snap a photo</div>
-          <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Notes, textbook, whiteboard</div>
+          {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Notes, textbook, whiteboard</div>}
         </div>
         <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => addFiles(Array.from(e.target.files))} />
         {/* webkitdirectory opens the OS's folder picker instead of a file picker — every file
@@ -9138,16 +9140,17 @@ Formatting rules (important):
 
   return (
     <div style={{ display: "flex", height: inPanel ? "100%" : "calc(100vh - 56px)", position: "relative" }}>
-      {/* Full page: a persistent left column, always visible — exactly the layout Claude/
-          ChatGPT use for chat history. */}
-      {!inPanel && (
+      {/* Full page on desktop: a persistent left column, always visible — exactly the layout
+          Claude/ChatGPT use for chat history. On a phone a 260px column would swallow the
+          screen, so there it collapses to the same slide-in overlay the panel uses. */}
+      {!inPanel && !mobile && (
         <div style={{ width: 260, flexShrink: 0, borderRight: `1px solid ${T.border}`, background: T.header, display: "flex", flexDirection: "column" }}>
           {renderChatList()}
         </div>
       )}
-      {/* Quick-access panel: same side menu, but as a slide-in overlay — there isn't room
-          for a permanent 260px column inside a 400px-wide panel. */}
-      {inPanel && chatSidebarOpen && (
+      {/* Quick-access panel (or mobile full page): same side menu, but as a slide-in overlay —
+          there isn't room for a permanent 260px column inside a narrow width. */}
+      {(inPanel || mobile) && chatSidebarOpen && (
         <div style={{ position: "absolute", inset: 0, zIndex: 40 }}>
           <div onClick={() => setChatSidebarOpen(false)} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.35)", animation: "backdropIn 0.15s ease both" }} />
           <div style={{ position: "relative", width: 230, height: "100%", background: T.header, borderRight: `1px solid ${T.border}`, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lg)", animation: "panelIn 0.18s ease both" }}>
@@ -9175,11 +9178,19 @@ Formatting rules (important):
             </div>
           </div>
         )}
-      {inPanel && (
-        <div style={{ padding: "10px 12px 0", flexShrink: 0 }}>
-          <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      {(inPanel || mobile) && (
+        <div style={{ padding: "10px 12px 0", flexShrink: 0, display: "flex", alignItems: "center", gap: 10 }}>
+          <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h10M2.5 7.5h10M2.5 11.5h6" /></svg>
           </button>
+          {/* On the mobile full page there's no persistent "New chat" button (the column is
+              hidden), so offer it inline next to the history toggle. */}
+          {!inPanel && mobile && (
+            <button onClick={onNewChat} title="New chat" style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 12px", height: 32, borderRadius: 8, background: "transparent", color: col.primary, border: `1px solid ${col.primary}55`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, flexShrink: 0 }}>
+              <svg width="13" height="13" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
+              New chat
+            </button>
+          )}
         </div>
       )}
 
@@ -9948,6 +9959,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
 
 function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm }) {
   const minimal = useContext(MinimalModeContext);
+  const mobile = useContext(MobileModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
     const s = window.getSelection && window.getSelection();
@@ -10074,6 +10086,16 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         return c.label.toLowerCase().includes(q) || (c.keywords || []).some(k => k.includes(q));
       })
     : [];
+
+  // Auto-grow the editor textarea to fit its content, so the whole page scrolls instead of a
+  // trapped inner scrollbar. Without this the textarea is a fixed 60vh box whose bottom sits
+  // under the mobile keyboard — you literally can't scroll to the end of a long note.
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + "px";
+  }, [content, editing, activeNote]);
 
   const onContentChange = (e) => {
     const val = e.target.value;
@@ -10510,7 +10532,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   ];
 
   if (activeNote !== null) return (
-    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
+    <div style={{ padding: 24, paddingBottom: mobile && editing ? "45vh" : 24, maxWidth: 720, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
         <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
         {editing
@@ -10530,7 +10552,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           onChange={onContentChange}
           onKeyDown={onContentKeyDown}
           placeholder="Start writing, or type / for commands..."
-          style={{ width: "100%", minHeight: "60vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", color: T.text }}
+          style={{ width: "100%", minHeight: mobile ? "30vh" : "60vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", overflow: "hidden", color: T.text }}
         />
         {slash && (
           <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
@@ -10578,7 +10600,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   );
 
   return (
-    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
+    <div style={{ padding: 24, paddingBottom: mobile ? 96 : 24, maxWidth: 720, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
         <div style={{ display: "flex", gap: 8 }}>
