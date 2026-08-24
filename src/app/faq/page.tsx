@@ -73,7 +73,7 @@ export default function FAQ() {
 
       <h2>Who built F-Minus?</h2>
       <p>
-        F-Minus was built by two student co-founders, William Hu and Jai Rajwat, who set out to
+        F-Minus was built by student co-founders William Hu, Jai Rajwat, and Ava, who set out to
         make the study tool they wished they’d had — genuinely effective, actually connected, and
         free for everyone.
       </p>
