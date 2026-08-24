@@ -1387,7 +1387,7 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
 // every colour is driven off the same `col` / `T` / `bg` tokens the rest of the app
 // uses, threaded through CSS custom properties so the scoped <style> (hovers,
 // keyframes, glows) tracks the active theme and accent without hard-coding either.
-function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
+function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   const deep = col.deep || col.primary;
   const goTo = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
   // Live GoFundMe campaign — the Donate CTA opens it in a new tab.
@@ -1441,13 +1441,6 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
     { n: "2", title: "Add tests & build study sets", desc: "Drop your tests on the calendar and make flashcard sets, or grab ready-made ones from Explore." },
     { n: "3", title: "Study daily, level up", desc: "Do quick sessions, ask the tutor when you're stuck, and keep your streak alive." },
   ];
-  const faqs = [
-    { q: "Is F-Minus really free?", a: "Yes — creating an account and using the study tools is completely free." },
-    { q: "Do I need to download anything?", a: "No. F-Minus runs in your browser and syncs across your devices automatically." },
-    { q: "Is my progress saved?", a: "Everything — your sets, notes, calendar, and XP — saves to your account as you go." },
-    { q: "What subjects does it work for?", a: "Any of them. Build sets on any topic and ask the AI tutor about anything you're studying." },
-  ];
-
   // The research behind why F-Minus is built the way it is. The first two are real,
   // independently citable learning-science findings (a skeptic can look them up); the
   // third is our own design rationale, honestly labeled as such rather than dressed up
@@ -1517,6 +1510,9 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
     .lp-navlink { background: none; border: none; cursor: pointer; font-family: inherit; font-size: 14.5px; font-weight: 600; color: var(--lp-muted); padding: 6px 2px; transition: color .18s ease; }
     .lp-navlink:hover { color: var(--lp-p); }
     @media (max-width: 860px) { .lp-navlinks { display: none; } }
+    /* On phones, drop the logo badge and Donate pill so the brand name and the
+       Sign in / Sign up CTAs stop getting squeezed onto multiple lines. */
+    @media (max-width: 560px) { .lp-brand-badge, .lp-donate-nav { display: none !important; } }
     .lp-faq { border: 1px solid var(--lp-border); border-radius: 16px; background: var(--lp-surface); overflow: hidden; }
     .lp-faq + .lp-faq { margin-top: 12px; }
     .lp-footlink { transition: color .18s ease; }
@@ -1530,8 +1526,8 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
 
   const brandMark = (
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <div style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg, ${col.primary}, ${deep})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 17, boxShadow: `0 6px 16px ${col.primary}44` }}>F</div>
-      <div style={{ fontWeight: 800, fontSize: 18, color: T.text, letterSpacing: "-0.01em" }}>F-Minus AI</div>
+      <div className="lp-brand-badge" style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg, ${col.primary}, ${deep})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 17, boxShadow: `0 6px 16px ${col.primary}44` }}>F</div>
+      <div style={{ fontWeight: 800, fontSize: 18, color: T.text, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>F-Minus AI</div>
     </div>
   );
 
@@ -1555,10 +1551,10 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
               <button className="lp-navlink" onClick={() => goTo("how")}>How it works</button>
               <button className="lp-navlink" onClick={() => goTo("smart")}>Smart Tutor</button>
               <button className="lp-navlink" onClick={() => goTo("team")}>Team</button>
-              <button className="lp-navlink" onClick={() => goTo("faq")}>FAQ</button>
+              <a className="lp-navlink" href="/faq" style={{ textDecoration: "none" }}>FAQ</a>
             </nav>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
-              <button onClick={() => goTo("donate")} className="lp-ghost" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 16px", borderRadius: 10, fontSize: 14, color: "#e11d48", borderColor: isDark ? "#e11d4855" : "#fecdd3" }}>
+              <button onClick={() => goTo("donate")} className="lp-ghost lp-donate-nav" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 16px", borderRadius: 10, fontSize: 14, color: "#e11d48", borderColor: isDark ? "#e11d4855" : "#fecdd3" }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="#e11d48" stroke="none"><path d="M12 21s-6.7-4.35-9.3-8.1C.9 10.1 1.6 6.3 4.9 5 7 4.15 9.2 5 12 7.8 14.8 5 17 4.15 19.1 5c3.3 1.3 4 5.1 2.2 7.9C18.7 16.65 12 21 12 21z"/></svg>
                 Donate
               </button>
@@ -1579,7 +1575,9 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
             <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>actually learn</span>
           </h1>
           <p className="lp-in" style={{ fontSize: "clamp(16px, 2.4vw, 20px)", color: T.textMuted, lineHeight: 1.55, maxWidth: 600, margin: "24px auto 0", textWrap: "balance", animationDelay: ".12s" }}>
-            Your tutor, calendar, flashcards, and notes in one connected place — built around active recall, the retrieval-practice method research shows can boost retention up to 4.3× over passive re-reading.
+            {mobile
+              ? "Your tutor, calendar, flashcards, and notes in one connected place — built around active recall, the study method shown to boost retention."
+              : "Your tutor, calendar, flashcards, and notes in one connected place — built around active recall, the retrieval-practice method research shows can boost retention up to 4.3× over passive re-reading."}
           </p>
           <div className="lp-in" style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 36, animationDelay: ".19s" }}>
             <button onClick={onGetStarted} className="lp-cta" style={{ padding: "14px 28px", borderRadius: 13, fontSize: 15.5 }}>Get started — it's free</button>
@@ -1658,7 +1656,9 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
           <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Our mission</div>
           <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Great studying shouldn't cost anything</h2>
           <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 620, margin: "18px auto 0", textWrap: "balance" }}>
-            F-Minus AI is a nonprofit, built entirely by students — so every pain point we've designed around is one we've actually lived: the scattered notes, the tools that don't talk to each other, the studying that doesn't stick. It's free, and it's staying that way, because a better way to learn shouldn't be locked behind a paywall. Our goal is to put genuinely effective, AI-enhanced studying in reach of every student, everywhere — not just the ones who can pay for it.
+            {mobile
+              ? "F-Minus AI is a nonprofit built entirely by students, around the study problems we've lived ourselves. It's free, and it's staying that way — because effective, AI-enhanced studying should be within reach of every student, everywhere."
+              : "F-Minus AI is a nonprofit, built entirely by students — so every pain point we've designed around is one we've actually lived: the scattered notes, the tools that don't talk to each other, the studying that doesn't stick. It's free, and it's staying that way, because a better way to learn shouldn't be locked behind a paywall. Our goal is to put genuinely effective, AI-enhanced studying in reach of every student, everywhere — not just the ones who can pay for it."}
           </p>
         </div>
 
@@ -1774,20 +1774,6 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
           </div>
         </div>
 
-        {/* faq */}
-        <div id="faq" style={{ maxWidth: 760, margin: "0 auto", padding: "8px clamp(16px, 5vw, 48px) 40px", scrollMarginTop: 80 }}>
-          <div style={{ textAlign: "center", marginBottom: 36 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>FAQ</div>
-            <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Questions, answered</h2>
-          </div>
-          {faqs.map((f, i) => (
-            <div key={i} className="lp-faq" style={{ padding: "18px 22px" }}>
-              <div style={{ fontWeight: 700, fontSize: 15.5, marginBottom: 6 }}>{f.q}</div>
-              <div style={{ fontSize: 14.5, color: T.textMuted, lineHeight: 1.55 }}>{f.a}</div>
-            </div>
-          ))}
-        </div>
-
         {/* closing CTA */}
         <div style={{ maxWidth: 1040, margin: "0 auto", padding: "0 clamp(16px, 5vw, 48px) 40px" }}>
           <div style={{ position: "relative", overflow: "hidden", marginTop: 56, borderRadius: 26, padding: "clamp(40px, 7vw, 68px) 24px", textAlign: "center", background: `linear-gradient(135deg, ${col.primary}, ${deep})`, boxShadow: `0 30px 70px ${col.primary}3a` }}>
@@ -1804,6 +1790,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn }) {
           {brandMark}
           <nav style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
             {[
+              { label: "FAQ", href: "/faq" },
               { label: "Privacy", href: "/privacy" },
               { label: "Terms", href: "/terms" },
               { label: "Contact", href: `mailto:${CONTACT_EMAIL}` },
@@ -2832,7 +2819,7 @@ export default function FMinusAI() {
         <>
           {sharedStyle}
           <LandingScreen
-            col={col} isDark={isDark} T={T} bg={bgOpt.hex}
+            col={col} isDark={isDark} T={T} bg={bgOpt.hex} mobile={isMobile}
             onGetStarted={() => { setAuthMode("signup"); setShowAuth(true); }}
             onSignIn={() => { setAuthMode("signin"); setShowAuth(true); }}
           />
