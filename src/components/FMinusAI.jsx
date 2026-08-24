@@ -9134,16 +9134,17 @@ Formatting rules (important):
 
   return (
     <div style={{ display: "flex", height: inPanel ? "100%" : "calc(100vh - 56px)", position: "relative" }}>
-      {/* Full page: a persistent left column, always visible — exactly the layout Claude/
-          ChatGPT use for chat history. */}
-      {!inPanel && (
+      {/* Full page on desktop: a persistent left column, always visible — exactly the layout
+          Claude/ChatGPT use for chat history. On a phone a 260px column would swallow the
+          screen, so there it collapses to the same slide-in overlay the panel uses. */}
+      {!inPanel && !mobile && (
         <div style={{ width: 260, flexShrink: 0, borderRight: `1px solid ${T.border}`, background: T.header, display: "flex", flexDirection: "column" }}>
           {renderChatList()}
         </div>
       )}
-      {/* Quick-access panel: same side menu, but as a slide-in overlay — there isn't room
-          for a permanent 260px column inside a 400px-wide panel. */}
-      {inPanel && chatSidebarOpen && (
+      {/* Quick-access panel (or mobile full page): same side menu, but as a slide-in overlay —
+          there isn't room for a permanent 260px column inside a narrow width. */}
+      {(inPanel || mobile) && chatSidebarOpen && (
         <div style={{ position: "absolute", inset: 0, zIndex: 40 }}>
           <div onClick={() => setChatSidebarOpen(false)} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.35)", animation: "backdropIn 0.15s ease both" }} />
           <div style={{ position: "relative", width: 230, height: "100%", background: T.header, borderRight: `1px solid ${T.border}`, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lg)", animation: "panelIn 0.18s ease both" }}>
@@ -9171,11 +9172,19 @@ Formatting rules (important):
             </div>
           </div>
         )}
-      {inPanel && (
-        <div style={{ padding: "10px 12px 0", flexShrink: 0 }}>
-          <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      {(inPanel || mobile) && (
+        <div style={{ padding: "10px 12px 0", flexShrink: 0, display: "flex", alignItems: "center", gap: 10 }}>
+          <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h10M2.5 7.5h10M2.5 11.5h6" /></svg>
           </button>
+          {/* On the mobile full page there's no persistent "New chat" button (the column is
+              hidden), so offer it inline next to the history toggle. */}
+          {!inPanel && mobile && (
+            <button onClick={onNewChat} title="New chat" style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 12px", height: 32, borderRadius: 8, background: "transparent", color: col.primary, border: `1px solid ${col.primary}55`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, flexShrink: 0 }}>
+              <svg width="13" height="13" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
+              New chat
+            </button>
+          )}
         </div>
       )}
 
