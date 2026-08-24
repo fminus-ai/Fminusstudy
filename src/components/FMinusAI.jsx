@@ -1583,7 +1583,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
             <button onClick={onGetStarted} className="lp-cta" style={{ padding: "14px 28px", borderRadius: 13, fontSize: 15.5 }}>Get started — it's free</button>
             <button onClick={onSignIn} className="lp-ghost" style={{ padding: "14px 26px", borderRadius: 13, fontSize: 15.5 }}>I already have an account</button>
           </div>
-          <div className="lp-in" style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 26, animationDelay: ".26s" }}>
+          <div className="lp-in" style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 48, animationDelay: ".26s" }}>
             <span className="lp-chip">{star} 6 study tools, one app</span>
             <span className="lp-chip">{flame} Streaks &amp; XP</span>
             <span className="lp-chip">Syncs across devices</span>
