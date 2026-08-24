@@ -1392,7 +1392,6 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   const goTo = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
   // Live GoFundMe campaign — the Donate CTA opens it in a new tab.
   const DONATE_URL = "https://www.gofundme.com/f/fund-fminus-a-nonprofit-study-app-for-all";
-  const stroke = { fill: "none", stroke: col.primary, strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" };
   const wstroke = { fill: "none", stroke: "#fff", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" };
 
   const features = [
@@ -1426,14 +1425,6 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
       desc: "Themes, dark mode, and a minimal layout let you set F-Minus up so studying feels like your space, not a chore.",
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 6.6 19l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3 12.6H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 5.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V1a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V6a1.6 1.6 0 0 0 1.5 1H23a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>,
     },
-  ];
-
-  // Mini tool tiles for the floating product preview — teases the real UI at a glance.
-  const previewTools = [
-    { label: "Tutor",      icon: <svg width="17" height="17" viewBox="0 0 24 24" {...stroke}><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg> },
-    { label: "Calendar",   icon: <svg width="17" height="17" viewBox="0 0 24 24" {...stroke}><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> },
-    { label: "Flashcards", icon: <svg width="17" height="17" viewBox="0 0 24 24" {...stroke}><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/></svg> },
-    { label: "Notes",      icon: <svg width="17" height="17" viewBox="0 0 24 24" {...stroke}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg> },
   ];
 
   const steps = [
@@ -1600,37 +1591,16 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#28c840" }} />
               <span style={{ marginLeft: 10, fontSize: 12, color: T.textMuted, fontWeight: 600 }}>F-Minus AI · Home</span>
             </div>
-            {/* window body */}
-            <div style={{ padding: "clamp(18px, 4vw, 26px)" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                <div>
-                  <div style={{ fontSize: "clamp(17px, 3vw, 21px)", fontWeight: 800 }}>Welcome back, Alex 👋</div>
-                  <div style={{ fontSize: 13, color: T.textMuted, marginTop: 2 }}>Let's keep the streak going.</div>
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 11px", borderRadius: 999, background: isDark ? "#f9731622" : "#fff7ed", fontSize: 13, fontWeight: 700, color: "#f97316" }}>{flame} 12</span>
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 11px", borderRadius: 999, background: isDark ? col.primary + "22" : col.light, fontSize: 13, fontWeight: 700, color: isDark ? col.primary : deep }}>{star} Lvl 5</span>
-                </div>
-              </div>
-              {/* XP bar */}
-              <div style={{ marginTop: 18 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: T.textMuted, fontWeight: 600, marginBottom: 7 }}>
-                  <span>Level 5</span><span>720 / 1000 XP</span>
-                </div>
-                <div style={{ height: 9, borderRadius: 999, background: isDark ? "#ffffff14" : "#00000010", overflow: "hidden" }}>
-                  <div style={{ width: "72%", height: "100%", borderRadius: 999, background: `linear-gradient(90deg, ${col.primary}, ${deep})` }} />
-                </div>
-              </div>
-              {/* tool tiles */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 10, marginTop: 18 }}>
-                {previewTools.map((t, i) => (
-                  <div key={i} style={{ display: "flex", flexDirection: "column", gap: 9, padding: "13px 14px", borderRadius: 13, background: isDark ? "#ffffff08" : "#00000004", border: `1px solid ${T.border}` }}>
-                    <span style={{ width: 30, height: 30, borderRadius: 9, background: isDark ? col.primary + "1f" : col.light, display: "flex", alignItems: "center", justifyContent: "center" }}>{t.icon}</span>
-                    <span style={{ fontSize: 13, fontWeight: 700 }}>{t.label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            {/* window body — real screenshot of the app home screen */}
+            <img
+              src="/landing-preview.png"
+              alt="The F-Minus AI home screen: a welcome banner with a study streak, quick activities for flashcards, tutor, calendar, and the resource bin, a Quick 5 practice burst, and your study sets."
+              loading="lazy"
+              decoding="async"
+              width={1920}
+              height={931}
+              style={{ display: "block", width: "100%", height: "auto" }}
+            />
           </div>
         </div>
 
