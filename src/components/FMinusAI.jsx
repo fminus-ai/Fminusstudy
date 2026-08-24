@@ -6972,7 +6972,14 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
               <button onClick={(e) => {
                 if (openGenMenu === file.id) { setOpenGenMenu(null); return; }
                 const r = e.currentTarget.getBoundingClientRect();
-                setGenMenuPos({ top: r.bottom + 4, left: r.left });
+                // Clamp against the viewport: the button sits flush against the row's right edge,
+                // so on a narrow/phone screen anchoring the menu at the button's own left edge ran
+                // it off the right side entirely — its "Notes"/"Sets" options existed but weren't
+                // reachable by touch. 210px covers the widest label ("Sets (N files)") with room
+                // to spare; 80px covers the two-item menu's height for the same reason vertically.
+                const left = Math.min(r.left, window.innerWidth - 210 - 8);
+                const top = Math.min(r.bottom + 4, window.innerHeight - 80 - 8);
+                setGenMenuPos({ top: Math.max(8, top), left: Math.max(8, left) });
                 setOpenGenMenu(file.id);
               }} disabled={!!working} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
                 {working && working.id === file.id ? <>Working ({working.mode})<Dots /></> : "Generate"}
