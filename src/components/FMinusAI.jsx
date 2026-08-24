@@ -3706,6 +3706,7 @@ function KbdHint({ T, children }) {
 // Keeps the hints one click away at the top of the mode instead of parked at the bottom of
 // the screen. Each item is { label, keys? } — keys render as pressable-looking pills.
 function QuickControls({ T, items, title = "Keyboard shortcuts" }) {
+  const mobile = useContext(MobileModeContext);
   const [open, setOpen] = useState(false);
   const { rendered, closing } = useExitAnimation(open, 150);
   const ref = useRef();
@@ -3714,6 +3715,9 @@ function QuickControls({ T, items, title = "Keyboard shortcuts" }) {
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
+  // These pills are mostly keyboard shortcuts — meaningless on touch, and they crowd the
+  // mode toolbar on a phone. Drop them entirely on mobile. (After all hooks, per rules of hooks.)
+  if (mobile) return null;
   return (
     <div ref={ref} style={{ position: "relative", flexShrink: 0 }}>
       <button onClick={() => setOpen(o => !o)} title="Show controls" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, border: `1px solid ${T.border}`, background: open ? T.surface2 : "transparent", color: T.textMuted, cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
@@ -8288,6 +8292,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
 
 function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
   const minimal = useContext(MinimalModeContext);
+  const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const startRename = (c, currentTitle) => { setRenamingChatId(c.id); setRenameDraft(c.name || currentTitle); };
@@ -8993,7 +8998,7 @@ Formatting rules (important):
         value={input}
         onChange={e => setInput(e.target.value)}
         onKeyDown={e => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())}
-        placeholder="Ask anything, or attach a PDF/screenshot..."
+        placeholder={mobile ? "Ask anything…" : "Ask anything, or attach a PDF/screenshot..."}
         rows={1}
         style={{
           flex: 1, padding: "12px 14px", borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 13,
