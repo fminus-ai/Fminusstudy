@@ -1534,7 +1534,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
       <div style={{ position: "relative", zIndex: 1 }}>
         {/* nav — logo left, section links center, sign in / sign up right */}
         <div className="lp-nav">
-          <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "14px clamp(12px, 4vw, 48px)", maxWidth: 1120, margin: "0 auto" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "14px clamp(16px, 4vw, 44px)" }}>
             {brandMark}
             <nav className="lp-navlinks" style={{ flex: 1, justifyContent: "center" }}>
               <button className="lp-navlink" onClick={() => goTo("mission")}>Mission</button>
