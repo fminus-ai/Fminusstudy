@@ -4196,7 +4196,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   // Multi-select — see useMultiSelect above. A "Select" button arms a circular checkmark on
   // every set; tapping one (or dragging a box over several) toggles them, and a bulk-action
   // bar appears once at least one is checked.
-  const { selectMode, setSelectMode, selectedIds: selectedSetIds, toggleSelected: toggleSetSelected, clearSelection: clearSetSelection, exitSelectMode: exitSetSelectMode, marqueeBox, startMarquee } = useMultiSelect("data-set-id");
+  const { selectMode, setSelectMode, selectedIds: selectedSetIds, setSelectedIds: setSelectedSetIds, toggleSelected: toggleSetSelected, clearSelection: clearSetSelection, exitSelectMode: exitSetSelectMode, marqueeBox, startMarquee } = useMultiSelect("data-set-id");
   const bulkMoveSetsToFolder = (folderName) => {
     setSets(prev => prev.map(x => selectedSetIds.has(x.id) ? { ...x, folder: folderName } : x));
     addNotification(folderName ? `Moved ${selectedSetIds.size} set${selectedSetIds.size === 1 ? "" : "s"} to "${folderName}"` : `Removed ${selectedSetIds.size} set${selectedSetIds.size === 1 ? "" : "s"} from their folder`);
@@ -4300,6 +4300,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
       <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ flex: 1 }} />
         <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSetSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
+        {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedSetIds(new Set(filtered.map(s => s.id)))}>Select All</Btn>}
         <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
         <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
       </div>
@@ -7169,6 +7170,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Resource Bin</div>
         <div style={{ display: "flex", gap: 8 }}>
           <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
+          {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedFileIds(new Set(binFiles.map(f => f.id)))}>Select All</Btn>}
           <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
         </div>
       </div>
@@ -10198,7 +10200,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // Multi-select — see useMultiSelect above. A "Select" button arms a circular checkmark on
   // every note; tapping one (or dragging a box over several) toggles them, and a bulk-action
   // bar appears once at least one is checked.
-  const { selectMode, setSelectMode, selectedIds: selectedNoteIds, toggleSelected: toggleNoteSelected, clearSelection: clearNoteSelection, exitSelectMode: exitNoteSelectMode, marqueeBox, startMarquee } = useMultiSelect("data-note-id");
+  const { selectMode, setSelectMode, selectedIds: selectedNoteIds, setSelectedIds: setSelectedNoteIds, toggleSelected: toggleNoteSelected, clearSelection: clearNoteSelection, exitSelectMode: exitNoteSelectMode, marqueeBox, startMarquee } = useMultiSelect("data-note-id");
   const bulkMoveNotesToFolder = (folderName) => {
     setNotes(prev => prev.map(n => selectedNoteIds.has(n.id) ? { ...n, folder: folderName } : n));
     addNotification(folderName ? `Moved ${selectedNoteIds.size} note${selectedNoteIds.size === 1 ? "" : "s"} to "${folderName}"` : `Removed ${selectedNoteIds.size} note${selectedNoteIds.size === 1 ? "" : "s"} from their folder`);
@@ -10721,27 +10723,37 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   );
 
   // Turn a note into an appropriately-sized flashcard set (count scales with the notes).
-  const makeCards = async (note) => {
-    setWorking(note.id); setReady(null);
+  // Accepts either one note or (when several are selected and Generate Terms is clicked on any
+  // one of them) an array — same "acts on the whole selection, not just the card that was
+  // clicked" pattern the Resource Bin's Generate already uses for a multi-file selection.
+  const makeCards = async (noteOrGroup) => {
+    const group = Array.isArray(noteOrGroup) ? noteOrGroup : [noteOrGroup];
+    const primary = group[0];
+    const multi = group.length > 1;
+    setWorking(primary.id); setReady(null);
     try {
+      const material = multi
+        ? group.map((n, i) => `Note ${i + 1}: "${n.title}"\n\n${n.content || "(no body text)"}`).join("\n\n---\n\n")
+        : `Title: "${primary.title}"\n\nNotes:\n${primary.content || "(no body text)"}`;
       const aiText = await callAI(
-        "You turn a student's notes into a flashcard deck. Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. Short notes may yield only a few cards; dense notes may yield 15-20 or more. Do not pad to a number and do not force a fixed count. Each definition is 1-2 clear sentences based on the notes. " + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text.",
-        `Title: "${note.title}"\n\nNotes:\n${note.content || "(no body text)"}\n\nTurn these notes into an appropriately sized flashcard deck.`,
-        2000
+        `You turn a student's notes into a single flashcard deck${multi ? " covering ALL of the notes provided together, labeled Note 1, 2, ..." : ""}. Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. Short notes may yield only a few cards; dense notes may yield 15-20 or more. Do not pad to a number and do not force a fixed count. Each definition is 1-2 clear sentences based on the notes. ` + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text.",
+        `${material}\n\nTurn ${multi ? "these notes" : "these notes"} into an appropriately sized flashcard deck.`,
+        multi ? 3000 : 2000
       );
       let cards = parseAiJson(aiText);
-      cards = await factCheckAgainstSource(cards, { text: note.content || "(no body text)" });
+      cards = await factCheckAgainstSource(cards, { text: material });
       if (!cards.length) throw new Error("no cards");
+      const title = multi ? `${group.length} Notes` : primary.title;
       const set = {
-        id: "s" + Date.now(), title: note.title, subject: "Other", folder: "From Notes", color: "#a78bfa",
+        id: "s" + Date.now(), title, subject: "Other", folder: "From Notes", color: "#a78bfa",
         cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, confidence: 0 })),
       };
       setSets(prev => [set, ...prev]);
       addXP(20);
-      setReady({ noteId: note.id, set });
-      addNotification(`Made ${set.cards.length} cards from "${note.title}" — pick a study mode on its card in Notes, or find it in Sets.`);
+      setReady({ noteId: primary.id, set });
+      addNotification(`Made ${set.cards.length} cards from ${multi ? `${group.length} notes` : `"${primary.title}"`} — pick a study mode on its card in Notes, or find it in Sets.`);
     } catch {
-      addNotification("Couldn't turn that note into cards — try adding more detail.");
+      addNotification(multi ? "Couldn't turn those notes into cards — try adding more detail." : "Couldn't turn that note into cards — try adding more detail.");
     }
     setWorking(null);
   };
@@ -10831,6 +10843,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
         <div style={{ display: "flex", gap: 8 }}>
           <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitNoteSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
+          {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedNoteIds(new Set(notes.map(n => n.id)))}>Select All</Btn>}
           <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
           <Btn col={col} onClick={newNote}>+ New Note</Btn>
         </div>
@@ -10971,8 +10984,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               ) : (
                 <>
                   <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
-                  <button onClick={() => makeCards(n)} disabled={!!working} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
-                    {working === n.id ? <>Generating terms<Dots /></> : "Generate Terms"}
+                  <button onClick={() => makeCards((selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? [n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)] : n)} disabled={!!working} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
+                    {working === n.id ? <>Generating terms<Dots /></> : `Generate Terms${(selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? ` (${selectedNoteIds.size} notes)` : ""}`}
                   </button>
                 </>
               )}
