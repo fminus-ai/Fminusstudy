@@ -2092,7 +2092,7 @@ export default function FMinusAI() {
       const cards = (Array.isArray(payload.cards) ? payload.cards : []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "def", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
       const newSet = { id: "s" + Date.now(), title: String(payload.title || "Shared set"), subject: payload.subject || "Other", folder: "", color: payload.color || "#60a5fa", cards };
-      setSets(prev => [...prev, newSet]);
+      setSets(prev => [newSet, ...prev]);
       addNotification(`Imported "${newSet.title}" from a shared link.`);
     } catch {
       addNotification("That share link looks broken — ask for a new one.");
@@ -4910,7 +4910,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       id: "s" + Date.now(), title: title.trim(), subject, folder, color,
       cards: kept.map((c, i) => ({ term: c.term, def: c.def, id: "c" + Date.now() + i, confidence: 0 }))
     };
-    setSets(prev => [...prev, newSet]);
+    setSets(prev => [newSet, ...prev]);
     earnBadge("b1");
     if (sets.length >= 6) earnBadge("b5");
     addNotification("Set created! +15 XP");
@@ -6981,7 +6981,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     if (!content) { addNotification("Add some content before saving"); return; }
     const noteFolder = "From Bin";
     const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
-    setNotes(prev => [...prev, note]);
+    setNotes(prev => [note, ...prev]);
     addXP(20); earnBadge("b16");
     setNoteReview(null);
     addNotification(`Notes saved to your Notes tab from "${title}"`);
@@ -7006,7 +7006,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       id: "s" + Date.now(), title: review.title.trim() || "New Set", subject: "Other", folder: "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
       cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
     };
-    setSets(prev => [...prev, newSet]);
+    setSets(prev => [newSet, ...prev]);
     addXP(25);
     // Same pattern as Notes: land back on the file with a "Study as" choice covering all
     // four modes, instead of some paths force-starting Test and others just redirecting
@@ -8919,7 +8919,7 @@ Formatting rules (important):
       cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
       const set = { id: "s" + Date.now(), title: `Quiz: ${doc.name.replace(/\.[^/.]+$/, "")}`, subject: "Other", folder: "From Documents", color: "#a78bfa", cards };
-      setSets(prev => [...prev, set]);
+      setSets(prev => [set, ...prev]);
       addXP(15); if (soundOn) playSound("complete");
       addNotification(`Made a ${cards.length}-question cited quiz.`);
       setActiveSet(set); setStudyMode("test"); navigate("study");
@@ -8956,7 +8956,7 @@ Formatting rules (important):
       const title = source ? `Test: ${source.name.replace(/\.[^/.]+$/, "")}` : `Test: ${topic || "Review"}`;
       const setFolder = (folder || "").trim() || "From Tutor";
       const set = { id: "s" + Date.now(), title, subject: "Other", folder: setFolder, color: "#a78bfa", cards };
-      setSets(prev => [...prev, set]);
+      setSets(prev => [set, ...prev]);
       addXP(15); if (soundOn) playSound("complete");
       addNotification(`Made a ${cards.length}-question test in "${setFolder}" — find it in Sets.`);
       earnBadge && earnBadge("b48"); // On Demand
@@ -9505,7 +9505,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
 
   const importSet = (folder, subfolder, cards) => {
     const newSet = { id: "s" + Date.now(), title: subfolder, subject: folder, folder: subfolder, color: "#a78bfa", cards: cards.map((c, i) => ({ ...c, id: "c" + Date.now() + i, confidence: 0 })) };
-    setSets(prev => [...prev, newSet]); addXP(10); addNotification(`"${subfolder}" imported to Library!`); earnBadge("b1");
+    setSets(prev => [newSet, ...prev]); addXP(10); addNotification(`"${subfolder}" imported to Library!`); earnBadge("b1");
   };
 
   const q = query.trim().toLowerCase();
@@ -10561,7 +10561,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         }
         if (!content) { addNotification(`Couldn't read text from "${file.name}"`); continue; }
         const note = { id: "n" + Date.now() + made, title, content, updated: new Date().toLocaleDateString() };
-        setNotes(prev => [...prev, note]);
+        setNotes(prev => [note, ...prev]);
         made++;
       } catch { addNotification(`Couldn't transcribe "${file.name}"`); }
     }
@@ -10583,7 +10583,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       setActiveNote(updated);
     } else {
       const created = { id: "n" + Date.now(), title, content, updated: stamp };
-      setNotes(prev => [...prev, created]);
+      setNotes(prev => [created, ...prev]);
       setActiveNote(created);
     }
     setEditing(false); if (soundOn) playSound("save"); addNotification("Note saved!");
@@ -10649,7 +10649,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         id: "s" + Date.now(), title: note.title, subject: "Other", folder: "From Notes", color: "#a78bfa",
         cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, confidence: 0 })),
       };
-      setSets(prev => [...prev, set]);
+      setSets(prev => [set, ...prev]);
       addXP(20);
       setReady({ noteId: note.id, set });
       addNotification(`Made ${set.cards.length} cards from "${note.title}" — pick a study mode on its card in Notes, or find it in Sets.`);
@@ -10888,6 +10888,22 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 </>
               )}
               <button onClick={() => setShareTarget(n)} style={{ marginLeft: "auto", padding: "6px 14px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Share</button>
+              {/* Same per-item quick delete the Resource Bin and Sets already have — Notes
+                  previously only offered deleting via Select mode, an extra couple of taps for
+                  what's a one-click action everywhere else in the app. */}
+              <button onClick={() => requestConfirm({
+                title: `Delete "${n.title}"?`,
+                message: "This can't be undone.",
+                confirmLabel: "Delete",
+                kind: "delete-note",
+                onConfirm: () => {
+                  if (soundOn) playSound("trash");
+                  setNotes(prev => prev.filter(x => x.id !== n.id));
+                  addNotification("Note deleted");
+                },
+              })} title="Delete" style={{ width: 28, height: 28, borderRadius: 8, background: "none", border: "none", cursor: "pointer", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
+              </button>
             </div>
           </div>
           );
