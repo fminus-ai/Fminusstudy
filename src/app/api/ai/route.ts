@@ -293,12 +293,25 @@ export async function POST(req: NextRequest) {
   };
   if (body?.system) payload.systemInstruction = { parts: [{ text: String(body.system) }] };
 
+  // Gemini's vision path measurably runs slower and less predictably than plain text — a
+  // request carrying an image/media block has been observed taking anywhere from ~1s to
+  // 30+s for the exact same small file, independent of payload size (this isn't about how
+  // big the image is; Google's own vision latency is just far less consistent than text).
+  // The shared 30s timeout was killing calls that would have gone on to succeed with a little
+  // more patience, surfacing as a flat "timed out" to a student mid-study-session even though
+  // nothing was actually wrong with their file. Same longer allowance image generation already
+  // gets below, for the same reason.
+  const hasMedia = messages.some((m: { content?: string | AnthropicBlock[] }) =>
+    Array.isArray(m?.content) && m.content.some((b) => b.type === "image" || b.type === "media")
+  );
+
   let resp: Response;
   try {
     resp = await fetchWithTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
       payload,
-      apiKey
+      apiKey,
+      hasMedia ? IMAGE_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
     );
   } catch (e) {
     return upstreamFailure(e);
