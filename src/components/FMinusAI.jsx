@@ -41,6 +41,50 @@ async function aiHeaders() {
   return h;
 }
 
+// ============================================================
+// USAGE ANALYTICS
+// ============================================================
+// A per-page-load id (not per-account) so a study session's length can be computed later as
+// (last event timestamp - first event timestamp) grouped by this id, without needing an
+// explicit "session end" event a closed tab or dropped connection could just never send.
+// sessionStorage (not localStorage) so it's genuinely per-tab and regenerates on every real
+// app open, matching what "one session" actually means for a duration measurement.
+let analyticsSessionId = null;
+function getAnalyticsSessionId() {
+  if (analyticsSessionId) return analyticsSessionId;
+  try {
+    analyticsSessionId = sessionStorage.getItem("fminus:sid");
+    if (!analyticsSessionId) {
+      analyticsSessionId = "sid" + Date.now().toString(36) + Math.random().toString(36).slice(2);
+      sessionStorage.setItem("fminus:sid", analyticsSessionId);
+    }
+  } catch {
+    analyticsSessionId = "sid" + Date.now().toString(36) + Math.random().toString(36).slice(2);
+  }
+  return analyticsSessionId;
+}
+
+// Fire-and-forget usage tracking — insert-only (see supabase/events.sql: no user can read this
+// table back through the public anon key, only the server-side /api/analytics route can, via
+// the service_role key, and only in aggregate). Never throws or blocks the UI: a missing table
+// (before that SQL's been run), being offline, or any other failure here must never surface to
+// the student — analytics failing silently beats analytics breaking the app. `context` is the
+// handful of app-wide settings active right now (theme, dark/light, minimal mode) bundled onto
+// every row so a question like "does theme affect study performance" is a plain GROUP BY on
+// that column later, no join against a separate settings-history table required.
+async function track(eventName, metadata, context) {
+  try {
+    const { data } = await supabase.auth.getSession();
+    await supabase.from("events").insert({
+      user_id: data?.session?.user?.id || null,
+      session_id: getAnalyticsSessionId(),
+      event_name: eventName,
+      metadata: metadata || {},
+      context: context || {},
+    });
+  } catch { /* analytics must never break the app */ }
+}
+
 // Appended to every prompt that generates flashcards/quizzes/notes FROM a real source (an
 // uploaded file, image, or the student's own notes) — never to free-form "build me a deck on
 // this topic" prompts, which have no source to be unfaithful to. One canonical wording reused
@@ -2046,6 +2090,27 @@ export default function FMinusAI() {
   const isDark = bgOpt.dark;
   const T = th(isDark, minimalMode);
 
+  // Wraps the module-level track() with whatever app-wide settings are active right now, so
+  // every call site below just names the event — it never has to remember to attach context
+  // itself, and a later "does theme affect X" question never has to join against anything.
+  const trackEvent = useCallback((eventName, metadata) => {
+    track(eventName, metadata, { theme, bgKey, isDark, minimalMode, language });
+  }, [theme, bgKey, isDark, minimalMode, language]);
+
+  // "How long someone used the app" isn't one event, it's the gap between the first and last
+  // event of a session_id — computed later, at query time, from whichever events already
+  // happened to fire. A heartbeat guarantees there's always at least a steady trickle to measure
+  // even during a long stretch of just reading/studying with no clicks, which an approach that
+  // only logged "session end" (unreliable — a closed tab or dead connection never sends it)
+  // would miss entirely for anyone who didn't otherwise interact right at the end.
+  useEffect(() => {
+    if (!bootLoaded || !account) return;
+    trackEvent("session_start", {});
+    const id = setInterval(() => trackEvent("session_heartbeat", {}), 30000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bootLoaded, account]);
+
   // Sidebar rows: resting fill (highlighted when it's the current page) and the slightly
   // darker fill they take on hover, so it's obvious which row the cursor is over.
   const navBg = (active) => active
@@ -2093,6 +2158,7 @@ export default function FMinusAI() {
       if (!cards.length) throw new Error("empty");
       const newSet = { id: "s" + Date.now(), title: String(payload.title || "Shared set"), subject: payload.subject || "Other", folder: "", color: payload.color || "#60a5fa", cards };
       setSets(prev => [newSet, ...prev]);
+      trackEvent("set_created", { source: "shared_link", cardCount: cards.length });
       addNotification(`Imported "${newSet.title}" from a shared link.`);
     } catch {
       addNotification("That share link looks broken — ask for a new one.");
@@ -2345,6 +2411,8 @@ export default function FMinusAI() {
     if (p !== "study") setStudyReturnTo("library");
     setPage(p);
     setMobileNavOpen(false); // picking a destination closes the mobile drawer
+    // One call site covers every page view in the app — see the USAGE ANALYTICS section up top.
+    trackEvent("page_view", { page: p });
   };
 
   const tr = makeTr(language);
@@ -2664,7 +2732,7 @@ export default function FMinusAI() {
   const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
-  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm };
+  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -3351,7 +3419,7 @@ export default function FMinusAI() {
         </div>
       )}
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
-      <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
+      <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
     </div>
     </MobileModeContext.Provider>
     </LatexModeContext.Provider>
@@ -4658,7 +4726,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles }) {
+function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent }) {
   const minimal = useContext(MinimalModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
@@ -4912,6 +4980,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       cards: kept.map((c, i) => ({ term: c.term, def: c.def, id: "c" + Date.now() + i, confidence: 0 }))
     };
     setSets(prev => [newSet, ...prev]);
+    trackEvent("set_created", { source: uploadedFile ? "create_set_upload" : "create_set_manual", cardCount: newSet.cards.length });
     earnBadge("b1");
     if (sets.length >= 6) earnBadge("b5");
     addNotification("Set created! +15 XP");
@@ -6668,7 +6737,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [dragging, setDragging] = useState(false);
@@ -6983,6 +7052,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     const noteFolder = "From Bin";
     const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
     setNotes(prev => [note, ...prev]);
+    trackEvent("note_created", { source: "bin_generate" });
     addXP(20); earnBadge("b16");
     setNoteReview(null);
     addNotification(`Notes saved to your Notes tab from "${title}"`);
@@ -7008,6 +7078,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
     };
     setSets(prev => [newSet, ...prev]);
+    trackEvent("set_created", { source: "bin_generate", cardCount: newSet.cards.length, isQuiz });
     addXP(25);
     // Same pattern as Notes: land back on the file with a "Study as" choice covering all
     // four modes, instead of some paths force-starting Test and others just redirecting
@@ -8430,7 +8501,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -8949,6 +9020,7 @@ Formatting rules (important):
       if (!cards.length) throw new Error("empty");
       const set = { id: "s" + Date.now(), title: `Quiz: ${doc.name.replace(/\.[^/.]+$/, "")}`, subject: "Other", folder: "From Documents", color: "#a78bfa", cards };
       setSets(prev => [set, ...prev]);
+      trackEvent("set_created", { source: "tutor_cited_quiz", cardCount: cards.length });
       addXP(15); if (soundOn) playSound("complete");
       addNotification(`Made a ${cards.length}-question cited quiz.`);
       setActiveSet(set); setStudyMode("test"); navigate("study");
@@ -8986,6 +9058,7 @@ Formatting rules (important):
       const setFolder = (folder || "").trim() || "From Tutor";
       const set = { id: "s" + Date.now(), title, subject: "Other", folder: setFolder, color: "#a78bfa", cards };
       setSets(prev => [set, ...prev]);
+      trackEvent("set_created", { source: "tutor_make_test", cardCount: cards.length });
       addXP(15); if (soundOn) playSound("complete");
       addNotification(`Made a ${cards.length}-question test in "${setFolder}" — find it in Sets.`);
       earnBadge && earnBadge("b48"); // On Demand
@@ -9525,7 +9598,7 @@ Formatting rules (important):
 // ============================================================
 // EXPLORE PAGE
 // ============================================================
-function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge, addNotification, addXP }) {
+function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge, addNotification, addXP, trackEvent }) {
   const minimal = useContext(MinimalModeContext);
   const [query, setQuery] = useState("");
   const [expandedFolder, setExpandedFolder] = useState(null);
@@ -9534,7 +9607,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
 
   const importSet = (folder, subfolder, cards) => {
     const newSet = { id: "s" + Date.now(), title: subfolder, subject: folder, folder: subfolder, color: "#a78bfa", cards: cards.map((c, i) => ({ ...c, id: "c" + Date.now() + i, confidence: 0 })) };
-    setSets(prev => [newSet, ...prev]); addXP(10); addNotification(`"${subfolder}" imported to Library!`); earnBadge("b1");
+    setSets(prev => [newSet, ...prev]); trackEvent("set_created", { source: "explore_import", cardCount: newSet.cards.length }); addXP(10); addNotification(`"${subfolder}" imported to Library!`); earnBadge("b1");
   };
 
   const q = query.trim().toLowerCase();
@@ -10153,7 +10226,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
@@ -10640,6 +10713,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         if (!content) { addNotification(`Couldn't read text from "${file.name}"`); continue; }
         const note = { id: "n" + Date.now() + made, title, content, updated: new Date().toLocaleDateString() };
         setNotes(prev => [note, ...prev]);
+        trackEvent("note_created", { source: "notes_transcribe" });
         made++;
       } catch { addNotification(`Couldn't transcribe "${file.name}"`); }
     }
@@ -10662,6 +10736,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     } else {
       const created = { id: "n" + Date.now(), title, content, updated: stamp };
       setNotes(prev => [created, ...prev]);
+      trackEvent("note_created", { source: "notes_manual" });
       setActiveNote(created);
     }
     setEditing(false); if (soundOn) playSound("save"); addNotification("Note saved!");
@@ -10776,6 +10851,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, confidence: 0 })),
       };
       setSets(prev => [set, ...prev]);
+      trackEvent("set_created", { source: "notes_generate_terms", cardCount: set.cards.length, multiNote: multi });
       addXP(20);
       setReady({ noteId: primary.id, set });
       addNotification(`Made ${set.cards.length} cards from ${multi ? `${group.length} notes` : `"${primary.title}"`} — pick a study mode on its card in Notes, or find it in Sets.`);
@@ -11742,7 +11818,7 @@ function TourIntro({ onYes, onNo, col, isDark }) {
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr }) {
+function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr, trackEvent }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -11855,7 +11931,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Color Theme</div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {Object.entries(THEMES).map(([name, t]) => (
-            <button key={name} onClick={() => setTheme(name)} title={name} style={{ width: 36, height: 36, borderRadius: "50%", background: t.primary, cursor: "pointer", border: theme === name ? "3px solid #fff" : "2px solid transparent", boxShadow: theme === name ? `0 0 0 3px ${t.primary}, var(--sh-md)` : "var(--sh-sm)", transition: "all 0.15s" }} />
+            <button key={name} onClick={() => { setTheme(name); trackEvent("theme_changed", { theme: name }); }} title={name} style={{ width: 36, height: 36, borderRadius: "50%", background: t.primary, cursor: "pointer", border: theme === name ? "3px solid #fff" : "2px solid transparent", boxShadow: theme === name ? `0 0 0 3px ${t.primary}, var(--sh-md)` : "var(--sh-sm)", transition: "all 0.15s" }} />
           ))}
         </div>
       </div>
