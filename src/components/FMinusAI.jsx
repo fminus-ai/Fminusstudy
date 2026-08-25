@@ -10755,7 +10755,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const runSelectionAction = async (label, instruction, opts = {}) => {
     const el = contentRef.current;
     if (!el || writerBusy) return;
-    const start = el.selectionStart, end = el.selectionEnd;
+    let start = el.selectionStart, end = el.selectionEnd;
+    // Snap to whole-word boundaries first — an imprecise drag that starts or ends mid-word
+    // would otherwise get "completed" by the AI into a full word, duplicating or clipping a
+    // letter at the seam once the rewrite is spliced back into that exact range.
+    while (start > 0 && /\w/.test(content[start - 1])) start--;
+    while (end < content.length && /\w/.test(content[end])) end++;
     const selected = content.slice(start, end);
     if (!selected.trim()) { addNotification("Select some text first."); return; }
     setWriterBusy(true);
@@ -10765,7 +10770,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       if (opts.chatOnly) {
         setWriterMessages(prev => [...prev, { role: "user", text: `${label}: "${selected.length > 100 ? selected.slice(0, 100) + "…" : selected}"` }, { role: "assistant", text: cleaned }]);
       } else {
-        replaceSelection(cleaned);
+        // Splice at the captured, word-snapped range directly rather than re-reading the
+        // textarea's live selection (via replaceSelection) after the await — the selection
+        // could otherwise have moved or collapsed while the AI call was in flight.
+        setContent(content.slice(0, start) + cleaned + content.slice(end));
+        const caretAt = start + cleaned.length;
+        requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caretAt, caretAt); });
         addNotification(`${label} applied.`);
       }
       trackEvent("writing_mode_action", { action: label });
