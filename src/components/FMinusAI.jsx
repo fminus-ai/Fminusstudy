@@ -10266,6 +10266,15 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const [dragOver, setDragOver] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
   const transcribeFolderInputRef = useRef(null);
+  // ---- Writing Mode: a dedicated essay/book-writing assistant for the editor ----------------
+  // Sticky across notes (it's a mode you turn on, like dark mode), but the sidebar chat itself
+  // is per-note — reset in openNote/newNote/closeNote below.
+  const [writingMode, setWritingMode] = useState(false);
+  const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text }]
+  const [writerInput, setWriterInput] = useState("");
+  const [writerBusy, setWriterBusy] = useState(false);
+  const [enhancing, setEnhancing] = useState(false);
+  const [hasSelection, setHasSelection] = useState(false); // real (non-collapsed) selection in the editor textarea
   // The note whose share menu (subject + public/private) is open — openable from the note
   // list, the read view, or the editor. {} means an unsaved draft (menu says "save first").
   const [shareTarget, setShareTarget] = useState(null);
@@ -10572,6 +10581,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const toolbarBtn = { width: 30, height: 30, borderRadius: 7, border: "none", cursor: "pointer", background: isDark ? col.primary + "1a" : T.surface2, color: T.text, fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
   const toolbarSelect = { height: 30, borderRadius: 7, border: "none", background: isDark ? col.primary + "1a" : T.surface2, color: T.text, fontSize: 12, fontWeight: 600, padding: "0 6px", cursor: "pointer" };
   const toolbarDivider = <div style={{ width: 1, height: 20, background: T.border, margin: "0 2px" }} />;
+  const selActionBtn = { padding: "5px 10px", borderRadius: 8, border: "none", background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, fontSize: 11.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" };
+  const writerQuickBtn = { padding: "5px 9px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, fontSize: 11, fontWeight: 600, cursor: "pointer" };
   const toolbar = (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${T.border}` }}>
       <select value="ph" onChange={e => setHeading(Number(e.target.value))} style={toolbarSelect} title="Paragraph style">
@@ -10722,11 +10733,106 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     setTranscribing(false);
   };
 
+  const WRITER_SYSTEM = "You are an expert writing assistant helping a student write essays, stories, articles, letters, or any long-form piece. You write clear, well-structured, natural-sounding prose suited to the piece's apparent level, purpose, and existing voice — never generic filler. When asked to rewrite, continue, or draft text, output ONLY the requested text: no preamble like \"Here's a rewrite:\", no explanation, no surrounding quotation marks, unless the student explicitly asked for commentary or a list of suggestions instead.";
+
+  // Replaces the editor's current selection with `text` (or inserts it at the cursor if
+  // nothing's selected) and puts the caret right after it, same pattern as wrapInlineStyle.
+  const replaceSelection = (text) => {
+    const el = contentRef.current;
+    if (!el) { setContent(c => c + text); return; }
+    const start = el.selectionStart, end = el.selectionEnd;
+    setContent(content.slice(0, start) + text + content.slice(end));
+    const caretAt = start + text.length;
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caretAt, caretAt); });
+  };
+  const onEditorSelect = () => {
+    const el = contentRef.current;
+    setHasSelection(!!el && el.selectionEnd > el.selectionStart);
+  };
+  // Quick actions in the selection toolbar: `chatOnly` sends feedback to the AI Writer sidebar
+  // instead of overwriting the selection — for "Suggestions," where rewriting it yourself would
+  // defeat the point of asking what to improve.
+  const runSelectionAction = async (label, instruction, opts = {}) => {
+    const el = contentRef.current;
+    if (!el || writerBusy) return;
+    const start = el.selectionStart, end = el.selectionEnd;
+    const selected = content.slice(start, end);
+    if (!selected.trim()) { addNotification("Select some text first."); return; }
+    setWriterBusy(true);
+    try {
+      const result = await callAI(WRITER_SYSTEM, `${instruction}\n\nText:\n"""${selected}"""`, 1200);
+      const cleaned = result.trim().replace(/^"""|"""$/g, "");
+      if (opts.chatOnly) {
+        setWriterMessages(prev => [...prev, { role: "user", text: `${label}: "${selected.length > 100 ? selected.slice(0, 100) + "…" : selected}"` }, { role: "assistant", text: cleaned }]);
+      } else {
+        replaceSelection(cleaned);
+        addNotification(`${label} applied.`);
+      }
+      trackEvent("writing_mode_action", { action: label });
+    } catch { addNotification("Couldn't reach the AI — try again."); }
+    setWriterBusy(false);
+  };
+  // Continues from the cursor (or the end, with nothing selected) rather than from a selection —
+  // there's no "text to rewrite" here, just what comes before, so it's its own function.
+  const continueWriting = async () => {
+    const el = contentRef.current;
+    const pos = el ? el.selectionStart : content.length;
+    const before = content.slice(Math.max(0, pos - 3000), pos); // bounded context, no need to send the whole note
+    if (!before.trim()) { addNotification("Write a sentence or two first — Continue writing picks up from what's already there."); return; }
+    setWriterBusy(true);
+    try {
+      const result = await callAI(WRITER_SYSTEM, `Continue writing naturally from exactly where this leaves off — match the existing tone, style, and topic. Write the next 1-3 sentences (or finish the thought, if it's mid-sentence). Do not repeat any of the existing text.\n\nExisting text so far:\n"""${before}"""`, 500);
+      const cleaned = result.trim().replace(/^"""|"""$/g, "");
+      const needsSpace = before && !/[\s\n]$/.test(before);
+      const insert = (needsSpace ? " " : "") + cleaned;
+      setContent(content.slice(0, pos) + insert + content.slice(pos));
+      const caretAt = pos + insert.length;
+      requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(caretAt, caretAt); } });
+      trackEvent("writing_mode_action", { action: "continue" });
+    } catch { addNotification("Couldn't reach the AI — try again."); }
+    setWriterBusy(false);
+  };
+  // Sidebar chat — scoped to the note's current draft, so the AI Writer already knows what
+  // you're working on instead of needing it pasted in every time.
+  const sendWriterMessage = async (textOverride) => {
+    const text = (textOverride ?? writerInput).trim();
+    if (!text || writerBusy) return;
+    setWriterMessages(prev => [...prev, { role: "user", text }]);
+    setWriterInput("");
+    setWriterBusy(true);
+    try {
+      const history = writerMessages.map(m => ({ role: m.role, content: m.text }));
+      const context = `The student is writing a note titled "${title || "Untitled"}". Current draft so far (may be empty):\n"""${content.slice(0, 4000)}"""\n\n`;
+      const result = await callAI(WRITER_SYSTEM, context + text, 1500, history);
+      setWriterMessages(prev => [...prev, { role: "assistant", text: result.trim() }]);
+      trackEvent("writing_mode_action", { action: "chat" });
+    } catch {
+      setWriterMessages(prev => [...prev, { role: "assistant", text: "Sorry, I couldn't reach the AI just now — try again." }]);
+    }
+    setWriterBusy(false);
+  };
+  // Turns the student's rough, short instruction into a clearer, more detailed prompt before
+  // it's ever sent — the "enhance my prompt" the student asked for.
+  const enhancePrompt = async () => {
+    const draft = writerInput.trim();
+    if (!draft || enhancing) return;
+    setEnhancing(true);
+    try {
+      const result = await callAI(
+        "You turn a student's short, rough instruction into a clear, specific, detailed prompt for a writing assistant — the kind of prompt that gets a much better result. Keep their original intent and any details they already gave; just make it more specific and complete (length, tone, structure, or key points to cover, whenever that would plausibly help). Return ONLY the rewritten prompt, nothing else.",
+        draft, 300
+      );
+      setWriterInput(result.trim());
+    } catch { addNotification("Couldn't enhance that prompt — try again."); }
+    setEnhancing(false);
+  };
+  const insertWriterReply = (text) => { replaceSelection(text); addNotification("Inserted into your note."); };
+
   // Clicking a note drops you straight into edit mode (Save + Share sit top-right there);
   // the card's "View" button passes edit=false to open the read-only view instead.
-  const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit); };
-  const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); };
-  const closeNote = () => { setActiveNote(null); setShareTarget(null); };
+  const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit); setWriterMessages([]); setWriterInput(""); };
+  const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); setWriterMessages([]); setWriterInput(""); };
+  const closeNote = () => { setActiveNote(null); setShareTarget(null); setWriterMessages([]); setWriterInput(""); };
   const save = () => {
     if (!title.trim()) { addNotification("Give your note a title first."); return; }
     const stamp = new Date().toLocaleDateString();
@@ -10872,11 +10978,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   ];
 
   if (activeNote !== null) return (
-    <div style={{ padding: 24, paddingBottom: mobile && editing ? "45vh" : 24, maxWidth: 720, margin: "0 auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
+    <div style={{ padding: 24, paddingBottom: mobile && editing ? "45vh" : 24, maxWidth: writingMode && editing ? 1120 : 720, margin: "0 auto" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
         <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
         {editing
-          ? <Btn col={col} onClick={save}>Save</Btn>
+          ? <div style={{ display: "flex", gap: 8 }}>
+              <Btn col={col} variant={writingMode ? "primary" : "secondary"} onClick={() => setWritingMode(w => !w)}>✨ Writing Mode</Btn>
+              <Btn col={col} onClick={save}>Save</Btn>
+            </div>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>Tutor</Btn>}
               <Btn col={col} variant="secondary" onClick={printNote}>Print</Btn>
@@ -10884,15 +10993,35 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               <Btn col={col} variant="secondary" onClick={() => setEditing(true)}>Edit</Btn>
             </div>}
       </div>
-      {editing ? (<>
+      {editing ? (
+        <div style={{ display: "flex", gap: 20, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <div style={{ flex: "10 1 380px", minWidth: 0 }}>
         <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Note title..." style={{ width: "100%", padding: "12px 0", fontSize: 22, fontWeight: 800, border: "none", outline: "none", background: "transparent", marginBottom: 8, color: T.text }} />
         <div style={{ height: 1, background: T.border, marginBottom: 12 }} />
         {toolbar}
+        {writingMode && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 10 }}>
+            <button type="button" onClick={continueWriting} disabled={writerBusy} style={{ ...selActionBtn, background: col.primary, color: "#fff", opacity: writerBusy ? 0.6 : 1 }}>➜ Continue writing</button>
+            {hasSelection && (<>
+              <button type="button" onClick={() => runSelectionAction("Improve", "Improve the clarity, flow, and word choice of this text without changing its meaning. Keep roughly the same length.")} disabled={writerBusy} style={selActionBtn}>✨ Improve</button>
+              <button type="button" onClick={() => runSelectionAction("Shorten", "Make this text noticeably more concise while keeping its key meaning.")} disabled={writerBusy} style={selActionBtn}>Shorten</button>
+              <button type="button" onClick={() => runSelectionAction("Expand", "Expand this text with more descriptive detail, in the same voice and style.")} disabled={writerBusy} style={selActionBtn}>Expand</button>
+              <button type="button" onClick={() => runSelectionAction("Fix grammar", "Fix any grammar, spelling, and punctuation mistakes in this text. Keep the wording otherwise unchanged.")} disabled={writerBusy} style={selActionBtn}>Fix grammar</button>
+              <button type="button" onClick={() => runSelectionAction("Formal", "Rewrite this text in a more formal, polished tone.")} disabled={writerBusy} style={selActionBtn}>Formal</button>
+              <button type="button" onClick={() => runSelectionAction("Casual", "Rewrite this text in a more casual, conversational tone.")} disabled={writerBusy} style={selActionBtn}>Casual</button>
+              <button type="button" onClick={() => runSelectionAction("Suggestions", "Give 2-4 concrete, specific suggestions to improve this text, as a short bullet list. Do not rewrite it yourself — suggestions only.", { chatOnly: true })} disabled={writerBusy} style={selActionBtn}>💡 Suggestions</button>
+            </>)}
+            {writerBusy && <span style={{ fontSize: 12, color: T.textMuted }}>Thinking…</span>}
+          </div>
+        )}
         <textarea
           ref={contentRef}
           value={content}
           onChange={onContentChange}
           onKeyDown={onContentKeyDown}
+          onSelect={onEditorSelect}
+          onMouseUp={onEditorSelect}
+          onKeyUp={onEditorSelect}
           placeholder="Start writing, or type / for commands..."
           style={{ width: "100%", minHeight: mobile ? "30vh" : "60vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", overflow: "hidden", color: T.text }}
         />
@@ -10903,7 +11032,47 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           ref={imageInputRef} type="file" accept="image/*" style={{ display: "none" }}
           onChange={e => { onImagePicked(e.target.files[0]); e.target.value = ""; }}
         />
-      </>) : (<>
+        </div>
+        {writingMode && (
+          <div style={{ flex: mobile ? "1 1 100%" : "6 1 280px", minWidth: mobile ? "100%" : 260, maxWidth: mobile ? "100%" : 340, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 14, display: "flex", flexDirection: "column", ...(mobile ? {} : { position: "sticky", top: 20, maxHeight: "80vh" }) }}>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 6 }}>✨ AI Writer</div>
+            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 }}>Ask for ideas, an outline, or a rewrite of whatever text you have selected — or just keep chatting about what you are writing.</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+              <button type="button" onClick={() => sendWriterMessage("Brainstorm a few different angles or ideas I could take this piece in, based on the title and draft so far.")} style={writerQuickBtn}>Brainstorm ideas</button>
+              <button type="button" onClick={() => sendWriterMessage("Write a clear outline for this piece based on what I have so far (or just the title, if the draft is still empty).")} style={writerQuickBtn}>Outline this</button>
+              <button type="button" onClick={() => sendWriterMessage("Write a strong opening paragraph for this piece.")} style={writerQuickBtn}>Write an intro</button>
+              <button type="button" onClick={() => sendWriterMessage("Proofread the whole draft so far and list the grammar, spelling, and style issues you find, with fixes for each.")} style={writerQuickBtn}>Proofread whole note</button>
+            </div>
+            <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, marginBottom: 10, minHeight: 80 }}>
+              {writerMessages.length === 0 && <div style={{ fontSize: 12, color: T.textMuted, fontStyle: "italic" }}>No messages yet — ask something below, or try a quick action above.</div>}
+              {writerMessages.map((m, i) => (
+                <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", background: m.role === "user" ? col.primary : (isDark ? col.primary + "14" : T.surface2), color: m.role === "user" ? "#fff" : T.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+                  {m.text}
+                  {m.role === "assistant" && (
+                    <div style={{ marginTop: 6 }}>
+                      <button type="button" onClick={() => insertWriterReply(m.text)} style={{ background: "none", border: "none", padding: 0, color: isDark ? "#fff" : col.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>Insert into note</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {writerBusy && <div style={{ fontSize: 12, color: T.textMuted, fontStyle: "italic" }}>Thinking…</div>}
+            </div>
+            <textarea
+              value={writerInput}
+              onChange={e => setWriterInput(e.target.value)}
+              placeholder="Ask the AI Writer anything..."
+              rows={2}
+              onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendWriterMessage(); } }}
+              style={{ width: "100%", boxSizing: "border-box", resize: "none", padding: 8, borderRadius: 8, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 12.5, marginBottom: 6, fontFamily: "inherit" }}
+            />
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" onClick={enhancePrompt} disabled={enhancing || !writerInput.trim()} title="Rewrite your instruction into a clearer, more detailed prompt first" style={{ flex: 1, padding: "7px 8px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: col.primary, fontSize: 11.5, fontWeight: 700, cursor: "pointer", opacity: enhancing || !writerInput.trim() ? 0.5 : 1 }}>{enhancing ? "Enhancing…" : "✨ Enhance prompt"}</button>
+              <Btn col={col} onClick={() => sendWriterMessage()} disabled={writerBusy || !writerInput.trim()} style={{ padding: "7px 14px", fontSize: 12.5, minHeight: 0 }}>Send</Btn>
+            </div>
+          </div>
+        )}
+        </div>
+      ) : (<>
         <div style={{ fontSize: 26, fontWeight: 800, color: T.text, marginBottom: 4 }}>{title || "Untitled"}</div>
         {activeNote.updated && <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>{activeNote.updated}</div>}
         <div style={{ height: 1, background: T.border, marginBottom: 16 }} />
