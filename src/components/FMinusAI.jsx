@@ -5068,11 +5068,12 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
                 style={{ flex: "2 1 220px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px dashed ${dragOver ? col.primary : T.border}`, background: dragOver ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Drop a file (or a folder) here or click to upload</div>
                 <div style={{ fontSize: 11, color: T.textMuted, marginTop: 3 }}>Notes, slides, a photo of a page…</div>
-              </div>
-              <div onClick={() => folderInputRef.current?.click()}
-                style={{ flex: "1 1 140px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: 6 }}><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-                <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Add a folder</div>
+                {/* Same click target handles a whole folder too via the hidden webkitdirectory
+                    input — no need for a second permanent tile just for that. */}
+                <button type="button" onClick={e => { e.stopPropagation(); folderInputRef.current?.click(); }}
+                  style={{ marginTop: 8, background: "none", border: "none", padding: 0, color: col.primary, fontSize: 12, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}>
+                  or choose a whole folder
+                </button>
               </div>
               <div onClick={() => setShowCamera(true)}
                 style={{ flex: "1 1 140px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
@@ -7256,12 +7257,12 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           style={{ ...tile, flex: "2 1 320px", border: `2px dashed ${dragging ? col.primary : T.border}`, background: dragging ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{mobile ? "Tap to upload files" : "Drop files (or a folder) here or click to upload"}</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>}
-        </div>
-        <div onClick={() => folderInput.current?.click()}
-          style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
-          <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: mobile ? 0 : 6 }}><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-          <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Add a folder</div>
-          {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Every file inside, at once</div>}
+          {/* Same click target handles a whole folder too via the hidden webkitdirectory
+              input — no need for a second permanent tile just for that. */}
+          <button type="button" onClick={e => { e.stopPropagation(); folderInput.current?.click(); }}
+            style={{ marginTop: 8, background: "none", border: "none", padding: 0, color: col.primary, fontSize: mobile ? 11 : 12, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}>
+            or choose a whole folder
+          </button>
         </div>
         <div onClick={() => cameraInput.current?.click()}
           style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
@@ -11009,10 +11010,16 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <div style={{ fontWeight: 700, color: T.text }}>{transcribing ? <>Transcribing your notes<Dots /></> : "Drop paper notes, files, or a whole folder here"}</div>
         <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
         {!transcribing && (
-          <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-            <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
-            <button type="button" onClick={() => transcribeFolderInputRef.current?.click()} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose a folder</button>
-            <button type="button" onClick={() => setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
+          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+              <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
+              <button type="button" onClick={() => setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
+            </div>
+            {/* "Choose files" handles a whole folder too via the hidden webkitdirectory input —
+                no need for a second permanent button just for that. */}
+            <button type="button" onClick={() => transcribeFolderInputRef.current?.click()} style={{ background: "none", border: "none", padding: 0, color: col.primary, fontSize: 12, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}>
+              or choose a whole folder
+            </button>
           </div>
         )}
         {transcribing && (
