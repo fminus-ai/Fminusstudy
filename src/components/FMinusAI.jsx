@@ -1131,15 +1131,29 @@ function MarqueeOverlay({ box, col, isDark }) {
 // onConfirm }) from anywhere in the tree (piped through sharedProps); Cancel or clicking the
 // backdrop dismisses it with no side effects.
 function ConfirmModal({ confirm, onCancel, onConfirm, T, isDark }) {
+  // Resets every time a new confirm request comes in (including two of the same kind in a row —
+  // this isn't just [!!confirm]) so a checked box from the last delete never silently carries
+  // into the next one.
+  const [dontAsk, setDontAsk] = useState(false);
+  useEffect(() => { setDontAsk(false); }, [confirm]);
   if (!confirm) return null;
   return createPortal(
     <div onClick={onCancel} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <div onClick={e => e.stopPropagation()} style={{ background: isDark ? "#141a24" : T.surface, borderRadius: 16, padding: 24, maxWidth: 380, width: "100%", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)" }}>
         <div style={{ fontWeight: 700, fontSize: 16, color: T.text, marginBottom: confirm.message ? 8 : 20 }}>{confirm.title}</div>
-        {confirm.message && <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20, lineHeight: 1.5 }}>{confirm.message}</div>}
+        {confirm.message && <div style={{ fontSize: 13, color: T.textMuted, marginBottom: confirm.kind ? 16 : 20, lineHeight: 1.5 }}>{confirm.message}</div>}
+        {/* Only offered when the caller names a `kind` — a stable per-action-type key so
+            opting out here (persisted in requestConfirm's skipConfirms) only silences this
+            one kind of delete, not every destructive action in the app. */}
+        {confirm.kind && (
+          <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 20, fontSize: 12, color: T.textMuted, cursor: "pointer" }}>
+            <input type="checkbox" checked={dontAsk} onChange={e => setDontAsk(e.target.checked)} style={{ margin: 0, cursor: "pointer" }} />
+            Don&apos;t ask me again
+          </label>
+        )}
         <div style={{ display: "flex", gap: 8 }}>
           <button onClick={onCancel} style={{ flex: 1, padding: "10px 0", borderRadius: 10, border: `1px solid ${T.border}`, background: "none", color: T.text, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Cancel</button>
-          <button onClick={onConfirm} style={{ flex: 1, padding: "10px 0", borderRadius: 10, border: "none", background: "#ef4444", color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>{confirm.confirmLabel || "Delete"}</button>
+          <button onClick={() => onConfirm(dontAsk)} style={{ flex: 1, padding: "10px 0", borderRadius: 10, border: "none", background: "#ef4444", color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>{confirm.confirmLabel || "Delete"}</button>
         </div>
       </div>
     </div>,
@@ -2120,8 +2134,25 @@ export default function FMinusAI() {
   // A shared confirmation step for anything destructive and permanent — see ConfirmModal's own
   // comment. Piped down to every page via sharedProps so any delete action anywhere can use it
   // without its own bespoke confirm state.
-  const [confirmDialog, setConfirmDialog] = useState(null); // { title, message, confirmLabel, onConfirm }
-  const requestConfirm = (opts) => setConfirmDialog(opts);
+  const [confirmDialog, setConfirmDialog] = useState(null); // { title, message, confirmLabel, onConfirm, kind }
+  // "Don't ask me again" per confirm `kind` (e.g. "delete-file", "delete-set") — a per-device
+  // preference, not account data, so it's plain localStorage rather than synced. Keyed by kind
+  // so opting out of the file-delete prompt doesn't silently also skip the set/folder ones,
+  // which stay separately guarded — each destructive action type keeps its own choice.
+  const [skipConfirms, setSkipConfirms] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("fminus:skipConfirms") || "{}"); } catch { return {}; }
+  });
+  const requestConfirm = (opts) => {
+    if (opts.kind && skipConfirms[opts.kind]) { opts.onConfirm(); return; }
+    setConfirmDialog(opts);
+  };
+  const skipConfirmKind = (kind) => {
+    setSkipConfirms(prev => {
+      const next = { ...prev, [kind]: true };
+      try { localStorage.setItem("fminus:skipConfirms", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
   // Deleting a folder doesn't just remove the folder — it deletes every set, note, and file
   // filed in it, permanently, in one click. That's the single biggest accidental-activation risk
   // in the app (a bare "×" button gave zero warning it would do that), so this asks first
@@ -2159,6 +2190,7 @@ export default function FMinusAI() {
       title: `Delete "${name}"?`,
       message: `This also permanently deletes everything filed in it — ${parts.join(", ")}. This can't be undone.`,
       confirmLabel: "Delete Folder",
+      kind: "delete-folder",
       onConfirm: () => deleteFolderNow(name),
     });
   };
@@ -3319,7 +3351,7 @@ export default function FMinusAI() {
         </div>
       )}
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
-      <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={() => { confirmDialog?.onConfirm(); setConfirmDialog(null); }} T={T} isDark={isDark} />
+      <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
     </div>
     </MobileModeContext.Provider>
     </LatexModeContext.Provider>
@@ -4177,6 +4209,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
       title: `Delete ${count} set${count === 1 ? "" : "s"}?`,
       message: "Every card in them goes too. This can't be undone.",
       confirmLabel: "Delete",
+      kind: "delete-set",
       onConfirm: () => {
         setSets(prev => prev.filter(x => !selectedSetIds.has(x.id)));
         addNotification(`Deleted ${count} set${count === 1 ? "" : "s"}`);
@@ -4374,7 +4407,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
                   <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Share</button>
                   <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Reset progress</button>
-                  <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
+                  <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", kind: "delete-set", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
                 </div>
               )}
             </div>
@@ -4517,7 +4550,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                       <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
                       <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Share</button>
                       <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Reset progress</button>
-                      <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
+                      <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", kind: "delete-set", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
                     </div>,
                     document.body
                   )}
@@ -4708,7 +4741,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     setTopic("");
     if (setBinFiles) {
       const id = "f" + Date.now();
-      setBinFiles(prev => [...prev, { id, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }]);
+      setBinFiles(prev => [{ id, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }, ...prev]);
       // Fills in the persistable content in the background so this file is still in the bin
       // (readable, not just listed) after a reload — see fileToDataUrl's comment for why.
       fileToDataUrl(f).then(dataUrl => {
@@ -4723,7 +4756,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     if (!setBinFiles || !files.length) return;
     const stamp = new Date().toLocaleDateString();
     const newFiles = files.map((f, i) => ({ id: "f" + Date.now() + i, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: stamp }));
-    setBinFiles(prev => [...prev, ...newFiles]);
+    setBinFiles(prev => [...newFiles, ...prev]);
     newFiles.forEach(nf => {
       fileToDataUrl(nf.file).then(dataUrl => {
         setBinFiles(prev => prev.map(x => x.id === nf.id ? { ...x, dataUrl } : x));
@@ -6703,6 +6736,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       title: `Delete ${count} file${count === 1 ? "" : "s"}?`,
       message: "This can't be undone.",
       confirmLabel: "Delete",
+      kind: "delete-file",
       onConfirm: () => {
         if (soundOn) playSound("trash");
         setBinFiles(prev => prev.filter(f => !selectedFileIds.has(f.id)));
@@ -6780,7 +6814,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const addFiles = (files) => {
     if (!files.length) return [];
     const newFiles = files.map(f => ({ id: "f" + Date.now() + Math.random(), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }));
-    setBinFiles(prev => [...prev, ...newFiles]);
+    setBinFiles(prev => [...newFiles, ...prev]);
     earnBadge("b8"); if (soundOn) playSound("add"); addNotification(`${files.length} file(s) added`); addXP(5);
     // Capture each file's persistable content in the background — the row and its blob: URL
     // are already usable immediately above; this just fills in what a save actually needs so
@@ -7104,6 +7138,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
               title: `Delete "${file.name}"?`,
               message: "This can't be undone.",
               confirmLabel: "Delete",
+              kind: "delete-file",
               onConfirm: () => {
                 if (soundOn) playSound("trash");
                 setBinFiles(prev => prev.filter(f => f.id !== file.id));
@@ -10127,6 +10162,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       title: `Delete ${count} note${count === 1 ? "" : "s"}?`,
       message: "This can't be undone.",
       confirmLabel: "Delete",
+      kind: "delete-note",
       onConfirm: () => {
         setNotes(prev => prev.filter(n => !selectedNoteIds.has(n.id)));
         addNotification(`Deleted ${count} note${count === 1 ? "" : "s"}`);
@@ -10469,7 +10505,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     if (setBinFiles) {
       const stamp = new Date().toLocaleDateString();
       const newFiles = files.map((f, i) => ({ id: "f" + Date.now() + i, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: stamp }));
-      setBinFiles(prev => [...prev, ...newFiles]);
+      setBinFiles(prev => [...newFiles, ...prev]);
       // Fills in each file's persistable content in the background — see fileToDataUrl's
       // comment for why this is what actually keeps it in the bin across a reload.
       newFiles.forEach(nf => {
