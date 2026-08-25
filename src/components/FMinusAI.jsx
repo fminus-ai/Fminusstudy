@@ -9903,6 +9903,55 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
   return <>{blocks}</>;
 }
 
+// Same {{tag}}...{{/tag}} inline formatting NoteText/renderInline render live, but as an HTML
+// string instead of JSX — for Print and the plain-text download, which both need real markup/
+// text rather than React elements. Reuses NOTE_STYLE_MAP directly (camelCase JS style object ->
+// CSS string) so the printed page's colors/weights always match what's actually on screen,
+// rather than a second hand-maintained copy of the same five colors drifting out of sync.
+function styleObjToCss(obj) {
+  return Object.entries(obj).map(([k, v]) => `${k.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}:${v}`).join(";");
+}
+function noteInlineToHtml(text) {
+  const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  if (!text.includes("{{")) return esc(text);
+  let out = "", last = 0, m;
+  const re = /\{\{(\/?)(\w+)(?::([^}]*))?\}\}/g;
+  while ((m = re.exec(text)) !== null) {
+    out += esc(text.slice(last, m.index));
+    const isClose = m[1] === "/", name = m[2];
+    if (name === "link") out += isClose ? "</a>" : `<a href="${esc(m[3] || "")}" style="color:#3b82f6;text-decoration:underline">`;
+    else if (NOTE_STYLE_MAP[name]) out += isClose ? "</span>" : `<span style="${styleObjToCss(NOTE_STYLE_MAP[name])}${NOTE_STYLE_MAP[name].background ? ";padding:1px 4px;border-radius:4px" : ""}">`;
+    last = re.lastIndex;
+  }
+  out += esc(text.slice(last));
+  return out;
+}
+// A note's plain-text line format (## headings, • bullets, > quotes, !!! callouts, [ ] checks,
+// numbered lists, --- rules) turned into real HTML — the subset of NoteText's block types a
+// printed/saved copy actually benefits from; a table or an embedded image is rare enough in a
+// note that falling back to a plain paragraph for those is a reasonable trade against the size
+// of matching every block type here exactly.
+function noteContentToPrintHtml(text) {
+  const lines = String(text || "").split("\n");
+  let html = "", listTag = null;
+  const closeList = () => { if (listTag) { html += `</${listTag}>`; listTag = null; } };
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, "");
+    let m;
+    if (line.trim() === "") { closeList(); html += `<div style="height:10px"></div>`; }
+    else if (/^-{3,}\s*$/.test(line.trim())) { closeList(); html += "<hr>"; }
+    else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { closeList(); const lvl = Math.min(m[1].length, 3); html += `<h${lvl}>${noteInlineToHtml(m[2].trim())}</h${lvl}>`; }
+    else if ((m = line.match(/^>\s+(.*)$/))) { closeList(); html += `<blockquote>${noteInlineToHtml(m[1])}</blockquote>`; }
+    else if ((m = line.match(/^!!!\s+(.*)$/))) { closeList(); html += `<div class="callout">${noteInlineToHtml(m[1])}</div>`; }
+    else if ((m = line.match(/^\[( |x|X)\]\s+(.*)$/))) { closeList(); const on = /x/i.test(m[1]); html += `<div>${on ? "☑" : "☐"} <span style="${on ? "text-decoration:line-through;opacity:.6" : ""}">${noteInlineToHtml(m[2])}</span></div>`; }
+    else if ((m = line.match(/^\d+\.\s+(.*)$/))) { if (listTag !== "ol") { closeList(); html += "<ol>"; listTag = "ol"; } html += `<li>${noteInlineToHtml(m[1])}</li>`; }
+    else if ((m = line.match(/^[•\-*]\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += `<li>${noteInlineToHtml(m[1])}</li>`; }
+    else { closeList(); html += `<p>${noteInlineToHtml(line)}</p>`; }
+  }
+  closeList();
+  return html;
+}
+
 // ── Real camera capture: requests the device camera directly (getUserMedia) instead of
 // relying on the file input's "capture" attribute, which most desktop browsers ignore
 // and silently fall back to the plain file picker for.
@@ -10589,6 +10638,44 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     setEditing(false); if (soundOn) playSound("save"); addNotification("Note saved!");
   };
 
+  // Print a clean, styled copy in a new tab — same window.open + write + print pattern as
+  // WorksheetModal's printWorksheet, styled for paper rather than the app's theme. This is also
+  // how a student gets a PDF of the note: every browser's print dialog offers "Save as PDF" as
+  // a destination, so a dedicated PDF-export path would just be this same output a second way.
+  const printNote = () => {
+    const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title || "Note")}</title><style>
+      *{box-sizing:border-box}body{font-family:Georgia,'Times New Roman',serif;color:#111;margin:48px;line-height:1.6}
+      h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:18px 0 6px}h3{font-size:15px;margin:16px 0 6px}
+      p{margin:6px 0}ul,ol{padding-left:24px;margin:6px 0}li{margin:4px 0}
+      blockquote{border-left:3px solid #999;padding-left:12px;margin:8px 0;font-style:italic;color:#333}
+      .callout{background:#f3f4f6;border-radius:8px;padding:10px 12px;margin:8px 0}
+      hr{border:none;border-top:1px solid #999;margin:16px 0}
+      .meta{font-size:12px;color:#555;border-bottom:2px solid #111;padding-bottom:8px;margin:6px 0 16px}
+      @media print{body{margin:24px}}</style></head><body>
+      <h1>${esc(title || "Untitled")}</h1>
+      ${activeNote?.updated ? `<div class="meta">Last updated: ${esc(activeNote.updated)}</div>` : ""}
+      ${noteContentToPrintHtml(content)}</body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { addNotification("Please allow pop-ups to print this note."); return; }
+    w.document.write(html); w.document.close(); w.focus();
+    setTimeout(() => { try { w.print(); } catch { /* user can print manually */ } }, 300);
+  };
+
+  // A plain, portable .txt copy — formatting tags stripped since plain text can't show them
+  // anyway. For a formatted copy, Print (above) -> "Save as PDF" is the richer option.
+  const downloadNoteAsText = () => {
+    const plain = String(content || "").replace(/\{\{\/?\w+(?::[^}]*)?\}\}/g, "");
+    const heading = title || "Untitled";
+    const blob = new Blob([`${heading}\n${"=".repeat(heading.length)}\n\n${plain}`], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${heading.replace(/[^\w \-]/g, "").trim() || "note"}.txt`;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   // Publish/unpublish the share menu's note and tag its subject — applies immediately, no
   // separate Save step. Also keeps activeNote in sync when it's the same note.
   const setNotePublic = (isPublic) => {
@@ -10676,6 +10763,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           ? <Btn col={col} onClick={save}>Save</Btn>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>Tutor</Btn>}
+              <Btn col={col} variant="secondary" onClick={printNote}>Print</Btn>
+              <Btn col={col} variant="secondary" onClick={downloadNoteAsText}>Download</Btn>
               <Btn col={col} variant="secondary" onClick={() => setEditing(true)}>Edit</Btn>
             </div>}
       </div>
