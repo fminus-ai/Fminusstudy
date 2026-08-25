@@ -8308,6 +8308,24 @@ function detectStudyIntent(text, sets) {
   return { setId: target.id, mode };
 }
 
+// A note only became editable in-place once it was explicitly opened via its own "Tutor" button
+// (anote, below) — asking to edit a note just by naming it, without having opened it first, fell
+// through to the model just describing a rewrite in chat instead of a real edit. Same "match on
+// significant words, not the exact full title" approach as detectStudyIntent's set-matching
+// above, gated on the same edit-intent verbs the system prompt already asks the model to react
+// to, so this doesn't fire on an unrelated question that just happens to mention a note's name
+// ("what does my Biology notes say about mitosis" shouldn't attach for editing).
+const NOTE_EDIT_VERBS = /\b(edit|rewrite|reorganiz|revis|update|add (this|that|it|to)|highlight|bold|underline|shorten|expand|fix|change (the )?formatting)/;
+function detectNoteEditTarget(text, notes) {
+  if (!notes || !notes.length || !NOTE_EDIT_VERBS.test(String(text || "").toLowerCase())) return null;
+  const t = String(text || "").toLowerCase();
+  const hasWord = (haystack, phrase) => String(phrase || "").toLowerCase().split(/\W+/).filter(w => w.length > 3).some(w => new RegExp(`\\b${w}\\b`).test(haystack));
+  const matches = notes.filter(n => hasWord(t, n.title));
+  if (!matches.length) return null;
+  // The longest matching title wins, so "Bio" doesn't beat "Biology Chapter 3" when both exist.
+  return matches.reduce((a, b) => (b.title.length > a.title.length ? b : a));
+}
+
 // A fast/lite model asked to write back a JSON "count" field is unreliable at actually changing
 // it — it tends to anchor on whatever number appeared in its own prompt's example, so "change my
 // test to 15 questions" could come back with the tag still saying 10. When the student's raw
@@ -8566,6 +8584,14 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     // below gets enough tokens to finish the array instead of truncating it mid-question.
     const wantsWorksheet = detectWorksheetIntent(raw);
 
+    // A note is editable in-place either because it's explicitly open (anote, from its own
+    // "Tutor" button) or because this message names it with clear edit intent — see
+    // detectNoteEditTarget. An explicitly open note always wins; the name match only kicks in
+    // when nothing's already attached, so it can't hijack an edit meant for the note actually
+    // open on screen just because both happen to get mentioned.
+    const namedEditNote = !anote ? detectNoteEditTarget(raw, notes) : null;
+    const editTargetNote = anote || namedEditNote;
+
     const weakCards = sets.flatMap(s => s.cards.filter(c => c.confidence === 0));
     const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
     // Every set or note already carries its own folder name — group here just to describe it,
@@ -8627,7 +8653,7 @@ Study plans: when the student asks you to build a study plan (in chat, not the C
 
 ${activeDoc ? `The student has ATTACHED a document to this conversation named "${activeDoc.name}".${activeDoc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${activeDoc.text.slice(0, 9000)}` : activeDoc.media ? ` It is a${activeDoc.mediaKind === "video" ? " video" : "n audio recording"} (e.g. a lecture) — listen to${activeDoc.mediaKind === "video" ? "/watch" : ""} it to answer.` : " It is an image/screenshot — read it visually to answer."}${activeDoc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${activeDoc.annotation}` : ""}` : ""}
 
-${anote ? `The student has OPENED their note "${anote.title}" with you. Here is its full current content:\n\n${String(anote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them.
+${editTargetNote ? `The student has ${anote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them.
 Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out.
 Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
 For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
@@ -8674,16 +8700,17 @@ Formatting rules (important):
         reply = data.content?.[0]?.text || "";
       } else {
         // A full rewritten note or a worksheet's question list needs room, so allow longer replies.
-        reply = await callAI(systemPrompt, raw, wantsWorksheet ? 3000 : anote ? 2500 : 1000, history);
+        reply = await callAI(systemPrompt, raw, wantsWorksheet ? 3000 : editTargetNote ? 2500 : 1000, history);
       }
-      // If the tutor edited the open note, save the new version and confirm instead of dumping it in chat.
-      if (anote && reply && reply.includes("<updated_note>")) {
+      // If the tutor edited the open (or just-named) note, save the new version and confirm
+      // instead of dumping it in chat.
+      if (editTargetNote && reply && reply.includes("<updated_note>")) {
         const m = reply.match(/<updated_note>\s*([\s\S]*?)\s*<\/updated_note>/);
         if (m && m[1].trim()) {
-          setNotes(prev => prev.map(n => n.id === anote.id ? { ...n, content: m[1].trim(), updated: new Date().toLocaleDateString() } : n));
-          addNotification(`Note "${anote.title}" updated`);
+          setNotes(prev => prev.map(n => n.id === editTargetNote.id ? { ...n, content: m[1].trim(), updated: new Date().toLocaleDateString() } : n));
+          addNotification(`Note "${editTargetNote.title}" updated`);
           const summary = reply.replace(m[0], "").trim();
-          reply = (summary ? summary + "\n\n" : "") + `Done — I've saved the changes to your note "${anote.title}". Open it in Notes to see the new version.`;
+          reply = (summary ? summary + "\n\n" : "") + `Done — I've saved the changes to your note "${editTargetNote.title}". Open it in Notes to see the new version.`;
         }
       }
       // Proactive actions ("open the green folder", "go to the calendar", "make an event
