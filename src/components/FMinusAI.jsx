@@ -10383,8 +10383,16 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   useEffect(() => {
     const el = contentRef.current;
     if (!el) return;
+    // Resetting to "auto" to re-measure scrollHeight forces the page's scrolling container to
+    // momentarily shrink (this textarea IS most of the page's height) — if you were scrolled
+    // down, the browser clamps that container's scroll position to fit before the height is set
+    // back, so every keystroke snapped the page to the top and never gave it back. Recording and
+    // restoring the scroll container's position across the resize keeps it exactly where it was.
+    const scroller = el.closest("main") || document.scrollingElement;
+    const prevScrollTop = scroller ? scroller.scrollTop : 0;
     el.style.height = "auto";
     el.style.height = el.scrollHeight + "px";
+    if (scroller) scroller.scrollTop = prevScrollTop;
   }, [content, editing, activeNote]);
 
   const onContentChange = (e) => {
@@ -10780,7 +10788,22 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // Generates content straight into the note at the cursor, revealed progressively — for
   // "Continue writing," "Write a sentence," and "Write a paragraph," which are about producing
   // more of the actual piece, not chatting about it.
-  const writeIntoNote = async (instruction, action, maxTokens = 400) => {
+  // A hard backstop on length — the model doesn't always stop where the prompt asks it to
+  // ("one sentence" can still come back as a whole paragraph), so "Write a sentence" and
+  // "Write a paragraph" need to actually cut it off there, not just hope the instruction is
+  // followed, or they end up producing several paragraphs' worth ("an entire story") instead.
+  const truncateToUnit = (text, unit) => {
+    if (unit === "sentence") {
+      const m = text.match(/^[\s\S]*?[.!?](?=\s|$)/);
+      return (m ? m[0] : text).trim();
+    }
+    if (unit === "paragraph") {
+      const firstBreak = text.search(/\n\s*\n/);
+      return (firstBreak === -1 ? text : text.slice(0, firstBreak)).trim();
+    }
+    return text.trim();
+  };
+  const writeIntoNote = async (instruction, action, maxTokens = 400, unit = null) => {
     if (writerBusy) return;
     const el = contentRef.current;
     const pos = el ? el.selectionStart : content.length;
@@ -10788,7 +10811,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     setWriterBusy(true);
     try {
       const result = await callAI(WRITER_SYSTEM, `Title: "${title || "Untitled"}"\n\n${instruction} Match the existing tone, style, and topic. Do not repeat any of the existing text.\n\nExisting draft so far (may be empty — write from the very start if so):\n"""${before}"""`, maxTokens);
-      const cleaned = result.trim().replace(/^"""|"""$/g, "");
+      let cleaned = result.trim().replace(/^"""|"""$/g, "");
+      if (unit) cleaned = truncateToUnit(cleaned, unit);
       const needsSpace = before && !/[\s\n]$/.test(before) && !/^[\s\n]/.test(cleaned);
       await revealIntoNote((needsSpace ? " " : "") + cleaned, pos, pos);
       trackEvent("writing_mode_action", { action });
@@ -10796,9 +10820,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     setWriterBusy(false);
   };
   const continueWriting = () => writeIntoNote("Continue writing naturally from exactly where this leaves off — write the next 1-3 sentences (or finish the thought, if it's mid-sentence).", "continue", 350);
-  const writeSentence = () => writeIntoNote("Write exactly one more sentence, continuing naturally from here.", "write_sentence", 150);
-  const writeParagraph = () => writeIntoNote("Write one full paragraph, continuing naturally from here.", "write_paragraph", 700);
-  const writeIntro = () => writeIntoNote("Write a strong opening paragraph for this piece, based on the title and whatever draft exists so far.", "write_intro", 500);
+  const writeSentence = () => writeIntoNote("Write EXACTLY one sentence — a single sentence only, continuing naturally from here. Stop immediately after the first period, question mark, or exclamation point. Do not write a second sentence.", "write_sentence", 100, "sentence");
+  const writeParagraph = () => writeIntoNote("Write EXACTLY one paragraph — a single paragraph only, roughly 3-6 sentences, continuing naturally from here. Do not start a second paragraph.", "write_paragraph", 350, "paragraph");
+  const writeIntro = () => writeIntoNote("Write EXACTLY one strong opening paragraph for this piece — a single paragraph only, based on the title and whatever draft exists so far.", "write_intro", 350, "paragraph");
 
   // Reveals a reply into the AI Writer chat gradually — same typewriter as revealIntoNote,
   // just targeting a chat bubble instead of the note body.
