@@ -10386,13 +10386,15 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     // Resetting to "auto" to re-measure scrollHeight forces the page's scrolling container to
     // momentarily shrink (this textarea IS most of the page's height) — if you were scrolled
     // down, the browser clamps that container's scroll position to fit before the height is set
-    // back, so every keystroke snapped the page to the top and never gave it back. Recording and
-    // restoring the scroll container's position across the resize keeps it exactly where it was.
+    // back. The container has CSS scroll-behavior: smooth, so restoring it with a plain
+    // `scrollTop =` assignment animated the jump back into place instead of applying it
+    // instantly — every keystroke snapped to the top and then visibly glided back down, which
+    // is the actual "glitch." `behavior: "instant"` bypasses that and lands it immediately.
     const scroller = el.closest("main") || document.scrollingElement;
     const prevScrollTop = scroller ? scroller.scrollTop : 0;
     el.style.height = "auto";
     el.style.height = el.scrollHeight + "px";
-    if (scroller) scroller.scrollTop = prevScrollTop;
+    if (scroller) scroller.scrollTo({ top: prevScrollTop, behavior: "instant" });
   }, [content, editing, activeNote]);
 
   const onContentChange = (e) => {
