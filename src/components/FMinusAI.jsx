@@ -10749,8 +10749,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const onEditorSelect = () => {
     const el = contentRef.current;
     if (!el) return;
-    const start = el.selectionStart, end = el.selectionEnd;
-    setSelection(end > start ? { text: content.slice(start, end), start, end } : null);
+    let start = el.selectionStart, end = el.selectionEnd;
+    if (end <= start) { setSelection(null); return; }
+    // Snap to whole-word boundaries — an imprecise drag that starts or ends mid-word would
+    // otherwise hand the AI a cut-off word, which then shows up cut off again once an edit is
+    // spliced back into that exact range.
+    while (start > 0 && /\w/.test(content[start - 1])) start--;
+    while (end < content.length && /\w/.test(content[end])) end++;
+    setSelection({ text: content.slice(start, end), start, end });
   };
 
   // Reveals text into the note gradually, the way the Tutor's chat already types as it
