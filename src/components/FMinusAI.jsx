@@ -317,6 +317,40 @@ async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = [])
   return data.content?.[0]?.text || "";
 }
 
+// Like callAI, but for the Tutor's own replies, where a big multi-part ask ("answer all 30
+// questions in this file") must never be silently cut off partway through just because one
+// reply hit its token cap. Gemini reports finishReason: "MAX_TOKENS" when that happens (as
+// opposed to "STOP", a real natural end) — this keeps asking it to continue exactly where it
+// left off, feeding the partial reply back in as its own turn, and stitches every piece
+// together into one seamless answer. MAX_CONTINUATIONS is a backstop against a runaway loop,
+// not an expected ceiling — a normal reply finishes in one turn either way.
+const MAX_CONTINUATIONS = 8;
+async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = []) {
+  let combined = "";
+  let turnHistory = history;
+  let turnContent = userContent;
+  for (let i = 0; i < MAX_CONTINUATIONS; i++) {
+    const resp = await fetch(AI_ENDPOINT, {
+      method: "POST",
+      headers: await aiHeaders(),
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: maxTokens,
+        system: systemPrompt,
+        messages: [...turnHistory, { role: "user", content: turnContent }],
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
+    const text = data.content?.[0]?.text || "";
+    combined += text;
+    if (data.finishReason !== "MAX_TOKENS" || !text) break;
+    turnHistory = [...turnHistory, { role: "user", content: turnContent }, { role: "assistant", content: text }];
+    turnContent = "Continue exactly where you left off — do not repeat anything you already wrote, do not restate finished steps or questions, just keep going until the entire original request is fully answered.";
+  }
+  return combined;
+}
+
 // ============================================================
 // INITIAL DATA
 // ============================================================
@@ -8409,13 +8443,6 @@ function detectQuestionCount(text) {
   return m ? Math.max(1, Math.min(25, parseInt(m[1], 10))) : null;
 }
 
-// A worksheet is a longer generation than a normal chat reply, so we need to know it's coming
-// BEFORE the call to raise the token budget (a truncated JSON array = a broken worksheet).
-function detectWorksheetIntent(text) {
-  const t = String(text || "").toLowerCase();
-  return /\b(work\s?sheet|practice\s+(sheet|questions|problems)|study\s+questions|review\s+questions|printable)\b/.test(t);
-}
-
 // A fillable, printable worksheet the tutor built from the student's open note or attached
 // document. The student can type answers inline, print a clean blank copy, or have the tutor
 // grade what they wrote. `worksheet` = { title, source, questions: [{ q, answer, feedback, correct }] }.
@@ -8652,10 +8679,6 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     msgCount.current++;
     if (msgCount.current >= 10) earnBadge("b9");
 
-    // A worksheet is a longer JSON payload than a normal reply — detect it up front so the call
-    // below gets enough tokens to finish the array instead of truncating it mid-question.
-    const wantsWorksheet = detectWorksheetIntent(raw);
-
     // A note is editable in-place either because it's explicitly open (anote, from its own
     // "Tutor" button) or because this message names it with clear edit intent — see
     // detectNoteEditTarget. An explicitly open note always wins; the name match only kicks in
@@ -8738,7 +8761,7 @@ Flipping a flashcard: when "Currently on" above shows an active flashcard (start
 
 Works cited: when the student asks for a works cited page, bibliography, references, or citations (MLA, APA, or Chicago) — especially right after you've helped with an essay or paper — produce a properly formatted citation list immediately. If you don't know the exact sources, ask the student to list them (title, author, year, URL/publisher), then format them correctly. Alphabetize entries and use hanging-indent style conventions.
 
-Always be encouraging, clear, and thorough. For math, show every step. For literature, explain the reasoning. Keep responses focused and under 250 words unless a detailed solution is needed.
+Always be encouraging, clear, and thorough. For math, show every step. For literature, explain the reasoning. Keep ordinary conversational replies focused and under 250 words. But when the student asks for something with multiple parts — every question in a file or worksheet, a whole problem set, several items in one ask — answer ALL of them completely, no matter how long that makes the reply. Never stop partway through and offer to do the rest "if they want," never do just the first few and summarize the remainder — finish the entire request in full, every single part, in this same reply.
 
 Formatting rules (important):
 - Write in plain, human-readable text. Do NOT use LaTeX or any math markup — no \\( \\), \\[ \\], or $ signs.
@@ -8760,19 +8783,22 @@ Formatting rules (important):
 
     try {
       let reply;
+      // A generous per-turn budget — but the real "no matter how big" guarantee comes from
+      // callAIUntilDone below, which keeps asking the AI to continue if even this isn't enough
+      // (e.g. solving all 30 questions in an uploaded worksheet), instead of a fixed cap ever
+      // being the reason a reply stops partway through.
+      const REPLY_MAX_TOKENS = 4000;
       if (activeDoc && (activeDoc.image || activeDoc.media)) {
         // Attached screenshot/image or audio/video recording → use vision/listening so the
         // tutor can actually read/hear it, instead of just seeing its filename.
-        const resp = await fetch(AI_ENDPOINT, {
-          method: "POST", headers: await aiHeaders(),
-          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: wantsWorksheet ? 3000 : 1000, system: systemPrompt,
-            messages: [...history, { role: "user", content: [{ type: activeDoc.image ? "image" : "media", source: { type: "base64", media_type: activeDoc.mediaType, data: activeDoc.image || activeDoc.media } }, { type: "text", text: raw }] }] }),
-        });
-        const data = await resp.json();
-        reply = data.content?.[0]?.text || "";
+        reply = await callAIUntilDone(
+          systemPrompt,
+          [{ type: activeDoc.image ? "image" : "media", source: { type: "base64", media_type: activeDoc.mediaType, data: activeDoc.image || activeDoc.media } }, { type: "text", text: raw }],
+          REPLY_MAX_TOKENS,
+          history
+        );
       } else {
-        // A full rewritten note or a worksheet's question list needs room, so allow longer replies.
-        reply = await callAI(systemPrompt, raw, wantsWorksheet ? 3000 : editTargetNote ? 2500 : 1000, history);
+        reply = await callAIUntilDone(systemPrompt, raw, REPLY_MAX_TOKENS, history);
       }
       // If the tutor edited the open (or just-named) note, save the new version and confirm
       // instead of dumping it in chat.

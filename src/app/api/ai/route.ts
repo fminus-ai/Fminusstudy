@@ -326,9 +326,15 @@ export async function POST(req: NextRequest) {
   }
 
   // Gemini splits a reply across parts; the client expects one text block.
-  const text = (data?.candidates?.[0]?.content?.parts || [])
+  const candidate = data?.candidates?.[0];
+  const text = (candidate?.content?.parts || [])
     .map((p: { text?: string }) => p.text || "")
     .join("");
+  // "MAX_TOKENS" means Gemini stopped because it hit the length cap, not because it was actually
+  // done — the client uses this to know when a reply was cut off mid-task (e.g. only 5 of 30
+  // questions answered) and needs a follow-up call to finish the rest, rather than silently
+  // showing a truncated answer as if it were complete.
+  const finishReason = candidate?.finishReason || null;
 
-  return NextResponse.json({ content: [{ type: "text", text }] });
+  return NextResponse.json({ content: [{ type: "text", text }], finishReason });
 }
