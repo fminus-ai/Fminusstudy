@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "katex/dist/katex.min.css";
 import { SITE_URL } from "./site";
 
 const title = "F-Minus AI — Free study tools for every student";

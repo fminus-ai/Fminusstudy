@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
 import DOMPurify from "dompurify";
+import katex from "katex";
 import { supabase } from "@/lib/supabase";
 import { CONTACT_EMAIL, GITHUB_URL } from "@/app/site";
 
@@ -90,6 +91,12 @@ async function track(eventName, metadata, context) {
 // this topic" prompts, which have no source to be unfaithful to. One canonical wording reused
 // everywhere rather than several hand-tweaked variants, so it's actually uniform.
 const NO_HALLUCINATION_RULE = "Follow the source material EXACTLY. Do not add, invent, infer, or supplement with any fact, example, context, or detail that isn't explicitly present in what was given — even if it's commonly known, even if it seems obviously true, even to fill in what feels like an incomplete detail. Zero tolerance for going beyond exactly what's provided. If the material doesn't cover something, leave it out entirely rather than filling the gap.";
+
+// Same reasoning as NO_HALLUCINATION_RULE — one canonical wording appended wherever generated
+// text might contain math, so a formula in a flashcard/quiz/note renders as real typeset
+// symbols (the app has a KaTeX renderer for exactly this) instead of a confusing plain-text
+// approximation like "x^2" or "sqrt(9)".
+const MATH_LATEX_RULE = "Any math should be written as real LaTeX so it renders as properly typeset symbols: wrap inline math in single dollar signs like $x^2$, and a standalone equation in double dollar signs like $$\\frac{a}{b} = c$$ (keep the whole $$...$$ on one line). Use real commands: \\frac{}{}, \\sqrt{}, ^{} for exponents, _{} for subscripts, \\times or \\cdot for multiplication, \\pi and other greek letters by name, \\leq \\geq \\neq \\pm. Never use \\( \\) or \\[ \\], and never use $ for currency.";
 
 // Tolerant JSON parse for model replies. They're asked for pure JSON but often aren't: fenced in
 // ```json, prefixed with "Here's your deck:", or trailing a stray line. Strip the obvious wrappers
@@ -963,9 +970,10 @@ function th(isDark, minimal) {
 const MinimalModeContext = createContext(false);
 // Same idea for dark backgrounds — minimal mode needs it to pick light-vs-dark flat styles.
 const DarkModeContext = createContext(false);
-// Whether to render math as real LaTeX (stacked fractions etc.) vs the plain Unicode
-// fallback. Read by <MathText> deep in the render tree without prop-threading; toggled
-// from Settings. Defaults on so math looks right out of the box.
+// Whether to render math as real typeset LaTeX (via KaTeX — fractions, roots, exponents,
+// sums, everything) vs the plain-Unicode approximation. Read by <MathText> deep in the render
+// tree without prop-threading; toggled from Settings. Defaults on so math looks right out of
+// the box.
 const LatexModeContext = createContext(true);
 // Narrow / touch layout. Read deep in the tree (HomePage etc.) so pages can drop
 // nonessential chrome and shrink controls on phones without prop-threading.
@@ -1945,7 +1953,7 @@ export default function FMinusAI() {
   const [minimalMode, setMinimalMode] = useState(false); // Notion-style flat mode — reversible, see MINIMAL_T
   const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
   const [soundOn, setSoundOn] = useState(true);
-  const [latexMath, setLatexMath] = useState(true); // render math as real LaTeX (stacked fractions); see LatexModeContext
+  const [latexMath, setLatexMath] = useState(true); // render math as real typeset LaTeX via KaTeX; see LatexModeContext
   const [language, setLanguage] = useState("English");
   const [avatar, setAvatar] = useState("bob");
   const [userName, setUserName] = useState("Student");
@@ -4885,7 +4893,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     e.target.value = "";
     applyUploadedFiles(files);
   };
-  const DECK_SCHEMA = "Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text.";
+  const DECK_SCHEMA = "Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text. " + MATH_LATEX_RULE;
   const generate = async () => {
     if ((!topic.trim() && !uploadedFile) || generating) return;
     setGenerating(true);
@@ -6993,8 +7001,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     setWorking({ id: files[0].id, mode });
     const isQuiz = mode === "quiz";
     // Shared output schema so generated items can be definitions, real questions, or true/false facts.
-    const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Include a real mix — at least a third of the items should be \"tf\". 8-14 items. No markdown, no extra text.";
-    const flashSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a 1-2 sentence definition). Also include several \"tf\" items (term is a factual statement, some true and some false; def is exactly \"True\" or \"False\"; note explains why) and a few \"q\" items (term is a question, def is the answer). 10-20 items. No markdown, no extra text.";
+    const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Include a real mix — at least a third of the items should be \"tf\". 8-14 items. No markdown, no extra text. " + MATH_LATEX_RULE;
+    const flashSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a 1-2 sentence definition). Also include several \"tf\" items (term is a factual statement, some true and some false; def is exactly \"True\" or \"False\"; note explains why) and a few \"q\" items (term is a question, def is the answer). 10-20 items. No markdown, no extra text. " + MATH_LATEX_RULE;
     const title = materialTitle(files);
     const sourceNoun = files.length === 1 ? (fileKind(files[0]).image ? "photo" : fileKind(files[0]).audio ? "audio recording" : fileKind(files[0]).video ? "video" : null) : null;
     try {
@@ -8204,25 +8212,81 @@ function mathNodesFrac(input, keyBase = "mf") {
   if (last < s.length) out.push(mathify(s.slice(last)));
   return out;
 }
+// Real math typesetting for anything wrapped in $...$/$$...$$ (or the equivalent \(...\)/
+// \[...\]) — proper stacked fractions, radicals with a vinculum over the right span, raised
+// exponents/subscripts, sums, integrals, matrices, all of it — instead of the plain-Unicode
+// approximations mathify() has to fall back to. Renders once per unique source and caches the
+// result, since the same expression (a repeated formula, a re-rendered chat history) is common.
+const katexHtmlCache = new Map();
+function katexHtml(src, displayMode) {
+  const key = (displayMode ? "d:" : "i:") + src;
+  if (katexHtmlCache.has(key)) return katexHtmlCache.get(key);
+  let safe = null;
+  try {
+    // strict:"ignore" — a student's or the AI's LaTeX is often not textbook-perfect (a stray
+    // unit, an unescaped %); don't refuse to render over that. throwOnError:false makes KaTeX
+    // render genuinely broken input as inline error text instead of throwing.
+    const html = katex.renderToString(src, { throwOnError: false, displayMode, strict: "ignore", output: "html" });
+    safe = DOMPurify.sanitize(html, { USE_PROFILES: { html: true } });
+  } catch { safe = null; }
+  if (katexHtmlCache.size > 500) katexHtmlCache.clear(); // formulas are short; this is plenty of headroom before it's worth bounding harder
+  katexHtmlCache.set(key, safe);
+  return safe;
+}
+function Katex({ src, display }) {
+  const html = useMemo(() => katexHtml(src, !!display), [src, display]);
+  if (!html) return <>{src}</>; // couldn't render at all — show the raw source rather than nothing
+  return display
+    ? <div style={{ margin: "6px 0", overflowX: "auto" }} dangerouslySetInnerHTML={{ __html: html }} />
+    : <span dangerouslySetInnerHTML={{ __html: html }} />;
+}
+// Finds $$...$$ / \[...\] (display) and $...$ / \(...\) (inline) math spans in a string.
+// `onMath(src, display, key)` builds the rendered node for each; `onText(str, key)` handles
+// everything in between (still run through mathNodesFrac, so a bare \frac{}{} typed before this
+// existed — no $ signs — still upgrades instead of only working with the new delimiters).
+function scanMath(s, onMath, onText, keyBase) {
+  const out = [];
+  const re = /\$\$([^$]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g;
+  let last = 0, m, k = 0;
+  while ((m = re.exec(s)) !== null) {
+    if (m.index > last) out.push(...onText(s.slice(last, m.index), `${keyBase}-t${k}`));
+    const display = m[1] !== undefined || m[2] !== undefined;
+    out.push(onMath((m[1] ?? m[2] ?? m[3] ?? m[4]).trim(), display, `${keyBase}-m${k}`));
+    last = re.lastIndex; k++;
+  }
+  if (last < s.length) out.push(...onText(s.slice(last), `${keyBase}-t${k}`));
+  return out;
+}
+// Same delimiters, but for when the LaTeX toggle is off — extracts the bare source (dropping
+// the $ / \( \) wrappers) so it still reads as plain math text via mathify, instead of leaving
+// literal dollar signs and backslashes visible.
+function stripMathDelims(s) {
+  return s.replace(/\$\$([^$]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g, (mm, a, b, c, d) => a ?? b ?? c ?? d);
+}
 // Renders one text fragment's math. LaTeX toggle OFF → the original Unicode-only behavior
-// (fractions collapse to a/b). ON → fractions render as real stacked fractions; everything
-// else is unchanged. Reads the toggle from context so callers don't thread a prop.
+// (fractions collapse to a/b, $ delimiters stripped). ON → anything in $...$/$$...$$ (or
+// \(...\)/\[...\]) is real typeset math; bare \frac{}{} outside any delimiter still upgrades to
+// a stacked fraction the same way it always has. Reads the toggle from context so callers don't
+// thread a prop.
 function MathText({ children }) {
   const latex = useContext(LatexModeContext);
   const s = String(children ?? "");
-  if (!latex || !/frac/i.test(s)) return <>{mathify(s)}</>;
-  return <>{mathNodesFrac(s)}</>;
+  if (!latex) return <>{mathify(stripMathDelims(s))}</>;
+  if (!/\$|\\\(|\\\[/.test(s)) return <>{/frac/i.test(s) ? mathNodesFrac(s) : mathify(s)}</>;
+  return <>{scanMath(s,
+    (src, display, key) => <Katex key={key} src={src} display={display} />,
+    (text, key) => mathNodesFrac(text, key),
+    "mx"
+  )}</>;
 }
 
 // Strip markdown bold/asterisks and any LaTeX delimiters; normalize bullets; render real math
 // symbols. Also a backstop for two prompt rules the model can still slip on: dropping any
 // generic "Hey there!" opener, and stripping emoji — the app uses real icons, not emoji.
 function cleanTutor(t) {
-  return mathify((t || "")
+  return mathify(stripMathDelims((t || "")
     .replace(/\*\*/g, "")
     .replace(/__/g, "")
-    .replace(/\\\(|\\\)|\\\[|\\\]/g, "")
-    .replace(/\$\$?/g, "")
     .replace(/`{1,3}/g, "")
     .replace(/^\s*[-*]\s+/gm, "• ")
     .replace(/^\s*(hey|hi|hello|hiya)\b(\s+there)?\s*[!.,]?\s*\n*/i, "")
@@ -8230,16 +8294,15 @@ function cleanTutor(t) {
     .replace(/[‍️⃣]/g, "")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/[ \t]+([.,!?;:])/g, "$1")
-    .trim());
+    .trim()));
 }
 // Like cleanTutor, but KEEPS inline emphasis markers (**bold**, *italic*, `code`) so the tutor
 // renderer can turn them into real styled text. Deliberately does NOT run mathify here — that
 // happens per text-segment in renderInlineMd, so a stray "*" meant as emphasis is never mistaken
-// for a multiplication sign.
+// for a multiplication sign. Also deliberately does NOT strip $ / \( \) \[ \] — those are real
+// math delimiters now, and MathText downstream needs to see them intact.
 function cleanTutorRich(t) {
   return (t || "")
-    .replace(/\\\(|\\\)|\\\[|\\\]/g, "")
-    .replace(/\$\$?/g, "")
     .replace(/^\s*[-*]\s+/gm, "• ")
     .replace(/^\s*(hey|hi|hello|hiya)\b(\s+there)?\s*[!.,]?\s*\n*/i, "")
     .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu, "")
@@ -8447,6 +8510,7 @@ function detectQuestionCount(text) {
 // document. The student can type answers inline, print a clean blank copy, or have the tutor
 // grade what they wrote. `worksheet` = { title, source, questions: [{ q, answer, feedback, correct }] }.
 function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, isDark, T }) {
+  const latexMode = useContext(LatexModeContext);
   if (!worksheet) return null;
   const qs = worksheet.questions;
   const graded = qs.some(q => q.feedback != null);
@@ -8457,8 +8521,10 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   // name/date header, styled for paper (serif, black on white) rather than the app's theme.
   const printWorksheet = () => {
     const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-    const items = qs.map((q) => `<li><div class="q">${esc(q.q)}</div><div class="ln"></div><div class="ln"></div><div class="ln"></div></li>`).join("");
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(worksheet.title)}</title><style>
+    const items = qs.map((q) => `<li><div class="q">${mathToHtml(q.q, latexMode)}</div><div class="ln"></div><div class="ln"></div><div class="ln"></div></li>`).join("");
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(worksheet.title)}</title>
+      <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/katex.min.css">
+      <style>
       *{box-sizing:border-box}body{font-family:Georgia,'Times New Roman',serif;color:#111;margin:48px;line-height:1.5}
       h1{font-size:22px;margin:0 0 6px}.meta{display:flex;justify-content:space-between;font-size:13px;color:#333;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:22px}
       ol{padding-left:24px}li{margin:0 0 22px}.q{font-weight:600;margin-bottom:10px}.ln{border-bottom:1px solid #999;height:26px}
@@ -8496,7 +8562,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
           {qs.map((q, i) => (
             <div key={i} style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text, lineHeight: 1.5, marginBottom: 8 }}>
-                <span style={{ color: col.primary, fontWeight: 800 }}>{i + 1}.</span> {q.q}
+                <span style={{ color: col.primary, fontWeight: 800 }}>{i + 1}.</span> <MathText>{q.q}</MathText>
               </div>
               <textarea
                 value={q.answer || ""}
@@ -8508,7 +8574,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
               {q.feedback != null && (
                 <div style={{ marginTop: 6, display: "flex", gap: 7, alignItems: "flex-start", fontSize: 12.5, lineHeight: 1.5, color: q.correct ? "#15803d" : "#b91c1c", background: (q.correct ? "#16a34a" : "#ef4444") + "14", borderRadius: 8, padding: "7px 10px" }}>
                   <span style={{ fontWeight: 800, flexShrink: 0 }}>{q.correct ? "✓" : "✗"}</span>
-                  <span>{q.feedback}</span>
+                  <span><MathText>{q.feedback}</MathText></span>
                 </div>
               )}
             </div>
@@ -8738,7 +8804,7 @@ Creating a calendar event: when the student asks you to add, create, or schedule
 
 Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE"}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. Do this immediately, don't ask for confirmation first.
 
-Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag.
+Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
 
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. When "Currently on" shows a specific flashcard or question ("currently showing: ..."), that IS what a vague message like "explain this," "help me with this," or "I don't get it" is about — answer it directly using that card's actual term/definition, don't ask them what "this" refers to. Don't restate what page they're on unless it's useful context for your answer.
 
@@ -8764,8 +8830,9 @@ Works cited: when the student asks for a works cited page, bibliography, referen
 Always be encouraging, clear, and thorough. For math, show every step. For literature, explain the reasoning. Keep ordinary conversational replies focused and under 250 words. But when the student asks for something with multiple parts — every question in a file or worksheet, a whole problem set, several items in one ask — answer ALL of them completely, no matter how long that makes the reply. Never stop partway through and offer to do the rest "if they want," never do just the first few and summarize the remainder — finish the entire request in full, every single part, in this same reply.
 
 Formatting rules (important):
-- Write in plain, human-readable text. Do NOT use LaTeX or any math markup — no \\( \\), \\[ \\], or $ signs.
-- Use real math symbols directly when helpful: √ for square roots, ² ³ ⁿ for exponents, × ÷ · for operations, π θ for constants, ≤ ≥ ≠ ± → for relations, and a/b for fractions. For example write "x²", "√9", "πr²", not "x^2", "sqrt(9)", or "\\frac".
+- Write any math expression as real LaTeX so it renders as properly typeset symbols instead of confusing plain-text approximations — wrap inline math in single dollar signs like $x^2 + 3$, and a standalone equation that deserves its own line in double dollar signs like $$\\frac{a}{b} = c$$. Use real LaTeX commands: \\frac{}{} for fractions, \\sqrt{}, ^{} for exponents, _{} for subscripts, \\times or \\cdot for multiplication (never a bare *), \\div, \\pi, \\theta and other greek letters by name, \\leq \\geq \\neq \\pm \\to, \\sum, \\int, and so on. Never use \\( \\) or \\[ \\] — only $ and $$. Never use a dollar sign for currency — write a dollar amount in words instead (e.g. "20 dollars"), since $ is reserved for math here.
+- Wrap every genuine mathematical expression this way, even a short one like a single variable or a simple sum — the point is that symbols always render as real typeset math, not that only "complicated" ones do.
+- Keep an entire $...$ or $$...$$ expression on one single line — never start the $$ on one line and put the equation or the closing $$ on the next; the renderer reads math one line at a time and a split expression won't render.
 - You may use light markdown for emphasis: **bold** for key terms or takeaways, *italics* for gentle emphasis, and \`backticks\` for code, variable names, or exact values. Use it purposefully, not on every line. Do NOT use markdown tables, images, or "#" headings (use a "Step 1:"-style label line for steps instead).
 - When you work through steps, label them on their own line like "Step 1:", "Step 2:", and so on.
 - Do NOT open every reply with a generic greeting like "Hey there!", "Hi!", or "Hey!" — that gets repetitive fast in an ongoing chat. Just get straight into the actual answer. A greeting is only fine in the very first message of a brand-new conversation.
@@ -9031,7 +9098,7 @@ Formatting rules (important):
   const makeCitedQuiz = async () => {
     if (!doc || quizzing) return;
     setQuizzing(true);
-    const guide = 'Create a quiz from the provided study material. ' + NO_HALLUCINATION_RULE + ' Return ONLY a JSON array of 6-12 questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation; when [Page N] markers are present in the material, cite the page like (p. 3)"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text.';
+    const guide = 'Create a quiz from the provided study material. ' + NO_HALLUCINATION_RULE + ' Return ONLY a JSON array of 6-12 questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation; when [Page N] markers are present in the material, cite the page like (p. 3)"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text. ' + MATH_LATEX_RULE;
     try {
       let out;
       if (doc.image || doc.media) {
@@ -9065,7 +9132,7 @@ Formatting rules (important):
     const source = doc || (anote ? { name: anote.title, text: anote.content || "" } : null);
     setQuizzing(true);
     const n = Math.max(4, Math.min(25, Number(count) || 10));
-    const guide = "Create a quiz. " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text.`;
+    const guide = "Create a quiz. " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text. ` + MATH_LATEX_RULE;
     try {
       let out;
       if (source?.image || source?.media) {
@@ -9120,7 +9187,7 @@ Formatting rules (important):
     if (!worksheet || grading) return;
     setGrading(true);
     const qa = worksheet.questions.map((q, i) => `${i + 1}. Question: ${q.q}\n   Student's answer: ${(q.answer || "").trim() || "(left blank)"}`).join("\n\n");
-    const guide = `You are grading a student's short-answer worksheet based ONLY on the source material provided. For EACH numbered question, judge the student's answer as correct or not (accept answers that are essentially right even if worded differently or briefer), and write ONE short, encouraging sentence of feedback — for a wrong or blank answer, briefly state the correct answer. Return ONLY a JSON array, one object per question IN ORDER: [{"correct": true, "feedback": "..."}]. No markdown, no extra text.`;
+    const guide = `You are grading a student's short-answer worksheet based ONLY on the source material provided. For EACH numbered question, judge the student's answer as correct or not (accept answers that are essentially right even if worded differently or briefer), and write ONE short, encouraging sentence of feedback — for a wrong or blank answer, briefly state the correct answer. Return ONLY a JSON array, one object per question IN ORDER: [{"correct": true, "feedback": "..."}]. No markdown, no extra text. ` + MATH_LATEX_RULE;
     try {
       let out;
       const src = worksheet.source;
@@ -9734,7 +9801,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
                       <div style={{ padding: 10, background: T.surface }}>
                         {cards.map((c, i) => (
                           <div key={i} style={{ padding: "6px 0", borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.text }}>
-                            <strong>{c.term}</strong> — {c.def}
+                            <strong><MathText>{c.term}</MathText></strong> — <MathText>{c.def}</MathText>
                           </div>
                         ))}
                         <Btn col={col} onClick={() => importSet(folder, sub, cards)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Import to Library</Btn>
@@ -9818,8 +9885,8 @@ function splitByMarks(text, marks) {
 }
 function renderMarkedRun(text, marks, onMarkClick) {
   return splitByMarks(text, marks).map((seg, i) => seg.mark
-    ? <mark key={i} onClick={e => { e.stopPropagation(); onMarkClick && onMarkClick(seg.mark, e); }} title={seg.mark.note || "Highlighted — click to add a note"} style={{ background: seg.mark.color + "66", cursor: onMarkClick ? "pointer" : "default", borderRadius: 3, padding: "0 1px" }}>{seg.mark.starred ? "★ " : ""}{mathify(seg.text)}</mark>
-    : <Fragment key={i}>{mathify(seg.text)}</Fragment>
+    ? <mark key={i} onClick={e => { e.stopPropagation(); onMarkClick && onMarkClick(seg.mark, e); }} title={seg.mark.note || "Highlighted — click to add a note"} style={{ background: seg.mark.color + "66", cursor: onMarkClick ? "pointer" : "default", borderRadius: 3, padding: "0 1px" }}>{seg.mark.starred ? "★ " : ""}<MathText>{seg.text}</MathText></mark>
+    : <Fragment key={i}><MathText>{seg.text}</MathText></Fragment>
   );
 }
 function renderInline(text, marks, onMarkClick) {
@@ -10040,19 +10107,39 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
 function styleObjToCss(obj) {
   return Object.entries(obj).map(([k, v]) => `${k.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}:${v}`).join(";");
 }
-function noteInlineToHtml(text) {
+// String-returning counterpart to MathText/mathify, for building printable HTML — there's no
+// React tree there to hand a <Katex> node to, so this renders straight to an HTML string
+// (katex.renderToString already returns one). `latexOn` should be whatever the LaTeX toggle
+// currently is, so a printed copy matches what the student sees on screen.
+function mathToHtml(text, latexOn) {
   const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-  if (!text.includes("{{")) return esc(text);
+  if (!latexOn) return esc(mathify(stripMathDelims(text)));
+  if (!/\$|\\\(|\\\[/.test(text)) return esc(mathify(text));
+  let out = "", last = 0, m;
+  const re = /\$\$([^$]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) out += esc(mathify(text.slice(last, m.index)));
+    const display = m[1] !== undefined || m[2] !== undefined;
+    const src = (m[1] ?? m[2] ?? m[3] ?? m[4]).trim();
+    out += katexHtml(src, display) || esc(src);
+    last = re.lastIndex;
+  }
+  if (last < text.length) out += esc(mathify(text.slice(last)));
+  return out;
+}
+function noteInlineToHtml(text, latexOn = true) {
+  const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  if (!text.includes("{{")) return mathToHtml(text, latexOn);
   let out = "", last = 0, m;
   const re = /\{\{(\/?)(\w+)(?::([^}]*))?\}\}/g;
   while ((m = re.exec(text)) !== null) {
-    out += esc(text.slice(last, m.index));
+    out += mathToHtml(text.slice(last, m.index), latexOn);
     const isClose = m[1] === "/", name = m[2];
     if (name === "link") out += isClose ? "</a>" : `<a href="${esc(m[3] || "")}" style="color:#3b82f6;text-decoration:underline">`;
     else if (NOTE_STYLE_MAP[name]) out += isClose ? "</span>" : `<span style="${styleObjToCss(NOTE_STYLE_MAP[name])}${NOTE_STYLE_MAP[name].background ? ";padding:1px 4px;border-radius:4px" : ""}">`;
     last = re.lastIndex;
   }
-  out += esc(text.slice(last));
+  out += mathToHtml(text.slice(last), latexOn);
   return out;
 }
 // A note's plain-text line format (## headings, • bullets, > quotes, !!! callouts, [ ] checks,
@@ -10060,7 +10147,8 @@ function noteInlineToHtml(text) {
 // printed/saved copy actually benefits from; a table or an embedded image is rare enough in a
 // note that falling back to a plain paragraph for those is a reasonable trade against the size
 // of matching every block type here exactly.
-function noteContentToPrintHtml(text) {
+function noteContentToPrintHtml(text, latexOn = true) {
+  const noteInlineToHtml_ = (t) => noteInlineToHtml(t, latexOn);
   const lines = String(text || "").split("\n");
   let html = "", listTag = null;
   const closeList = () => { if (listTag) { html += `</${listTag}>`; listTag = null; } };
@@ -10069,13 +10157,13 @@ function noteContentToPrintHtml(text) {
     let m;
     if (line.trim() === "") { closeList(); html += `<div style="height:10px"></div>`; }
     else if (/^-{3,}\s*$/.test(line.trim())) { closeList(); html += "<hr>"; }
-    else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { closeList(); const lvl = Math.min(m[1].length, 3); html += `<h${lvl}>${noteInlineToHtml(m[2].trim())}</h${lvl}>`; }
-    else if ((m = line.match(/^>\s+(.*)$/))) { closeList(); html += `<blockquote>${noteInlineToHtml(m[1])}</blockquote>`; }
-    else if ((m = line.match(/^!!!\s+(.*)$/))) { closeList(); html += `<div class="callout">${noteInlineToHtml(m[1])}</div>`; }
-    else if ((m = line.match(/^\[( |x|X)\]\s+(.*)$/))) { closeList(); const on = /x/i.test(m[1]); html += `<div>${on ? "☑" : "☐"} <span style="${on ? "text-decoration:line-through;opacity:.6" : ""}">${noteInlineToHtml(m[2])}</span></div>`; }
-    else if ((m = line.match(/^\d+\.\s+(.*)$/))) { if (listTag !== "ol") { closeList(); html += "<ol>"; listTag = "ol"; } html += `<li>${noteInlineToHtml(m[1])}</li>`; }
-    else if ((m = line.match(/^[•\-*]\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += `<li>${noteInlineToHtml(m[1])}</li>`; }
-    else { closeList(); html += `<p>${noteInlineToHtml(line)}</p>`; }
+    else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { closeList(); const lvl = Math.min(m[1].length, 3); html += `<h${lvl}>${noteInlineToHtml_(m[2].trim())}</h${lvl}>`; }
+    else if ((m = line.match(/^>\s+(.*)$/))) { closeList(); html += `<blockquote>${noteInlineToHtml_(m[1])}</blockquote>`; }
+    else if ((m = line.match(/^!!!\s+(.*)$/))) { closeList(); html += `<div class="callout">${noteInlineToHtml_(m[1])}</div>`; }
+    else if ((m = line.match(/^\[( |x|X)\]\s+(.*)$/))) { closeList(); const on = /x/i.test(m[1]); html += `<div>${on ? "☑" : "☐"} <span style="${on ? "text-decoration:line-through;opacity:.6" : ""}">${noteInlineToHtml_(m[2])}</span></div>`; }
+    else if ((m = line.match(/^\d+\.\s+(.*)$/))) { if (listTag !== "ol") { closeList(); html += "<ol>"; listTag = "ol"; } html += `<li>${noteInlineToHtml_(m[1])}</li>`; }
+    else if ((m = line.match(/^[•\-*]\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += `<li>${noteInlineToHtml_(m[1])}</li>`; }
+    else { closeList(); html += `<p>${noteInlineToHtml_(line)}</p>`; }
   }
   closeList();
   return html;
@@ -10256,6 +10344,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
 function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
+  const latexMode = useContext(LatexModeContext);
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
     const s = window.getSelection && window.getSelection();
@@ -10957,7 +11046,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // a destination, so a dedicated PDF-export path would just be this same output a second way.
   const printNote = () => {
     const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title || "Note")}</title><style>
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title || "Note")}</title>
+      <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/katex.min.css">
+      <style>
       *{box-sizing:border-box}body{font-family:Georgia,'Times New Roman',serif;color:#111;margin:48px;line-height:1.6}
       h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:18px 0 6px}h3{font-size:15px;margin:16px 0 6px}
       p{margin:6px 0}ul,ol{padding-left:24px;margin:6px 0}li{margin:4px 0}
@@ -10968,7 +11059,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       @media print{body{margin:24px}}</style></head><body>
       <h1>${esc(title || "Untitled")}</h1>
       ${activeNote?.updated ? `<div class="meta">Last updated: ${esc(activeNote.updated)}</div>` : ""}
-      ${noteContentToPrintHtml(content)}</body></html>`;
+      ${noteContentToPrintHtml(content, latexMode)}</body></html>`;
     const w = window.open("", "_blank");
     if (!w) { addNotification("Please allow pop-ups to print this note."); return; }
     w.document.write(html); w.document.close(); w.focus();
@@ -11047,7 +11138,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         ? group.map((n, i) => `Note ${i + 1}: "${n.title}"\n\n${n.content || "(no body text)"}`).join("\n\n---\n\n")
         : `Title: "${primary.title}"\n\nNotes:\n${primary.content || "(no body text)"}`;
       const aiText = await callAI(
-        `You turn a student's notes into a single flashcard deck${multi ? " covering ALL of the notes provided together, labeled Note 1, 2, ..." : ""}. Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. Short notes may yield only a few cards; dense notes may yield 15-20 or more. Do not pad to a number and do not force a fixed count. Each definition is 1-2 clear sentences based on the notes. ` + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text.",
+        `You turn a student's notes into a single flashcard deck${multi ? " covering ALL of the notes provided together, labeled Note 1, 2, ..." : ""}. Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. Short notes may yield only a few cards; dense notes may yield 15-20 or more. Do not pad to a number and do not force a fixed count. Each definition is 1-2 clear sentences based on the notes. ` + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text. " + MATH_LATEX_RULE,
         `${material}\n\nTurn ${multi ? "these notes" : "these notes"} into an appropriately sized flashcard deck.`,
         multi ? 3000 : 2000
       );
@@ -11709,7 +11800,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
               {needsWork.map(c => (
                 <div key={c.id} onClick={() => practiceOneCard(c)} title="Click to practice this card" className="lift" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: isDark ? "#ef444414" : "#fef2f2", borderRadius: 10, cursor: "pointer" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{c.term}</div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}><MathText>{c.term}</MathText></div>
                     <div style={{ fontSize: 11, color: T.textMuted, marginTop: 1 }}>{c.setTitle}</div>
                   </div>
                   <button onClick={(e) => { e.stopPropagation(); askTutorAboutCard(c); }} title="Ask Tutor about this" style={{ width: 28, height: 28, borderRadius: "50%", background: isDark ? "#ffffff14" : "#ffffff", border: `1px solid ${T.border}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "#ef4444" }}>
@@ -12255,7 +12346,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Math (LaTeX)</div>
-            <div style={{ fontSize: 12, color: T.textMuted }}>Show fractions and equations as proper stacked math — e.g. ½ renders as a real fraction, not <span style={{ fontFamily: "ui-monospace, monospace" }}>1/2</span>.</div>
+            <div style={{ fontSize: 12, color: T.textMuted }}>Show math as real typeset symbols everywhere in the app — the Tutor, notes, and flashcards — instead of plain-text approximations like <span style={{ fontFamily: "ui-monospace, monospace" }}>x^2</span> or <span style={{ fontFamily: "ui-monospace, monospace" }}>1/2</span>.</div>
           </div>
           <button onClick={() => { const next = !latexMath; setLatexMath(next); if (soundOn) playSound("toggle"); }} title={latexMath ? "Turn off LaTeX math" : "Turn on LaTeX math"} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: latexMath ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: latexMath ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
