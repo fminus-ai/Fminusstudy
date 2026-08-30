@@ -7751,7 +7751,7 @@ function datesInRange(startStr, endStr) {
   return out;
 }
 
-function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, focusDate, clearFocusDate }) {
+function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, focusDate, clearFocusDate }) {
   const minimal = useContext(MinimalModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
@@ -7761,6 +7761,14 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const [plan, setPlan] = useState("");
   const [loadingPlan, setLoadingPlan] = useState(false);
   const [confirmId, setConfirmId] = useState(null);   // overdue event pending removal
+  // Insert File: a tiny action sheet (Take a Picture / Insert a File / Photo Library) that reads
+  // whatever's uploaded (a syllabus, itinerary, screenshot of a schedule) and files every dated
+  // item it finds straight onto the right day, instead of typing each one in by hand.
+  const [showInsertMenu, setShowInsertMenu] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef(null);
+  const photoInputRef = useRef(null);
   const [pressedDay, setPressedDay] = useState(null);
 
   const year = currentDate.getFullYear(), month = currentDate.getMonth();
@@ -7804,6 +7812,79 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
       addNotification(`${newEvent.title} added to calendar!`);
     }
     setShowAdd(false); setNewEvent(blankEvent);
+  };
+
+  const EVENT_TYPES = ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"];
+  const IMPORT_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"];
+  const todayStrForImport = new Date().toISOString().split("T")[0];
+  // One AI call reads whatever was uploaded (a syllabus, itinerary, screenshot of a planner
+  // page) and pulls out every dated item as a real calendar event, instead of the student
+  // having to type each one in by hand.
+  const importEventsFromFile = async (file) => {
+    setImporting(true);
+    try {
+      const kind = fileKind(file);
+      const schema = `You extract calendar events from a student's uploaded material (a syllabus, itinerary, schedule, planner page, screenshot, etc.). Find every item tied to a specific day — tests, assignments due, trips, appointments, deadlines, meetings, holidays, anything dated. For each one return an object: {"title": short label, "date": the actual calendar date in YYYY-MM-DD (resolve any relative/partial date like "March 5" or "next Friday" using today's date, ${todayStrForImport}, as the reference point — if no year is given, pick whichever year makes it the upcoming/nearest occurrence rather than a past one), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": any extra detail actually in the source (room, what to bring, chapters covered) or "" if there's nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
+      let events = [];
+      const tooLarge = mediaTooLargeReason(file, kind);
+      if (tooLarge) { addNotification(tooLarge); setImporting(false); return; }
+      if (isMediaKind(kind)) {
+        const { base64, mediaType } = kind.image ? await resizeImageForAI(file) : { base64: await fileToDataUrl(file).then(d => d.split(",")[1]), mediaType: file.type };
+        const resp = await fetch(AI_ENDPOINT, {
+          method: "POST", headers: await aiHeaders(),
+          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2000, system: schema,
+            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: "Extract every dated event from this." }] }] }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data?.error?.message || "extraction failed");
+        events = parseAiJson(data.content?.[0]?.text || "");
+      } else {
+        const unsupported = unsupportedFormatReason(file);
+        if (unsupported) { addNotification(unsupported); setImporting(false); return; }
+        let text = (await extractFileText(file) || "").trim();
+        if (!text && (fileKind(file).label === "PDF")) {
+          const images = await scannedPdfPageImages(file);
+          if (images.length) {
+            const blocks = images.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
+            const resp = await fetch(AI_ENDPOINT, {
+              method: "POST", headers: await aiHeaders(),
+              body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2000, system: schema,
+                messages: [{ role: "user", content: [...blocks, { type: "text", text: "Extract every dated event from these scanned pages." }] }] }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data?.error?.message || "extraction failed");
+            events = parseAiJson(data.content?.[0]?.text || "");
+          }
+        } else if (text) {
+          events = parseAiJson(await callAI(schema, `Extract every dated event from this material:\n\n${text}`, 2000));
+        }
+      }
+      if (!Array.isArray(events) || !events.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); setImporting(false); return; }
+      const stamp = Date.now();
+      const created = events
+        .filter(e => e && e.title && e.date)
+        .map((e, i) => ({
+          id: "e" + stamp + i,
+          title: String(e.title).trim(),
+          date: e.date,
+          endDate: e.endDate && e.endDate > e.date ? e.endDate : "",
+          description: e.description ? String(e.description).trim() : "",
+          color: IMPORT_COLORS[i % IMPORT_COLORS.length],
+          type: EVENT_TYPES.includes(e.type) ? e.type : (e.type || "other"),
+        }));
+      if (!created.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); setImporting(false); return; }
+      setTestEvents(prev => [...prev, ...created]);
+      addXP && addXP(10 * created.length);
+      trackEvent && trackEvent("calendar_events_imported", { source: file.name, count: created.length });
+      if (testEvents.length + created.length >= 5) earnBadge && earnBadge("b11"); // Planner
+      addNotification(`Added ${created.length} event${created.length === 1 ? "" : "s"} to your calendar from "${file.name}".`);
+    } catch {
+      addNotification(`Couldn't read "${file.name}" — try a clearer photo or a different file.`);
+    }
+    setImporting(false);
+  };
+  const importEventsFromFiles = async (fileList) => {
+    for (const file of Array.from(fileList || [])) await importEventsFromFile(file);
   };
 
   // Step 1: open the modal and ask how much time / what time of day, instead of
@@ -7885,7 +7966,10 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     <div style={{ padding: 24, maxWidth: 1020, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
-        <Btn col={col} onClick={() => startAddEvent(todayStr)}>+ Add Event</Btn>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Btn col={col} variant="secondary" onClick={() => setShowInsertMenu(true)} disabled={importing}>{importing ? <>Reading<Dots /></> : "Insert File"}</Btn>
+          <Btn col={col} onClick={() => startAddEvent(todayStr)}>+ Add Event</Btn>
+        </div>
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
@@ -8135,6 +8219,27 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
           </div>
         </div>
       )}
+
+      {/* Insert File — a tiny iOS-style action sheet: a grouped card of the three choices,
+          then a separate "Cancel" button below it with a gap, anchored to the bottom of the
+          screen the way a real action sheet is rather than centered like the app's other modals. */}
+      {showInsertMenu && (
+        <div onClick={() => setShowInsertMenu(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 320, display: "flex", alignItems: "flex-end", justifyContent: "center", padding: 16 }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 340, display: "flex", flexDirection: "column", gap: 8, marginBottom: 8 }}>
+            <div style={{ background: isDark ? "#232b3a" : "#fff", borderRadius: 14, overflow: "hidden", boxShadow: "var(--sh-lg)" }}>
+              <button onClick={() => { setShowInsertMenu(false); setShowCamera(true); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Take a Picture</button>
+              <div style={{ height: 1, background: T.border }} />
+              <button onClick={() => { setShowInsertMenu(false); fileInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Insert a File</button>
+              <div style={{ height: 1, background: T.border }} />
+              <button onClick={() => { setShowInsertMenu(false); photoInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Photo Library</button>
+            </div>
+            <button onClick={() => setShowInsertMenu(false)} style={{ background: isDark ? "#232b3a" : "#fff", borderRadius: 14, border: "none", cursor: "pointer", padding: "16px 18px", fontSize: 16, fontWeight: 700, color: col.primary, boxShadow: "var(--sh-lg)" }}>Cancel</button>
+          </div>
+        </div>
+      )}
+      <input ref={fileInputRef} type="file" multiple accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.tsv,.xls,.xlsx" style={{ display: "none" }} onChange={e => { importEventsFromFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={photoInputRef} type="file" multiple accept="image/*" style={{ display: "none" }} onChange={e => { importEventsFromFiles(e.target.files); e.target.value = ""; }} />
+      <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); importEventsFromFile(file); }} />
     </div>
   );
 }
