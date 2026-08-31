@@ -1282,11 +1282,23 @@ function useDictation(onResult, onError) {
   // Every failure mode used to fall into an empty `catch {}`/`onerror = () => setListening(false)`
   // — permission denial, no secure context, no mic, whatever — so the button just silently did
   // nothing and looked broken. Surface what's actually wrong instead.
+  const blockedMsg = () => `Microphone access is blocked. ${browserPermissionHelp("microphone")}`;
   const ERROR_MESSAGES = {
-    "not-allowed": "Microphone access is blocked — allow it for this site in your browser settings and try again.",
-    "service-not-allowed": "Microphone access is blocked — allow it for this site in your browser settings and try again.",
-    "audio-capture": "No microphone found — check that one is connected and try again.",
-    "network": "Dictation lost its connection — try again.",
+    "not-allowed": blockedMsg,
+    "service-not-allowed": blockedMsg,
+    "audio-capture": () => "No microphone found — check that one is connected and try again.",
+    "network": () => "Dictation lost its connection — try again.",
+  };
+  // Once blocked, watch (where the browser lets us) for the student granting mic access from
+  // wherever their browser puts that control, and start dictation itself the moment it's
+  // granted — matching the camera's same retry pattern, so nothing more is needed once it's
+  // allowed than what they already just did.
+  const watchForMicGrant = () => {
+    if (!navigator.permissions?.query) return;
+    navigator.permissions.query({ name: "microphone" }).then(status => {
+      const onchange = () => { if (status.state === "granted") { status.onchange = null; start(); } };
+      status.onchange = onchange;
+    }).catch(() => {});
   };
 
   const start = () => {
@@ -1318,8 +1330,11 @@ function useDictation(onResult, onError) {
       try { rec.start(); } catch { setListening(false); }
     };
     rec.onerror = (e) => {
-      const msg = ERROR_MESSAGES[e.error];
-      if (msg) { stoppingRef.current = true; onError && onError(msg); try { rec.stop(); } catch {} }
+      const msgFn = ERROR_MESSAGES[e.error];
+      if (msgFn) {
+        stoppingRef.current = true; onError && onError(msgFn()); try { rec.stop(); } catch {}
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") watchForMicGrant();
+      }
       // "no-speech"/"aborted" aren't real failures — onend's restart above handles them.
     };
     recRef.current = rec;
@@ -10251,6 +10266,22 @@ function noteContentToPrintHtml(text, latexOn = true) {
   return html;
 }
 
+// Once a student has explicitly blocked camera/mic access for this site, no website can make
+// the browser's native "Allow?" prompt reappear on its own — every major browser deliberately
+// won't re-ask once you've said no, as a security measure against sites nagging you. The best
+// the app itself can do is say exactly where to go undo it (varies by browser) and then notice
+// the moment it's fixed and retry automatically — see the onchange listener in CameraCapture and
+// useDictation's error handling below, which both use this.
+function browserPermissionHelp(kind) {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
+  const isFirefox = /firefox/i.test(ua);
+  const label = kind === "camera" ? "Camera" : "Microphone";
+  if (isSafari) return `In Safari, go to Safari menu → Settings for This Website (or Settings → Websites → ${label}) and set it to Allow, then come back — no need to reload.`;
+  if (isFirefox) return `Click the lock icon in the address bar → Connection secure → More Information → Permissions, and allow the ${label.toLowerCase()} — it'll work here right away.`;
+  return `Click the lock (or camera/mic) icon at the left of your address bar, set ${label} to Allow, then come back — no reload needed.`;
+}
+
 // ── Real camera capture: requests the device camera directly (getUserMedia) instead of
 // relying on the file input's "capture" attribute, which most desktop browsers ignore
 // and silently fall back to the plain file picker for.
@@ -10260,29 +10291,48 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
   const streamRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    let permStatus = null;
     setReady(false); setError("");
-    (async () => {
+
+    const attempt = async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
         if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
         streamRef.current = stream;
         if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
-        setReady(true);
+        setReady(true); setError("");
       } catch (e) {
+        if (cancelled) return;
         setError(
           e && e.name === "NotAllowedError"
-            ? "Camera access was denied. Allow camera access for this site in your browser settings, then try again."
+            ? `Camera access is blocked. ${browserPermissionHelp("camera")}`
             : "Couldn't access a camera on this device."
         );
       }
-    })();
-    return () => { cancelled = true; streamRef.current?.getTracks().forEach(t => t.stop()); };
-  }, [open]);
+    };
+    attempt();
+
+    // Where the Permissions API can watch it, notice the moment the student flips it to
+    // Allow from wherever their browser puts that control and retry immediately — genuinely
+    // no "come back and click something" needed. Not every browser supports querying
+    // "camera" this way (Safari notably doesn't), so the manual Try Again button below
+    // still covers those.
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: "camera" }).then(status => {
+        if (cancelled) return;
+        permStatus = status;
+        status.onchange = () => { if (status.state === "granted" && !cancelled) attempt(); };
+      }).catch(() => {});
+    }
+
+    return () => { cancelled = true; streamRef.current?.getTracks().forEach(t => t.stop()); if (permStatus) permStatus.onchange = null; };
+  }, [open, retryTick]);
 
   if (!rendered) return null;
 
@@ -10316,7 +10366,10 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
         )}
         <div style={{ marginTop: 14, display: "flex", justifyContent: "center", gap: 10 }}>
           {error ? (
-            <Btn col={col} onClick={onClose}>Close</Btn>
+            <>
+              <Btn col={col} variant="secondary" onClick={onClose}>Close</Btn>
+              <Btn col={col} onClick={() => setRetryTick(t => t + 1)}>Try Again</Btn>
+            </>
           ) : (
             <button onClick={snap} disabled={!ready} title="Capture" style={{ width: 60, height: 60, borderRadius: "50%", background: "#fff", border: `4px solid ${col.primary}`, cursor: ready ? "pointer" : "default", opacity: ready ? 1 : 0.5 }} />
           )}
