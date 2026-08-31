@@ -4842,7 +4842,6 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const [dragOver, setDragOver] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
   const fileInputRef = useRef(null);
-  const folderInputRef = useRef(null);
   const readBase64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
   // Same as Bin's and Notes' uploaders — whatever comes in here also lands in the Resource
   // Bin, so a file uploaded while making a set is still there later.
@@ -4883,14 +4882,11 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       addNotification(`"${list[0].name}" will generate the deck — the other ${list.length - 1} file${list.length - 1 === 1 ? "" : "s"} went straight to your Bin.`);
     }
   };
+  // Multi-select so a folder's worth of files picked from within the native dialog (not just
+  // a single file) all come in at once — no separate folder-only picker needed for that.
   const pickFile = (e) => {
-    const f = e.target.files?.[0];
-    e.target.value = ""; // allow re-selecting the same file later
-    applyUploadedFile(f);
-  };
-  const pickFolder = (e) => {
     const files = e.target.files;
-    e.target.value = "";
+    e.target.value = ""; // allow re-selecting the same file(s) later
     applyUploadedFiles(files);
   };
   const DECK_SCHEMA = "Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text. " + MATH_LATEX_RULE;
@@ -5089,10 +5085,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             <div style={{ flex: 1, height: 1, background: T.border }} />
           </div>
 
-          <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.tsv,.xls,.xlsx" onChange={pickFile} style={{ display: "none" }} />
-          {/* webkitdirectory opens the OS's folder picker instead of a file picker — every file
-              inside the chosen folder (recursively) lands in e.target.files already flattened. */}
-          <input ref={folderInputRef} type="file" webkitdirectory="" directory="" multiple onChange={pickFolder} style={{ display: "none" }} />
+          <input ref={fileInputRef} type="file" multiple accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.tsv,.xls,.xlsx" onChange={pickFile} style={{ display: "none" }} />
           {uploadedFile ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, marginBottom: 12 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: fileKind(uploadedFile).color, flexShrink: 0 }}>{fileKind(uploadedFile).label}</span>
@@ -5110,12 +5103,6 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
                 style={{ flex: "2 1 220px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px dashed ${dragOver ? col.primary : T.border}`, background: dragOver ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Drop a file (or a folder) here or click to upload</div>
                 <div style={{ fontSize: 11, color: T.textMuted, marginTop: 3 }}>Notes, slides, a photo of a page…</div>
-                {/* Same click target handles a whole folder too via the hidden webkitdirectory
-                    input — no need for a second permanent tile just for that. */}
-                <button type="button" onClick={e => { e.stopPropagation(); folderInputRef.current?.click(); }}
-                  style={{ marginTop: 8, background: "none", border: "none", padding: 0, color: col.primary, fontSize: 12, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}>
-                  or choose a whole folder
-                </button>
               </div>
               <div onClick={() => setShowCamera(true)}
                 style={{ flex: "1 1 140px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
@@ -6887,7 +6874,6 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   }, []);
   const fileInput = useRef();
   const cameraInput = useRef();
-  const folderInput = useRef();
 
   const startRenameFile = (file) => { setRenamingFileId(file.id); setRenameDraft(file.name); };
   const commitRenameFile = (id) => {
@@ -7299,12 +7285,6 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           style={{ ...tile, flex: "2 1 320px", border: `2px dashed ${dragging ? col.primary : T.border}`, background: dragging ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{mobile ? "Tap to upload files" : "Drop files (or a folder) here or click to upload"}</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>}
-          {/* Same click target handles a whole folder too via the hidden webkitdirectory
-              input — no need for a second permanent tile just for that. */}
-          <button type="button" onClick={e => { e.stopPropagation(); folderInput.current?.click(); }}
-            style={{ marginTop: 8, background: "none", border: "none", padding: 0, color: col.primary, fontSize: mobile ? 11 : 12, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}>
-            or choose a whole folder
-          </button>
         </div>
         <div onClick={() => cameraInput.current?.click()}
           style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
@@ -7312,10 +7292,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Snap a photo</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Notes, textbook, whiteboard</div>}
         </div>
-        <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => addFiles(Array.from(e.target.files))} />
-        {/* webkitdirectory opens the OS's folder picker instead of a file picker — every file
-            inside the chosen folder (recursively) lands in e.target.files already flattened. */}
-        <input ref={folderInput} type="file" webkitdirectory="" directory="" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
+        <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => e.target.files[0] && snap(e.target.files[0])} />
       </div>
 
@@ -10485,7 +10462,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const [transcribing, setTranscribing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
-  const transcribeFolderInputRef = useRef(null);
   // ---- Writing Mode: a dedicated essay/book-writing assistant for the editor ----------------
   // Sticky across notes (it's a mode you turn on, like dark mode), but the sidebar chat itself
   // is per-note — reset in openNote/newNote/closeNote below.
@@ -11467,25 +11443,15 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         style={{ border: `2px dashed ${dragOver ? col.primary : T.border}`, borderRadius: 16, padding: "20px 18px", textAlign: "center", marginBottom: 20, background: dragOver ? (isDark ? col.primary + "14" : col.light) : T.surface, transition: "all 0.15s" }}
       >
         <input id="notes-file-input" type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { transcribeFiles(e.target.files); e.target.value = ""; }} />
-        {/* webkitdirectory opens the OS's folder picker instead of a file picker — every file
-            inside the chosen folder (recursively) lands in e.target.files already flattened. */}
-        <input ref={transcribeFolderInputRef} type="file" webkitdirectory="" directory="" multiple style={{ display: "none" }} onChange={e => { transcribeFiles(e.target.files); e.target.value = ""; }} />
         <div style={{ width: 42, height: 42, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
           <svg width="22" height="22" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>
         </div>
         <div style={{ fontWeight: 700, color: T.text }}>{transcribing ? <>Transcribing your notes<Dots /></> : "Drop paper notes, files, or a whole folder here"}</div>
         <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
         {!transcribing && (
-          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-              <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
-              <button type="button" onClick={() => setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
-            </div>
-            {/* "Choose files" handles a whole folder too via the hidden webkitdirectory input —
-                no need for a second permanent button just for that. */}
-            <button type="button" onClick={() => transcribeFolderInputRef.current?.click()} style={{ background: "none", border: "none", padding: 0, color: col.primary, fontSize: 12, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}>
-              or choose a whole folder
-            </button>
+          <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+            <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
+            <button type="button" onClick={() => setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
           </div>
         )}
         {transcribing && (
