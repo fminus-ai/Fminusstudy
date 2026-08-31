@@ -13,8 +13,12 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   // Force HTTPS for two years incl. subdomains (Render already serves TLS).
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
-  // Lock down powerful features the app never uses; keep mic (self) for dictation.
-  { key: "Permissions-Policy", value: "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)" },
+  // Lock down powerful features the app never uses. Camera (self) and mic (self) stay open —
+  // "Take a photo" (CameraCapture) and dictation both genuinely use them; this header used to
+  // block camera outright with a stale "the app never uses it" assumption, which silently broke
+  // every camera feature in every real browser regardless of what the student allowed — a
+  // Permissions-Policy denial isn't something any browser permission prompt can override.
+  { key: "Permissions-Policy", value: "camera=(self), geolocation=(), payment=(), usb=(), microphone=(self)" },
   // Targeted CSP: stop framing/embedding and plugin/base-tag injection without touching scripts/styles.
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
 ];
