@@ -1146,6 +1146,27 @@ function useFolderDrag(onDrop, onAttachToTutor) {
   return { draggedId, draggedLabel, dragOverFolder, ghostPos, start, guardClick };
 }
 
+// Lets a file be dropped anywhere on a page (not just its small dedicated drop-zone box) —
+// wrap the page's outer container with `zoneProps` and render the overlay while `active` is
+// true. `onDrop` receives the raw DataTransfer (pass it to filesFromDataTransfer so a dropped
+// folder still recurses, same as the existing dedicated drop-zones do).
+function usePageFileDrop(onDrop) {
+  const [active, setActive] = useState(false);
+  const depth = useRef(0); // counts nested dragenter/leave so a child element's boundary doesn't flicker the overlay off
+  const zoneProps = {
+    onDragEnter: (e) => { if (!e.dataTransfer.types.includes("Files")) return; e.preventDefault(); depth.current++; setActive(true); },
+    onDragOver: (e) => { if (!e.dataTransfer.types.includes("Files")) return; e.preventDefault(); },
+    onDragLeave: (e) => { e.preventDefault(); depth.current = Math.max(0, depth.current - 1); if (depth.current === 0) setActive(false); },
+    onDrop: (e) => {
+      e.preventDefault();
+      depth.current = 0;
+      setActive(false);
+      if (e.dataTransfer.files.length) onDrop(e.dataTransfer);
+    },
+  };
+  return { active, zoneProps };
+}
+
 // Multi-select, shared by the Library, Notes, and Bin pages: a "Select" mode that arms a
 // circular checkmark per item (tap the item anywhere to toggle it, not just the mark), plus
 // rubber-band box selection — drag over empty space to select everything the box touches, like
@@ -2038,6 +2059,17 @@ export default function FMinusAI() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, [isMobile]);
+  // Without this, dropping a file anywhere the current page doesn't specifically handle it
+  // (blank space, a spot outside a page's own upload zone) falls through to the browser's
+  // native default: it navigates away and just displays the raw file. This blanket
+  // preventDefault stops that everywhere, so a page's own onDrop handler is always what
+  // decides what happens — never the browser.
+  useEffect(() => {
+    const stop = (e) => e.preventDefault();
+    window.addEventListener("dragover", stop);
+    window.addEventListener("drop", stop);
+    return () => { window.removeEventListener("dragover", stop); window.removeEventListener("drop", stop); };
+  }, []);
   // Multiple chat threads with Tutor, like ChatGPT/Claude's chat history —
   // `tutorChats` holds them all, `activeTutorChatId` picks which one is currently shown.
   const [tutorChats, setTutorChats] = useState([
@@ -4954,6 +4986,13 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     e.target.value = ""; // allow re-selecting the same file(s) later
     applyUploadedFiles(files);
   };
+  // Dropping a file anywhere on this page (not just the small AI-mode drop box) means the
+  // student wants to generate from it — switch into AI mode for them rather than making them
+  // click it first.
+  const { active: pageDropActive, zoneProps: pageDropZoneProps } = usePageFileDrop((dataTransfer) => {
+    if (mode !== "ai") setMode("ai");
+    filesFromDataTransfer(dataTransfer).then(applyUploadedFiles);
+  });
   const DECK_SCHEMA = "Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text. " + MATH_LATEX_RULE;
   const generate = async () => {
     if ((!topic.trim() && !uploadedFile) || generating) return;
@@ -5093,7 +5132,14 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const selStyle = { padding: "9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13 };
 
   return (
-    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
+    <div {...(isEditing ? {} : pageDropZoneProps)} style={{ padding: 24, maxWidth: 720, margin: "0 auto", position: "relative" }}>
+      {pageDropActive && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
+          <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: col.primary }}>Drop to generate a set from this file</div>
+          </div>
+        </div>
+      )}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 12 }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{isEditing ? "Edit Set" : "Create New Set"}</div>
         {!isEditing && hasDraftContent && (
@@ -6993,6 +7039,11 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     });
     return newFiles;
   };
+  // Dropping anywhere on the Bin page uploads, same as the dedicated drop box below — no need
+  // to land the file precisely inside that small box.
+  const { active: pageDropActive, zoneProps: pageDropZoneProps } = usePageFileDrop((dataTransfer) => {
+    filesFromDataTransfer(dataTransfer).then(addFiles);
+  });
 
   // Turn a file into flashcards OR a quiz, using the file's real content when we can read it.
   // A title for whatever got generated — one file keeps its own name; several use a count, same
@@ -7332,7 +7383,14 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   };
 
   return (
-    <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
+    <div {...pageDropZoneProps} style={{ padding: 24, maxWidth: 820, margin: "0 auto", position: "relative" }}>
+      {pageDropActive && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
+          <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: col.primary }}>Drop to add to your Resource Bin</div>
+          </div>
+        </div>
+      )}
       {/* Title + "+ Folder" share one header row, same position as Notes' and Library's. */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Resource Bin</div>
@@ -9814,13 +9872,24 @@ Formatting rules (important):
         </div>
       ) : (<>
       {/* Messages */}
-      <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-        {messages.map((m, i) => (
-          <div key={i} className="tutor-msg-row" style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-start" }}>
+      <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 3 }}>
+        {messages.map((m, i) => {
+          // Grouped like a real chat app: consecutive messages from the same speaker sit close
+          // together with no repeated avatar; a speaker change gets a bigger gap. Your OWN
+          // messages never carry an avatar at all — WhatsApp/iMessage/Instagram don't show your
+          // own picture next to your own texts, only the other person's.
+          const sameAsPrev = i > 0 && messages[i - 1].role === m.role;
+          const isLastOfGroup = i === messages.length - 1 || messages[i + 1].role !== m.role;
+          return (
+          <div key={i} className="tutor-msg-row" style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-end", marginTop: i === 0 ? 0 : (sameAsPrev ? 2 : 12) }}>
             {m.role === "ai" && (
-              <div style={{ width: 28, height: 28, borderRadius: "50%", background: minimal ? T.surface2 : (isDark ? col.primary + "33" : col.light), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                <svg width="14" height="14" viewBox="0 0 14 15" fill="none" stroke={minimal ? T.textMuted : col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
-              </div>
+              isLastOfGroup ? (
+                <div style={{ width: 28, height: 28, borderRadius: "50%", background: minimal ? T.surface2 : (isDark ? col.primary + "33" : col.light), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <svg width="14" height="14" viewBox="0 0 14 15" fill="none" stroke={minimal ? T.textMuted : col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
+                </div>
+              ) : (
+                <div style={{ width: 28, flexShrink: 0 }} />
+              )
             )}
             {m.role === "ai" ? (
               <div style={{
@@ -9925,11 +9994,9 @@ Formatting rules (important):
                 </div>
               </div>
             )}
-            {m.role === "user" && (
-              <div style={{ width: 28, height: 28, borderRadius: "50%", background: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "#fff", fontSize: 10, fontWeight: 700 }}>You</div>
-            )}
           </div>
-        ))}
+          );
+        })}
         {loading && showThinking && (
           <div style={{ display: "flex", justifyContent: "flex-start", gap: 8, alignItems: "flex-end" }}>
             <div style={{ width: 28, height: 28, borderRadius: "50%", background: isDark ? col.primary + "33" : col.light, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -11187,6 +11254,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     if (made) { addXP(10 * made); if (soundOn) playSound("chime"); addNotification(`${made} note${made > 1 ? "s" : ""} added from your files`); }
     setTranscribing(false);
   };
+  // Dropping anywhere on the Notes page transcribes it, same as the dedicated drop box below —
+  // no need to land the file precisely inside that small box.
+  const { active: pageDropActive, zoneProps: pageDropZoneProps } = usePageFileDrop((dataTransfer) => {
+    filesFromDataTransfer(dataTransfer).then(transcribeFiles);
+  });
 
   const WRITER_SYSTEM = "You are an expert writing assistant helping a student write essays, stories, articles, letters, or any long-form piece. You write clear, well-structured, natural-sounding prose suited to the piece's apparent level, purpose, and existing voice — never generic filler. When asked to rewrite, continue, or draft text, output ONLY the requested text: no preamble like \"Here's a rewrite:\", no explanation, no surrounding quotation marks, unless the student explicitly asked for commentary or feedback instead.";
 
@@ -11622,7 +11694,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   );
 
   return (
-    <div style={{ padding: 24, paddingBottom: mobile ? 96 : 24, maxWidth: 720, margin: "0 auto" }}>
+    <div {...pageDropZoneProps} style={{ padding: 24, paddingBottom: mobile ? 96 : 24, maxWidth: 720, margin: "0 auto", position: "relative" }}>
+      {pageDropActive && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
+          <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: col.primary }}>Drop to transcribe into a note</div>
+          </div>
+        </div>
+      )}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
         <div style={{ display: "flex", gap: 8 }}>
