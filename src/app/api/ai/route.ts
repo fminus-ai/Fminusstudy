@@ -178,6 +178,59 @@ async function fetchBinaryWithTimeout(url: string, timeoutMs: number): Promise<R
   }
 }
 
+// ---- Real photo search (as opposed to /:image=true above, which generates AI art) --------
+// A generated image can be flatly wrong for a factual subject (a mislabeled diagram, an
+// invented-looking "photo" of a real historical figure) — this finds an actual real photo
+// instead, from two free, keyless sources:
+//   1. Wikipedia — best for a specific, named real-world subject (a person, place, species,
+//      historical event): resolve the query to a real article via opensearch, then pull that
+//      article's own lead image via the REST summary endpoint. A real photo tied to a real
+//      encyclopedia entry is far more likely to be accurate than a generic keyword match.
+//   2. Openverse — a search engine over openly-licensed photos (Flickr, museums, etc.) from
+//      many sources; the fallback for anything Wikipedia doesn't have an article on.
+type FoundImage = { url: string; attribution: string; sourceUrl: string | null };
+
+async function findWikipediaImage(query: string, timeoutMs: number): Promise<FoundImage | null> {
+  const searchResp = await fetchBinaryWithTimeout(
+    `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(query)}&limit=1&namespace=0&format=json`,
+    timeoutMs
+  );
+  if (!searchResp.ok) return null;
+  const searchData = await searchResp.json();
+  const title = searchData?.[1]?.[0];
+  if (!title) return null;
+
+  const summaryResp = await fetchBinaryWithTimeout(
+    `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
+    timeoutMs
+  );
+  if (!summaryResp.ok) return null;
+  const summary = await summaryResp.json();
+  const imgUrl = summary?.originalimage?.source || summary?.thumbnail?.source;
+  if (!imgUrl) return null;
+  return {
+    url: imgUrl,
+    attribution: `${summary.title} — Wikipedia`,
+    sourceUrl: summary?.content_urls?.desktop?.page || null,
+  };
+}
+
+async function findOpenverseImage(query: string, timeoutMs: number): Promise<FoundImage | null> {
+  const resp = await fetchBinaryWithTimeout(
+    `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=1`,
+    timeoutMs
+  );
+  if (!resp.ok) return null;
+  const data = await resp.json();
+  const hit = data?.results?.[0];
+  if (!hit?.url) return null;
+  return {
+    url: hit.url,
+    attribution: `Photo${hit.creator ? ` by ${hit.creator}` : ""} — ${(hit.license || "CC").toUpperCase()} via Openverse`,
+    sourceUrl: hit.foreign_landing_url || null,
+  };
+}
+
 function upstreamFailure(e: unknown): NextResponse {
   if (e instanceof Error && e.name === "AbortError") {
     return NextResponse.json(
@@ -251,6 +304,24 @@ export async function POST(req: NextRequest) {
     }
     const bytes = Buffer.from(await imgResp.arrayBuffer());
     return NextResponse.json({ image: { mimeType, data: bytes.toString("base64") } });
+  }
+
+  // Real photo search (Wikipedia, then Openverse) — see the comment above findWikipediaImage.
+  if (body?.findImage === true) {
+    const query = String(body?.query || "").slice(0, 200);
+    if (!query) return NextResponse.json({ error: { message: "Missing query" } }, { status: 400 });
+    try {
+      const wiki = await findWikipediaImage(query, IMAGE_REQUEST_TIMEOUT_MS);
+      if (wiki) return NextResponse.json({ image: wiki });
+    } catch {}
+    try {
+      const ov = await findOpenverseImage(query, IMAGE_REQUEST_TIMEOUT_MS);
+      if (ov) return NextResponse.json({ image: ov });
+    } catch {}
+    return NextResponse.json(
+      { error: { message: "Couldn't find a real photo for that — try describing the subject differently." } },
+      { status: 404 }
+    );
   }
 
   const apiKey = process.env.GEMINI_API_KEY;

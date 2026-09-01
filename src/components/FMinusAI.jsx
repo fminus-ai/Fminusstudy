@@ -8532,6 +8532,44 @@ function sanitizeSvg(svg) {
   return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
 }
 
+// A tutor-built interactive (a clickable diagram, a drag-and-drop exercise, a mini simulation)
+// is a full, untrusted HTML document with its own <script> — running that directly in the page
+// would mean arbitrary AI-written JS executing with access to this app's own DOM, cookies, and
+// session. An iframe with sandbox="allow-scripts" (deliberately WITHOUT allow-same-origin) gives
+// it a genuinely isolated, opaque origin instead: its script can run and respond to clicks, but
+// it cannot read this page's DOM, storage, or cookies, and cannot navigate the top window. That
+// isolation is what makes it safe to let the model write real JS here at all.
+function InteractiveWidget({ html }) {
+  const [height, setHeight] = useState(420);
+  const frameId = useMemo(() => "fm-interactive-" + Math.random().toString(36).slice(2), []);
+
+  useEffect(() => {
+    const onMessage = (e) => {
+      if (e.data && e.data.__fminusInteractive === frameId && typeof e.data.height === "number") {
+        setHeight(Math.min(Math.max(Math.ceil(e.data.height), 160), 900));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [frameId]);
+
+  // Appended rather than trusted from the model — reports real content height so the widget
+  // isn't stuck at a guessed fixed size. postMessage works fine across the sandbox boundary;
+  // it's explicitly exempted from sandboxing since it's the intended communication channel.
+  const srcDoc = `${html}\n<script>(function(){function report(){try{parent.postMessage({__fminusInteractive:${JSON.stringify(frameId)},height:document.documentElement.scrollHeight},"*");}catch(err){}}window.addEventListener("load",report);try{new ResizeObserver(report).observe(document.documentElement);}catch(err){}setTimeout(report,300);setTimeout(report,1200);})();</script>`;
+
+  return (
+    <div style={{ margin: "8px 0", border: "1px solid rgba(127,127,127,0.25)", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
+      <iframe
+        srcDoc={srcDoc}
+        sandbox="allow-scripts"
+        title="Interactive"
+        style={{ width: "100%", height, border: "none", display: "block", transition: "height 0.15s ease" }}
+      />
+    </div>
+  );
+}
+
 // Render an AI message: normal text, but if it contains an <svg> diagram, render that inline.
 function renderAiMessage(text, T, col) {
   const str = String(text || "");
@@ -8938,6 +8976,10 @@ For diagram/visual requests about the note, use the image-generation rule instea
 
 Images: when the student asks you to draw, diagram, visualize, graph, generate, or make a picture/image/art of something — whether that's a labeled educational diagram or just a picture of something ("draw me a cat", "generate an image of a volcano erupting") — NEVER draw it yourself as an SVG or describe it in words; the app generates a real image. Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a full, vivid, self-contained description of exactly what the image should show</generate_image>. The image model only produces a good result from a genuinely rich prompt — a short, vague one reliably looks flat and generic. So write like you're briefing a professional illustrator, not naming a subject: describe the specific composition and camera angle, the lighting (e.g. "soft golden-hour light from the left," "bright even studio lighting"), the exact color palette, the level of detail and texture, and a concrete art style (e.g. "photorealistic," "detailed digital painting," "clean flat vector illustration," "watercolor") — pick whichever style actually fits what they asked for. For a diagram, still describe it this way: a clean, well-lit, high-detail educational diagram with clearly readable labels and a sensible layout, not just a list of what to label. Always describe it as high quality, detailed, and sharply in focus. Do this immediately, don't ask for confirmation first. You have no visibility into whether image generation will succeed — that happens after your reply, outside this conversation — so NEVER claim you can't generate images, describe one in words instead, or invent a reason like a rate limit, quota, or technical restriction; that is not something you can know and the app will show its own honest error if generation actually fails. Always emit the tag.
 
+Real photos: <generate_image> makes AI art — good for anything imagined, stylized, or not literally real, but a generated "photo" of a specific real person, place, species, historical event, flag, or object can just be wrong, which matters for a study app. When the student wants an ACTUAL photo of something real and identifiable — "a real picture of the Eiffel Tower," "an actual photo of a blue whale," "a stock photo of a classroom," a specific historical figure or event, anything where visual accuracy is the point — reply with ONE short confirming sentence and end with this exact tag instead: <find_image>a specific, searchable name or description of the real subject</find_image> (e.g. "Eiffel Tower," "blue whale," "students studying in a library"). If genuinely unsure which they want, prefer <find_image> for anything factual/encyclopedic (a real person, place, animal, object) and <generate_image> for anything explicitly creative or imaginary. Never emit both tags for the same request. Same rule as images: do this immediately, and never claim you can't — the app reports its own error if no real photo is found.
+
+Interactives: when the student asks for something interactive — a clickable/labeled diagram, a drag-and-drop matching exercise, a click-to-reveal flashcard grid, a simple slider-based simulation, an interactive timeline, a mini quiz with instant feedback — or when one would clearly teach the concept better than a static explanation or image would, build a real one instead of just describing it. Reply with ONE short confirming sentence, then end with this exact tag: <generate_interactive>a complete, self-contained HTML document</generate_interactive>. That document must be fully self-contained: a <style> block and a <script> block inline in the same document, no external stylesheets/scripts/fonts/images from a CDN or anywhere else — everything it needs (colors, shapes, icons) has to be plain CSS/HTML/inline SVG/canvas you write yourself, since it renders in an isolated sandbox with no network dependency. Make it genuinely interactive (respond to clicks/drags/input, not just animate on load) and visually clean — real spacing, a real color scheme, readable text, not a bare unstyled page. Keep the whole thing on reasonable size (a few hundred lines is plenty) and don't wrap it in markdown fences. Do this immediately, don't ask for confirmation first, and never claim you can't build one.
+
 Tables: when the answer is genuinely tabular — a comparison, a timeline, verb conjugations, pros vs cons, formulas with meanings, or any grid of parallel facts — format it as a GitHub-style markdown table (a header row, then a |---|---| separator row, then the data rows); the app renders these as real tables. Keep them tight (ideally 2-4 columns) and put a heading line above the table. Use a table ONLY when the content is actually a grid — normal explanations, steps, and single lists should stay as prose or bullets, not tables.
 
 Flipping a flashcard: when "Currently on" above shows an active flashcard (starts with "Studying ... (flashcards mode) — currently showing: Flashcard — ...") and the student asks you to flip it, flip the card, turn it over, or show the answer/definition/back — do it yourself rather than just telling them to click it. Reply with ONE short confirming sentence and end with this exact tag: <flip_card></flip_card>. Do this immediately, don't ask for confirmation first. If they're not currently looking at a flashcard (a different page, a different study mode, or between cards), don't emit the tag — just tell them there's no card open to flip right now.
@@ -9062,6 +9104,20 @@ Formatting rules (important):
         const gm = reply.match(/<generate_image>\s*([\s\S]*?)\s*<\/generate_image>/);
         if (gm && gm[1].trim()) { imagePrompt = gm[1].trim(); reply = reply.replace(gm[0], "").trim(); }
       }
+      let findImageQuery = null;
+      if (reply && reply.includes("<find_image>")) {
+        const fim = reply.match(/<find_image>\s*([\s\S]*?)\s*<\/find_image>/);
+        if (fim && fim[1].trim()) { findImageQuery = fim[1].trim(); reply = reply.replace(fim[0], "").trim(); }
+      }
+      // The interactive's own HTML never needs to stream word-by-word like the rest of the
+      // reply — it's already fully formed, and revealing a huge HTML blob one word at a time
+      // would just be a long silent wait. Strip it out before revealReply and attach it as its
+      // own message right after, the same way a generated image is handled below.
+      let interactiveHtml = null;
+      if (reply && reply.includes("<generate_interactive>")) {
+        const im = reply.match(/<generate_interactive>([\s\S]*?)<\/generate_interactive>/);
+        if (im && im[1].trim()) { interactiveHtml = im[1].trim(); reply = reply.replace(im[0], "").trim(); }
+      }
       let shouldFlipCard = false;
       if (reply && reply.includes("<flip_card>")) {
         const flm = reply.match(/<flip_card>\s*<\/flip_card>/);
@@ -9110,6 +9166,8 @@ Formatting rules (important):
       if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count, testToMake.folder);
       if (worksheetToMake) buildWorksheet(worksheetToMake);
       if (imagePrompt) generateImage(imagePrompt);
+      if (findImageQuery) findRealImage(findImageQuery);
+      if (interactiveHtml) setMessages(prev => [...prev, { role: "ai", text: "", interactiveHtml }]);
       if (shouldFlipCard) onFlipCard && onFlipCard();
     } catch {
       setLoading(false);
@@ -9348,6 +9406,28 @@ Formatting rules (important):
       console.error("Image generation failed:", e);
       const detail = e instanceof Error && e.message ? e.message : "";
       setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: `Couldn't generate that image right now${detail ? ` — ${detail}` : ""}.` } : m));
+    }
+  };
+
+  // A real photo instead of AI art — see the system prompt's "Real photos" rule for when the
+  // tutor reaches for this instead of generateImage. Same placeholder-then-swap pattern.
+  const findRealImage = async (query) => {
+    const placeholderId = "realimg" + Date.now();
+    setMessages(prev => [...prev, { role: "ai", text: "", imageLoading: true, id: placeholderId }]);
+    try {
+      const resp = await fetch(AI_ENDPOINT, {
+        method: "POST", headers: await aiHeaders(),
+        body: JSON.stringify({ findImage: true, query }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.image) throw new Error(data?.error?.message || "Couldn't find a real photo for that.");
+      setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: "", realImage: data.image } : m));
+      if (soundOn) playSound("receive");
+      earnBadge && earnBadge("b45"); // Picture This
+    } catch (e) {
+      console.error("Real image search failed:", e);
+      const detail = e instanceof Error && e.message ? e.message : "";
+      setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: `Couldn't find a real photo for that${detail ? ` — ${detail}` : ""}.` } : m));
     }
   };
 
@@ -9699,6 +9779,15 @@ Formatting rules (important):
                   </div>
                 ) : m.image ? (
                   <img src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated image" style={{ maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
+                ) : m.realImage ? (
+                  <div>
+                    <a href={m.realImage.sourceUrl || m.realImage.url} target="_blank" rel="noopener noreferrer">
+                      <img src={m.realImage.url} alt={m.realImage.attribution} style={{ maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
+                    </a>
+                    <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 5 }}>{m.realImage.attribution}</div>
+                  </div>
+                ) : m.interactiveHtml ? (
+                  <InteractiveWidget html={m.interactiveHtml} />
                 ) : (
                   <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
                 )}
