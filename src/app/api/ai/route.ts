@@ -365,7 +365,11 @@ export async function POST(req: NextRequest) {
       role: m.role === "assistant" ? "model" : "user",
       parts: toParts(m.content),
     })),
-    generationConfig: { maxOutputTokens: body?.max_tokens ?? 1000 },
+    // Lower than Gemini's default (1.0) — this endpoint leans on the model reliably emitting
+    // exact-format action tags (<create_event>, <edit_event>, <navigate>, etc.), and a high
+    // temperature was letting it occasionally narrate an action in prose without the tag that
+    // actually performs it.
+    generationConfig: { maxOutputTokens: body?.max_tokens ?? 1000, temperature: 0.4 },
   };
   if (body?.system) payload.systemInstruction = { parts: [{ text: String(body.system) }] };
 
