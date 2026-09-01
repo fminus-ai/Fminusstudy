@@ -23,6 +23,20 @@ function loadPdfjs() {
   return pdfjsPromise;
 }
 
+// A date string in the browser's own LOCAL calendar day — deliberately NOT
+// `d.toISOString().split("T")[0]`, which converts to UTC first. For anyone not at UTC+0 that
+// silently shifts by a day at certain times: in the evening for a negative offset (most of the
+// Americas — "today" becomes "tomorrow"), in the early morning for a positive one (most of Asia/
+// Australia — "today" becomes "yesterday"). getFullYear/getMonth/getDate are always local, so
+// this is what "today" (or any other date) actually means for whoever's using the app right now
+// — used everywhere the app needs a plain YYYY-MM-DD for "today," not just in the Calendar.
+function localDateStr(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 // Where AI requests go. In the Next.js app this should point at a backend proxy
 // route (e.g. /api/ai) that holds the Anthropic API key server-side.
 // NEVER put an Anthropic API key in front-end code.
@@ -1934,8 +1948,8 @@ export default function FMinusAI() {
   const [sessionsCompleted, setSessionsCompleted] = useState(0); // total finished Tests/Matches — Focused, Marathoner
   const [binFiles, setBinFiles] = useState([]);
   const [testEvents, setTestEvents] = useState([
-    { id: "e1", title: "Biology Midterm", date: new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0], color: "#4ade80" },
-    { id: "e2", title: "Algebra Quiz",    date: new Date(Date.now() + 12 * 86400000).toISOString().split("T")[0], color: "#60a5fa" },
+    { id: "e1", title: "Biology Midterm", date: localDateStr(new Date(Date.now() + 5 * 86400000)), color: "#4ade80" },
+    { id: "e2", title: "Algebra Quiz",    date: localDateStr(new Date(Date.now() + 12 * 86400000)), color: "#60a5fa" },
   ]);
   const [notes, setNotes] = useState([]);
   const [xp, setXp] = useState(120);
@@ -2361,6 +2375,36 @@ export default function FMinusAI() {
     navigate("calendar");
     setTutorOpen(true);
   };
+  // Only merges the fields the tutor actually included (matched against the id given in its own
+  // system-prompt context) — never overwrites a field the student didn't ask to change. Keeps
+  // the previous version around so "undo" restores it exactly, same safety net as any other
+  // AI-driven edit in the app.
+  const editEventFromTutor = (evt) => {
+    const id = String(evt?.id || "").trim();
+    const existing = testEvents.find(e => e.id === id);
+    if (!existing) return;
+    const patch = {};
+    if (evt.title !== undefined && String(evt.title).trim()) patch.title = String(evt.title).trim();
+    if (evt.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(evt.date)) patch.date = evt.date;
+    if (evt.description !== undefined) patch.description = String(evt.description).trim();
+    if (evt.type !== undefined && String(evt.type).trim()) patch.type = String(evt.type).trim();
+    if (!Object.keys(patch).length) return;
+    setTestEvents(prev => prev.map(e => e.id === id ? { ...e, ...patch } : e));
+    addNotification(`Updated "${existing.title}" on your calendar.`);
+    setLastTutorAction({ type: "edit_event", eventId: id, previous: existing, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+    navigate("calendar");
+    setTutorOpen(true);
+  };
+  const deleteEventFromTutor = (evt) => {
+    const id = String(evt?.id || "").trim();
+    const existing = testEvents.find(e => e.id === id);
+    if (!existing) return;
+    setTestEvents(prev => prev.filter(e => e.id !== id));
+    addNotification(`Removed "${existing.title}" from your calendar.`);
+    setLastTutorAction({ type: "delete_event", removed: existing, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+    navigate("calendar");
+    setTutorOpen(true);
+  };
   // "Open the flashcards" — jumps straight into a study session for a specific set and mode,
   // instead of leaving the student on the Library list to click into it themselves.
   const startStudyFromTutor = (setId, mode) => {
@@ -2383,6 +2427,12 @@ export default function FMinusAI() {
     if (a.type === "create_event") {
       setTestEvents(prev => prev.filter(e => e.id !== a.eventId));
       label = `adding "${a.title}" to your calendar`;
+    } else if (a.type === "edit_event") {
+      setTestEvents(prev => prev.map(e => e.id === a.eventId ? a.previous : e));
+      label = `editing "${a.previous.title}" on your calendar`;
+    } else if (a.type === "delete_event") {
+      setTestEvents(prev => [...prev, a.removed]);
+      label = `removing "${a.removed.title}" from your calendar`;
     }
     setActiveSet(a.fromActiveSet ?? null);
     setStudyMode(a.fromStudyMode ?? null);
@@ -2765,7 +2815,7 @@ export default function FMinusAI() {
   // Drop a demo test onto tomorrow so the calendar step has something real to point at.
   // Idempotent (fixed id) and clearly labelled so the student can delete it in one tap.
   const seedTourEvent = () => {
-    const date = new Date(Date.now() + 86400000).toISOString().split("T")[0];
+    const date = localDateStr(new Date(Date.now() + 86400000));
     setTestEvents(prev => prev.some(e => e.id === "tour-sample")
       ? prev
       : [...prev, { id: "tour-sample", title: "Sample Test (tap to delete)", date, description: "Added by the tour — delete it whenever you like.", color: "#f59e0b" }]);
@@ -2881,7 +2931,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -3368,7 +3418,7 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
+              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
@@ -7686,7 +7736,7 @@ function getHolidays(year) {
     const day = last.getDate() - ((last.getDay() - weekday + 7) % 7);
     return new Date(y, month, day);
   };
-  const fmt = (d) => d.toISOString().split("T")[0];
+  const fmt = (d) => localDateStr(d);
   // Meeus/Jones/Butcher algorithm — Gregorian Easter Sunday.
   const easter = (y) => {
     const a = y % 19, b = Math.floor(y / 100), c = y % 100, d2 = Math.floor(b / 4), e = b % 4;
@@ -7731,10 +7781,6 @@ function getHolidays(year) {
   ];
 }
 
-// Local-date "YYYY-MM-DD", not toISOString() — the latter converts through UTC, which can shift
-// the date by a day near midnight depending on the browser's timezone. Every event date in this
-// page is compared/stored as this exact local format, so range math has to match it.
-const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 // Every calendar day a multi-day event (e.g. a week-long vacation) touches, start through end
 // inclusive — used to fan a single event out across every day it spans instead of only its
 // start date.
@@ -7811,7 +7857,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
 
   const EVENT_TYPES = ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"];
   const IMPORT_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"];
-  const todayStrForImport = new Date().toISOString().split("T")[0];
+  const todayStrForImport = localDateStr();
   // One AI call reads whatever was uploaded (a syllabus, itinerary, screenshot of a planner
   // page) and pulls out every dated item as a real calendar event, instead of the student
   // having to type each one in by hand.
@@ -7930,7 +7976,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
 
   const selStyle = { padding: "9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13 };
   const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = localDateStr();
   const isCurrentMonth = new Date().getFullYear() === year && new Date().getMonth() === month;
 
   // Always opens the day's own detail view — add more events, edit/delete existing ones,
@@ -8008,11 +8054,15 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
                 onTouchEnd={() => setPressedDay(null)}
                 title={[holiday, ...ev.map(e => e.title)].filter(Boolean).join(", ") || "Click to add an event"}
                 style={{
-                  padding: minimal ? "6px 4px" : "10px 6px", minHeight: minimal ? 76 : 108, cursor: "pointer",
+                  padding: minimal ? "6px 4px" : "10px 6px", minHeight: minimal ? 76 : 108, minWidth: 0, cursor: "pointer",
                   borderTop: `1px solid ${T.border}`, borderLeft: col0 !== 0 ? `1px solid ${T.border}` : "none",
                   background: isToday ? (minimal ? T.surface2 : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
                   boxShadow: isPressed ? `inset 0 0 0 999px ${isDark ? "#ffffff14" : "#00000010"}` : "none",
                   transition: "background 0.15s, box-shadow 0.08s ease",
+                  // A grid item's implicit min-width is "auto" — it won't shrink below the
+                  // natural width of its content, so one long, unbroken event title used to
+                  // force this whole column wider instead of actually being clipped by the
+                  // ellipsis rule below. min-width: 0 lets it shrink to its real 1fr share.
                 }}
               >
                 <div style={{
@@ -8031,9 +8081,9 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
                     </div>
                   )
                 ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
                   {ev.slice(0, 3).map(e => (
-                    <div key={e.id} style={{ background: e.color, borderRadius: 5, fontSize: 10.5, fontWeight: 600, color: "#fff", padding: "2px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.title}</div>
+                    <div key={e.id} style={{ background: e.color, borderRadius: 5, fontSize: 10.5, fontWeight: 600, color: "#fff", padding: "2px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{e.title}</div>
                   ))}
                   {ev.length > 3 && <div style={{ fontSize: 10, color: T.textMuted, textAlign: "center" }}>+{ev.length - 3} more</div>}
                 </div>
@@ -8750,7 +8800,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, setActiveSet, setStudyMode, col, isDark, T, navigate, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -8935,13 +8985,13 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
 
 Full app context — you can see everything the student has in F-Minus, not just what's on screen right now, so when they say "my X" or reference something by name, you already know what they mean:
 - Name: ${userName || "Student"}
-- Today's date: ${new Date().toISOString().split("T")[0]} — use this to resolve relative dates like "today", "tomorrow", or "next Friday" into an exact date.
+- Today's date: ${localDateStr()} — use this to resolve relative dates like "today", "tomorrow", or "next Friday" into an exact date.
 - Currently on: ${currentContext || "Home"}
 - Level ${level}, ${xp} XP, ${streak || 0}-day streak (${streakFreezes || 0} Streak Freeze${streakFreezes === 1 ? "" : "s"} in reserve)
 - Badges earned (${earnedBadgeNames.length}/${BADGES.length}): ${earnedBadgeNames.join(", ") || "none yet"}
 - Weak cards: ${weakCards.map(c => c.term).join(", ") || "none"}
 - Upcoming tests (next 7 days): ${upcoming.map(e => e.description ? `${e.title} (${e.description})` : e.title).join(", ") || "none"}
-- All calendar events: ${testEvents.length ? testEvents.map(e => `${e.title} on ${e.date}${e.description ? ` (${e.description})` : ""}`).join("; ") : "none"}
+- All calendar events (with their id, for editing/deleting one — see below): ${testEvents.length ? testEvents.map(e => `[id:${e.id}] ${e.title} on ${e.date}${e.description ? ` (${e.description})` : ""}`).join("; ") : "none"}
 - Study sets: ${sets.length ? sets.map(s => `"${s.title}" (${s.subject}, ${s.cards.length} cards${s.folder ? `, in folder "${s.folder}"` : ""})`).join("; ") : "none"}
 - Folders: ${folderSummary || "none"}${unfiledCount ? ` — plus ${unfiledCount} set${unfiledCount === 1 ? "" : "s"} not in any folder` : ""}
 - Notes: ${notes.length ? notes.map(n => `"${n.title}"`).join(", ") : "none"}
@@ -8956,6 +9006,8 @@ Navigating the app: when the student asks you to go to, open, show, or take them
 Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. Resolve the set using the Study sets list above (match by title if they named one or mentioned a subject; if they didn't name one, use whichever set seems most relevant to the conversation, or their most recent set if nothing else fits — don't just ask which one unless it's genuinely unclear from context) and reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn". Do this immediately, don't ask for confirmation first.
 
 Creating a calendar event: when the student asks you to add, create, or schedule a calendar event or test date (e.g. "make an event today called poop", "add a test next Friday"), resolve any relative date using Today's date above into an exact date, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event> — description is optional; omit it or use "" if they didn't give one. Do this immediately when they've clearly stated a title and a date — don't ask for confirmation first. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
+
+Editing or deleting a calendar event: the student can ask you to change or remove an event directly in chat, and you can actually do it — match what they describe against the calendar events list above (by title, date, or both) to find the right one's id. To edit, reply with ONE short confirming sentence and end with: <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. To delete, reply with ONE short confirming sentence and end with: <delete_event>{"id":"..."}</delete_event>. Do either immediately when it's clear which single event they mean — don't ask for confirmation first. If more than one event could match what they described, or none do, ask which one instead of guessing.
 
 Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE"}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. Do this immediately, don't ask for confirmation first.
 
@@ -9077,6 +9129,22 @@ Formatting rules (important):
           reply = reply.replace(em[0], "").trim();
         }
       }
+      let eventToEdit = null;
+      if (reply && reply.includes("<edit_event>")) {
+        const eem = reply.match(/<edit_event>\s*([\s\S]*?)\s*<\/edit_event>/);
+        if (eem && eem[1].trim()) {
+          try { eventToEdit = JSON.parse(eem[1].trim()); } catch { eventToEdit = null; }
+          reply = reply.replace(eem[0], "").trim();
+        }
+      }
+      let eventToDelete = null;
+      if (reply && reply.includes("<delete_event>")) {
+        const dem = reply.match(/<delete_event>\s*([\s\S]*?)\s*<\/delete_event>/);
+        if (dem && dem[1].trim()) {
+          try { eventToDelete = JSON.parse(dem[1].trim()); } catch { eventToDelete = null; }
+          reply = reply.replace(dem[0], "").trim();
+        }
+      }
       let testToMake = null;
       if (reply && reply.includes("<make_test>")) {
         const tm = reply.match(/<make_test>\s*([\s\S]*?)\s*<\/make_test>/);
@@ -9148,6 +9216,8 @@ Formatting rules (important):
           said.push(`Opened ${pageLabel} for you.`);
         }
         if (eventToCreate && eventToCreate.title && eventToCreate.date) said.push(`Added "${eventToCreate.title}" to your calendar for ${eventToCreate.date}.`);
+        if (eventToEdit && eventToEdit.id) said.push("Updated that calendar event.");
+        if (eventToDelete && eventToDelete.id) said.push("Removed that calendar event.");
         if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
         if (worksheetToMake) said.push("Made your worksheet — it's open now.");
         if (imagePrompt) said.push("Generating that image now.");
@@ -9163,6 +9233,8 @@ Formatting rules (important):
       if (studyToStart) onStartStudy && onStartStudy(studyToStart.setId, studyToStart.mode);
       else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
       if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
+      if (eventToEdit && eventToEdit.id) onEditEvent && onEditEvent(eventToEdit);
+      if (eventToDelete && eventToDelete.id) onDeleteEvent && onDeleteEvent(eventToDelete);
       if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count, testToMake.folder);
       if (worksheetToMake) buildWorksheet(worksheetToMake);
       if (imagePrompt) generateImage(imagePrompt);
