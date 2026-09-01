@@ -6786,6 +6786,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [dragging, setDragging] = useState(false);
+  // The real camera modal (getUserMedia), not the plain file-input "capture" attribute — that
+  // attribute is unreliable/ignored on a lot of desktop browsers, so "Snap a photo" could look
+  // completely broken there. Every other page's camera button already uses this.
+  const [showCamera, setShowCamera] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
   const [review, setReview] = useState(null);     // { title, cards, sourceNoun, mode, fileId }
   const [noteReview, setNoteReview] = useState(null); // { fileId, title, content } — same "edit before saving" step as the cards/quiz review above
@@ -6888,7 +6892,6 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     return () => document.removeEventListener("mousedown", h);
   }, []);
   const fileInput = useRef();
-  const cameraInput = useRef();
 
   const startRenameFile = (file) => { setRenamingFileId(file.id); setRenameDraft(file.name); };
   const commitRenameFile = (id) => {
@@ -7301,15 +7304,15 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{mobile ? "Tap to upload files" : "Drop files (or a folder) here or click to upload"}</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>}
         </div>
-        <div onClick={() => cameraInput.current?.click()}
+        <div onClick={() => setShowCamera(true)}
           style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
           <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: mobile ? 0 : 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Snap a photo</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Notes, textbook, whiteboard</div>}
         </div>
         <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
-        <input ref={cameraInput} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => e.target.files[0] && snap(e.target.files[0])} />
       </div>
+      <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); snap(file); }} />
 
       {addingFolder && (
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
@@ -8130,45 +8133,62 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
         </div>
       )}
 
+      {/* Styled like a Notion day page: a quiet header (no boxy title bar), events as plain
+          rows separated by hairlines rather than colored card blocks, a small dot for color
+          instead of a thick border, and a understated "+ New event" row instead of a button —
+          reads like a simple document, not a stack of widgets. */}
       {dayView && (() => {
         const dayEvents = eventsMap[dayView] || [];
         const holiday = holidayMap[dayView];
-        const niceDate = new Date(dayView + "T00:00:00").toLocaleDateString("default", { weekday: "long", month: "long", day: "numeric" });
+        const d = new Date(dayView + "T00:00:00");
+        const weekday = d.toLocaleDateString("default", { weekday: "long" });
+        const monthDay = d.toLocaleDateString("default", { month: "long", day: "numeric", year: "numeric" });
         return (
-          <div onClick={() => setDayView(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-            <div onClick={e => e.stopPropagation()} style={{ background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 16, padding: 24, maxWidth: 440, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: holiday ? 2 : 14 }}>
-                <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>{niceDate}</div>
-                <button onClick={() => setDayView(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted, lineHeight: 1 }}>×</button>
+          <div onClick={() => setDayView(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 12, maxWidth: 480, width: "100%", maxHeight: "82vh", overflowY: "auto", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)" }}>
+              <div style={{ padding: "28px 32px 16px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.05em" }}>{weekday}</div>
+                  <button onClick={() => setDayView(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 18, color: T.textMuted, lineHeight: 1, padding: 2, marginTop: -4 }}>×</button>
+                </div>
+                <div style={{ fontWeight: 800, fontSize: 26, color: T.text, letterSpacing: "-0.01em" }}>{monthDay}</div>
+                {holiday && <div style={{ marginTop: 8, display: "inline-block", fontSize: 11, fontWeight: 600, color: col.primary, background: isDark ? col.primary + "1a" : col.light, borderRadius: 20, padding: "3px 10px" }}>{holiday}</div>}
               </div>
-              {holiday && <div style={{ fontSize: 12, color: col.primary, fontStyle: "italic", marginBottom: 14 }}>{holiday}</div>}
 
-              {dayEvents.length > 0 ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
-                  {dayEvents.map(e => (
-                    <div key={e.id} style={{ background: T.surface2, borderRadius: 10, padding: 12, borderLeft: `4px solid ${e.color}` }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 700, fontSize: 13, color: T.text }}>{e.title}</div>
-                          <div style={{ fontSize: 11, color: T.textMuted, textTransform: "capitalize" }}>{e.type}{e.endDate ? ` · ${e.date} → ${e.endDate}` : ""}</div>
+              <div style={{ borderTop: `1px solid ${T.border}`, padding: "4px 32px" }}>
+                {dayEvents.length > 0 ? (
+                  dayEvents.map(e => (
+                    <div key={e.id} className="lift" style={{ padding: "14px 0", borderBottom: `1px solid ${T.border}` }}>
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", background: e.color, flexShrink: 0, marginTop: 6 }} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <div style={{ fontWeight: 600, fontSize: 14.5, color: T.text }}>{e.title}</div>
+                            <div style={{ fontSize: 10.5, fontWeight: 600, color: T.textMuted, textTransform: "capitalize", background: T.surface2, borderRadius: 20, padding: "2px 8px" }}>{e.type}</div>
+                          </div>
+                          {e.endDate && <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{e.date} → {e.endDate}</div>}
+                          {e.description && <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 5, lineHeight: 1.55 }}>{e.description}</div>}
+                          <button onClick={() => generatePlan(e)} style={{ marginTop: 7, background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11.5, fontWeight: 700, padding: 0 }}>{e.plan ? "View study plan →" : "Generate a study plan →"}</button>
                         </div>
-                        <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                          <button onClick={() => { setDayView(null); startEditEvent(e); }} title="Edit" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, padding: 4, display: "flex" }}>
+                        <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+                          <button onClick={() => { setDayView(null); startEditEvent(e); }} title="Edit" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, padding: 5, display: "flex", borderRadius: 6 }}>
                             <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
                           </button>
-                          <button onClick={() => setTestEvents(prev => prev.filter(x => x.id !== e.id))} title="Delete" style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 15, lineHeight: 1, padding: "0 4px" }}>×</button>
+                          <button onClick={() => setTestEvents(prev => prev.filter(x => x.id !== e.id))} title="Delete" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, padding: 5, display: "flex", borderRadius: 6 }}>
+                            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M3 3l8 8M11 3l-8 8" /></svg>
+                          </button>
                         </div>
                       </div>
-                      {e.description && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6, lineHeight: 1.5 }}>{e.description}</div>}
-                      <button onClick={() => generatePlan(e)} style={{ marginTop: 8, background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11, fontWeight: 700, padding: 0 }}>{e.plan ? "View study plan →" : "Generate a study plan →"}</button>
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 14 }}>Nothing on the calendar for this day yet.</div>
-              )}
+                  ))
+                ) : (
+                  <div style={{ padding: "18px 0", fontSize: 13, color: T.textMuted }}>Nothing on the calendar for this day yet.</div>
+                )}
 
-              <Btn col={col} variant="secondary" onClick={() => { setDayView(null); startAddEvent(dayView); }} style={{ width: "100%" }}>+ Add event</Btn>
+                <button onClick={() => { setDayView(null); startAddEvent(dayView); }} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "14px 0 20px", background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 13.5, fontWeight: 500, textAlign: "left" }}>
+                  <span style={{ fontSize: 15, lineHeight: 1 }}>+</span> New event
+                </button>
+              </div>
             </div>
           </div>
         );
@@ -8916,7 +8936,7 @@ Note format: lines starting with "## " are headings and "• " are bullets. To e
 Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
 For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
 
-Images: when the student asks you to draw, diagram, visualize, graph, generate, or make a picture/image/art of something — whether that's a labeled educational diagram or just a picture of something ("draw me a cat", "generate an image of a volcano erupting") — NEVER draw it yourself as an SVG or describe it in words; the app generates a real image. Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a full, vivid, self-contained description of exactly what the image should show</generate_image> — for a diagram, describe the labels and layout; for anything else, describe the subject, scene, and style like you're briefing an illustrator. Do this immediately, don't ask for confirmation first. You have no visibility into whether image generation will succeed — that happens after your reply, outside this conversation — so NEVER claim you can't generate images, describe one in words instead, or invent a reason like a rate limit, quota, or technical restriction; that is not something you can know and the app will show its own honest error if generation actually fails. Always emit the tag.
+Images: when the student asks you to draw, diagram, visualize, graph, generate, or make a picture/image/art of something — whether that's a labeled educational diagram or just a picture of something ("draw me a cat", "generate an image of a volcano erupting") — NEVER draw it yourself as an SVG or describe it in words; the app generates a real image. Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a full, vivid, self-contained description of exactly what the image should show</generate_image>. The image model only produces a good result from a genuinely rich prompt — a short, vague one reliably looks flat and generic. So write like you're briefing a professional illustrator, not naming a subject: describe the specific composition and camera angle, the lighting (e.g. "soft golden-hour light from the left," "bright even studio lighting"), the exact color palette, the level of detail and texture, and a concrete art style (e.g. "photorealistic," "detailed digital painting," "clean flat vector illustration," "watercolor") — pick whichever style actually fits what they asked for. For a diagram, still describe it this way: a clean, well-lit, high-detail educational diagram with clearly readable labels and a sensible layout, not just a list of what to label. Always describe it as high quality, detailed, and sharply in focus. Do this immediately, don't ask for confirmation first. You have no visibility into whether image generation will succeed — that happens after your reply, outside this conversation — so NEVER claim you can't generate images, describe one in words instead, or invent a reason like a rate limit, quota, or technical restriction; that is not something you can know and the app will show its own honest error if generation actually fails. Always emit the tag.
 
 Tables: when the answer is genuinely tabular — a comparison, a timeline, verb conjugations, pros vs cons, formulas with meanings, or any grid of parallel facts — format it as a GitHub-style markdown table (a header row, then a |---|---| separator row, then the data rows); the app renders these as real tables. Keep them tight (ideally 2-4 columns) and put a heading line above the table. Use a table ONLY when the content is actually a grid — normal explanations, steps, and single lists should stay as prose or bullets, not tables.
 

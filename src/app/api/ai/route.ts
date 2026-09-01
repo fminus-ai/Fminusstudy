@@ -223,7 +223,12 @@ export async function POST(req: NextRequest) {
     const prompt = String(body?.prompt || "").slice(0, 2000);
     if (!prompt) return NextResponse.json({ error: { message: "Missing prompt" } }, { status: 400 });
 
-    const params = new URLSearchParams({ width: "1024", height: "1024", model: "flux", nologo: "true" });
+    // enhance=true asks Pollinations to run the prompt through its own LLM pass first, expanding
+    // a short/plain description into the kind of rich, specific prompt a diffusion model actually
+    // needs for a coherent, detailed result — the single biggest lever available here for output
+    // quality without adding a paid/keyed provider. nofeed keeps a student's generated image out
+    // of Pollinations' public gallery.
+    const params = new URLSearchParams({ width: "1024", height: "1024", model: "flux", nologo: "true", enhance: "true", nofeed: "true" });
     if (process.env.POLLINATIONS_API_KEY) params.set("key", process.env.POLLINATIONS_API_KEY);
     const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?${params.toString()}`;
 
