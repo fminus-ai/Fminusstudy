@@ -7923,7 +7923,13 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     setImporting(true);
     try {
       const kind = fileKind(file);
-      const schema = `You extract calendar events from a student's uploaded material (a syllabus, itinerary, schedule, planner page, screenshot, etc.). Find every item tied to a specific day — tests, assignments due, trips, appointments, deadlines, meetings, holidays, anything dated. For each one return an object: {"title": short label, "date": the actual calendar date in YYYY-MM-DD (resolve any relative/partial date like "March 5" or "next Friday" using today's date, ${todayStrForImport}, as the reference point — if no year is given, pick whichever year makes it the upcoming/nearest occurrence rather than a past one), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": any extra detail actually in the source (room, what to bring, chapters covered) or "" if there's nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
+      const schema = `You extract calendar events from a student's uploaded material (a syllabus, itinerary, schedule, planner page, screenshot, etc.). Find every item tied to a specific day — tests, assignments due, trips, appointments, deadlines, meetings, holidays, anything dated.
+
+If the material is organized by SUBJECT or CLASS (a class schedule, weekly planner, or agenda listing Math, Science, English, etc., each with something due or happening on a given day): create exactly ONE event per subject per date, never more than one, even if that subject has several things listed for the same day (a test AND reading pages, for example). Set "title" to JUST the subject/class name (e.g. "Math" — never "Math Test", "Math Homework", or any other suffix on the title). Everything about what's actually due or happening — a test, quiz, project, reading, page numbers, or genuinely-homework — goes in "description" instead, even for something that isn't literally homework. If that subject has more than one thing listed for that same day, combine all of them into that one event's description (e.g. "Test on ch. 4; bring calculator") rather than creating a second event for it.
+
+For anything NOT organized by subject — a trip, a standalone appointment, a deadline, a holiday — title is a short label of the item itself, same as always.
+
+For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD (resolve any relative/partial date like "March 5" or "next Friday" using today's date, ${todayStrForImport}, as the reference point — if no year is given, pick whichever year makes it the upcoming/nearest occurrence rather than a past one), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
       let events = [];
       const tooLarge = mediaTooLargeReason(file, kind);
       if (tooLarge) { addNotification(tooLarge); setImporting(false); return; }
@@ -7959,6 +7965,27 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
         }
       }
       if (!Array.isArray(events) || !events.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); setImporting(false); return; }
+      // Safety net on top of the prompt above: fold multiple entries for the same subject on
+      // the same date into one event instead of creating duplicates, in case the model still
+      // split a subject's day (e.g. "Test" and "Homework" rows) into separate objects.
+      const merged = [];
+      const mergedIndex = new Map(); // "title|date" -> index in merged
+      for (const e of events) {
+        if (!e || !e.title || !e.date) continue;
+        const key = String(e.title).trim().toLowerCase() + "|" + e.date;
+        const existingIdx = mergedIndex.get(key);
+        if (existingIdx === undefined) {
+          mergedIndex.set(key, merged.length);
+          merged.push({ ...e });
+        } else {
+          const existing = merged[existingIdx];
+          const extra = e.description ? String(e.description).trim() : "";
+          if (extra && extra !== existing.description) existing.description = existing.description ? `${existing.description}; ${extra}` : extra;
+          if (!existing.endDate && e.endDate) existing.endDate = e.endDate;
+          if ((!existing.type || existing.type === "other") && e.type && e.type !== "other") existing.type = e.type;
+        }
+      }
+      events = merged;
       const stamp = Date.now();
       const created = events
         .filter(e => e && e.title && e.date)
