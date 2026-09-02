@@ -9018,8 +9018,14 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     // would race: setDoc's update hasn't committed to a re-render yet when a setTimeout'd send()
     // fires moments later, so this closure would still see the OLD doc, not what was just set.
     const activeDoc = overrideDoc || doc;
+    // Stamp the file onto THIS message only the first time it goes out — a follow-up question
+    // about the same still-attached file shouldn't repeat the chip on every single message.
+    const attachment = (activeDoc && deliveredDocRef.current !== activeDoc)
+      ? { name: activeDoc.name, kind: activeDoc.image ? "image" : activeDoc.media ? "media" : "file" }
+      : null;
+    if (attachment) deliveredDocRef.current = activeDoc;
     setInput("");
-    setMessages(prev => [...prev, { role: "user", text: raw }]);
+    setMessages(prev => [...prev, { role: "user", text: raw, ...(attachment ? { attachment } : {}) }]);
     if (soundOn) playSound("send");
 
     // "Undo" is handled instantly, without a round-trip to the AI — it needs to be immediate
@@ -9103,6 +9109,8 @@ Making a test/quiz: when the student asks you to make, create, write, or give th
 Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
 
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. When "Currently on" shows a specific flashcard or question ("currently showing: ..."), that IS what a vague message like "explain this," "help me with this," or "I don't get it" is about — answer it directly using that card's actual term/definition, don't ask them what "this" refers to. Don't restate what page they're on unless it's useful context for your answer.
+
+Stay on topic within this chat, the way a person would. If the last few messages were about a specific thing (a specific piece, person, event, book, formula — anything with both a general sense and a specific instance you were just discussing), and the student's next question re-uses a generic word for it ("the concerto", "the war", "that theorem", "he") without naming it again, answer about THAT specific one, not the generic textbook topic — e.g. after discussing Grieg's Piano Concerto, "what's the history of the concerto?" means the history of Grieg's concerto, not a lecture on what a concerto is in general. Only reset to the generic/general meaning when the student's message actually signals a new topic (naming something else, saying "never mind, in general —", or the conversation had clearly moved on already). This is exactly how a person follows a conversation — favor the specific, already-discussed thing over the generic dictionary meaning whenever both are plausible.
 
 Answer what was actually asked. Fully answer the student's actual question first — that's always the priority. The "Upcoming tests" and "Weak cards" context above is background for you to draw on IF they ask what to study, ask for a study plan, or their question is already about that test or material. Never use it to redirect an unrelated question toward "you should study X instead" — that's not what they asked, and the app already gives them a one-time heads-up about upcoming tests on its own, so you don't need to.
 
@@ -9394,6 +9402,10 @@ Formatting rules (important):
   // the student wrote on it in the Bin) into the same `doc` attachment the tutor already reads.
   const afile = attachedFileId ? (binFiles || []).find(f => f.id === attachedFileId) : null;
   const announcedFile = useRef(null);
+  // Tracks which `doc` object has already been shown on a sent message bubble, by reference —
+  // `doc` only gets a new object identity when a genuinely new file is attached, so this stays
+  // stable across follow-up messages about the same file (no repeated chip on every message).
+  const deliveredDocRef = useRef(null);
   useEffect(() => {
     if (!afile || announcedFile.current === afile.id) return;
     announcedFile.current = afile.id;
@@ -9991,33 +10003,45 @@ Formatting rules (important):
                 </div>
               </div>
             ) : (
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <button
-                  className="msg-edit-btn"
-                  onClick={() => startEditMessage(i, m.text)}
-                  disabled={loading || streaming}
-                  title="Edit message"
-                  style={{
-                    width: 24, height: 24, borderRadius: "50%", border: "none",
-                    background: isDark ? "#ffffff14" : "#00000010", color: T.textMuted,
-                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                    cursor: (loading || streaming) ? "not-allowed" : "pointer",
-                    // Left unset (not 1) when enabled — an inline opacity would outrank the
-                    // .msg-edit-btn CSS rule that hides this until the row is hovered.
-                    ...((loading || streaming) ? { opacity: 0.4 } : {}),
-                  }}
-                >
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11 2l3 3-8 8H3v-3z"/></svg>
-                </button>
-                <div style={{
-                  // User prompts stay as compact right-aligned bubbles — clearly "input".
-                  maxWidth: "72%", padding: "10px 14px",
-                  borderRadius: minimal ? 8 : "18px 18px 4px 18px",
-                  background: col.primary, color: "#fff",
-                  fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap",
-                  boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
-                }}>
-                  {m.text}
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                {m.attachment && (
+                  // The file actually goes out WITH this message — shown on the sent bubble
+                  // itself, not just as a chip that lingers in the composer above the input.
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, background: isDark ? col.primary + "22" : col.light, color: col.primary, fontSize: 11.5, fontWeight: 600, maxWidth: "72%" }}>
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                      {m.attachment.kind === "image" ? <><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1"/><path d="M2 11l3.5-3 3 2.5L12 7l2 2"/></> : <path d="M7 2v6M4 5h6"/>}
+                    </svg>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.attachment.name}</span>
+                  </div>
+                )}
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <button
+                    className="msg-edit-btn"
+                    onClick={() => startEditMessage(i, m.text)}
+                    disabled={loading || streaming}
+                    title="Edit message"
+                    style={{
+                      width: 24, height: 24, borderRadius: "50%", border: "none",
+                      background: isDark ? "#ffffff14" : "#00000010", color: T.textMuted,
+                      display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                      cursor: (loading || streaming) ? "not-allowed" : "pointer",
+                      // Left unset (not 1) when enabled — an inline opacity would outrank the
+                      // .msg-edit-btn CSS rule that hides this until the row is hovered.
+                      ...((loading || streaming) ? { opacity: 0.4 } : {}),
+                    }}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11 2l3 3-8 8H3v-3z"/></svg>
+                  </button>
+                  <div style={{
+                    // User prompts stay as compact right-aligned bubbles — clearly "input".
+                    maxWidth: "72%", padding: "10px 14px",
+                    borderRadius: minimal ? 8 : "18px 18px 4px 18px",
+                    background: col.primary, color: "#fff",
+                    fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap",
+                    boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
+                  }}>
+                    {m.text}
+                  </div>
                 </div>
               </div>
             )}
@@ -12641,6 +12665,12 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
           <div style={{ fontSize: 11, color: T.textMuted, marginTop: 10, lineHeight: 1.5 }}>Your sets, XP, badges, notes, and settings are saved to this account on this device. Signing out keeps your progress for next time.</div>
         </div>
       )}
+
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8, color: T.text }}>Time Zone</div>
+        <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{Intl.DateTimeFormat().resolvedOptions().timeZone}</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 8, lineHeight: 1.5 }}>Detected automatically from this device — every date on your Calendar (&quot;today,&quot; due dates, &quot;in 3 days&quot;) is worked out for this time zone, so there&apos;s nothing to pick here. If this ever looks wrong, it&apos;s because your device&apos;s own clock/region is set to somewhere else — fixing that fixes it here too.</div>
+      </div>
 
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Profile</div>
