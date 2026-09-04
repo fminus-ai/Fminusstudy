@@ -4969,6 +4969,8 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const [generating, setGenerating] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const cameraInputRef = useRef(null);
+  const canUseNativeCamera = useCanUseNativeCamera();
+  const [showCamera, setShowCamera] = useState(false);
   const fileInputRef = useRef(null);
   const readBase64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
   // Same as Bin's and Notes' uploaders — whatever comes in here also lands in the Resource
@@ -5246,7 +5248,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Drop a file (or a folder) here or click to upload</div>
                 <div style={{ fontSize: 11, color: T.textMuted, marginTop: 3 }}>Notes, slides, a photo of a page…</div>
               </div>
-              <div onClick={() => cameraInputRef.current?.click()}
+              <div onClick={() => canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true)}
                 style={{ flex: "1 1 140px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
                 <svg width="26" height="26" viewBox="0 0 30 30" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Take a photo</div>
@@ -5308,6 +5310,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       </div>
       </>)}
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) applyUploadedFile(f); }} />
+      <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); applyUploadedFile(file); }} />
     </div>
   );
 }
@@ -6995,11 +6998,12 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [dragging, setDragging] = useState(false);
-  // The plain file-input "capture" attribute — on a phone this opens the device's own native
-  // camera app (real shutter, flash, focus tap, full resolution) instead of a getUserMedia
-  // preview boxed into this page; on desktop, where there's no "native camera app" concept
-  // anyway, it just falls back to an ordinary file picker.
+  // On a touch device this opens the OS's own native camera app via the file input's capture
+  // attribute; on desktop (no native camera app to hand off to) it falls back to the
+  // getUserMedia webcam modal instead — see useCanUseNativeCamera's comment.
   const cameraInputRef = useRef(null);
+  const canUseNativeCamera = useCanUseNativeCamera();
+  const [showCamera, setShowCamera] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
   const [review, setReview] = useState(null);     // { title, cards, sourceNoun, mode, fileId }
   const [noteReview, setNoteReview] = useState(null); // { fileId, title, content } — same "edit before saving" step as the cards/quiz review above
@@ -7525,7 +7529,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{mobile ? "Tap to upload files" : "Drop files (or a folder) here or click to upload"}</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>}
         </div>
-        <div onClick={() => cameraInputRef.current?.click()}
+        <div onClick={() => canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true)}
           style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
           <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: mobile ? 0 : 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Snap a photo</div>
@@ -7534,6 +7538,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
       </div>
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) snap(f); }} />
+      <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); snap(file); }} />
 
       {addingFolder && (
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
@@ -7981,6 +7986,8 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const fileInputRef = useRef(null);
   const photoInputRef = useRef(null);
   const cameraInputRef = useRef(null);
+  const canUseNativeCamera = useCanUseNativeCamera();
+  const [showCamera, setShowCamera] = useState(false);
   const [pressedDay, setPressedDay] = useState(null);
 
   const year = currentDate.getFullYear(), month = currentDate.getMonth();
@@ -8551,7 +8558,7 @@ For each event return an object: {"title": short label (see above), "date": the 
         <div onClick={() => setShowInsertMenu(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 320, display: "flex", alignItems: "flex-end", justifyContent: "center", padding: 16 }}>
           <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 340, display: "flex", flexDirection: "column", gap: 8, marginBottom: 8 }}>
             <div style={{ background: isDark ? "#232b3a" : "#fff", borderRadius: 14, overflow: "hidden", boxShadow: "var(--sh-lg)" }}>
-              <button onClick={() => { setShowInsertMenu(false); cameraInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Take a Picture</button>
+              <button onClick={() => { setShowInsertMenu(false); canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Take a Picture</button>
               <div style={{ height: 1, background: T.border }} />
               <button onClick={() => { setShowInsertMenu(false); fileInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Insert a File</button>
               <div style={{ height: 1, background: T.border }} />
@@ -8564,6 +8571,7 @@ For each event return an object: {"title": short label (see above), "date": the 
       <input ref={fileInputRef} type="file" multiple accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.tsv,.xls,.xlsx" style={{ display: "none" }} onChange={e => { importEventsFromFiles(e.target.files); e.target.value = ""; }} />
       <input ref={photoInputRef} type="file" multiple accept="image/*" style={{ display: "none" }} onChange={e => { importEventsFromFiles(e.target.files); e.target.value = ""; }} />
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) importEventsFromFile(f); }} />
+      <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); importEventsFromFile(file); }} />
     </div>
   );
 }
@@ -10739,11 +10747,12 @@ function noteContentToPrintHtml(text, latexOn = true) {
   return html;
 }
 
-// Once a student has explicitly blocked mic access for this site, no website can make the
-// browser's native "Allow?" prompt reappear on its own — every major browser deliberately won't
-// re-ask once you've said no, as a security measure against sites nagging you. The best the app
-// itself can do is say exactly where to go undo it (varies by browser) and then notice the
-// moment it's fixed and retry automatically — see useDictation's error handling below.
+// Once a student has explicitly blocked camera/mic access for this site, no website can make
+// the browser's native "Allow?" prompt reappear on its own — every major browser deliberately
+// won't re-ask once you've said no, as a security measure against sites nagging you. The best
+// the app itself can do is say exactly where to go undo it (varies by browser) and then notice
+// the moment it's fixed and retry automatically — see CameraCapture and useDictation's error
+// handling, which both use this.
 function browserPermissionHelp(kind) {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
@@ -10752,6 +10761,128 @@ function browserPermissionHelp(kind) {
   if (isSafari) return `In Safari, go to Safari menu → Settings for This Website (or Settings → Websites → ${label}) and set it to Allow, then come back — no need to reload.`;
   if (isFirefox) return `Click the lock icon in the address bar → Connection secure → More Information → Permissions, and allow the ${label.toLowerCase()} — it'll work here right away.`;
   return `Click the lock (or camera/mic) icon at the left of your address bar, set ${label} to Allow, then come back — no reload needed.`;
+}
+
+// On a phone or tablet, handing off to the device's own native camera app (real shutter, flash,
+// focus, full resolution) beats anything a getUserMedia preview boxed into this page could do.
+// But that hand-off is a no-op on a desktop/laptop — there's no "native camera app" for a
+// browser to open, so the file input's capture attribute just falls back to a plain file
+// picker with no camera involved at all, which is a straight regression for anyone at a
+// computer with a webcam. This tells the two cases apart by input method rather than screen
+// width (a resized desktop window is still a desktop) — a coarse, hover-less pointer is what
+// actually distinguishes "has a real camera app to hand off to" from "doesn't."
+function useCanUseNativeCamera() {
+  const [can, setCan] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(pointer: coarse)");
+    const apply = () => setCan(mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
+  return can;
+}
+
+// ── Desktop/laptop fallback camera: requests the device's webcam directly (getUserMedia) since
+// there's no native camera app to hand off to there — see useCanUseNativeCamera above for when
+// this is actually used instead of the plain capture-attribute file input.
+function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
+  const { rendered, closing } = useExitAnimation(open, 200);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    let permStatus = null;
+    setReady(false); setError("");
+
+    const attempt = async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
+        // Without explicit resolution constraints, browsers often default to a fairly low-res
+        // stream (sometimes as little as 640×480) even on a camera capable of much better —
+        // "ideal" asks for the camera's actual high-resolution capability while still letting
+        // it fall back gracefully on a device (or webcam) that can't do this well.
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 2560 }, height: { ideal: 1440 } }, audio: false });
+        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
+        streamRef.current = stream;
+        if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
+        setReady(true); setError("");
+      } catch (e) {
+        if (cancelled) return;
+        setError(
+          e && e.name === "NotAllowedError"
+            ? `Camera access is blocked. ${browserPermissionHelp("camera")}`
+            : "Couldn't access a camera on this device."
+        );
+      }
+    };
+    attempt();
+
+    // Where the Permissions API can watch it, notice the moment the student flips it to
+    // Allow from wherever their browser puts that control and retry immediately — genuinely
+    // no "come back and click something" needed. Not every browser supports querying
+    // "camera" this way (Safari notably doesn't), so the manual Try Again button below
+    // still covers those.
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: "camera" }).then(status => {
+        if (cancelled) return;
+        permStatus = status;
+        status.onchange = () => { if (status.state === "granted" && !cancelled) attempt(); };
+      }).catch(() => {});
+    }
+
+    return () => { cancelled = true; streamRef.current?.getTracks().forEach(t => t.stop()); if (permStatus) permStatus.onchange = null; };
+  }, [open, retryTick]);
+
+  if (!rendered) return null;
+
+  const snap = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    canvas.toBlob(blob => {
+      if (!blob) return;
+      streamRef.current?.getTracks().forEach(t => t.stop());
+      onCapture(new File([blob], `photo-${Date.now()}.jpg`, { type: "image/jpeg" }));
+    }, "image/jpeg", 0.92);
+  };
+
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
+      <div style={{ width: "min(1040px, 96vw)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 18, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Take a photo</div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 0 }}>×</button>
+        </div>
+        {error ? (
+          <div style={{ padding: "28px 16px", textAlign: "center", color: T.textMuted, fontSize: 13 }}>{error}</div>
+        ) : (
+          <div style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", width: "100%", height: "min(74vh, 760px)" }}>
+            <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "contain", display: ready ? "block" : "none" }} />
+            {!ready && <div style={{ padding: 40, textAlign: "center", color: "#fff", fontSize: 13 }}>Requesting camera access…</div>}
+          </div>
+        )}
+        <div style={{ marginTop: 14, display: "flex", justifyContent: "center", gap: 10 }}>
+          {error ? (
+            <>
+              <Btn col={col} variant="secondary" onClick={onClose}>Close</Btn>
+              <Btn col={col} onClick={() => setRetryTick(t => t + 1)}>Try Again</Btn>
+            </>
+          ) : (
+            <button onClick={snap} disabled={!ready} title="Capture" style={{ width: 60, height: 60, borderRadius: "50%", background: "#fff", border: `4px solid ${col.primary}`, cursor: ready ? "pointer" : "default", opacity: ready ? 1 : 0.5 }} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // ============================================================
@@ -10890,6 +11021,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const [transcribing, setTranscribing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const cameraInputRef = useRef(null);
+  const canUseNativeCamera = useCanUseNativeCamera();
+  const [showCamera, setShowCamera] = useState(false);
   // Files picked (dropped, chosen, or photographed) but not yet transcribed — nothing gets
   // read/turned into a note until the student actually confirms it here.
   const [pendingFiles, setPendingFiles] = useState(null);
@@ -11922,7 +12055,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
             <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
               <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
-              <button type="button" onClick={() => cameraInputRef.current?.click()} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
+              <button type="button" onClick={() => canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
             </div>
           </>
         )}
@@ -12113,6 +12246,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       <DragGhost ghostPos={noteGhostPos} label={noteDraggedLabel} col={col} T={T} />
       <MarqueeOverlay box={marqueeBox} col={col} isDark={isDark} />
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) setPendingFiles([f]); }} />
+      <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); setPendingFiles([file]); }} />
       {renderShareMenu()}
     </div>
   );
