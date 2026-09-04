@@ -5011,7 +5011,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         }
         if (isMediaKind(kind)) {
           const noun = mediaNoun(kind);
-          const verb = kind.image ? "Read everything in the image" : `Listen to (and, if it's a video, watch) the entire ${noun}`;
+          const verb = kind.image ? "Read everything in the image — if it looks rotated or sideways, mentally reorient it and read it correctly anyway instead of treating it as unreadable" : `Listen to (and, if it's a video, watch) the entire ${noun}`;
           // Photos are downscaled before ever leaving the browser — see resizeImageForAI's
           // comment for why a full-size phone photo made this call (and the fact-check pass
           // below, which re-sends the same data) unreasonably slow.
@@ -6380,7 +6380,12 @@ async function scannedPdfPageImages(file) {
 // still works beats a fast one that doesn't happen at all.
 async function resizeImageForAI(file, maxDim = 1600, quality = 0.85) {
   try {
-    const bitmap = await createImageBitmap(file);
+    // A phone photo taken in portrait (or any non-zero rotation) is usually stored as raw
+    // sideways/upside-down pixels PLUS an EXIF tag saying how to rotate it for display —
+    // photo apps respect that tag, but createImageBitmap's default ignores it, so the image
+    // sent to the AI ends up genuinely sideways even though it looks correct everywhere else.
+    // "from-image" forces the EXIF rotation to actually be applied before it's drawn below.
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
     const w = Math.max(1, Math.round(bitmap.width * scale));
     const h = Math.max(1, Math.round(bitmap.height * scale));
@@ -7923,7 +7928,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     setImporting(true);
     try {
       const kind = fileKind(file);
-      const schema = `You extract calendar events from a student's uploaded material (a syllabus, itinerary, schedule, planner page, screenshot, etc.). Find every item tied to a specific day — tests, assignments due, trips, appointments, deadlines, meetings, holidays, anything dated.
+      const schema = `You extract calendar events from a student's uploaded material (a syllabus, itinerary, schedule, planner page, screenshot, etc.). Find every item tied to a specific day — tests, assignments due, trips, appointments, deadlines, meetings, holidays, anything dated. If a photo or scanned page looks rotated or sideways, mentally reorient it and read it correctly anyway — never return no events just because of its orientation.
 
 If the material is organized by SUBJECT or CLASS (a class schedule, weekly planner, or agenda listing Math, Science, English, etc., each with something due or happening on a given day): create exactly ONE event per subject per date, never more than one, even if that subject has several things listed for the same day (a test AND reading pages, for example). Set "title" to JUST the subject/class name (e.g. "Math" — never "Math Test", "Math Homework", or any other suffix on the title). Everything about what's actually due or happening — a test, quiz, project, reading, page numbers, or genuinely-homework — goes in "description" instead, even for something that isn't literally homework. If that subject has more than one thing listed for that same day, combine all of them into that one event's description (e.g. "Test on ch. 4; bring calculator") rather than creating a second event for it.
 
@@ -9163,7 +9168,7 @@ Answer what was actually asked. Fully answer the student's actual question first
 
 Study plans: when the student asks you to build a study plan (in chat, not the Calendar's own "Generate a study plan" flow, which already asks this itself), don't assume they have hours of free time. If they haven't already told you how much time they actually have and when, ask first — one short question — before writing the plan. Once you know, pace it realistically to that: a plan for "45 minutes tonight" should look nothing like a plan for "all weekend."
 
-${activeDoc ? `The student has ATTACHED a document to this conversation named "${activeDoc.name}".${activeDoc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${activeDoc.text.slice(0, 9000)}` : activeDoc.media ? ` It is a${activeDoc.mediaKind === "video" ? " video" : "n audio recording"} (e.g. a lecture) — listen to${activeDoc.mediaKind === "video" ? "/watch" : ""} it to answer.` : " It is an image/screenshot — read it visually to answer."}${activeDoc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${activeDoc.annotation}` : ""}` : ""}
+${activeDoc ? `The student has ATTACHED a document to this conversation named "${activeDoc.name}".${activeDoc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${activeDoc.text.slice(0, 9000)}` : activeDoc.media ? ` It is a${activeDoc.mediaKind === "video" ? " video" : "n audio recording"} (e.g. a lecture) — listen to${activeDoc.mediaKind === "video" ? "/watch" : ""} it to answer.` : " It is an image/screenshot — read it visually to answer. If it looks rotated or sideways, mentally reorient it and read it correctly anyway instead of treating it as unreadable."}${activeDoc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${activeDoc.annotation}` : ""}` : ""}
 
 ${editTargetNote ? `The student has ${anote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them.
 Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out.
@@ -11297,7 +11302,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         }).catch(() => {});
       });
     }
-    const guide = "You are a faithful transcriber, not a summarizer. Transcribe ALL of the text exactly as it appears and keep every detail — every word, number, heading, bullet, list, label, and formula. Do NOT summarize, shorten, rephrase, reorder, correct, or leave anything out. Preserve the original structure. You may start a clear section heading line with \"## \" and list items with \"• \", but otherwise keep the wording verbatim. Output only the transcription as plain text.";
+    const guide = "You are a faithful transcriber, not a summarizer. Transcribe ALL of the text exactly as it appears and keep every detail — every word, number, heading, bullet, list, label, and formula. Do NOT summarize, shorten, rephrase, reorder, correct, or leave anything out. Preserve the original structure. You may start a clear section heading line with \"## \" and list items with \"• \", but otherwise keep the wording verbatim. Output only the transcription as plain text. If the photo or page image looks rotated or sideways, mentally reorient it and transcribe it correctly anyway — never respond as if it's unreadable just because of its orientation.";
     const audioGuide = "You are a faithful transcriber, not a summarizer. Transcribe the ENTIRE spoken content word-for-word, like a lecture transcript — every sentence, in order, nothing paraphrased or condensed. If a speaker writes or reads out headings/sections, you may start those lines with \"## \"; otherwise write it as it's spoken. Do NOT summarize, skip filler, or leave anything out.";
     let made = 0;
     for (const file of files) {
