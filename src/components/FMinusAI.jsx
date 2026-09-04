@@ -7929,7 +7929,7 @@ If the material is organized by SUBJECT or CLASS (a class schedule, weekly plann
 
 For anything NOT organized by subject — a trip, a standalone appointment, a deadline, a holiday — title is a short label of the item itself, same as always.
 
-For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD (resolve any relative/partial date like "March 5" or "next Friday" using today's date, ${todayStrForImport}, as the reference point — if no year is given, pick whichever year makes it the upcoming/nearest occurrence rather than a past one), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
+For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD (resolve any relative/partial date like "March 5" or "next Friday" using today's date, ${todayStrForImport}, as the reference point — if no year is given, pick whichever year makes it the upcoming/nearest occurrence rather than a past one; but if a date is instead described relative to ANOTHER dated item in this same material — "test 2 days after the review session," "due the following Monday," "quiz the week after" — resolve it relative to THAT other item's actual resolved date instead, not to today), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
       let events = [];
       const tooLarge = mediaTooLargeReason(file, kind);
       if (tooLarge) { addNotification(tooLarge); setImporting(false); return; }
@@ -7999,11 +7999,42 @@ For each event return an object: {"title": short label (see above), "date": the 
           type: EVENT_TYPES.includes(e.type) ? e.type : (e.type || "other"),
         }));
       if (!created.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); setImporting(false); return; }
-      setTestEvents(prev => [...prev, ...created]);
-      addXP && addXP(10 * created.length);
-      trackEvent && trackEvent("calendar_events_imported", { source: file.name, count: created.length });
-      if (testEvents.length + created.length >= 5) earnBadge && earnBadge("b11"); // Planner
-      addNotification(`Added ${created.length} event${created.length === 1 ? "" : "s"} to your calendar from "${file.name}".`);
+      // Re-importing an updated schedule (a test's date moved, etc.) should correct the
+      // existing event, not pile up a stale duplicate next to a new one — match by subject/
+      // title AND a nearby date against what's already on the calendar, then update that
+      // event's date/details in place instead of adding a second one. The date-proximity check
+      // keeps this from misfiring on a genuinely different, later occurrence of the same
+      // subject (e.g. next month's separate Math test) — only something within about 3 weeks
+      // of the new date is treated as "the same thing, corrected" rather than a new event.
+      const NEARBY_DAYS = 21;
+      let addedCount = 0, updatedCount = 0;
+      setTestEvents(prev => {
+        const next = [...prev];
+        for (const c of created) {
+          const newDateMs = new Date(c.date + "T00:00:00").getTime();
+          const idx = next.findIndex(e => {
+            if (e.title.trim().toLowerCase() !== c.title.trim().toLowerCase()) return false;
+            const existingMs = new Date(e.date + "T00:00:00").getTime();
+            return Math.abs(existingMs - newDateMs) <= NEARBY_DAYS * 86400000;
+          });
+          if (idx !== -1) {
+            next[idx] = { ...next[idx], date: c.date, endDate: c.endDate, description: c.description, type: c.type };
+            updatedCount++;
+          } else {
+            next.push(c);
+            addedCount++;
+          }
+        }
+        return next;
+      });
+      addXP && addXP(10 * addedCount);
+      trackEvent && trackEvent("calendar_events_imported", { source: file.name, added: addedCount, updated: updatedCount });
+      if (testEvents.length + addedCount >= 5) earnBadge && earnBadge("b11"); // Planner
+      const parts = [];
+      if (addedCount) parts.push(`added ${addedCount} event${addedCount === 1 ? "" : "s"}`);
+      if (updatedCount) parts.push(`updated ${updatedCount} event${updatedCount === 1 ? "" : "s"} whose date had changed`);
+      const summary = parts.join(" and ");
+      addNotification(`${summary.charAt(0).toUpperCase()}${summary.slice(1)} on your calendar from "${file.name}".`);
     } catch {
       addNotification(`Couldn't read "${file.name}" — try a clearer photo or a different file.`);
     }
