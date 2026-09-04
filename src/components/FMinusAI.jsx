@@ -939,15 +939,31 @@ const MINIMAL_T_DARK = {
 const REVIEW_INTERVALS_DAYS = [1, 3, 7, 14, 30];
 function scheduleReview(card, confidence) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  const dateStr = (d) => d.toISOString().slice(0, 10);
-  if (confidence <= 0) return { confidence: 0, box: 0, dueDate: dateStr(today) }; // due again right away
+  if (confidence <= 0) return { confidence: 0, box: 0, dueDate: localDateStr(today) }; // due again right away
   if (confidence === 1) {
     const due = new Date(today); due.setDate(due.getDate() + 1);
-    return { confidence: 1, box: Math.max(1, card.box || 0), dueDate: dateStr(due) };
+    return { confidence: 1, box: Math.max(1, card.box || 0), dueDate: localDateStr(due) };
   }
   const box = Math.min((card.box || 0) + 1, REVIEW_INTERVALS_DAYS.length - 1);
   const due = new Date(today); due.setDate(due.getDate() + REVIEW_INTERVALS_DAYS[box]);
-  return { confidence: 2, box, dueDate: dateStr(due) };
+  return { confidence: 2, box, dueDate: localDateStr(due) };
+}
+// Socratic hint, shared across every study mode (flashcards, quiz, learn) — a nudge toward the
+// answer the student is STILL trying to reach, never the answer itself. `priorHints` (if the
+// student asks again on the same question) tells the model to go a little further than last
+// time instead of just repeating the same hint.
+async function socraticHint(question, answer, priorHints = []) {
+  const already = priorHints.length
+    ? ` Hints already given, from least to most revealing so far: ${priorHints.map((h, i) => `(${i + 1}) ${h}`).join(" ")} — make this NEXT one a bit more specific/revealing than the last, but still short of the actual answer.`
+    : "";
+  try {
+    const text = await callAI(
+      "You are a Socratic tutor. The student is actively trying to answer a question themselves and has NOT answered yet — your job is to help them get there on their own, not to tell them. Give ONE short hint: a guiding question, a related fact, or a nudge toward the right way of thinking about it. Never state the answer, never paraphrase it closely enough that it's obviously the same thing, and never confirm or deny anything since they haven't answered yet. Plain text, 1-2 sentences, no markdown, no preamble like \"Hint:\"." + already,
+      `Question/term: ${question}\nActual correct answer (for your reference ONLY — never reveal or closely paraphrase this): ${answer}`,
+      120
+    );
+    return cleanTutor(text) || "";
+  } catch { return ""; }
 }
 // The brief "Know! / Almost! / Didn't know" badge that pops up over a flashcard right after it's
 // marked — same three outcomes and colors as the rating buttons, so the flash reads as a direct
@@ -2694,7 +2710,7 @@ export default function FMinusAI() {
     // a Streak Freeze if one is available, otherwise reset. Runs once per login/boot, and
     // is a no-op if today was already recorded (so re-opening the app the same day is safe).
     const today = new Date(); today.setHours(0, 0, 0, 0);
-    const todayStr = today.toISOString().slice(0, 10);
+    const todayStr = localDateStr(today);
     const last = d.lastActiveDate ? new Date(d.lastActiveDate + "T00:00:00") : null;
     let nextStreak = Number.isFinite(d.streak) ? d.streak : 0;
     let nextFreezes = Number.isFinite(d.streakFreezes) ? d.streakFreezes : 0;
@@ -2783,7 +2799,7 @@ export default function FMinusAI() {
   // history a real day-by-day record instead of one number that just keeps changing.
   useEffect(() => {
     if (!bootLoaded || !account) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = localDateStr();
     setXpHistory(prev => {
       const idx = prev.findIndex(e => e.date === todayStr);
       if (idx === -1) return [...prev, { date: todayStr, xp }].slice(-90);
@@ -4873,6 +4889,22 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const [folder, setFolder] = useState(editSet ? (editSet.folder || "") : "");
   const [color, setColor] = useState(editSet ? (editSet.color || "#60a5fa") : "#60a5fa");
   const [cards, setCards] = useState(editSet ? editSet.cards.map(c => ({ ...c })) : [{ term: "", def: "" }, { term: "", def: "" }]);
+  // A picture on a card — a diagram, a map, a photo of the actual thing — shown alongside the
+  // term/definition wherever the card is studied. One shared hidden file input handles every
+  // row; cardImageTargetIdx tracks which row's "+ image" button was actually clicked.
+  const cardImageInputRef = useRef(null);
+  const [cardImageTargetIdx, setCardImageTargetIdx] = useState(null);
+  const pickCardImage = (i) => { setCardImageTargetIdx(i); cardImageInputRef.current?.click(); };
+  const onCardImageChosen = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    const i = cardImageTargetIdx;
+    if (!file || i === null) return;
+    try {
+      const { base64, mediaType } = await resizeImageForAI(file, 900, 0.82);
+      setCards(prev => prev.map((c, j) => j === i ? { ...c, image: `data:${mediaType};base64,${base64}` } : c));
+    } catch { addNotification("Couldn't add that image."); }
+  };
   // Re-sync the form whenever a different set is opened for editing (or Create Set is
   // reopened fresh for a new one) — otherwise the previous set's data would linger.
   const loadedSetId = useRef(editSet ? editSet.id : null);
@@ -4993,7 +5025,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     if (mode !== "ai") setMode("ai");
     filesFromDataTransfer(dataTransfer).then(applyUploadedFiles);
   });
-  const DECK_SCHEMA = "Return ONLY a JSON array of 8-16 objects: [{\"term\":\"...\",\"def\":\"...\"}]. Cover the key terms, concepts, dates, formulas, and facts a student would need to know — the small details too, not just headlines. No markdown, no extra text. " + MATH_LATEX_RULE;
+  const DECK_SCHEMA = "Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. Cover EVERY key term, concept, date, formula, and fact a student would need to know — the small details too, not just headlines. Make as many cards as the material actually warrants: thin material may only need a handful, but rich material can easily need 20, 30, or more — never stop early or pad to hit some round number, and never leave something out just to keep the count down. No markdown, no extra text. " + MATH_LATEX_RULE;
   const generate = async () => {
     if ((!topic.trim() && !uploadedFile) || generating) return;
     setGenerating(true);
@@ -5109,7 +5141,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     if (isEditing) {
       const updatedSet = {
         ...editSet, title: title.trim(), subject, folder, color,
-        cards: kept.map((c, i) => c.id ? { ...c, term: c.term, def: c.def } : { term: c.term, def: c.def, id: "c" + Date.now() + i, confidence: 0 }),
+        cards: kept.map((c, i) => c.id ? { ...c, term: c.term, def: c.def, image: c.image || null } : { term: c.term, def: c.def, image: c.image || null, id: "c" + Date.now() + i, confidence: 0 }),
       };
       setSets(prev => prev.map(x => x.id === editSet.id ? updatedSet : x));
       addNotification("Set updated");
@@ -5119,7 +5151,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     }
     const newSet = {
       id: "s" + Date.now(), title: title.trim(), subject, folder, color,
-      cards: kept.map((c, i) => ({ term: c.term, def: c.def, id: "c" + Date.now() + i, confidence: 0 }))
+      cards: kept.map((c, i) => ({ term: c.term, def: c.def, image: c.image || null, id: "c" + Date.now() + i, confidence: 0 }))
     };
     setSets(prev => [newSet, ...prev]);
     trackEvent("set_created", { source: uploadedFile ? "create_set_upload" : "create_set_manual", cardCount: newSet.cards.length });
@@ -5255,10 +5287,21 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             <div style={{ width: 22, height: 22, background: isDark ? col.primary + "33" : col.light, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: col.primary, flexShrink: 0 }}>{i + 1}</div>
             <Input T={T} value={card.term} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, term: e.target.value } : c))} placeholder="Term" style={{ flex: 1 }} />
             <Input T={T} value={card.def} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, def: e.target.value } : c))} placeholder="Definition" style={{ flex: 2 }} />
+            {card.image ? (
+              <div style={{ position: "relative", flexShrink: 0 }}>
+                <img src={card.image} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover", display: "block" }} />
+                <button onClick={() => setCards(prev => prev.map((c, j) => j === i ? { ...c, image: null } : c))} title="Remove image" style={{ position: "absolute", top: -6, right: -6, width: 16, height: 16, borderRadius: "50%", background: "#ef4444", color: "#fff", border: "none", cursor: "pointer", fontSize: 10, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>×</button>
+              </div>
+            ) : (
+              <button onClick={() => pickCardImage(i)} title="Add an image" style={{ width: 40, height: 40, borderRadius: 8, border: `1px dashed ${T.border}`, background: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5" /><circle cx="5.5" cy="6.5" r="1" /><path d="M2 11l3.5-3 3 2.5L12 7l2 2" /></svg>
+              </button>
+            )}
             {cards.length > 1 && <button onClick={() => setCards(prev => prev.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, flexShrink: 0 }}>×</button>}
           </div>
         ))}
       </div>
+      <input ref={cardImageInputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={onCardImageChosen} />
 
       <div style={{ display: "flex", gap: 10 }}>
         <button onClick={() => setCards(prev => [...prev, { term: "", def: "" }])} style={{ flex: 1, padding: 10, background: T.surface2, border: `1px dashed ${T.border}`, borderRadius: 10, cursor: "pointer", fontSize: 13, color: T.textMuted }}>+ Add Card</button>
@@ -5321,12 +5364,22 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
   const [feedback, setFeedback] = useState(null); // { id, text, color } — the brief pop-up after marking a card
   const feedbackSeq = useRef(0);
   const card = shuffled[idx];
+  const [hints, setHints] = useState([]);
+  const [hintLoading, setHintLoading] = useState(false);
+  const getHint = async () => {
+    if (hintLoading || !card) return;
+    setHintLoading(true);
+    const h = await socraticHint(card.term, card.def, hints);
+    if (h) setHints(prev => [...prev, h]);
+    setHintLoading(false);
+  };
 
   // Lets the Tutor see this exact card without being told — a plain "explain this" in the
   // panel already knows what's on screen.
   useEffect(() => {
     if (!card) return;
     onCardContextChange && onCardContextChange(`Flashcard — Term: "${card.term}" / Definition: "${card.def}"`);
+    setHints([]);
   }, [card?.id]);
 
   // Guards mark() against being re-entered while its 180ms transition is still pending — without
@@ -5517,11 +5570,12 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
           </div>
         )}
         <div className={`flip-card${flipped ? " is-flipped" : ""}`} onClick={toggleFlip}
-          style={{ minHeight: 240, cursor: "pointer" }}>
+          style={{ minHeight: card.image ? 380 : 240, cursor: "pointer" }}>
           {/* Front — prompt */}
           <div className="flip-face" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 24, padding: "48px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${set.color || col.primary}` }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 10, color: card.type === "tf" ? "#d97706" : T.textMuted, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{frontLabel}</div>
+              {card.image && <img src={card.image} alt="" style={{ maxWidth: "100%", maxHeight: 140, borderRadius: 12, display: "block", margin: "0 auto 14px", objectFit: "cover" }} />}
               <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.4, color: T.text }}>{<MathText>{frontText}</MathText>}</div>
               <div style={{ fontSize: 12, color: T.textMuted, marginTop: 16 }}>Tap to flip</div>
             </div>
@@ -5537,12 +5591,26 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
         </div>
       </div>
 
-      <div style={{ textAlign: "center", marginBottom: 12 }}>
+      <div style={{ textAlign: "center", marginBottom: 12, display: "flex", gap: 16, justifyContent: "center", flexWrap: "wrap" }}>
+        {!flipped && (
+          <button onClick={getHint} disabled={hintLoading} style={{ background: "none", border: "none", cursor: hintLoading ? "default" : "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5, opacity: hintLoading ? 0.6 : 1 }}>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 1.5a4 4 0 0 0-2.2 7.3c.4.3.7.8.7 1.3v.4h3v-.4c0-.5.3-1 .7-1.3A4 4 0 0 0 8 1.5z" /><path d="M6.5 13h3M7 14.5h2" /></svg>
+            {hintLoading ? <>Thinking<Dots /></> : hints.length ? "Get another hint" : "Get a hint"}
+          </button>
+        )}
         <button onClick={() => sendToTutor && sendToTutor(`Flashcard —\nTerm: "${card.term}"\nDefinition: "${card.def}"`, "explain")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
           <svg width="13" height="13" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
           Ask Tutor about this
         </button>
       </div>
+
+      {hints.length > 0 && !flipped && (
+        <div style={{ background: isDark ? col.primary + "12" : col.light, border: `1px solid ${isDark ? col.primary + "33" : col.primary + "22"}`, borderRadius: 12, padding: "10px 14px", marginBottom: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+          {hints.map((h, i) => (
+            <div key={i} style={{ fontSize: 12.5, color: T.text, lineHeight: 1.5 }}><span style={{ fontWeight: 700, color: col.primary }}>Hint {i + 1}: </span><MathText>{h}</MathText></div>
+          ))}
+        </div>
+      )}
 
       {flipped && (
         <div style={{ display: "flex", gap: 8 }}>
@@ -5653,14 +5721,24 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   const [explaining, setExplaining] = useState(false);
   const [explanation, setExplanation] = useState("");
   const [missed, setMissed] = useState([]); // card ids gotten wrong this session, for the results screen
+  const [hints, setHints] = useState([]);
+  const [hintLoading, setHintLoading] = useState(false);
 
   const q = questions ? questions[qi] : null;
+  const getHint = async () => {
+    if (hintLoading || !q) return;
+    setHintLoading(true);
+    const h = await socraticHint(`${q.prompt} ${q.card.term}`, q.answer, hints);
+    if (h) setHints(prev => [...prev, h]);
+    setHintLoading(false);
+  };
 
   // Lets the Tutor see this exact question without being told — a plain "explain this" in the
   // panel already knows what's on screen.
   useEffect(() => {
     if (!q) return;
     onCardContextChange && onCardContextChange(`Quiz question — ${q.prompt} "${q.card.term}"`);
+    setHints([]);
   }, [q?.card?.id]);
 
   // Adaptive tracking: strengthen cards you get right, reset the ones you miss so they come back sooner.
@@ -5818,12 +5896,25 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
         <div style={{ fontSize: 11, color: isTF ? "#d97706" : T.textMuted, marginBottom: 6, fontWeight: isTF ? 700 : 400, textTransform: isTF ? "uppercase" : "none", letterSpacing: isTF ? "0.06em" : "0" }}>{q.prompt}</div>
         <div style={{ fontSize: 20, fontWeight: 700, color: T.text }}>{<MathText>{q.card.term}</MathText>}</div>
       </div>
-      <div style={{ textAlign: "center", marginBottom: 12 }}>
+      <div style={{ textAlign: "center", marginBottom: 12, display: "flex", gap: 16, justifyContent: "center", flexWrap: "wrap" }}>
+        {!selected && (
+          <button onClick={getHint} disabled={hintLoading} style={{ background: "none", border: "none", cursor: hintLoading ? "default" : "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5, opacity: hintLoading ? 0.6 : 1 }}>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 1.5a4 4 0 0 0-2.2 7.3c.4.3.7.8.7 1.3v.4h3v-.4c0-.5.3-1 .7-1.3A4 4 0 0 0 8 1.5z" /><path d="M6.5 13h3M7 14.5h2" /></svg>
+            {hintLoading ? <>Thinking<Dots /></> : hints.length ? "Get another hint" : "Get a hint"}
+          </button>
+        )}
         <button onClick={() => sendToTutor && sendToTutor(`Quiz question —\n${q.prompt} "${q.card.term}"`, "explain")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
           <svg width="13" height="13" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
           Ask Tutor about this
         </button>
       </div>
+      {hints.length > 0 && !selected && (
+        <div style={{ background: isDark ? col.primary + "12" : col.light, border: `1px solid ${isDark ? col.primary + "33" : col.primary + "22"}`, borderRadius: 12, padding: "10px 14px", marginBottom: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+          {hints.map((h, i) => (
+            <div key={i} style={{ fontSize: 12.5, color: T.text, lineHeight: 1.5 }}><span style={{ fontWeight: 700, color: col.primary }}>Hint {i + 1}: </span><MathText>{h}</MathText></div>
+          ))}
+        </div>
+      )}
       <div style={{ display: "flex", flexDirection: isTF ? "row" : "column", gap: 12 }}>
         {q.opts.map((opt, i) => {
           let bg = T.surface, border = T.border, color = T.text;
@@ -5990,6 +6081,8 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
   const [extraFeedback, setExtraFeedback] = useState("");
   const [sessionResults, setSessionResults] = useState([]); // { term, verdict } per question, for the results screen
 
+  const [hints, setHints] = useState([]);
+  const [hintLoading, setHintLoading] = useState(false);
   const resetQuestion = () => { setInput(""); setReasoning(""); setResult(null); setExtraFeedback(""); };
 
   // `q` is undefined once the session is finished (qi past the end) or when there's nothing to
@@ -5997,11 +6090,19 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
   // called on every render — a hook placed after the completion return would make React render
   // fewer hooks on the results screen than on the last question and crash the whole page.
   const q = questions[qi];
+  const getHint = async () => {
+    if (hintLoading || !q) return;
+    setHintLoading(true);
+    const h = await socraticHint(q.prompt, q.answer, hints);
+    if (h) setHints(prev => [...prev, h]);
+    setHintLoading(false);
+  };
   useEffect(() => {
     if (!q) return;
     // Lets the Tutor see this exact term without being told — a plain "explain this" in the
     // panel already knows what's on screen.
     onCardContextChange && onCardContextChange(`Learn mode — Term: "${q.card.term}" / Definition: "${q.card.def}"`);
+    setHints([]);
   }, [q?.card?.id]);
 
   if (!questions.length) return (
@@ -6144,6 +6245,19 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
         </div>
       ) : (
         <div>
+          <div style={{ textAlign: "center", marginBottom: 10 }}>
+            <button onClick={getHint} disabled={hintLoading} style={{ background: "none", border: "none", cursor: hintLoading ? "default" : "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5, opacity: hintLoading ? 0.6 : 1 }}>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 1.5a4 4 0 0 0-2.2 7.3c.4.3.7.8.7 1.3v.4h3v-.4c0-.5.3-1 .7-1.3A4 4 0 0 0 8 1.5z" /><path d="M6.5 13h3M7 14.5h2" /></svg>
+              {hintLoading ? <>Thinking<Dots /></> : hints.length ? "Get another hint" : "Get a hint"}
+            </button>
+          </div>
+          {hints.length > 0 && (
+            <div style={{ background: isDark ? col.primary + "12" : col.light, border: `1px solid ${isDark ? col.primary + "33" : col.primary + "22"}`, borderRadius: 12, padding: "10px 14px", marginBottom: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+              {hints.map((h, i) => (
+                <div key={i} style={{ fontSize: 12.5, color: T.text, lineHeight: 1.5 }}><span style={{ fontWeight: 700, color: col.primary }}>Hint {i + 1}: </span><MathText>{h}</MathText></div>
+              ))}
+            </div>
+          )}
           <textarea value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); check(); } }} placeholder={q.kind === "blank" ? "Type the missing word..." : "Type your answer in your own words..."} style={{ width: "100%", height: 80, padding: 12, borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 14, resize: "none", marginBottom: 10, background: T.inputBg, color: T.inputColor }} />
           <Btn col={col} onClick={check} style={{ width: "100%", padding: 12, opacity: input.trim() && !checking ? 1 : 0.5 }} disabled={!input.trim() || checking}>{checking ? <>Checking<Dots /></> : "Check answer"}</Btn>
         </div>
@@ -7111,8 +7225,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     setWorking({ id: files[0].id, mode });
     const isQuiz = mode === "quiz";
     // Shared output schema so generated items can be definitions, real questions, or true/false facts.
-    const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Include a real mix — at least a third of the items should be \"tf\". 8-14 items. No markdown, no extra text. " + MATH_LATEX_RULE;
-    const flashSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a 1-2 sentence definition). Also include several \"tf\" items (term is a factual statement, some true and some false; def is exactly \"True\" or \"False\"; note explains why) and a few \"q\" items (term is a question, def is the answer). 10-20 items. No markdown, no extra text. " + MATH_LATEX_RULE;
+    const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Include a real mix — at least a third of the items should be \"tf\". Cover the material thoroughly: make as many items as it actually warrants — thin material may only need a handful, rich material can easily need 20-30 or more — never stop early or pad to a round number. No markdown, no extra text. " + MATH_LATEX_RULE;
+    const flashSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a 1-2 sentence definition). Also include several \"tf\" items (term is a factual statement, some true and some false; def is exactly \"True\" or \"False\"; note explains why) and a few \"q\" items (term is a question, def is the answer). Cover EVERY key term, concept, date, formula, and fact in the material — make as many cards as it actually warrants, thin material may only need a handful, rich material can easily need 20-30 or more, never stop early or pad to a round number. No markdown, no extra text. " + MATH_LATEX_RULE;
     const title = materialTitle(files);
     const sourceNoun = files.length === 1 ? (fileKind(files[0]).image ? "photo" : fileKind(files[0]).audio ? "audio recording" : fileKind(files[0]).video ? "video" : null) : null;
     try {
@@ -9503,7 +9617,7 @@ Formatting rules (important):
   const makeCitedQuiz = async () => {
     if (!doc || quizzing) return;
     setQuizzing(true);
-    const guide = 'Create a quiz from the provided study material. ' + NO_HALLUCINATION_RULE + ' Return ONLY a JSON array of 6-12 questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation; when [Page N] markers are present in the material, cite the page like (p. 3)"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text. ' + MATH_LATEX_RULE;
+    const guide = 'Create a quiz from the provided study material. ' + NO_HALLUCINATION_RULE + ' Return ONLY a JSON array of questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation; when [Page N] markers are present in the material, cite the page like (p. 3)"}]. Mix multiple-choice-style questions, true/false, and definitions. Cover the material thoroughly — make as many questions as it actually warrants, never stop early or pad to a round number. No markdown, no extra text. ' + MATH_LATEX_RULE;
     try {
       let out;
       if (doc.image || doc.media) {
@@ -11364,7 +11478,17 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           }
         }
         if (!content) { addNotification(`Couldn't read text from "${file.name}"`); continue; }
-        const note = { id: "n" + Date.now() + made, title, content, updated: new Date().toLocaleDateString() };
+        // The filename itself is a bad title — "bio_and_also_protists_notes-FINAL(2)" is what a
+        // phone or a download actually names a file, not what a person would call the note. Ask
+        // for a short, clean title from what the content is actually about instead, falling
+        // back to the cleaned-up filename only if that call fails for some reason.
+        const cleanTitle = await callAI(
+          "You write short, clean titles for study notes — 2 to 6 words, Title Case, based on what the content is actually about. Never reuse the raw filename (which is often just mashed-together words with underscores, dashes, or version numbers, not a real title) and never include a file extension. Output ONLY the title, nothing else — no quotes, no punctuation at the end.",
+          `Filename: "${file.name}"\n\nContent:\n${content.slice(0, 1500)}`,
+          30
+        ).catch(() => "");
+        const finalTitle = (cleanTitle && cleanTitle.trim().replace(/^["']|["']$/g, "").slice(0, 80)) || title;
+        const note = { id: "n" + Date.now() + made, title: finalTitle, content, updated: new Date().toLocaleDateString() };
         setNotes(prev => [note, ...prev]);
         trackEvent("note_created", { source: "notes_transcribe" });
         made++;
@@ -11960,6 +12084,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                   {/* Title truncates to "…" once it passes half the card width, so a very long
                       title stays a clean one-line preview instead of wrapping. */}
                   <div style={{ fontWeight: 700, fontSize: 14, color: T.text, maxWidth: "50%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.title}</div>
+                  {!selectMode && (
+                    <button onClick={e => { e.stopPropagation(); startRenameNote(n); }} title="Rename" style={{ width: 22, height: 22, borderRadius: 6, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                      <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                    </button>
+                  )}
                   {n.public && <span style={{ fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", flexShrink: 0 }}>Public{n.subject ? ` · ${n.subject}` : ""}</span>}
                 </div>
                 <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{n.updated}</div>
