@@ -8015,14 +8015,18 @@ For each event return an object: {"title": short label (see above), "date": the 
         // each other here, only a prior import's stale entry.
         const priorCount = prev.length;
         const next = [...prev];
+        const consumed = new Set(); // prior indices already claimed by an earlier item in THIS batch
         for (const c of created) {
           const newDateMs = new Date(c.date + "T00:00:00").getTime();
           // Closest matching prior event wins (not just the first one found in array order) —
           // otherwise re-importing a file with two same-titled events on nearby dates (a review
           // session, then a test a couple days later) could snap the second one onto the
-          // nearest EXISTING entry instead of its own actual match.
+          // nearest EXISTING entry instead of its own actual match. Once a prior slot is
+          // claimed it's out of the running for the rest of this batch, so two new entries can
+          // never both fight over updating that same one.
           let idx = -1, bestDiff = Infinity;
           for (let i = 0; i < priorCount; i++) {
+            if (consumed.has(i)) continue;
             const e = next[i];
             if (e.title.trim().toLowerCase() !== c.title.trim().toLowerCase()) continue;
             const diff = Math.abs(new Date(e.date + "T00:00:00").getTime() - newDateMs);
@@ -8030,6 +8034,7 @@ For each event return an object: {"title": short label (see above), "date": the 
           }
           if (idx !== -1) {
             next[idx] = { ...next[idx], date: c.date, endDate: c.endDate, description: c.description, type: c.type };
+            consumed.add(idx);
             updatedCount++;
           } else {
             next.push(c);
