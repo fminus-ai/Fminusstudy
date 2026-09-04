@@ -8999,7 +8999,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // Input box grows with what you type (like ChatGPT's) instead of scrolling internally,
   // up to a max height — past that it scrolls, same as a normal textarea would.
   const inputRef = useRef(null);
-  const INPUT_MIN_H = 44, INPUT_MAX_H = 160;
+  const INPUT_MIN_H = 52, INPUT_MAX_H = 220;
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
@@ -9074,7 +9074,11 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     // Stamp the file onto THIS message only the first time it goes out — a follow-up question
     // about the same still-attached file shouldn't repeat the chip on every single message.
     const attachment = (activeDoc && deliveredDocRef.current !== activeDoc)
-      ? { name: activeDoc.name, kind: activeDoc.image ? "image" : activeDoc.media ? "media" : "file" }
+      ? {
+          name: activeDoc.name,
+          kind: activeDoc.image ? "image" : activeDoc.media ? "media" : "file",
+          thumbnail: activeDoc.image ? `data:${activeDoc.mediaType};base64,${activeDoc.image}` : null,
+        }
       : null;
     if (attachment) deliveredDocRef.current = activeDoc;
     setInput("");
@@ -9747,11 +9751,11 @@ Formatting rules (important):
   const renderComposer = () => (
     <>
       <input id="tutor-file" type="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { attachFile(e.target.files[0]); e.target.value = ""; }} />
-      <label htmlFor="tutor-file" title="Attach a document or screenshot" style={{ width: 44, height: 44, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+      <label htmlFor="tutor-file" title="Attach a document or screenshot" style={{ width: 48, height: 48, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
       </label>
       {dictationSupported && (
-        <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: 44, height: 44, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
+        <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: 48, height: 48, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="23" /><line x1="8" y1="23" x2="16" y2="23" /></svg>
         </button>
       )}
@@ -9764,12 +9768,12 @@ Formatting rules (important):
         placeholder={mobile ? "Ask anything…" : "Ask anything, or attach a PDF/screenshot..."}
         rows={1}
         style={{
-          flex: 1, padding: "12px 14px", borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 13,
+          flex: 1, padding: "14px 16px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 14.5,
           resize: "none", height: INPUT_MIN_H, maxHeight: INPUT_MAX_H, overflowY: "hidden", boxSizing: "border-box",
           background: T.inputBg, color: T.inputColor, lineHeight: 1.4,
         }}
       />
-      <button onClick={() => send()} disabled={!input.trim() || loading || streaming} style={{ width: 44, height: 44, borderRadius: "50%", background: input.trim() && !loading && !streaming ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() && !loading && !streaming ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
+      <button onClick={() => send()} disabled={!input.trim() || loading || streaming} style={{ width: 48, height: 48, borderRadius: "50%", background: input.trim() && !loading && !streaming ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() && !loading && !streaming ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
         <svg width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><polyline points="4,12 8,4 12,12"/><polyline points="6,9 10,9"/></svg>
       </button>
     </>
@@ -9973,7 +9977,7 @@ Formatting rules (important):
           const sameAsPrev = i > 0 && messages[i - 1].role === m.role;
           const isLastOfGroup = i === messages.length - 1 || messages[i + 1].role !== m.role;
           return (
-          <div key={i} className="tutor-msg-row" style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: "flex-end", marginTop: i === 0 ? 0 : (sameAsPrev ? 2 : 12) }}>
+          <div key={i} className="tutor-msg-row" style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: m.role === "user" ? "flex-end" : "flex-start", marginTop: i === 0 ? 0 : (sameAsPrev ? 4 : 16) }}>
             {m.role === "ai" && (
               isLastOfGroup ? (
                 <div style={{ width: 28, height: 28, borderRadius: "50%", background: minimal ? T.surface2 : (isDark ? col.primary + "33" : col.light), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -9988,7 +9992,7 @@ Formatting rules (important):
                 // Tutor replies read as a wide document column (90%), but with a very
                 // subtle container — a faint tint + hairline border — so they still feel
                 // like a distinct surface without the heavy chat-bubble look.
-                maxWidth: "90%", padding: "9px 13px",
+                maxWidth: "90%", padding: "12px 16px",
                 borderRadius: 12,
                 background: minimal ? T.surface2 : (isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.015)"),
                 border: `1px solid ${isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)"}`,
@@ -10057,16 +10061,6 @@ Formatting rules (important):
               </div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
-                {m.attachment && (
-                  // The file actually goes out WITH this message — shown on the sent bubble
-                  // itself, not just as a chip that lingers in the composer above the input.
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, background: isDark ? col.primary + "22" : col.light, color: col.primary, fontSize: 11.5, fontWeight: 600, maxWidth: "72%" }}>
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                      {m.attachment.kind === "image" ? <><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1"/><path d="M2 11l3.5-3 3 2.5L12 7l2 2"/></> : <path d="M7 2v6M4 5h6"/>}
-                    </svg>
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.attachment.name}</span>
-                  </div>
-                )}
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <button
                     className="msg-edit-btn"
@@ -10096,6 +10090,20 @@ Formatting rules (important):
                     {m.text}
                   </div>
                 </div>
+                {m.attachment && (
+                  // The file actually goes out WITH this message — shown under the sent bubble
+                  // itself, not just as a chip that lingers in the composer above the input.
+                  m.attachment.kind === "image" && m.attachment.thumbnail ? (
+                    <img src={m.attachment.thumbnail} alt={m.attachment.name} style={{ maxWidth: 140, maxHeight: 140, borderRadius: 10, display: "block", objectFit: "cover" }} />
+                  ) : (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, background: isDark ? col.primary + "22" : col.light, color: col.primary, fontSize: 11.5, fontWeight: 600, maxWidth: "72%" }}>
+                      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                        <path d="M7 2v6M4 5h6" />
+                      </svg>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.attachment.name}</span>
+                    </div>
+                  )
+                )}
               </div>
             )}
           </div>
