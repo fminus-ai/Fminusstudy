@@ -166,6 +166,22 @@ async function fetchWithTimeout(url: string, payload: unknown, apiKey: string, t
   }
 }
 
+// Gemini's own 503 ("high demand") and 429 (rate limit) errors explicitly describe themselves
+// as temporary spikes — a short, bounded retry resolves most of them on its own instead of
+// surfacing a failure to the student for something that would very likely have worked a second
+// later. Never retries a genuine error (bad request, bad key, content policy) — only these two
+// specific transient statuses.
+async function fetchWithRetry(url: string, payload: unknown, apiKey: string, timeoutMs: number): Promise<Response> {
+  let lastResp: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * attempt));
+    const resp = await fetchWithTimeout(url, payload, apiKey, timeoutMs);
+    if (resp.ok || (resp.status !== 503 && resp.status !== 429)) return resp;
+    lastResp = resp;
+  }
+  return lastResp as Response;
+}
+
 // A plain timed GET — Pollinations' image endpoint takes the prompt in the URL and returns
 // the image bytes directly, no POST body and no auth header required.
 async function fetchBinaryWithTimeout(url: string, timeoutMs: number): Promise<Response> {
@@ -387,7 +403,7 @@ export async function POST(req: NextRequest) {
 
   let resp: Response;
   try {
-    resp = await fetchWithTimeout(
+    resp = await fetchWithRetry(
       `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
       payload,
       apiKey,
