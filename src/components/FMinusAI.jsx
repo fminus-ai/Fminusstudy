@@ -8056,7 +8056,7 @@ For anything NOT organized by subject — a trip, a standalone appointment, a de
 
 The DUE date always wins over the page/section it's written on. A planner page, agenda, or schedule is very often organized by the day something was ASSIGNED or written down, not the day it's due — e.g. an entry sitting under "Monday 9/1" that itself says "Spanish HW due 9/16" belongs on the calendar on 9/16, not 9/1, because 9/16 is when it's actually due. Whenever an item states its own explicit date anywhere in its text (a due date, a test date, a "by ___" date) that's different from the date of the page, section, or day it's listed under, always use that item's own stated date for "date" — never the surrounding page/section date. Only fall back to the page's own date when the item genuinely states no date of its own.
 
-Resolving dates: today is ${todayWeekdayForImport}, ${todayStrForImport}. For a bare weekday NAME with no date number attached ("due Friday," a page just headed "Monday," "the following Tuesday") — do NOT calculate the date yourself; look it up in this table of the next two weeks instead, which already has today marked: ${upcomingWeekdaysForImport}. Match the exact weekday name to its date in that list — the nearest/soonest occurrence, unless the material is clearly about a past week (then use the most recent one instead). For a date with an actual month/day like "March 5," resolve using ${todayStrForImport} as the reference point and, if no year is given, pick whichever year makes it the upcoming/nearest occurrence rather than a past one.
+Resolving dates: today is ${todayWeekdayForImport}, ${todayStrForImport}. For a bare weekday NAME with no date number attached ("due Friday," a page just headed "Monday," "the following Tuesday") — do NOT calculate the date yourself; look it up in this table of the next two weeks instead, which already has today marked: ${upcomingWeekdaysForImport}. Match the exact weekday name to its date in that list — the nearest/soonest occurrence, unless the material is clearly about a past week (then use the most recent one instead). For a date with an actual month/day like "March 5" and no year given, use ${new Date().getFullYear()} — or ${new Date().getFullYear() + 1} if that month/day has already passed this year — never an earlier year than that; a school schedule is never referring to some past year like ${new Date().getFullYear() - 3}.
 
 For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD, resolved per "Resolving dates" above (but if a date is instead described relative to ANOTHER dated item in this same material — "test 2 days after the review session," "due the following Monday," "quiz the week after" — resolve it relative to THAT other item's actual resolved date instead, not to today), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
       let events = [];
@@ -8128,14 +8128,15 @@ For each event return an object: {"title": short label (see above), "date": the 
           type: EVENT_TYPES.includes(e.type) ? e.type : (e.type || "other"),
         }));
       if (!created.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); setImporting(false); return; }
-      // Re-importing an updated schedule (a test's date moved, etc.) should correct the
-      // existing event, not pile up a stale duplicate next to a new one — match by subject/
-      // title AND a nearby date against what's already on the calendar, then update that
-      // event's date/details in place instead of adding a second one. The date-proximity check
-      // keeps this from misfiring on a genuinely different, later occurrence of the same
-      // subject (e.g. next month's separate Math test) — only something within about 3 weeks
-      // of the new date is treated as "the same thing, corrected" rather than a new event.
-      const NEARBY_DAYS = 21;
+      // Re-importing an updated version of the SAME schedule (a test's date moved by a day or
+      // two) should correct the existing event, not pile up a duplicate — but this must stay
+      // narrow. It was originally 21 days, which turned out to actively destroy data: two
+      // DIFFERENT weeks' planner pages (a completely normal thing to import one after another)
+      // both have a "Math" entry a week apart, and the second import was silently overwriting —
+      // not adding — the first week's real, distinct event because "Math" 7 days later still
+      // fell inside a 21-day window. 3 days only catches "the actual same due date, corrected,"
+      // and lets two genuinely different weeks' same-subject events both survive as they should.
+      const NEARBY_DAYS = 3;
       let addedCount = 0, updatedCount = 0;
       setTestEvents(prev => {
         // Only ever match against events that existed BEFORE this import — two different
