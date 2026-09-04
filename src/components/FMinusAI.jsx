@@ -8034,6 +8034,18 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const EVENT_TYPES = ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"];
   const IMPORT_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"];
   const todayStrForImport = localDateStr();
+  const todayWeekdayForImport = new Date().toLocaleDateString("en-US", { weekday: "long" });
+  // A ready-made lookup table for every weekday NAME the material might reference (bare, no
+  // date number — "due Friday," a page just headed "Monday") for the next two weeks, so the
+  // model looks the date up instead of computing it. Counting forward/backward from a date to
+  // find "which day is Friday" is exactly the kind of date arithmetic models get wrong under
+  // pressure — this was observed live: given "today is Thursday 9/3," a page headed "Monday"
+  // with something "due Friday" was resolved to a Tuesday and a Saturday, both a day off. A
+  // literal table removes the arithmetic step entirely.
+  const upcomingWeekdaysForImport = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(); d.setDate(d.getDate() + i);
+    return `${d.toLocaleDateString("en-US", { weekday: "long" })} ${localDateStr(d)}`;
+  }).join(", ");
   // One AI call reads whatever was uploaded (a syllabus, itinerary, screenshot of a planner
   // page) and pulls out every dated item as a real calendar event, instead of the student
   // having to type each one in by hand.
@@ -8049,7 +8061,9 @@ For anything NOT organized by subject — a trip, a standalone appointment, a de
 
 The DUE date always wins over the page/section it's written on. A planner page, agenda, or schedule is very often organized by the day something was ASSIGNED or written down, not the day it's due — e.g. an entry sitting under "Monday 9/1" that itself says "Spanish HW due 9/16" belongs on the calendar on 9/16, not 9/1, because 9/16 is when it's actually due. Whenever an item states its own explicit date anywhere in its text (a due date, a test date, a "by ___" date) that's different from the date of the page, section, or day it's listed under, always use that item's own stated date for "date" — never the surrounding page/section date. Only fall back to the page's own date when the item genuinely states no date of its own.
 
-For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD (resolve any relative/partial date like "March 5" or "next Friday" using today's date, ${todayStrForImport}, as the reference point — if no year is given, pick whichever year makes it the upcoming/nearest occurrence rather than a past one; but if a date is instead described relative to ANOTHER dated item in this same material — "test 2 days after the review session," "due the following Monday," "quiz the week after" — resolve it relative to THAT other item's actual resolved date instead, not to today), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
+Resolving dates: today is ${todayWeekdayForImport}, ${todayStrForImport}. For a bare weekday NAME with no date number attached ("due Friday," a page just headed "Monday," "the following Tuesday") — do NOT calculate the date yourself; look it up in this table of the next two weeks instead, which already has today marked: ${upcomingWeekdaysForImport}. Match the exact weekday name to its date in that list — the nearest/soonest occurrence, unless the material is clearly about a past week (then use the most recent one instead). For a date with an actual month/day like "March 5," resolve using ${todayStrForImport} as the reference point and, if no year is given, pick whichever year makes it the upcoming/nearest occurrence rather than a past one.
+
+For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD, resolved per "Resolving dates" above (but if a date is instead described relative to ANOTHER dated item in this same material — "test 2 days after the review session," "due the following Monday," "quiz the week after" — resolve it relative to THAT other item's actual resolved date instead, not to today), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
       let events = [];
       const tooLarge = mediaTooLargeReason(file, kind);
       if (tooLarge) { addNotification(tooLarge); setImporting(false); return; }
@@ -9237,6 +9251,15 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
       .join("; ");
     const unfiledCount = sets.filter(s => !(s.folder || "").trim()).length;
     const earnedBadgeNames = (earnedBadges || []).map(id => BADGES.find(b => b.id === id)?.name).filter(Boolean);
+    const todayWeekdayForChat = new Date().toLocaleDateString("en-US", { weekday: "long" });
+    // A literal lookup table for the next two weeks, by weekday name — resolving a bare
+    // weekday ("next Friday", "due Monday") by counting forward/backward from today is exactly
+    // the kind of date arithmetic models get wrong; a table to match against instead of compute
+    // removes that failure mode entirely.
+    const upcomingWeekdaysForChat = Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(); d.setDate(d.getDate() + i);
+      return `${d.toLocaleDateString("en-US", { weekday: "long" })} ${localDateStr(d)}`;
+    }).join(", ");
     const systemPrompt = `You are Tutor, the F-Minus AI study tutor — a brilliant, friendly academic tutor for students. You can:
 - Solve math problems step by step (algebra, geometry, calculus, statistics)
 - Identify themes, motifs, symbolism, and literary devices in texts
@@ -9247,7 +9270,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
 
 Full app context — you can see everything the student has in F-Minus, not just what's on screen right now, so when they say "my X" or reference something by name, you already know what they mean:
 - Name: ${userName || "Student"}
-- Today's date: ${localDateStr()} — use this to resolve relative dates like "today", "tomorrow", or "next Friday" into an exact date.
+- Today's date: ${todayWeekdayForChat}, ${localDateStr()} — use this to resolve relative dates like "today" or "tomorrow". For a bare weekday name with no date attached ("next Friday", "due Monday", "this Tuesday"), do NOT calculate the date yourself — look it up in this table of the next two weeks instead: ${upcomingWeekdaysForChat}. Match the exact weekday name to its date there (the nearest/soonest one, unless context is clearly about a past week).
 - Currently on: ${currentContext || "Home"}
 - Level ${level}, ${xp} XP, ${streak || 0}-day streak (${streakFreezes || 0} Streak Freeze${streakFreezes === 1 ? "" : "s"} in reserve)
 - Badges earned (${earnedBadgeNames.length}/${BADGES.length}): ${earnedBadgeNames.join(", ") || "none yet"}
