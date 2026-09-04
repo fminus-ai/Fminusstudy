@@ -7214,11 +7214,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     onNotesGenerated ? onNotesGenerated(noteFolder) : navigate("notes");
   };
 
-  // Snap a photo and jump straight into card-making.
-  const snap = (file) => {
-    const added = addFiles([file]);
-    if (added[0]) makeCards([added[0]]);
-  };
+  // Snap a photo — just adds it to the Bin like any other upload, same as dropping or
+  // picking a file. Generating a set from it is a separate, deliberate step (the "Generate"
+  // menu on the file itself), not something that fires the instant a photo is taken.
+  const snap = (file) => { addFiles([file]); };
 
   const updateCard = (i, key, val) => setReview(r => ({ ...r, cards: r.cards.map((c, j) => j === i ? { ...c, [key]: val } : c) }));
 
@@ -10659,7 +10658,11 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
     const attempt = async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        // Without explicit resolution constraints, browsers often default to a fairly low-res
+        // stream (sometimes as little as 640×480) even on a camera capable of much better —
+        // "ideal" asks for the camera's actual high-resolution capability while still letting
+        // it fall back gracefully on a device (or webcam) that can't do this well.
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 2560 }, height: { ideal: 1440 } }, audio: false });
         if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
         streamRef.current = stream;
         if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
@@ -10708,7 +10711,7 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
-      <div style={{ width: "min(520px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 18, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+      <div style={{ width: "min(1040px, 96vw)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 18, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
           <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Take a photo</div>
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 0 }}>×</button>
@@ -10716,8 +10719,8 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
         {error ? (
           <div style={{ padding: "28px 16px", textAlign: "center", color: T.textMuted, fontSize: 13 }}>{error}</div>
         ) : (
-          <div style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", aspectRatio: "4 / 3" }}>
-            <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover", display: ready ? "block" : "none" }} />
+          <div style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", width: "100%", height: "min(74vh, 760px)" }}>
+            <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "contain", display: ready ? "block" : "none" }} />
             {!ready && <div style={{ padding: 40, textAlign: "center", color: "#fff", fontSize: 13 }}>Requesting camera access…</div>}
           </div>
         )}
@@ -10872,6 +10875,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const [transcribing, setTranscribing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
+  // Files picked (dropped, chosen, or photographed) but not yet transcribed — nothing gets
+  // read/turned into a note until the student actually confirms it here.
+  const [pendingFiles, setPendingFiles] = useState(null);
   // ---- Writing Mode: a dedicated essay/book-writing assistant for the editor ----------------
   // Sticky across notes (it's a mode you turn on, like dark mode), but the sidebar chat itself
   // is per-note — reset in openNote/newNote/closeNote below.
@@ -11359,10 +11365,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     if (made) { addXP(10 * made); if (soundOn) playSound("chime"); addNotification(`${made} note${made > 1 ? "s" : ""} added from your files`); }
     setTranscribing(false);
   };
-  // Dropping anywhere on the Notes page transcribes it, same as the dedicated drop box below —
-  // no need to land the file precisely inside that small box.
+  // Dropping anywhere on the Notes page stages it for transcribing, same as the dedicated
+  // drop box below — no need to land the file precisely inside that small box.
   const { active: pageDropActive, zoneProps: pageDropZoneProps } = usePageFileDrop((dataTransfer) => {
-    filesFromDataTransfer(dataTransfer).then(transcribeFiles);
+    filesFromDataTransfer(dataTransfer).then(files => files.length && setPendingFiles(files));
   });
 
   const WRITER_SYSTEM = "You are an expert writing assistant helping a student write essays, stories, articles, letters, or any long-form piece. You write clear, well-structured, natural-sounding prose suited to the piece's apparent level, purpose, and existing voice — never generic filler. When asked to rewrite, continue, or draft text, output ONLY the requested text: no preamble like \"Here's a rewrite:\", no explanation, no surrounding quotation marks, unless the student explicitly asked for commentary or feedback instead.";
@@ -11856,30 +11862,44 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         </div>
       )}
 
-      {/* Drop paper notes / files to transcribe verbatim into a note */}
+      {/* Drop paper notes / files to transcribe verbatim into a note — picking, dropping, or
+          photographing a file only stages it below; nothing is read until confirmed. */}
       <div
         data-tour="notes"
         onDragOver={e => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
-        onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(transcribeFiles); }}
+        onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(files => files.length && setPendingFiles(files)); }}
         style={{ border: `2px dashed ${dragOver ? col.primary : T.border}`, borderRadius: 16, padding: "20px 18px", textAlign: "center", marginBottom: 20, background: dragOver ? (isDark ? col.primary + "14" : col.light) : T.surface, transition: "all 0.15s" }}
       >
-        <input id="notes-file-input" type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { transcribeFiles(e.target.files); e.target.value = ""; }} />
+        <input id="notes-file-input" type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
         <div style={{ width: 42, height: 42, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
           <svg width="22" height="22" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>
         </div>
-        <div style={{ fontWeight: 700, color: T.text }}>{transcribing ? <>Transcribing your notes<Dots /></> : "Drop paper notes, files, or a whole folder here"}</div>
-        <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
-        {!transcribing && (
-          <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-            <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
-            <button type="button" onClick={() => setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
-          </div>
-        )}
-        {transcribing && (
-          <div style={{ marginTop: 12, display: "flex", gap: 5, justifyContent: "center" }}>
-            {[0, 1, 2].map(d => <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />)}
-          </div>
+        {transcribing ? (
+          <>
+            <div style={{ fontWeight: 700, color: T.text }}>Transcribing your notes<Dots /></div>
+            <div style={{ marginTop: 12, display: "flex", gap: 5, justifyContent: "center" }}>
+              {[0, 1, 2].map(d => <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />)}
+            </div>
+          </>
+        ) : pendingFiles && pendingFiles.length ? (
+          <>
+            <div style={{ fontWeight: 700, color: T.text }}>{pendingFiles.length} file{pendingFiles.length === 1 ? "" : "s"} ready to transcribe</div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pendingFiles.map(f => f.name).join(", ")}</div>
+            <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+              <button type="button" onClick={() => { const files = pendingFiles; setPendingFiles(null); transcribeFiles(files); }} style={{ padding: "8px 16px", background: col.primary, color: "#fff", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 700 }}>Transcribe into note{pendingFiles.length === 1 ? "" : "s"}</button>
+              <button type="button" onClick={() => setPendingFiles(null)} style={{ padding: "8px 16px", background: "transparent", color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Cancel</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={{ fontWeight: 700, color: T.text }}>Drop paper notes, files, or a whole folder here</div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
+            <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+              <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
+              <button type="button" onClick={() => setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
+            </div>
+          </>
         )}
       </div>
       {(() => {
@@ -12066,7 +12086,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         open={showCamera}
         col={col} isDark={isDark} T={T}
         onClose={() => setShowCamera(false)}
-        onCapture={(file) => { setShowCamera(false); transcribeFiles([file]); }}
+        onCapture={(file) => { setShowCamera(false); setPendingFiles([file]); }}
       />
       {renderShareMenu()}
     </div>
