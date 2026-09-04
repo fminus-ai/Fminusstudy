@@ -8009,14 +8009,25 @@ For each event return an object: {"title": short label (see above), "date": the 
       const NEARBY_DAYS = 21;
       let addedCount = 0, updatedCount = 0;
       setTestEvents(prev => {
+        // Only ever match against events that existed BEFORE this import — two different
+        // subjects/dates freshly extracted from the very same file (e.g. a "Math" review
+        // session and a separate later "Math" test in the same schedule) must never match
+        // each other here, only a prior import's stale entry.
+        const priorCount = prev.length;
         const next = [...prev];
         for (const c of created) {
           const newDateMs = new Date(c.date + "T00:00:00").getTime();
-          const idx = next.findIndex(e => {
-            if (e.title.trim().toLowerCase() !== c.title.trim().toLowerCase()) return false;
-            const existingMs = new Date(e.date + "T00:00:00").getTime();
-            return Math.abs(existingMs - newDateMs) <= NEARBY_DAYS * 86400000;
-          });
+          // Closest matching prior event wins (not just the first one found in array order) —
+          // otherwise re-importing a file with two same-titled events on nearby dates (a review
+          // session, then a test a couple days later) could snap the second one onto the
+          // nearest EXISTING entry instead of its own actual match.
+          let idx = -1, bestDiff = Infinity;
+          for (let i = 0; i < priorCount; i++) {
+            const e = next[i];
+            if (e.title.trim().toLowerCase() !== c.title.trim().toLowerCase()) continue;
+            const diff = Math.abs(new Date(e.date + "T00:00:00").getTime() - newDateMs);
+            if (diff <= NEARBY_DAYS * 86400000 && diff < bestDiff) { idx = i; bestDiff = diff; }
+          }
           if (idx !== -1) {
             next[idx] = { ...next[idx], date: c.date, endDate: c.endDate, description: c.description, type: c.type };
             updatedCount++;
