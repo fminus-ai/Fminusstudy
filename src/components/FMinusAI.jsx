@@ -2411,15 +2411,24 @@ export default function FMinusAI() {
     setTutorOpen(true);
   };
   // "Make an event today called poop" — same idea, for creating a calendar event directly.
-  const createEventFromTutor = (evt) => {
-    const title = String(evt.title || "").trim();
-    const date = String(evt.date || "").trim();
-    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-    const id = "e" + Date.now();
-    setTestEvents(prev => [...prev, { id, title, date, description: String(evt.description || "").trim(), color: "#60a5fa" }]);
-    if (testEvents.length >= 4) earnBadge("b11"); // Planner — 5 events (this is the 5th once added)
-    addNotification(`${title} added to calendar!`);
-    setLastTutorAction({ type: "create_event", eventId: id, title, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+  // Takes an array so a document/photo (or a list the tutor just gave) with several distinct
+  // dated items — e.g. two different tests on two different dates — lands as that many separate
+  // events in ONE shot, instead of the chat tag only ever being able to create one at a time.
+  const createEventsFromTutor = (events) => {
+    const valid = (Array.isArray(events) ? events : [events])
+      .map(evt => ({
+        title: String(evt?.title || "").trim(),
+        date: String(evt?.date || "").trim(),
+        description: String(evt?.description || "").trim(),
+      }))
+      .filter(e => e.title && /^\d{4}-\d{2}-\d{2}$/.test(e.date));
+    if (!valid.length) return;
+    const stamp = Date.now();
+    const created = valid.map((e, i) => ({ id: `e${stamp}${i}`, ...e, color: "#60a5fa" }));
+    setTestEvents(prev => [...prev, ...created]);
+    if (testEvents.length + created.length >= 5) earnBadge("b11"); // Planner — 5 events total
+    addNotification(created.length === 1 ? `${created[0].title} added to calendar!` : `${created.length} events added to calendar!`);
+    setLastTutorAction({ type: "create_event", eventIds: created.map(e => e.id), title: created.length === 1 ? created[0].title : `${created.length} events`, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     navigate("calendar");
     setTutorOpen(true);
   };
@@ -2473,7 +2482,8 @@ export default function FMinusAI() {
     if (!a) return null;
     let label = "that";
     if (a.type === "create_event") {
-      setTestEvents(prev => prev.filter(e => e.id !== a.eventId));
+      const ids = a.eventIds || (a.eventId ? [a.eventId] : []);
+      setTestEvents(prev => prev.filter(e => !ids.includes(e.id)));
       label = `adding "${a.title}" to your calendar`;
     } else if (a.type === "edit_event") {
       setTestEvents(prev => prev.map(e => e.id === a.eventId ? a.previous : e));
@@ -2979,7 +2989,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -3466,7 +3476,7 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
+              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
@@ -8061,6 +8071,8 @@ If the material is organized by SUBJECT or CLASS (a class schedule, weekly plann
 
 For anything NOT organized by subject — a trip, a standalone appointment, a deadline, a holiday — title is a short label of the item itself, same as always.
 
+Keep "description" short and specific to that ONE dated item only — a brief note in your own words about what it actually covers (the topic, chapters, or skills), never a verbatim paste of a whole page or day's worth of surrounding material. This matters most for something like a running class journal/log, where a single day's entry can casually mention two or more DIFFERENT future test dates in passing (e.g. today's entry says "reminder: protists test 9/6, arthropods test 9/17") — that still means two separate events, one on 9/6 titled about protists and one on 9/17 titled about arthropods, each with its OWN short description of just that test's topic. Never copy today's entire entry, or the same block of text, into both events' descriptions just because that's where you happened to read about them — each event only gets what's actually relevant to it. If the same material (or a re-scanned photo of the same page) repeats a fact you already have, don't restate it again inside a description — merge in only what's genuinely new, don't pad it with a repeat of what's already there.
+
 The DUE date always wins over the page/section it's written on. A planner page, agenda, or schedule is very often organized by the day something was ASSIGNED or written down, not the day it's due — e.g. an entry sitting under "Monday 9/1" that itself says "Spanish HW due 9/16" belongs on the calendar on 9/16, not 9/1, because 9/16 is when it's actually due. Whenever an item states its own explicit date anywhere in its text (a due date, a test date, a "by ___" date) that's different from the date of the page, section, or day it's listed under, always use that item's own stated date for "date" — never the surrounding page/section date. Only fall back to the page's own date when the item genuinely states no date of its own.
 
 Resolving dates: today is ${todayWeekdayForImport}, ${todayStrForImport}. For a bare weekday NAME with no date number attached ("due Friday," a page just headed "Monday," "the following Tuesday") — do NOT calculate the date yourself; look it up in this table of the next two weeks instead, which already has today marked: ${upcomingWeekdaysForImport}. Match the exact weekday name to its date in that list — the nearest/soonest occurrence, unless the material is clearly about a past week (then use the most recent one instead). For a date with an actual month/day like "March 5" and no year given, use ${new Date().getFullYear()} — or ${new Date().getFullYear() + 1} if that month/day has already passed this year — never an earlier year than that; a school schedule is never referring to some past year like ${new Date().getFullYear() - 3}.
@@ -8116,7 +8128,13 @@ For each event return an object: {"title": short label (see above), "date": the 
         } else {
           const existing = merged[existingIdx];
           const extra = e.description ? String(e.description).trim() : "";
-          if (extra && extra !== existing.description) existing.description = existing.description ? `${existing.description}; ${extra}` : extra;
+          // Re-scanning the same (or an overlapping) page is common — a plain "!==" only ever
+          // caught an exact repeat, so a re-scan whose wording drifted even slightly (or that
+          // simply restated a fact already folded in) still got appended, padding the
+          // description with the same information twice. A containment check catches both a
+          // dead-exact repeat and a near-repeat that's already a substring of what's there.
+          const already = existing.description && extra && existing.description.toLowerCase().includes(extra.toLowerCase());
+          if (extra && !already) existing.description = existing.description ? `${existing.description}; ${extra}` : extra;
           if (!existing.endDate && e.endDate) existing.endDate = e.endDate;
           if ((!existing.type || existing.type === "other") && e.type && e.type !== "other") existing.type = e.type;
         }
@@ -9294,7 +9312,7 @@ Navigating the app: when the student asks you to go to, open, show, or take them
 
 Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. Resolve the set using the Study sets list above (match by title if they named one or mentioned a subject; if they didn't name one, use whichever set seems most relevant to the conversation, or their most recent set if nothing else fits — don't just ask which one unless it's genuinely unclear from context) and reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn". Do this immediately, don't ask for confirmation first.
 
-Creating a calendar event: when the student asks you to add, create, or schedule a calendar event or test date (e.g. "make an event today called poop", "add a test next Friday"), resolve any relative date using Today's date above into an exact date, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event> — description is optional; omit it or use "" if they didn't give one. Do this immediately when they've clearly stated a title and a date — don't ask for confirmation first. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
+Creating a calendar event: when the student asks you to add, create, or schedule one or more calendar events or test dates — a single one ("add a test next Friday"), several at once ("add these to the calendar" right after you've just listed multiple dated items), or several found in an attached document/photo (a class journal, syllabus, or planner that mentions more than one distinct dated test/assignment) — resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"..."},{"title":"...","date":"YYYY-MM-DD","description":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. description is optional (omit it or use "" if there's nothing useful to add), but when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, about what it actually covers — never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
 Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
 
@@ -9416,11 +9434,17 @@ Formatting rules (important):
           reply = reply.replace(sm[0], "").trim();
         }
       }
-      let eventToCreate = null;
+      // An array here (several distinct dated items — e.g. two different tests found in one
+      // attached document) creates that many separate events in one shot; a bare object is
+      // normalized the same way a moment before it's actually applied, below.
+      let eventsToCreate = null;
       if (reply && reply.includes("<create_event>")) {
         const em = reply.match(/<create_event>\s*([\s\S]*?)\s*<\/create_event>/);
         if (em && em[1].trim()) {
-          try { eventToCreate = JSON.parse(em[1].trim()); } catch { eventToCreate = null; }
+          try {
+            const parsed = JSON.parse(em[1].trim());
+            eventsToCreate = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && e.title && e.date);
+          } catch { eventsToCreate = null; }
           reply = reply.replace(em[0], "").trim();
         }
       }
@@ -9510,7 +9534,8 @@ Formatting rules (important):
           const pageLabel = { home: "Home", library: "your Sets", bin: "the Resource Bin", calendar: "the Calendar", explore: "Explore", notes: "Notes", progress: "Progress", badges: "Badges", settings: "Settings" }[pageToOpen] || pageToOpen;
           said.push(`Opened ${pageLabel} for you.`);
         }
-        if (eventToCreate && eventToCreate.title && eventToCreate.date) said.push(`Added "${eventToCreate.title}" to your calendar for ${eventToCreate.date}.`);
+        if (eventsToCreate && eventsToCreate.length === 1) said.push(`Added "${eventsToCreate[0].title}" to your calendar for ${eventsToCreate[0].date}.`);
+        else if (eventsToCreate && eventsToCreate.length > 1) said.push(`Added ${eventsToCreate.length} events to your calendar.`);
         if (eventToEdit && eventToEdit.id) said.push("Updated that calendar event.");
         if (eventToDelete && eventToDelete.id) said.push("Removed that calendar event.");
         if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
@@ -9527,7 +9552,7 @@ Formatting rules (important):
       // a plain page navigation on top of it (e.g. "open the flashcards" matching both).
       if (studyToStart) onStartStudy && onStartStudy(studyToStart.setId, studyToStart.mode);
       else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
-      if (eventToCreate && eventToCreate.title && eventToCreate.date) onCreateEvent && onCreateEvent(eventToCreate);
+      if (eventsToCreate && eventsToCreate.length) onCreateEvent && onCreateEvent(eventsToCreate);
       if (eventToEdit && eventToEdit.id) onEditEvent && onEditEvent(eventToEdit);
       if (eventToDelete && eventToDelete.id) onDeleteEvent && onDeleteEvent(eventToDelete);
       if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count, testToMake.folder);
@@ -10147,7 +10172,13 @@ Formatting rules (important):
                 ) : m.interactiveHtml ? (
                   <InteractiveWidget html={m.interactiveHtml} />
                 ) : (
-                  <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
+                  // While streaming, skip the rich markdown/table/LaTeX pass and show plain
+                  // text — re-parsing the whole accumulated reply on every single word tick
+                  // (every ~20-40ms) is cheap enough on a desktop CPU to go unnoticed, but on
+                  // a phone it can't keep up with a list-heavy reply, so ticks pile up and
+                  // dump out in laggy bursts instead of a smooth per-word reveal. The full
+                  // formatted version renders once, cheaply, right when streaming finishes.
+                  <>{m.streaming ? <span style={{ whiteSpace: "pre-wrap" }}>{m.text}</span> : renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
                 )}
               </div>
             ) : editingIndex === i ? (
@@ -10177,8 +10208,14 @@ Formatting rules (important):
                 </div>
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              // maxWidth lives here, on the box that's a direct flex child of the
+              // full-width row — same level as the AI bubble's own maxWidth:"90%".
+              // It used to sit on the innermost bubble div, two flex levels deeper,
+              // where a percentage has no well-defined containing block; browsers
+              // resolved it inconsistently per message, so bubbles drifted left/right
+              // instead of all hugging the same right edge.
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, maxWidth: "72%", minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                   <button
                     className="msg-edit-btn"
                     onClick={() => startEditMessage(i, m.text)}
@@ -10198,7 +10235,7 @@ Formatting rules (important):
                   </button>
                   <div style={{
                     // User prompts stay as compact right-aligned bubbles — clearly "input".
-                    maxWidth: "72%", padding: "10px 14px",
+                    minWidth: 0, padding: "10px 14px",
                     borderRadius: minimal ? 8 : "18px 18px 4px 18px",
                     background: col.primary, color: "#fff",
                     fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap",
@@ -10213,7 +10250,7 @@ Formatting rules (important):
                   m.attachment.kind === "image" && m.attachment.thumbnail ? (
                     <img src={m.attachment.thumbnail} alt={m.attachment.name} style={{ maxWidth: 140, maxHeight: 140, borderRadius: 10, display: "block", objectFit: "cover" }} />
                   ) : (
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, background: isDark ? col.primary + "22" : col.light, color: col.primary, fontSize: 11.5, fontWeight: 600, maxWidth: "72%" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, background: isDark ? col.primary + "22" : col.light, color: col.primary, fontSize: 11.5, fontWeight: 600, minWidth: 0 }}>
                       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
                         <path d="M7 2v6M4 5h6" />
                       </svg>
