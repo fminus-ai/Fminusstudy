@@ -196,7 +196,7 @@ async function factCheckAgainstSource(draftItems, source) {
 // Same idea as factCheckAgainstSource, for prose study notes instead of a JSON item array.
 async function factCheckNotesAgainstSource(notesText, source) {
   if (!notesText) return notesText;
-  const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and DRAFT study notes generated from it. Rewrite the notes, keeping the exact same formatting (## headings, • bullets), but remove any statement, detail, or example that isn't explicitly present in the source — not commonly true, not a reasonable inference, not filling an incomplete detail. Return ONLY the corrected notes text, nothing else. If everything is already grounded, return the notes unchanged.";
+  const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and DRAFT study notes generated from it. Rewrite the notes, keeping the exact same formatting (## and ### headings with any emoji, • bullets, {{bold}}/{{italic}} tags, tables), but remove any statement, detail, or example that isn't explicitly present in the source — not commonly true, not a reasonable inference, not filling an incomplete detail. Return ONLY the corrected notes text, nothing else. If everything is already grounded, return the notes unchanged.";
   try {
     let raw;
     if (source.blocks) {
@@ -229,6 +229,23 @@ async function factCheckNotesAgainstSource(notesText, source) {
     } else {
       raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT NOTES:\n${notesText}`, 1600);
     }
+    return raw.trim() || notesText;
+  } catch {
+    return notesText;
+  }
+}
+
+// A second pass over a just-generated draft, purely for STRUCTURE — the fact-check pass above
+// already guards content accuracy, but a model asked to "write good notes" in one shot still
+// drifts toward one long flat bullet dump under a single heading often enough that it needs an
+// actual second look, not just a stronger first-pass prompt. This is that second look: it can
+// reorganize, add sub-headings, split an overstuffed list, or bold a key term, but it operates
+// on the notes text alone (no facts to add or remove) so it can never introduce new content.
+async function reviewNotesStructure(notesText) {
+  if (!notesText) return notesText;
+  const system = "You are a strict study-notes editor doing a final structure pass. You'll be given a draft set of study notes. Your job is to fix how it's ORGANIZED AND PRESENTED — you may split, relabel, and re-nest what's there (including turning one dense bullet into a sub-heading plus several labeled bullets), but you may never introduce a fact, term, date, name, or example that isn't already present in the draft, and never drop one that is.\n\nRewrite so it reads like clean, sectioned course notes (the kind of notes on Studocu or a well-kept Notion page) — never one long flat list of same-kind bullets under a single heading:\n- Every \"## \" heading should be prefixed with one fitting emoji if it isn't already (e.g. \"## 📅 Assessment Information\").\n- If a \"## \" section (or a long run of bullets with no heading at all) is really a set of several distinct NAMED items — themes, categories, groups, vocabulary terms, eras — and they're all sitting in one shared bullet list instead of each getting its own sub-heading, split it: give each named item its own \"### \" sub-heading (its real name), and turn what was one dense bullet about it into several short bullets underneath that each lead with a bolded label before the colon — {{bold}}Definition:{{/bold}}, {{bold}}Example:{{/bold}}, or whatever labels the content actually breaks into. Every fact from the original bullet must still be present, just re-labeled and split apart — don't shorten or drop any of it.\n- If more than roughly 8 \"• \" bullets sit under one \"## \" with no sub-structure and they're NOT a set of named items (just a long list of related facts), still split it into \"### \" sub-headings that group the related bullets together, instead of leaving it as one undivided list.\n- If the whole thing is just one \"## \" heading (or none at all) followed by a long bullet dump, break it into multiple topical \"## \" sections first, then apply the two rules above within each.\n- Bold ({{bold}}...{{/bold}}) a key term the first time it's defined, if it isn't already.\n- Keep the one-line overview at the very top (no heading) and the final \"## Key Takeaways\" section exactly where they are, if present.\n- If the notes are already well-organized by these standards, return them completely unchanged.\n\nReturn ONLY the corrected notes text, nothing else — no commentary, no markdown fences.";
+  try {
+    const raw = await callAI(system, notesText, 1600);
     return raw.trim() || notesText;
   } catch {
     return notesText;
@@ -7016,7 +7033,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [showCamera, setShowCamera] = useState(false);
   const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
   const [review, setReview] = useState(null);     // { title, cards, sourceNoun, mode, fileId }
-  const [noteReview, setNoteReview] = useState(null); // { fileId, title, content } — same "edit before saving" step as the cards/quiz review above
+  const [noteReview, setNoteReview] = useState(null); // { fileId, drafts: [{title, content}], index } — same "edit before saving" step as the cards/quiz review above; usually one draft, more if the material split into several notes
   const [ready, setReady] = useState(null);       // { fileId, set } once a set is saved — same pattern as Notes
   const [viewFile, setViewFile] = useState(null);
   useEffect(() => { onViewFileChange && onViewFileChange(viewFile ? viewFile.id : null); }, [viewFile]);
@@ -7285,13 +7302,33 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     setWorking(null);
   };
 
-  // Read one or more files' content and write organized study notes straight into the Notes tab —
-  // several files land as one combined note, same "whole selection" rule as makeCards above.
+  // Read one or more files' content and write organized study notes straight into the Notes tab.
+  // Usually lands as one note, but material that genuinely spans multiple big, distinct topics
+  // splits into several separate notes instead of one forced into being a single overstuffed
+  // wall of bullets — see the guide prompt below. Either way, every draft then goes through two
+  // more passes before the student ever sees it: factCheckNotesAgainstSource (strips anything
+  // not actually in the source) and reviewNotesStructure (fixes sectioning/organization) — a
+  // real "generate, then check the work" loop instead of trusting one shot to get it right.
   const makeNotes = async (files) => {
     setWorking({ id: files[0].id, mode: "notes" });
-    const title = materialTitle(files);
-    const guide = "Write clear, well-organized study notes a student can revise from. Use plain text only (no bold markers like ** and no markdown tables). Put each section heading on its own line starting with \"## \" in normal Title Case (not all capitals) — for example \"## Causes of the War\". Under each heading use concise bullet points starting with \"• \". Cover the key concepts, definitions, dates, formulas, names, and facts — the important details, not just the big ideas. " + NO_HALLUCINATION_RULE + " Start with a one-line overview at the very top (no heading), and end with a section titled exactly \"## Key Takeaways\" that only recaps points already covered above.";
-    let content = "";
+    const fallbackTitle = materialTitle(files);
+    const guide = `You write real, well-organized study notes from a student's uploaded material — the kind of clean, sectioned notes you'd find on Studocu or a top student's Notion page. NEVER a single flat wall of 20-50 bullet points sitting under one title — that is the single worst, laziest way to take notes, and it is not acceptable here.
+
+Structure rules (these matter just as much as getting the content right):
+- Read the material and decide its real topical sections yourself, then give each one its own line starting with "## " in normal Title Case (not all capitals), prefixed with one emoji that fits it — e.g. "## 📅 Assessment Information", "## 🗺️ The Five Themes of Geography". Never dump everything under one heading, and never use just one "## " for the whole note.
+- Whenever a "## " section is actually a set of several distinct NAMED items — the 5 themes of geography, the 3 groups of colonies, several vocabulary terms, several eras, several characters — give EACH named item its OWN "### " sub-heading (its actual name, e.g. "### Movement", "### Northern Colonies (New England)"), not one shared bullet list that just lists all of them in a row. This is the single most common way these notes go wrong, so default to it whenever you notice a section is really "N things of the same kind."
+- Under a "### " sub-heading for one named item, use short bullets that each lead with a bolded label before the colon — {{bold}}Definition:{{/bold}}, {{bold}}Example:{{/bold}}, or whatever labels actually fit that item (e.g. "• {{bold}}Human Movement:{{/bold}} involves physical transportation", "• {{bold}}Idea Movement:{{/bold}} fads spreading through TV, radio, and magazines") — instead of one long plain-prose sentence bullet trying to say the same thing.
+- Keep the bullet list under any single heading short and focused — roughly 3 to 8 "• " bullets. Needing a lot more than that under one heading is the signal to add "### " sub-headings (or, per the next paragraph, split off an entirely separate note) instead of letting the list grow.
+- Use a "!!! " callout sparingly, only for a genuinely important warning or must-know fact — not on every section. Use a markdown-style table (a "| Header | Header |" row, then "| --- | --- |", then data rows) when content is naturally tabular (comparisons, conjugations, formulas with meanings) — don't force either where it doesn't fit.
+- Wrap a key term in {{bold}}...{{/bold}} the first time it's actually defined, and {{italic}}...{{/italic}} for gentle emphasis elsewhere — never markdown ** or __.
+- Start each note with a one-line overview (no heading), and end it with a section titled exactly "## Key Takeaways" that only recaps points already covered above in that same note.
+
+If the material genuinely spans multiple big, distinct topics or units — not just several sub-points of one topic, but something like two separate chapters or two unrelated subjects in one upload — each big enough to deserve its own complete set of notes rather than being force-fit into one, write that many SEPARATE notes instead of one giant note, each one fully following the structure rules above and each with its own specific title. Otherwise, write exactly one note. Splitting is about genuinely distinct topics, not an excuse to avoid using "### " sub-headings within one topic.
+
+${NO_HALLUCINATION_RULE}
+
+Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"title": "short specific title for this note", "content": "the full notes text, formatted per every structure rule above"}] — one array entry per note (just one entry in the ordinary case where the material is one cohesive topic).`;
+    let drafts = [];
     try {
       const { blocks, readableNames, skippedNames } = await buildMaterialBlocks(files);
       if (!blocks.length) {
@@ -7302,18 +7339,29 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       const multi = files.length > 1;
       const resp = await fetch(AI_ENDPOINT, {
         method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1600, system: guide,
-          messages: [{ role: "user", content: [...blocks, { type: "text", text: multi ? "Read/watch/listen to everything above and write one set of study notes covering all of it." : "Read/watch/listen to everything above and write study notes from it." }] }] }),
+        body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 4000, system: guide,
+          messages: [{ role: "user", content: [...blocks, { type: "text", text: multi ? "Read/watch/listen to everything above and write study notes covering all of it, following the structure rules exactly." : "Read/watch/listen to everything above and write study notes from it, following the structure rules exactly." }] }] }),
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data?.error?.message || "generation failed");
-      content = (data.content?.[0]?.text || "").trim();
-      content = await factCheckNotesAgainstSource(content, { blocks });
-      content = cleanTutor(content); // strip any stray markdown / render real math symbols
-      if (!content) throw new Error("empty");
-      // Same "review before it's saved" step the cards/quiz flow already gets — land in an
-      // editable draft first instead of writing straight to Notes.
-      setNoteReview({ fileId: files[0].id, title, content });
+      let parsed = parseAiJson(data.content?.[0]?.text || "");
+      if (!Array.isArray(parsed)) parsed = parsed ? [parsed] : [];
+      parsed = parsed
+        .map(n => ({ title: String(n?.title || "").trim() || fallbackTitle, content: String(n?.content || "").trim() }))
+        .filter(n => n.content);
+      if (!parsed.length) throw new Error("empty");
+      // Fact-check, then a structural self-review, on each draft note in turn — "check your
+      // work" as an actual second and third pass, not just a stronger first-pass prompt.
+      for (const draft of parsed) {
+        let content = await factCheckNotesAgainstSource(draft.content, { blocks });
+        content = await reviewNotesStructure(content);
+        content = cleanTutor(content); // strip any stray markdown / render real math symbols
+        if (content) drafts.push({ title: draft.title, content });
+      }
+      if (!drafts.length) throw new Error("empty");
+      // Same "review before it's saved" step the cards/quiz flow already gets — land in
+      // editable drafts first instead of writing straight to Notes.
+      setNoteReview({ fileId: files[0].id, drafts, index: 0 });
       if (skippedNames.length) addNotification(`Notes generated from ${readableNames.length} of ${files.length} files — couldn't read "${skippedNames.join('", "')}".`);
     } catch {
       addNotification("Couldn't generate notes from that file — try another one.");
@@ -7322,16 +7370,18 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   };
 
   const saveNoteReview = () => {
-    const title = noteReview.title.trim() || "New Note";
-    const content = noteReview.content.trim();
-    if (!content) { addNotification("Add some content before saving"); return; }
     const noteFolder = "From Bin";
-    const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
-    setNotes(prev => [note, ...prev]);
-    trackEvent("note_created", { source: "bin_generate" });
-    addXP(20); earnBadge("b16");
+    const stamp = Date.now();
+    const toSave = noteReview.drafts
+      .map(d => ({ title: d.title.trim() || "New Note", content: d.content.trim() }))
+      .filter(d => d.content);
+    if (!toSave.length) { addNotification("Add some content before saving"); return; }
+    const newNotes = toSave.map((d, i) => ({ id: `n${stamp}${i}`, title: d.title, content: d.content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() }));
+    setNotes(prev => [...newNotes, ...prev]);
+    trackEvent("note_created", { source: "bin_generate", count: newNotes.length });
+    addXP(20 * newNotes.length); earnBadge("b16");
     setNoteReview(null);
-    addNotification(`Notes saved to your Notes tab from "${title}"`);
+    addNotification(newNotes.length === 1 ? `Notes saved to your Notes tab from "${newNotes[0].title}"` : `${newNotes.length} notes saved to your Notes tab.`);
     // Lands on Notes with the folder this note was just filed into already open, instead of
     // the flat list — same as onNotesGenerated's caller wires up for the Library-equivalent.
     onNotesGenerated ? onNotesGenerated(noteFolder) : navigate("notes");
@@ -7687,24 +7737,46 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
       {/* Same "review before it's saved" step as the cards/quiz modal above — generated notes
           used to write straight to the Notes tab with no chance to fix anything first. */}
-      {noteReview && (
+      {noteReview && (() => {
+        const multiDraft = noteReview.drafts.length > 1;
+        const idx = Math.min(noteReview.index, noteReview.drafts.length - 1);
+        const draft = noteReview.drafts[idx];
+        const updateDraft = (patch) => setNoteReview(r => ({ ...r, drafts: r.drafts.map((d, i) => i === idx ? { ...d, ...patch } : d) }));
+        const removeDraft = () => setNoteReview(r => {
+          const nextDrafts = r.drafts.filter((_, i) => i !== idx);
+          if (!nextDrafts.length) return null;
+          return { ...r, drafts: nextDrafts, index: Math.min(idx, nextDrafts.length - 1) };
+        });
+        return (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div style={{ background: T.surface, borderRadius: 16, padding: 24, maxWidth: 640, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-              <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>Review your notes</div>
+              <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>Review your notes{multiDraft ? ` (${idx + 1} of ${noteReview.drafts.length})` : ""}</div>
               <button onClick={() => setNoteReview(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted }}>×</button>
             </div>
-            <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Generated from your file. Edit anything before saving. Lines starting with &quot;## &quot; are headings and &quot;• &quot; are bullets.</div>
-            <Input T={T} value={noteReview.title} onChange={e => setNoteReview(r => ({ ...r, title: e.target.value }))} placeholder="Note title" style={{ width: "100%", marginBottom: 12, fontWeight: 600 }} />
+            <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>
+              {multiDraft
+                ? "This material covered more than one big topic, so it split into separate notes — page through and edit each before saving."
+                : "Generated from your file. Edit anything before saving."} Lines starting with &quot;## &quot; are headings, &quot;### &quot; are sub-headings, and &quot;• &quot; are bullets.
+            </div>
+            {multiDraft && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+                <button onClick={() => setNoteReview(r => ({ ...r, index: Math.max(0, idx - 1) }))} disabled={idx === 0} style={{ padding: "6px 10px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, cursor: idx === 0 ? "default" : "pointer", opacity: idx === 0 ? 0.4 : 1, fontSize: 12, fontWeight: 600 }}>← Prev</button>
+                <button onClick={() => setNoteReview(r => ({ ...r, index: Math.min(r.drafts.length - 1, idx + 1) }))} disabled={idx === noteReview.drafts.length - 1} style={{ padding: "6px 10px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, cursor: idx === noteReview.drafts.length - 1 ? "default" : "pointer", opacity: idx === noteReview.drafts.length - 1 ? 0.4 : 1, fontSize: 12, fontWeight: 600 }}>Next →</button>
+                <button onClick={removeDraft} style={{ marginLeft: "auto", padding: "6px 10px", borderRadius: 8, border: "none", background: "none", color: T.textMuted, cursor: "pointer", fontSize: 12, fontWeight: 600, textDecoration: "underline" }}>Remove this note</button>
+              </div>
+            )}
+            <Input T={T} value={draft.title} onChange={e => updateDraft({ title: e.target.value })} placeholder="Note title" style={{ width: "100%", marginBottom: 12, fontWeight: 600 }} />
             <textarea
-              value={noteReview.content} onChange={e => setNoteReview(r => ({ ...r, content: e.target.value }))}
+              value={draft.content} onChange={e => updateDraft({ content: e.target.value })}
               placeholder="Note content"
               style={{ width: "100%", minHeight: 320, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, lineHeight: 1.6, fontFamily: "inherit", resize: "vertical", marginBottom: 12 }}
             />
-            <Btn col={col} onClick={saveNoteReview} style={{ width: "100%", padding: 10 }}>Save to Notes</Btn>
+            <Btn col={col} onClick={saveNoteReview} style={{ width: "100%", padding: 10 }}>{multiDraft ? `Save All ${noteReview.drafts.length} Notes` : "Save to Notes"}</Btn>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {viewFile && (
         // Clicking the backdrop closes the preview, same as the × button — the content panel
