@@ -520,6 +520,18 @@ const PREMADE_LIBRARY = {
       { term: "Related Rates", def: "Using derivatives to find how one quantity's rate of change relates to another's" },
       { term: "Continuity", def: "A function is continuous at a point if the limit there equals the function's value there, with no breaks or jumps" },
     ],
+    "Trigonometry": [
+      { term: "Pythagorean Identity", def: "sin²(θ) + cos²(θ) = 1, true for every angle θ" },
+      { term: "Law of Sines", def: "a/sin(A) = b/sin(B) = c/sin(C); relates a triangle's side lengths to the sines of its opposite angles" },
+      { term: "Law of Cosines", def: "c² = a² + b² − 2ab·cos(C); finds a side or angle when the Law of Sines doesn't apply" },
+      { term: "Period", def: "The length of one full cycle of a repeating function, like 2π for sine and cosine" },
+      { term: "Amplitude", def: "Half the distance between a periodic function's maximum and minimum values" },
+      { term: "Coterminal Angles", def: "Angles that share the same terminal side, differing by a multiple of 360° (or 2π radians)" },
+      { term: "Reference Angle", def: "The acute angle between the terminal side of an angle and the x-axis, used to find trig values in any quadrant" },
+      { term: "Secant, Cosecant, Cotangent", def: "The reciprocals of cosine, sine, and tangent respectively (sec = 1/cos, csc = 1/sin, cot = 1/tan)" },
+      { term: "Inverse Trig Function", def: "Given a ratio, returns the angle that produces it — e.g. arcsin, arccos, arctan" },
+      { term: "Degrees to Radians", def: "Multiply degrees by π/180 to convert to radians; multiply radians by 180/π to go back" },
+    ],
   },
   Science: {
     "Physics": [
@@ -586,6 +598,30 @@ const PREMADE_LIBRARY = {
       { term: "Buffer Solution", def: "A solution that resists changes in pH when small amounts of acid or base are added" },
       { term: "Molar Mass", def: "The mass of one mole of a substance, in grams per mole, found by summing atomic masses" },
     ],
+    "Environmental Science": [
+      { term: "Ecosystem", def: "A community of organisms interacting with each other and their physical environment" },
+      { term: "Biodiversity", def: "The variety of species living in an ecosystem or across the planet" },
+      { term: "Greenhouse Effect", def: "Gases like CO2 trap heat in the atmosphere, warming the planet's surface" },
+      { term: "Renewable Resource", def: "A resource that naturally replenishes over a short time, like sunlight, wind, or timber" },
+      { term: "Nonrenewable Resource", def: "A resource that forms far slower than it's used, like coal, oil, or natural gas" },
+      { term: "Carbon Footprint", def: "The total amount of greenhouse gases produced, directly or indirectly, by a person or activity" },
+      { term: "Deforestation", def: "The large-scale clearing of forests, reducing habitat and increasing atmospheric carbon" },
+      { term: "Food Chain", def: "The sequence of who-eats-whom in an ecosystem, showing how energy passes from one organism to the next" },
+      { term: "Pollution", def: "The introduction of harmful substances into the environment, contaminating air, water, or soil" },
+      { term: "Sustainability", def: "Meeting present needs without compromising the ability of future generations to meet theirs" },
+    ],
+    "Anatomy & Physiology": [
+      { term: "Homeostasis", def: "The body's ability to maintain stable internal conditions despite outside changes" },
+      { term: "Cardiac Cycle", def: "One complete heartbeat — the alternating contraction (systole) and relaxation (diastole) of the heart" },
+      { term: "Synapse", def: "The junction between two neurons where an electrical signal becomes a chemical one to cross the gap" },
+      { term: "Nephron", def: "The kidney's basic filtering unit; filters blood and forms urine" },
+      { term: "Alveoli", def: "Tiny air sacs in the lungs where oxygen and carbon dioxide are exchanged with the blood" },
+      { term: "Tendon vs Ligament", def: "A tendon connects muscle to bone; a ligament connects bone to bone" },
+      { term: "Antibody", def: "A protein made by the immune system that recognizes and neutralizes a specific antigen" },
+      { term: "Hormone", def: "A chemical messenger released into the blood that regulates processes in distant organs" },
+      { term: "Peristalsis", def: "Wave-like muscle contractions that push food through the digestive tract" },
+      { term: "Reflex Arc", def: "A fast, automatic response to a stimulus that bypasses conscious brain processing" },
+    ],
   },
   "Reading & Writing": {
     "Grammar": [
@@ -633,6 +669,28 @@ const PREMADE_LIBRARY = {
       { term: "Ratify", def: "To formally approve or confirm something, usually by a vote or signature (synonym: Approve)" },
       { term: "Elusive", def: "Difficult to find, catch, or achieve (synonym: Evasive)" },
       { term: "Subtle", def: "Delicate, elusive, or not immediately obvious (synonym: Slight)" },
+    ],
+    "SAT Vocabulary #2": [
+      { term: "Candid", def: "Truthful and straightforward; frank (synonym: Honest)" },
+      { term: "Diligent", def: "Showing careful, persistent effort in work or duties (synonym: Hardworking)" },
+      { term: "Eloquent", def: "Fluent and persuasive in speaking or writing (synonym: Articulate)" },
+      { term: "Frivolous", def: "Not having any serious purpose or value; silly (synonym: Trivial)" },
+      { term: "Gregarious", def: "Fond of company; sociable (synonym: Outgoing)" },
+      { term: "Hinder", def: "To create difficulty for someone's progress or action (synonym: Impede)" },
+      { term: "Immutable", def: "Unchanging over time or unable to be changed (synonym: Fixed)" },
+      { term: "Lucid", def: "Expressed clearly; easy to understand (synonym: Clear)" },
+      { term: "Meticulous", def: "Showing great attention to detail; very careful and precise (synonym: Precise)" },
+      { term: "Novice", def: "A person new to and inexperienced in a field or situation (synonym: Beginner)" },
+      { term: "Obstinate", def: "Stubbornly refusing to change one's opinion or course of action (synonym: Stubborn)" },
+      { term: "Pragmatic", def: "Dealing with things sensibly and realistically (synonym: Practical)" },
+      { term: "Quell", def: "To put an end to something, typically by force (synonym: Suppress)" },
+      { term: "Resilient", def: "Able to recover quickly from difficulties (synonym: Tough)" },
+      { term: "Superfluous", def: "Unnecessary, especially through being more than enough (synonym: Excessive)" },
+      { term: "Tedious", def: "Too long, slow, or dull; tiresome or monotonous (synonym: Boring)" },
+      { term: "Ubiquitous", def: "Present, appearing, or found everywhere (synonym: Omnipresent)" },
+      { term: "Vindicate", def: "To clear someone of blame or suspicion, or to prove something to be right (synonym: Justify)" },
+      { term: "Wary", def: "Feeling or showing caution about possible dangers or problems (synonym: Cautious)" },
+      { term: "Zealous", def: "Having or showing great energy or enthusiasm for a cause (synonym: Passionate)" },
     ],
   },
   "Social Studies": {
@@ -683,6 +741,30 @@ const PREMADE_LIBRARY = {
       { term: "United Nations", def: "International organization founded in 1945 to maintain peace and security after WWII" },
       { term: "Cold War Proxy Wars", def: "Conflicts like Korea and Vietnam where the US and USSR supported opposing sides without fighting directly" },
     ],
+    "Government & Civics": [
+      { term: "Separation of Powers", def: "Dividing government into legislative, executive, and judicial branches so no one branch holds all the power" },
+      { term: "Checks and Balances", def: "Each branch of government can limit the powers of the others, keeping any one from becoming too strong" },
+      { term: "Federalism", def: "A system that divides power between a national government and state/local governments" },
+      { term: "Judicial Review", def: "The power of courts to declare a law or government action unconstitutional" },
+      { term: "Due Process", def: "The government must respect all legal rights owed to a person, guaranteed by the 5th and 14th Amendments" },
+      { term: "Electoral College", def: "The body of electors, based on state population, that formally elects the US president" },
+      { term: "Bicameral Legislature", def: "A lawmaking body split into two chambers — in the US, the House of Representatives and the Senate" },
+      { term: "Veto", def: "The power of an executive (like the president) to reject a bill passed by the legislature" },
+      { term: "Naturalization", def: "The legal process by which a foreign citizen becomes a citizen of a new country" },
+      { term: "Amendment", def: "A formal change or addition to a constitution or law" },
+    ],
+    "Economics": [
+      { term: "Supply and Demand", def: "The relationship where price rises as demand increases (with supply fixed), and falls as supply increases" },
+      { term: "Inflation", def: "A general rise in prices over time, reducing how much a unit of currency can buy" },
+      { term: "GDP", def: "Gross Domestic Product; the total value of all goods and services produced in a country in a given period" },
+      { term: "Opportunity Cost", def: "The value of the next-best alternative given up when making a choice" },
+      { term: "Scarcity", def: "The basic economic problem that resources are limited while wants are unlimited" },
+      { term: "Monopoly", def: "A market with a single seller controlling the entire supply of a good or service" },
+      { term: "Fiscal Policy", def: "Government use of spending and taxation to influence the economy" },
+      { term: "Monetary Policy", def: "A central bank's control of the money supply and interest rates to influence the economy" },
+      { term: "Recession", def: "A significant decline in economic activity lasting more than a few months" },
+      { term: "Free Market", def: "An economy where prices are set by supply and demand with minimal government intervention" },
+    ],
   },
   "Health & Fitness": {
     "Human Body": [
@@ -721,6 +803,18 @@ const PREMADE_LIBRARY = {
       { term: "Vitamin C", def: "A nutrient in citrus fruits that supports the immune system and iron absorption" },
       { term: "Hydration", def: "Maintaining enough water in the body for temperature control, joints, and nutrient transport" },
     ],
+    "Mental Health": [
+      { term: "Stress", def: "The body's physical and emotional response to a demand or challenge" },
+      { term: "Anxiety", def: "A feeling of worry, nervousness, or unease about something with an uncertain outcome" },
+      { term: "Resilience", def: "The ability to recover from or adapt well in the face of stress and adversity" },
+      { term: "Mindfulness", def: "The practice of paying full attention to the present moment without judgment" },
+      { term: "Self-Esteem", def: "A person's overall sense of their own worth or value" },
+      { term: "Coping Mechanism", def: "A strategy used to manage stress, difficult emotions, or a challenging situation" },
+      { term: "Burnout", def: "A state of physical and emotional exhaustion caused by prolonged stress, often from work or school" },
+      { term: "Sleep Hygiene", def: "Habits and practices that support consistent, good-quality sleep, like a regular bedtime" },
+      { term: "Social Support", def: "The emotional and practical help provided by friends, family, or community" },
+      { term: "Growth Mindset", def: "The belief that abilities and intelligence can be developed through effort and practice" },
+    ],
   },
   "Computer Science": {
     "Coding Basics": [
@@ -747,6 +841,30 @@ const PREMADE_LIBRARY = {
       { term: "Wi-Fi", def: "A technology that connects devices to a network wirelessly using radio waves" },
       { term: "Algorithm", def: "A step-by-step set of instructions for solving a problem or completing a task" },
     ],
+    "Data Structures": [
+      { term: "Array", def: "A fixed-size, ordered collection of elements stored in contiguous memory, accessed by index" },
+      { term: "Linked List", def: "A sequence of nodes where each one points to the next, allowing easy insertion/removal but no direct index access" },
+      { term: "Stack", def: "A Last-In-First-Out (LIFO) structure — the most recently added item is the first one removed" },
+      { term: "Queue", def: "A First-In-First-Out (FIFO) structure — items are removed in the order they were added" },
+      { term: "Hash Table", def: "A structure that maps keys to values using a hash function, giving very fast average lookups" },
+      { term: "Binary Tree", def: "A tree structure where each node has at most two children, often used for fast searching" },
+      { term: "Big O Notation", def: "A way of describing how an algorithm's runtime or memory use grows as the input size grows" },
+      { term: "Recursion", def: "A function that solves a problem by calling itself on a smaller version of that problem" },
+      { term: "Sorting Algorithm", def: "A method for arranging elements in order, such as bubble sort, merge sort, or quicksort" },
+      { term: "Graph", def: "A structure of nodes (vertices) connected by edges, used to model networks and relationships" },
+    ],
+    "Cybersecurity Basics": [
+      { term: "Phishing", def: "A scam that tricks someone into revealing sensitive information, often through a fake email or website" },
+      { term: "Malware", def: "Malicious software designed to damage, disrupt, or gain unauthorized access to a system" },
+      { term: "Firewall", def: "A security system that monitors and controls incoming and outgoing network traffic based on set rules" },
+      { term: "Two-Factor Authentication", def: "A login method requiring two separate proofs of identity, like a password plus a phone code" },
+      { term: "Strong Password", def: "A long, unique password mixing letters, numbers, and symbols that's hard to guess or crack" },
+      { term: "VPN", def: "A Virtual Private Network; encrypts internet traffic and hides a user's real IP address" },
+      { term: "Ransomware", def: "Malware that locks or encrypts a victim's files until a ransom is paid" },
+      { term: "Social Engineering", def: "Manipulating people (rather than systems) into giving up confidential information" },
+      { term: "Data Breach", def: "An incident where protected or sensitive information is accessed without authorization" },
+      { term: "Software Update", def: "A patch that fixes bugs or security vulnerabilities in existing software" },
+    ],
   },
   "General Knowledge": {
     "Quick Facts (True/False)": [
@@ -772,6 +890,18 @@ const PREMADE_LIBRARY = {
       { type: "q", term: "How many bones are in the adult human body?", def: "206", note: "Babies are born with about 300, which fuse together as they grow." },
       { type: "tf", term: "The Sahara is the largest hot desert in the world.", def: "True", note: "It spans about 9.2 million square kilometers across North Africa." },
       { type: "tf", term: "The Amazon rainforest produces about 20% of the world's oxygen.", def: "True", note: "It's often called the 'lungs of the planet,' though the exact share is debated." },
+    ],
+    "Geography Trivia": [
+      { type: "q", term: "What is the largest country by land area?", def: "Russia", note: "It spans 11 time zones across Europe and Asia." },
+      { type: "q", term: "What is the most populous country in the world?", def: "India", note: "It overtook China as the world's most populous country in 2023." },
+      { type: "q", term: "What is the capital of Australia?", def: "Canberra", note: "Many assume it's Sydney or Melbourne, but Canberra was purpose-built as the capital." },
+      { type: "q", term: "Which desert is the largest in the world?", def: "Antarctica", note: "A desert is defined by low precipitation, not heat — Antarctica qualifies as the largest cold desert." },
+      { type: "q", term: "What is the smallest continent?", def: "Australia", note: "It's the only continent that's also a single country." },
+      { type: "q", term: "Which African country has the most pyramids?", def: "Sudan", note: "Sudan has over 200 pyramids, more than Egypt's roughly 100." },
+      { type: "q", term: "What is the longest mountain range in the world?", def: "The Andes", note: "It stretches about 7,000 km along South America's western coast." },
+      { type: "q", term: "Which country has the most natural lakes?", def: "Canada", note: "It holds more lakes than the rest of the world's countries combined." },
+      { type: "tf", term: "The equator passes through Brazil.", def: "True", note: "It crosses northern Brazil, including part of the Amazon rainforest." },
+      { type: "tf", term: "Mount Kilimanjaro is located in Kenya.", def: "False", note: "It's actually in Tanzania, near the border with Kenya." },
     ],
   },
 };
@@ -2115,21 +2245,30 @@ export default function FMinusAI() {
       ? { ...c, messages: typeof updater === "function" ? updater(c.messages) : updater }
       : c));
   };
+  const freshTutorChat = () => ({ id: "c" + Date.now(), messages: [{ role: "ai", text: `Hi! How can I help you with your studying, ${userName || "there"}?` }] });
   const newTutorChat = () => {
-    const id = "c" + Date.now();
-    setTutorChats(prev => [{ id, messages: [{ role: "ai", text: `Hi! How can I help you with your studying, ${userName || "there"}?` }] }, ...prev]);
-    setActiveTutorChatId(id);
+    const chat = freshTutorChat();
+    setTutorChats(prev => [chat, ...prev]);
+    setActiveTutorChatId(chat.id);
   };
   const deleteTutorChat = (id) => {
     const remaining = tutorChats.filter(c => c.id !== id);
     if (!remaining.length) {
-      const freshId = "c" + Date.now();
-      setTutorChats([{ id: freshId, messages: [{ role: "ai", text: `Hi! How can I help you with your studying, ${userName || "there"}?` }] }]);
-      setActiveTutorChatId(freshId);
+      const chat = freshTutorChat();
+      setTutorChats([chat]);
+      setActiveTutorChatId(chat.id);
     } else {
       setTutorChats(remaining);
       if (activeTutorChatId === id) setActiveTutorChatId(remaining[0].id);
     }
+  };
+  // Wipes every chat at once, down to a single fresh one — same landing spot as deleting the
+  // last chat individually, which is exactly the plain "just clicked New chat" screen rather
+  // than some separate empty-history state.
+  const deleteAllTutorChats = () => {
+    const chat = freshTutorChat();
+    setTutorChats([chat]);
+    setActiveTutorChatId(chat.id);
   };
   // A custom name overrides the auto-derived "first message" title shown in the chat list.
   const renameTutorChat = (id, name) => {
@@ -3006,7 +3145,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -3492,7 +3631,7 @@ export default function FMinusAI() {
             </div>
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
-              chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onRenameChat={renameTutorChat}
+              chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat}
               sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
@@ -4545,7 +4684,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const startStudy = (set) => { setActiveSet(set); setStudyMode(section); navigate("study"); };
 
   return (
-    <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(820px, 75%)", margin: "0 auto" }}>
       <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ flex: 1 }} />
         <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSetSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
@@ -4999,6 +5138,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const canUseNativeCamera = useCanUseNativeCamera();
   const [showCamera, setShowCamera] = useState(false);
   const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
   const readBase64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
   // Same as Bin's and Notes' uploaders — whatever comes in here also lands in the Resource
   // Bin, so a file uploaded while making a set is still there later.
@@ -5192,7 +5332,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const selStyle = { padding: "9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13 };
 
   return (
-    <div {...(isEditing ? {} : pageDropZoneProps)} style={{ padding: 24, maxWidth: 720, margin: "0 auto", position: "relative" }}>
+    <div {...(isEditing ? {} : pageDropZoneProps)} style={{ padding: 24, maxWidth: "max(720px, 75%)", margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
         <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
           <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
@@ -5257,6 +5397,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           </div>
 
           <input ref={fileInputRef} type="file" multiple accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.tsv,.xls,.xlsx" onChange={pickFile} style={{ display: "none" }} />
+          <input ref={folderInputRef} type="file" webkitdirectory="" directory="" mozdirectory="" multiple onChange={pickFile} style={{ display: "none" }} />
           {uploadedFile ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, marginBottom: 12 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: fileKind(uploadedFile).color, flexShrink: 0 }}>{fileKind(uploadedFile).label}</span>
@@ -5281,6 +5422,12 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Take a photo</div>
               </div>
             </div>
+          )}
+          {/* Clicking the drop zone above opens a normal (files-only) picker — a folder can
+              still be dragged onto it, but selecting one by clicking needs this separate
+              webkitdirectory-only input, since a native input can't offer both at once. */}
+          {!uploadedFile && (
+            <button type="button" onClick={() => folderInputRef.current?.click()} style={{ display: "block", background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11.5, fontWeight: 600, margin: "-6px 0 12px" }}>Or choose a whole folder instead →</button>
           )}
 
           <Btn col={col} onClick={generate} style={{ width: "100%", opacity: generating || (!topic.trim() && !uploadedFile) ? 0.6 : 1 }}>
@@ -7133,6 +7280,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     return () => document.removeEventListener("mousedown", h);
   }, []);
   const fileInput = useRef();
+  const folderInput = useRef();
 
   const startRenameFile = (file) => { setRenamingFileId(file.id); setRenameDraft(file.name); };
   const commitRenameFile = (id) => {
@@ -7560,7 +7708,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
   };
 
   return (
-    <div {...pageDropZoneProps} style={{ padding: 24, maxWidth: 820, margin: "0 auto", position: "relative" }}>
+    <div {...pageDropZoneProps} style={{ padding: 24, maxWidth: "max(820px, 75%)", margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
         <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
           <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
@@ -7596,7 +7744,14 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Notes, textbook, whiteboard</div>}
         </div>
         <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
+        {/* webkitdirectory/directory turn this second hidden input into a folder-only picker —
+            a single native input can't offer both "pick loose files" and "pick a whole folder"
+            at once, so clicking the folder icon opens this one instead of fileInput. */}
+        <input ref={folderInput} type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
       </div>
+      {!mobile && (
+        <button onClick={() => folderInput.current?.click()} style={{ display: "block", background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, margin: "-10px 0 16px" }}>Or choose a whole folder to upload →</button>
+      )}
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) snap(f); }} />
       <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); snap(file); }} />
 
@@ -8068,6 +8223,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const fileInputRef = useRef(null);
   const photoInputRef = useRef(null);
   const cameraInputRef = useRef(null);
+  const folderInputRef = useRef(null);
   const canUseNativeCamera = useCanUseNativeCamera();
   const [showCamera, setShowCamera] = useState(false);
   const [pressedDay, setPressedDay] = useState(null);
@@ -8363,11 +8519,11 @@ For each event return an object: {"title": short label (see above), "date": the 
   const navBtn = { width: 34, height: 34, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
 
   return (
-    <div style={{ padding: 24, maxWidth: 1020, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(1020px, 75%)", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
         <div style={{ display: "flex", gap: 8 }}>
-          <Btn col={col} variant="secondary" onClick={() => setShowInsertMenu(true)} disabled={importing}>{importing ? <>Reading<Dots /></> : "Insert File"}</Btn>
+          <Btn col={col} variant="secondary" onClick={() => setShowInsertMenu(true)} disabled={importing}>{importing ? <>Reading<Dots /></> : "File"}</Btn>
           <Btn col={col} onClick={() => startAddEvent(todayStr)}>+ Add Event</Btn>
         </div>
       </div>
@@ -8652,6 +8808,8 @@ For each event return an object: {"title": short label (see above), "date": the 
               <div style={{ height: 1, background: T.border }} />
               <button onClick={() => { setShowInsertMenu(false); fileInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Insert a File</button>
               <div style={{ height: 1, background: T.border }} />
+              <button onClick={() => { setShowInsertMenu(false); folderInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Insert a Folder</button>
+              <div style={{ height: 1, background: T.border }} />
               <button onClick={() => { setShowInsertMenu(false); photoInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Photo Library</button>
             </div>
             <button onClick={() => setShowInsertMenu(false)} style={{ background: isDark ? "#232b3a" : "#fff", borderRadius: 14, border: "none", cursor: "pointer", padding: "16px 18px", fontSize: 16, fontWeight: 700, color: col.primary, boxShadow: "var(--sh-lg)" }}>Cancel</button>
@@ -8659,6 +8817,9 @@ For each event return an object: {"title": short label (see above), "date": the 
         </div>
       )}
       <input ref={fileInputRef} type="file" multiple accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.tsv,.xls,.xlsx" style={{ display: "none" }} onChange={e => { importEventsFromFiles(e.target.files); e.target.value = ""; }} />
+      {/* Lets the native picker select a whole folder at once instead of every file inside it
+          one by one — webkitdirectory/directory cover Chrome/Safari/Edge and Firefox respectively. */}
+      <input ref={folderInputRef} type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { importEventsFromFiles(e.target.files); e.target.value = ""; }} />
       <input ref={photoInputRef} type="file" multiple accept="image/*" style={{ display: "none" }} onChange={e => { importEventsFromFiles(e.target.files); e.target.value = ""; }} />
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) importEventsFromFile(f); }} />
       <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); importEventsFromFile(file); }} />
@@ -9160,7 +9321,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -9208,6 +9369,16 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // A tutor-generated worksheet the student is filling in / getting graded — see WorksheetModal.
   const [worksheet, setWorksheet] = useState(null);
   const [grading, setGrading] = useState(false);
+
+  // The paperclip opens a small action sheet — Photos / Files / Take a Picture — same three
+  // choices (and same bottom-sheet style) as the Calendar's "File" button, instead of going
+  // straight to one plain file picker.
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const tutorPhotoInputRef = useRef(null);
+  const tutorDocInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const canUseNativeCamera = useCanUseNativeCamera();
+  const [showCamera, setShowCamera] = useState(false);
 
   // A one-time heads-up instead of the AI re-nagging about the same upcoming test on every
   // reply: shown once per test until thumbs-upped, then it's gone for good (dismissedTestReminders).
@@ -9964,10 +10135,29 @@ Formatting rules (important):
   // bottom (once a conversation has started), so it's one function instead of two copies.
   const renderComposer = () => (
     <>
-      <input id="tutor-file" type="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { attachFile(e.target.files[0]); e.target.value = ""; }} />
-      <label htmlFor="tutor-file" title="Attach a document or screenshot" style={{ width: 48, height: 48, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+      <input ref={tutorPhotoInputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { attachFile(e.target.files[0]); e.target.value = ""; }} />
+      <input ref={tutorDocInputRef} type="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { attachFile(e.target.files[0]); e.target.value = ""; }} />
+      <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) attachFile(f); }} />
+      <button type="button" onClick={() => setShowAttachMenu(true)} title="Attach a photo or document" style={{ width: 48, height: 48, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
-      </label>
+      </button>
+      {/* Same tiny iOS-style action sheet as the Calendar's "File" button — a grouped card of
+          the three choices, then a separate "Cancel" pill below it, anchored to the bottom. */}
+      {showAttachMenu && (
+        <div onClick={() => setShowAttachMenu(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 320, display: "flex", alignItems: "flex-end", justifyContent: "center", padding: 16 }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 340, display: "flex", flexDirection: "column", gap: 8, marginBottom: 8 }}>
+            <div style={{ background: isDark ? "#232b3a" : "#fff", borderRadius: 14, overflow: "hidden", boxShadow: "var(--sh-lg)" }}>
+              <button onClick={() => { setShowAttachMenu(false); canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Take a Picture</button>
+              <div style={{ height: 1, background: T.border }} />
+              <button onClick={() => { setShowAttachMenu(false); tutorDocInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Files</button>
+              <div style={{ height: 1, background: T.border }} />
+              <button onClick={() => { setShowAttachMenu(false); tutorPhotoInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Photos</button>
+            </div>
+            <button onClick={() => setShowAttachMenu(false)} style={{ background: isDark ? "#232b3a" : "#fff", borderRadius: 14, border: "none", cursor: "pointer", padding: "16px 18px", fontSize: 16, fontWeight: 700, color: col.primary, boxShadow: "var(--sh-lg)" }}>Cancel</button>
+          </div>
+        </div>
+      )}
+      <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); attachFile(file); }} />
       {dictationSupported && (
         <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: 48, height: 48, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="23" /><line x1="8" y1="23" x2="16" y2="23" /></svg>
@@ -10052,11 +10242,26 @@ Formatting rules (important):
   // overlay in the narrow quick-access panel), not a small popup dropdown.
   const renderChatList = () => (
     <>
-      <div style={{ padding: 12, flexShrink: 0 }}>
-        <button onClick={onNewChat} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 10, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
+      <div style={{ padding: 12, flexShrink: 0, display: "flex", gap: 6 }}>
+        <button onClick={onNewChat} style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 10, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
           <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
           New chat
         </button>
+        {/* Only worth showing once there's actually history to wipe — a lone, still-empty
+            default chat has nothing behind it, same reasoning as hiding the per-chat "×"
+            when it's the only chat. Clears every thread down to one fresh chat, landing on
+            the same plain "just clicked New chat" screen as deleting the last one by hand. */}
+        {onDeleteAllChats && (chats.length > 1 || chats[0]?.messages.length > 1) && (
+          <button onClick={() => requestConfirm({
+            title: "Delete all chats?",
+            message: "Every conversation with the Tutor will be cleared. This can't be undone.",
+            confirmLabel: "Delete all",
+            kind: "delete-all-tutor-chats",
+            onConfirm: onDeleteAllChats,
+          })} title="Delete all chats" style={{ width: 38, borderRadius: 10, background: "none", border: `1px solid ${T.border}`, color: T.textMuted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
+          </button>
+        )}
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: "0 8px 8px" }}>
         {chats.map(c => {
@@ -10412,7 +10617,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
   const filteredPublicSets = publicSets.filter(s => !q || s.title.toLowerCase().includes(q) || (s.subject || "").toLowerCase().includes(q));
 
   return (
-    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(720px, 75%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Free pre-made flashcard sets for every subject, plus notes students have made public.</p>
 
@@ -10975,7 +11180,10 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
           <div style={{ padding: "28px 16px", textAlign: "center", color: T.textMuted, fontSize: 13 }}>{error}</div>
         ) : (
           <div style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", width: "100%", height: "min(74vh, 760px)" }}>
-            <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "contain", display: ready ? "block" : "none" }} />
+            {/* "cover" fills the frame edge-to-edge instead of letterboxing — the container's
+                fixed aspect ratio rarely matches the camera's own, and "contain" was leaving
+                bars of empty black space above and below the actual video. */}
+            <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover", display: ready ? "block" : "none" }} />
             {!ready && <div style={{ padding: 40, textAlign: "center", color: "#fff", fontSize: 13 }}>Requesting camera access…</div>}
           </div>
         )}
@@ -12072,7 +12280,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   );
 
   return (
-    <div {...pageDropZoneProps} style={{ padding: 24, paddingBottom: mobile ? 96 : 24, maxWidth: 720, margin: "0 auto", position: "relative" }}>
+    <div {...pageDropZoneProps} style={{ padding: 24, paddingBottom: mobile ? 96 : 24, maxWidth: "max(720px, 75%)", margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
         <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
           <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
@@ -12139,6 +12347,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         style={{ border: `2px dashed ${dragOver ? col.primary : T.border}`, borderRadius: 16, padding: "20px 18px", textAlign: "center", marginBottom: 20, background: dragOver ? (isDark ? col.primary + "14" : col.light) : T.surface, transition: "all 0.15s" }}
       >
         <input id="notes-file-input" type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
+        <input id="notes-folder-input" type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
         <div style={{ width: 42, height: 42, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
           <svg width="22" height="22" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>
         </div>
@@ -12164,6 +12373,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
             <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
               <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
+              <label htmlFor="notes-folder-input" style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose a folder</label>
               <button type="button" onClick={() => canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
             </div>
           </>
@@ -12494,7 +12704,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
   const barTrack = { background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 8, height: 8 };
 
   return (
-    <div style={{ padding: 24, maxWidth: 760, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(760px, 75%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>Progress</div>
 
       {minimal && (
@@ -12771,7 +12981,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
   ];
 
   return (
-    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
+    <div style={{ padding: 24, maxWidth: "max(720px, 75%)", margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Badges</div>
       <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked — tap an earned badge to flip it and see when you got it.</div>
 
@@ -12978,7 +13188,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
     { id: "thematics", label: "Thematics" },
   ];
   return (
-    <div style={{ padding: 24, maxWidth: 860, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(860px, 75%)", margin: "0 auto" }}>
       <div className={minimalMode ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimalMode ? 30 : 24, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
 
       <div style={{ display: "flex", gap: 8, borderBottom: `1px solid ${T.border}`, marginBottom: 22 }}>
