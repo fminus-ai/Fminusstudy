@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment, useDeferredValue } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
@@ -7312,7 +7312,12 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
 
   const startRenameFile = (file) => { setRenamingFileId(file.id); setRenameDraft(file.name); };
   const commitRenameFile = (id) => {
-    setBinFiles(prev => prev.map(f => f.id === id ? { ...f, name: renameDraft.trim() || f.name } : f));
+    const name = renameDraft.trim();
+    setBinFiles(prev => prev.map(f => f.id === id ? { ...f, name: name || f.name } : f));
+    // The file-viewer modal holds its own snapshot of the file (`viewFile`), separate from
+    // the list — keep it in sync too, or renaming from inside the viewer would leave its
+    // header showing the old name until it's closed and reopened.
+    setViewFile(v => (v && v.id === id) ? { ...v, name: name || v.name } : v);
     setRenamingFileId(null);
   };
 
@@ -7967,7 +7972,22 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         <div onClick={() => setViewFile(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: viewFullscreen ? 0 : 20 }}>
           <div onClick={e => e.stopPropagation()} style={viewFullscreen ? { background: isDark ? "#141a24" : T.surface, width: "100%", height: "100%", overflowY: "auto" } : { background: isDark ? "#141a24" : T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 10, padding: viewFullscreen ? "20px 24px 0" : 0 }}>
-              <div style={{ fontWeight: 700, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{viewFile.name}</div>
+              {renamingFileId === viewFile.id ? (
+                <input
+                  autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
+                  onClick={e => e.stopPropagation()}
+                  onKeyDown={e => { if (e.key === "Enter") commitRenameFile(viewFile.id); if (e.key === "Escape") setRenamingFileId(null); }}
+                  onBlur={() => commitRenameFile(viewFile.id)}
+                  style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 8px", outline: "none" }}
+                />
+              ) : (
+                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{viewFile.name}</div>
+                  <button onClick={() => startRenameFile(viewFile)} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
+                    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                  </button>
+                </div>
+              )}
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
                 <button onClick={() => setViewFullscreen(f => !f)} title={viewFullscreen ? "Exit fullscreen" : "Fullscreen"} style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>
                   {viewFullscreen ? (
@@ -9414,6 +9434,14 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     return () => clearTimeout(t);
   }, [loading]);
   const [streaming, setStreaming] = useState(false);
+  // Rich (markdown/LaTeX) formatting now renders progressively as a reply streams in, instead
+  // of only once at the very end — but re-parsing the WHOLE accumulated reply from scratch on
+  // every ~20-40ms word tick (see revealReply) can't keep up on a phone for a long, list-heavy
+  // reply. useDeferredValue keeps the raw text updating every tick (cheap) while letting React
+  // itself decide how often it can actually afford to recompute the expensive parsed version,
+  // backing off automatically on a slower device instead of a hand-picked interval.
+  const lastMessage = messages[messages.length - 1];
+  const deferredStreamText = useDeferredValue(lastMessage && lastMessage.streaming ? lastMessage.text : "");
   // Editing a past prompt (ChatGPT-style): which message index is being edited, and its
   // in-progress draft text. Saving truncates the conversation back to just before that
   // message and resends the edited text, so a stale exchange never lingers below it.
@@ -10512,13 +10540,11 @@ Formatting rules (important):
                 ) : m.interactiveHtml ? (
                   <InteractiveWidget html={m.interactiveHtml} />
                 ) : (
-                  // While streaming, skip the rich markdown/table/LaTeX pass and show plain
-                  // text — re-parsing the whole accumulated reply on every single word tick
-                  // (every ~20-40ms) is cheap enough on a desktop CPU to go unnoticed, but on
-                  // a phone it can't keep up with a list-heavy reply, so ticks pile up and
-                  // dump out in laggy bursts instead of a smooth per-word reveal. The full
-                  // formatted version renders once, cheaply, right when streaming finishes.
-                  <>{m.streaming ? <span style={{ whiteSpace: "pre-wrap" }}>{m.text}</span> : renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>
+                  // **bold**, LaTeX, and tables now format progressively as the reply streams
+                  // in rather than only once at the very end — the streaming message reads off
+                  // deferredStreamText (see its declaration) instead of m.text directly so the
+                  // expensive re-parse itself is what's throttled, not the visible reveal.
+                  <>{renderAiMessage(m.streaming ? deferredStreamText : m.text, T, col)}{m.streaming && <span className="caret" />}</>
                 )}
               </div>
             ) : editingIndex === i ? (
