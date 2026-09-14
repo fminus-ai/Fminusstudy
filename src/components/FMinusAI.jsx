@@ -3187,6 +3187,13 @@ export default function FMinusAI() {
   // so it's simply always shown at the expanded, labeled width instead.
   const sidebarW = isMobile ? 260 : (minimalMode || isTablet ? 220 : (sidebarHovered ? 256 : 56));
   const sidebarExpanded = isMobile ? mobileNavOpen : (minimalMode || isTablet || sidebarHovered);
+  // Minimal/tablet sit at one constant width forever, so keeping them as a plain in-flow flex
+  // item (below) never reflows anything. The hover-expand rail is the one case whose width
+  // actually changes live — as an in-flow item that used to shrink the whole page's content by
+  // 200px on every hover, which is exactly why text kept rewrapping/jiggling just from moving
+  // the mouse near the edge. It renders "on top of" the page instead now (fixed, not in-flow),
+  // with a constant 56px placeholder below reserving its rail width so nothing else has to move.
+  const sidebarOverlays = !isMobile && !minimalMode && !isTablet;
 
   // Before the app shows, wait for storage, then require an account. A first-time
   // visitor sees the marketing LandingScreen; a CTA there reveals the AuthScreen.
@@ -3377,6 +3384,11 @@ export default function FMinusAI() {
         <div onClick={() => setMobileNavOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 190, animation: "backdropIn 0.2s ease both" }} />
       )}
 
+      {/* A constant-width placeholder holds the hover-expand rail's collapsed space in the
+          flex flow — the rail itself renders fixed/overlaid below, so growing it on hover
+          never touches this and never reflows the page. */}
+      {sidebarOverlays && <div style={{ width: 56, flexShrink: 0, flexGrow: 0 }} />}
+
       {/* ── SIDEBAR ── */}
       <aside
         onMouseEnter={() => !isMobile && setSidebarHovered(true)}
@@ -3389,6 +3401,14 @@ export default function FMinusAI() {
           display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 200,
           boxShadow: mobileNavOpen ? "0 12px 40px rgba(0,0,0,0.35)" : "none",
           backdropFilter: minimalMode ? "none" : "blur(12px)",
+        } : sidebarOverlays ? {
+          position: "fixed", top: 0, bottom: 0, left: 0, width: sidebarW, willChange: "width",
+          transition: "width 0.24s cubic-bezier(.4,0,.2,1)",
+          background: T.header, borderRight: `1px solid ${T.border}`,
+          display: "flex", flexDirection: "column",
+          overflow: "hidden", zIndex: 60,
+          boxShadow: sidebarHovered ? "var(--sh-lg)" : "none",
+          backdropFilter: "blur(12px)",
         } : {
           width: sidebarW, flexShrink: 0, flexGrow: 0, willChange: "width",
           transition: minimalMode ? "none" : "width 0.24s cubic-bezier(.4,0,.2,1)",
@@ -4684,7 +4704,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const startStudy = (set) => { setActiveSet(set); setStudyMode(section); navigate("study"); };
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(820px, 60%)", margin: "0 auto" }}>
+    <div style={{ padding: "32px 24px 24px", maxWidth: "max(820px, 67%)", margin: "0 auto" }}>
       <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ flex: 1 }} />
         <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSetSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
@@ -5332,7 +5352,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const selStyle = { padding: "9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13 };
 
   return (
-    <div {...(isEditing ? {} : pageDropZoneProps)} style={{ padding: 24, maxWidth: "max(720px, 60%)", margin: "0 auto", position: "relative" }}>
+    <div {...(isEditing ? {} : pageDropZoneProps)} style={{ padding: 24, maxWidth: 720, margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
         <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
           <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
@@ -7708,7 +7728,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
   };
 
   return (
-    <div {...pageDropZoneProps} style={{ padding: 24, maxWidth: "max(820px, 60%)", margin: "0 auto", position: "relative" }}>
+    <div {...pageDropZoneProps} style={{ padding: "32px 24px 24px", maxWidth: "max(820px, 67%)", margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
         <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
           <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
@@ -8545,31 +8565,32 @@ For each event return an object: {"title": short label (see above), "date": the 
 
       <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", marginBottom: 24 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${T.border}` }}>
-          {days.map(d => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em" }}>{d}</div>)}
+          {days.map((d, i) => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em", borderLeft: i === 0 ? "none" : `1px solid ${T.border}` }}>{d}</div>)}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
           {/* card-md's own border is deliberately transparent (a resting shadow, not an outline —
               see the .card-md rule), so this grid can't rely on the card's edge to close off its
-              own outer boundary. Every cell already draws its own top+left line (the correct,
-              non-doubled way to render shared interior lines); the col0===0/===6 and last-row
-              checks below just add the four OUTER edges nobody would otherwise draw, which is
-              what was actually behind cells "missing outlines" along the grid's right/bottom/left. */}
-          {Array.from({ length: firstDay }).map((_, i) => {
-            const col0 = i % 7;
-            return <div key={"e" + i} style={{ borderTop: `1px solid ${T.border}`, borderLeft: `1px solid ${T.border}`, borderRight: col0 === 6 ? `1px solid ${T.border}` : "none" }} />;
-          })}
+              own outer boundary — every single cell (blank filler or real day) draws its own
+              complete border on all four sides instead. Adjacent cells would then double up their
+              shared edge into a 2px line, so every cell except the first in its row/column pulls
+              in by 1px (negative margin) to land exactly on top of its neighbor's line — one crisp
+              1px line at every boundary, and a guaranteed, always-drawn line around the outside. */}
+          {Array.from({ length: firstDay }).map((_, i) => (
+            <div key={"e" + i} style={{
+              height: minimal ? 76 : 136, border: `1px solid ${T.border}`,
+              marginLeft: i % 7 === 0 ? 0 : -1, marginTop: i < 7 ? 0 : -1,
+            }} />
+          ))}
           {Array.from({ length: daysInMonth }, (_, i) => {
             const day = i + 1;
             const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
             const ev = eventsMap[dateStr] || [];
             const holiday = holidayMap[dateStr];
             const isToday = todayStr === dateStr;
-            const col0 = (firstDay + i) % 7;
+            const flatPos = firstDay + i;
+            const col0 = flatPos % 7;
             const isWeekend = col0 === 0 || col0 === 6;
             const isPressed = pressedDay === dateStr;
-            // The grid's last row (whichever week the month happens to end on) is the only one
-            // nobody below draws a bottom edge for.
-            const isLastRow = i >= daysInMonth - 1 - ((firstDay + daysInMonth - 1) % 7);
             return (
               <div
                 key={day}
@@ -8587,9 +8608,8 @@ For each event return an object: {"title": short label (see above), "date": the 
                   // uniformity is what keeps every row the same height instead of the row with
                   // the busiest day stretching taller than the rest.
                   padding: minimal ? "6px 4px" : "10px 6px", height: minimal ? 76 : 136, minWidth: 0, overflow: "hidden", cursor: "pointer",
-                  borderTop: `1px solid ${T.border}`, borderLeft: `1px solid ${T.border}`,
-                  borderRight: col0 === 6 ? `1px solid ${T.border}` : "none",
-                  borderBottom: isLastRow ? `1px solid ${T.border}` : "none",
+                  border: `1px solid ${T.border}`,
+                  marginLeft: col0 === 0 ? 0 : -1, marginTop: flatPos < 7 ? 0 : -1,
                   background: isToday ? (minimal ? T.surface2 : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
                   boxShadow: isPressed ? `inset 0 0 0 999px ${isDark ? "#ffffff14" : "#00000010"}` : "none",
                   transition: "background 0.15s, box-shadow 0.08s ease",
@@ -10652,7 +10672,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
   const filteredPublicSets = publicSets.filter(s => !q || s.title.toLowerCase().includes(q) || (s.subject || "").toLowerCase().includes(q));
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(720px, 60%)", margin: "0 auto" }}>
+    <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Free pre-made flashcard sets for every subject, plus notes students have made public.</p>
 
@@ -12315,7 +12335,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   );
 
   return (
-    <div {...pageDropZoneProps} style={{ padding: 24, paddingBottom: mobile ? 96 : 24, maxWidth: "max(720px, 60%)", margin: "0 auto", position: "relative" }}>
+    <div {...pageDropZoneProps} style={{ padding: "32px 24px", paddingBottom: mobile ? 96 : 24, maxWidth: "max(720px, 67%)", margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
         <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
           <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
@@ -12739,7 +12759,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
   const barTrack = { background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 8, height: 8 };
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(760px, 60%)", margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: 760, margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>Progress</div>
 
       {minimal && (
@@ -13016,7 +13036,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
   ];
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(720px, 60%)", margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
+    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Badges</div>
       <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked — tap an earned badge to flip it and see when you got it.</div>
 
@@ -13223,7 +13243,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
     { id: "thematics", label: "Thematics" },
   ];
   return (
-    <div style={{ padding: 24, maxWidth: "max(860px, 60%)", margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: 860, margin: "0 auto" }}>
       <div className={minimalMode ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimalMode ? 30 : 24, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
 
       <div style={{ display: "flex", gap: 8, borderBottom: `1px solid ${T.border}`, marginBottom: 22 }}>
