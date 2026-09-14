@@ -4684,7 +4684,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const startStudy = (set) => { setActiveSet(set); setStudyMode(section); navigate("study"); };
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(820px, 75%)", margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(820px, 60%)", margin: "0 auto" }}>
       <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ flex: 1 }} />
         <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSetSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
@@ -5332,7 +5332,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const selStyle = { padding: "9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13 };
 
   return (
-    <div {...(isEditing ? {} : pageDropZoneProps)} style={{ padding: 24, maxWidth: "max(720px, 75%)", margin: "0 auto", position: "relative" }}>
+    <div {...(isEditing ? {} : pageDropZoneProps)} style={{ padding: 24, maxWidth: "max(720px, 60%)", margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
         <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
           <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
@@ -7708,7 +7708,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
   };
 
   return (
-    <div {...pageDropZoneProps} style={{ padding: 24, maxWidth: "max(820px, 75%)", margin: "0 auto", position: "relative" }}>
+    <div {...pageDropZoneProps} style={{ padding: 24, maxWidth: "max(820px, 60%)", margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
         <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
           <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
@@ -8519,7 +8519,7 @@ For each event return an object: {"title": short label (see above), "date": the 
   const navBtn = { width: 34, height: 34, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(1020px, 75%)", margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: 1020, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
         <div style={{ display: "flex", gap: 8 }}>
@@ -8543,12 +8543,21 @@ For each event return an object: {"title": short label (see above), "date": the 
         </button>
       </div>
 
-      <div data-tour="calendar" className="card card-md" style={{ overflow: "hidden", marginBottom: 24 }}>
+      <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", marginBottom: 24 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${T.border}` }}>
           {days.map(d => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em" }}>{d}</div>)}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
-          {Array.from({ length: firstDay }).map((_, i) => <div key={"e" + i} style={{ borderTop: `1px solid ${T.border}`, borderLeft: i % 7 !== 0 ? `1px solid ${T.border}` : "none" }} />)}
+          {/* card-md's own border is deliberately transparent (a resting shadow, not an outline —
+              see the .card-md rule), so this grid can't rely on the card's edge to close off its
+              own outer boundary. Every cell already draws its own top+left line (the correct,
+              non-doubled way to render shared interior lines); the col0===0/===6 and last-row
+              checks below just add the four OUTER edges nobody would otherwise draw, which is
+              what was actually behind cells "missing outlines" along the grid's right/bottom/left. */}
+          {Array.from({ length: firstDay }).map((_, i) => {
+            const col0 = i % 7;
+            return <div key={"e" + i} style={{ borderTop: `1px solid ${T.border}`, borderLeft: `1px solid ${T.border}`, borderRight: col0 === 6 ? `1px solid ${T.border}` : "none" }} />;
+          })}
           {Array.from({ length: daysInMonth }, (_, i) => {
             const day = i + 1;
             const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -8558,6 +8567,9 @@ For each event return an object: {"title": short label (see above), "date": the 
             const col0 = (firstDay + i) % 7;
             const isWeekend = col0 === 0 || col0 === 6;
             const isPressed = pressedDay === dateStr;
+            // The grid's last row (whichever week the month happens to end on) is the only one
+            // nobody below draws a bottom edge for.
+            const isLastRow = i >= daysInMonth - 1 - ((firstDay + daysInMonth - 1) % 7);
             return (
               <div
                 key={day}
@@ -8569,8 +8581,15 @@ For each event return an object: {"title": short label (see above), "date": the 
                 onTouchEnd={() => setPressedDay(null)}
                 title={[holiday, ...ev.map(e => e.title)].filter(Boolean).join(", ") || "Click to add an event"}
                 style={{
-                  padding: minimal ? "6px 4px" : "10px 6px", minHeight: minimal ? 76 : 108, minWidth: 0, cursor: "pointer",
-                  borderTop: `1px solid ${T.border}`, borderLeft: col0 !== 0 ? `1px solid ${T.border}` : "none",
+                  // A FIXED height (not minHeight) so every cell in the grid — busy or empty,
+                  // any week — is the exact same size, sized to comfortably hold a day number
+                  // plus 3 event chips plus a "+N more" line without ever having to grow. That
+                  // uniformity is what keeps every row the same height instead of the row with
+                  // the busiest day stretching taller than the rest.
+                  padding: minimal ? "6px 4px" : "10px 6px", height: minimal ? 76 : 136, minWidth: 0, overflow: "hidden", cursor: "pointer",
+                  borderTop: `1px solid ${T.border}`, borderLeft: `1px solid ${T.border}`,
+                  borderRight: col0 === 6 ? `1px solid ${T.border}` : "none",
+                  borderBottom: isLastRow ? `1px solid ${T.border}` : "none",
                   background: isToday ? (minimal ? T.surface2 : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
                   boxShadow: isPressed ? `inset 0 0 0 999px ${isDark ? "#ffffff14" : "#00000010"}` : "none",
                   transition: "background 0.15s, box-shadow 0.08s ease",
@@ -8806,9 +8825,16 @@ For each event return an object: {"title": short label (see above), "date": the 
             <div style={{ background: isDark ? "#232b3a" : "#fff", borderRadius: 14, overflow: "hidden", boxShadow: "var(--sh-lg)" }}>
               <button onClick={() => { setShowInsertMenu(false); canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Take a Picture</button>
               <div style={{ height: 1, background: T.border }} />
-              <button onClick={() => { setShowInsertMenu(false); fileInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Insert a File</button>
-              <div style={{ height: 1, background: T.border }} />
-              <button onClick={() => { setShowInsertMenu(false); folderInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Insert a Folder</button>
+              {/* One row, not two — "Insert a File" opens the normal (files) picker, and the
+                  small folder glyph on the same row opens the folder-only picker instead, so
+                  picking a folder never has to be its own separate menu choice. */}
+              <div style={{ display: "flex", alignItems: "stretch" }}>
+                <button onClick={() => { setShowInsertMenu(false); fileInputRef.current?.click(); }} style={{ flex: 1, display: "block", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Insert a File</button>
+                <div style={{ width: 1, background: T.border }} />
+                <button onClick={() => { setShowInsertMenu(false); folderInputRef.current?.click(); }} title="Insert a whole folder instead" style={{ width: 54, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: "pointer", color: col.primary, flexShrink: 0 }}>
+                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.5l1.5 2h7a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z" /></svg>
+                </button>
+              </div>
               <div style={{ height: 1, background: T.border }} />
               <button onClick={() => { setShowInsertMenu(false); photoInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Photo Library</button>
             </div>
@@ -10289,7 +10315,16 @@ Formatting rules (important):
                 </button>
               )}
               {!isRenaming && chats.length > 1 && (
-                <button onClick={e => { e.stopPropagation(); onDeleteChat(c.id); }} title="Delete chat" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: 0 }}>×</button>
+                <button onClick={e => {
+                  e.stopPropagation();
+                  requestConfirm({
+                    title: `Delete "${title}"?`,
+                    message: "This chat can't be recovered once it's deleted.",
+                    confirmLabel: "Delete",
+                    kind: "delete-tutor-chat",
+                    onConfirm: () => onDeleteChat(c.id),
+                  });
+                }} title="Delete chat" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: 0 }}>×</button>
               )}
             </div>
           );
@@ -10617,7 +10652,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
   const filteredPublicSets = publicSets.filter(s => !q || s.title.toLowerCase().includes(q) || (s.subject || "").toLowerCase().includes(q));
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(720px, 75%)", margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(720px, 60%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Free pre-made flashcard sets for every subject, plus notes students have made public.</p>
 
@@ -12280,7 +12315,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   );
 
   return (
-    <div {...pageDropZoneProps} style={{ padding: 24, paddingBottom: mobile ? 96 : 24, maxWidth: "max(720px, 75%)", margin: "0 auto", position: "relative" }}>
+    <div {...pageDropZoneProps} style={{ padding: 24, paddingBottom: mobile ? 96 : 24, maxWidth: "max(720px, 60%)", margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
         <div style={{ position: "fixed", inset: 0, zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", background: isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.6)" }}>
           <div style={{ padding: "16px 28px", borderRadius: 16, border: `2px dashed ${col.primary}`, background: isDark ? col.primary + "18" : "#fff" }}>
@@ -12704,7 +12739,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
   const barTrack = { background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 8, height: 8 };
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(760px, 75%)", margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(760px, 60%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>Progress</div>
 
       {minimal && (
@@ -12981,7 +13016,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
   ];
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(720px, 75%)", margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
+    <div style={{ padding: 24, maxWidth: "max(720px, 60%)", margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Badges</div>
       <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked — tap an earned badge to flip it and see when you got it.</div>
 
@@ -13188,7 +13223,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
     { id: "thematics", label: "Thematics" },
   ];
   return (
-    <div style={{ padding: 24, maxWidth: "max(860px, 75%)", margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(860px, 60%)", margin: "0 auto" }}>
       <div className={minimalMode ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimalMode ? 30 : 24, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
 
       <div style={{ display: "flex", gap: 8, borderBottom: `1px solid ${T.border}`, marginBottom: 22 }}>
