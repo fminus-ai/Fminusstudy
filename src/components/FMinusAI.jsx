@@ -5159,6 +5159,12 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const [showCamera, setShowCamera] = useState(false);
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
+  // The drop zone's own click picks files; press-and-hold (or right-click) picks a whole
+  // folder instead — see useFileOrFolderPress.
+  const fileOrFolderPress = useFileOrFolderPress(
+    () => fileInputRef.current?.click(),
+    () => folderInputRef.current?.click(),
+  );
   const readBase64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
   // Same as Bin's and Notes' uploaders — whatever comes in here also lands in the Resource
   // Bin, so a file uploaded while making a set is still there later.
@@ -5428,10 +5434,12 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             // Same drop-zone + camera pattern as the Resource Bin and Notes, so uploading
             // works the same way no matter which page you're on.
             <div style={{ display: "flex", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
-              <div onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(applyUploadedFiles); }}
+              <div
+                onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(applyUploadedFiles); }}
                 onDragOver={e => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
-                onClick={() => fileInputRef.current?.click()}
+                {...fileOrFolderPress}
+                title="Click to pick files — press and hold (or right-click) to pick a whole folder"
                 style={{ flex: "2 1 220px", borderRadius: 16, padding: "20px 16px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px dashed ${dragOver ? col.primary : T.border}`, background: dragOver ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Drop a file (or a folder) here or click to upload</div>
                 <div style={{ fontSize: 11, color: T.textMuted, marginTop: 3 }}>Notes, slides, a photo of a page…</div>
@@ -5442,12 +5450,6 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Take a photo</div>
               </div>
             </div>
-          )}
-          {/* Clicking the drop zone above opens a normal (files-only) picker — a folder can
-              still be dragged onto it, but selecting one by clicking needs this separate
-              webkitdirectory-only input, since a native input can't offer both at once. */}
-          {!uploadedFile && (
-            <button type="button" onClick={() => folderInputRef.current?.click()} style={{ display: "block", background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11.5, fontWeight: 600, margin: "-6px 0 12px" }}>Or choose a whole folder instead →</button>
           )}
 
           <Btn col={col} onClick={generate} style={{ width: "100%", opacity: generating || (!topic.trim() && !uploadedFile) ? 0.6 : 1 }}>
@@ -7301,6 +7303,12 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   }, []);
   const fileInput = useRef();
   const folderInput = useRef();
+  // The upload tile's own click picks files; press-and-hold (or right-click) picks a whole
+  // folder instead — see useFileOrFolderPress.
+  const fileOrFolderPress = useFileOrFolderPress(
+    () => fileInput.current?.click(),
+    () => folderInput.current?.click(),
+  );
 
   const startRenameFile = (file) => { setRenamingFileId(file.id); setRenameDraft(file.name); };
   const commitRenameFile = (id) => {
@@ -7752,7 +7760,8 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         <div onDrop={e => { e.preventDefault(); setDragging(false); filesFromDataTransfer(e.dataTransfer).then(addFiles); }}
           onDragOver={e => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
-          onClick={() => fileInput.current?.click()}
+          {...fileOrFolderPress}
+          title={mobile ? undefined : "Click to pick files — press and hold (or right-click) to pick a whole folder"}
           style={{ ...tile, flex: "2 1 320px", border: `2px dashed ${dragging ? col.primary : T.border}`, background: dragging ? (isDark ? col.primary + "11" : col.light) : T.surface2 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{mobile ? "Tap to upload files" : "Drop files (or a folder) here or click to upload"}</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>}
@@ -7766,12 +7775,10 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
         {/* webkitdirectory/directory turn this second hidden input into a folder-only picker —
             a single native input can't offer both "pick loose files" and "pick a whole folder"
-            at once, so clicking the folder icon opens this one instead of fileInput. */}
+            at once, so the tile's press-and-hold/right-click gesture opens this one instead of
+            fileInput — see useFileOrFolderPress. */}
         <input ref={folderInput} type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
       </div>
-      {!mobile && (
-        <button onClick={() => folderInput.current?.click()} style={{ display: "block", background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, margin: "-10px 0 16px" }}>Or choose a whole folder to upload →</button>
-      )}
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) snap(f); }} />
       <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); snap(file); }} />
 
@@ -8247,6 +8254,10 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const canUseNativeCamera = useCanUseNativeCamera();
   const [showCamera, setShowCamera] = useState(false);
   const [pressedDay, setPressedDay] = useState(null);
+  const fileOrFolderPress = useFileOrFolderPress(
+    () => { setShowInsertMenu(false); fileInputRef.current?.click(); },
+    () => { setShowInsertMenu(false); folderInputRef.current?.click(); },
+  );
 
   const year = currentDate.getFullYear(), month = currentDate.getMonth();
   const firstDay = new Date(year, month, 1).getDay();
@@ -8845,16 +8856,13 @@ For each event return an object: {"title": short label (see above), "date": the 
             <div style={{ background: isDark ? "#232b3a" : "#fff", borderRadius: 14, overflow: "hidden", boxShadow: "var(--sh-lg)" }}>
               <button onClick={() => { setShowInsertMenu(false); canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Take a Picture</button>
               <div style={{ height: 1, background: T.border }} />
-              {/* One row, not two — "Insert a File" opens the normal (files) picker, and the
-                  small folder glyph on the same row opens the folder-only picker instead, so
-                  picking a folder never has to be its own separate menu choice. */}
-              <div style={{ display: "flex", alignItems: "stretch" }}>
-                <button onClick={() => { setShowInsertMenu(false); fileInputRef.current?.click(); }} style={{ flex: 1, display: "block", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Insert a File</button>
-                <div style={{ width: 1, background: T.border }} />
-                <button onClick={() => { setShowInsertMenu(false); folderInputRef.current?.click(); }} title="Insert a whole folder instead" style={{ width: 54, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: "pointer", color: col.primary, flexShrink: 0 }}>
-                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.5l1.5 2h7a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z" /></svg>
-                </button>
-              </div>
+              {/* ONE button doing both: tap picks files, press-and-hold (or right-click) picks
+                  a whole folder instead — see useFileOrFolderPress. */}
+              <button
+                {...fileOrFolderPress}
+                title="Tap to insert a file — press and hold (or right-click) to insert a whole folder"
+                style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}
+              >Insert a File</button>
               <div style={{ height: 1, background: T.border }} />
               <button onClick={() => { setShowInsertMenu(false); photoInputRef.current?.click(); }} style={{ display: "block", width: "100%", padding: "16px 18px", background: "none", border: "none", cursor: "pointer", fontSize: 16, fontWeight: 500, color: col.primary, textAlign: "center" }}>Photo Library</button>
             </div>
@@ -11140,6 +11148,32 @@ function browserPermissionHelp(kind) {
 // computer with a webcam. This tells the two cases apart by input method rather than screen
 // width (a resized desktop window is still a desktop) — a coarse, hover-less pointer is what
 // actually distinguishes "has a real camera app to hand off to" from "doesn't."
+// One control that does both "pick files" and "pick a whole folder" — a native <input> can
+// only ever be one or the other (webkitdirectory forces folder-ONLY selection), so the two
+// capabilities live on the SAME button via two different gestures instead of two separate
+// buttons: a normal tap/click picks files, a press-and-hold (touch) or right-click (mouse/
+// trackpad) picks a folder. Returns the event props to spread onto whatever triggers it.
+function useFileOrFolderPress(onFiles, onFolder) {
+  const timerRef = useRef(null);
+  const heldRef = useRef(false);
+  const clear = () => { if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; } };
+  const start = () => {
+    heldRef.current = false;
+    clear();
+    timerRef.current = setTimeout(() => { heldRef.current = true; onFolder(); }, 550);
+  };
+  return {
+    onPointerDown: start,
+    onPointerUp: clear,
+    onPointerLeave: clear,
+    onPointerCancel: clear,
+    onContextMenu: (e) => { e.preventDefault(); onFolder(); },
+    // A quick tap/click still fires its own click event right after pointerup — only act on
+    // it when the hold didn't already fire the folder picker, or both would run.
+    onClick: () => { if (!heldRef.current) onFiles(); },
+  };
+}
+
 function useCanUseNativeCamera() {
   const [can, setCan] = useState(false);
   useEffect(() => {
@@ -11358,6 +11392,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
+  const notesFileInputRef = useRef(null);
+  const notesFolderInputRef = useRef(null);
+  // The "Choose files" button's own click picks files; press-and-hold (or right-click) picks
+  // a whole folder instead — see useFileOrFolderPress.
+  const fileOrFolderPress = useFileOrFolderPress(
+    () => notesFileInputRef.current?.click(),
+    () => notesFolderInputRef.current?.click(),
+  );
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
   const onSelect = () => {
     const s = window.getSelection && window.getSelection();
@@ -12401,8 +12443,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(files => files.length && setPendingFiles(files)); }}
         style={{ border: `2px dashed ${dragOver ? col.primary : T.border}`, borderRadius: 16, padding: "20px 18px", textAlign: "center", marginBottom: 20, background: dragOver ? (isDark ? col.primary + "14" : col.light) : T.surface, transition: "all 0.15s" }}
       >
-        <input id="notes-file-input" type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
-        <input id="notes-folder-input" type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
+        <input ref={notesFileInputRef} type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
+        <input ref={notesFolderInputRef} type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
         <div style={{ width: 42, height: 42, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
           <svg width="22" height="22" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>
         </div>
@@ -12427,8 +12469,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             <div style={{ fontWeight: 700, color: T.text }}>Drop paper notes, files, or a whole folder here</div>
             <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
             <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-              <label htmlFor="notes-file-input" style={{ padding: "8px 16px", background: col.primary, color: "#fff", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose files</label>
-              <label htmlFor="notes-folder-input" style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Choose a folder</label>
+              <button
+                type="button"
+                {...fileOrFolderPress}
+                title="Click to pick files — press and hold (or right-click) to pick a whole folder"
+                style={{ padding: "8px 16px", background: col.primary, color: "#fff", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}
+              >Choose files</button>
               <button type="button" onClick={() => canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
             </div>
           </>
