@@ -1445,6 +1445,112 @@ function ConfirmModal({ confirm, onCancel, onConfirm, T, isDark }) {
   );
 }
 
+// Manage saveable color palettes — every "pick a color" swatch row in the app (a set's color,
+// a folder's color) draws from whichever palette here is active. Pick a palette to make it the
+// active one, rename/delete any of them, and add or remove colors from the one you're editing —
+// so a student can build combos ("pastels", "bold ones") and switch between them at will.
+function PaletteManagerModal({ open, onClose, palettes, setPalettes, activeId, setActiveId, col, isDark, T }) {
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [newColor, setNewColor] = useState("#60a5fa");
+  if (!open) return null;
+
+  const active = palettes.find(p => p.id === activeId) || palettes[0];
+
+  const addPalette = () => {
+    const id = "pal" + Date.now();
+    const name = `Palette ${palettes.length + 1}`;
+    setPalettes(prev => [...prev, { id, name, colors: [...(active?.colors || ["#60a5fa"])] }]);
+    setActiveId(id);
+    setRenamingId(id); setRenameDraft(name);
+  };
+  const commitRename = (id) => {
+    const name = renameDraft.trim();
+    setPalettes(prev => prev.map(p => p.id === id ? { ...p, name: name || p.name } : p));
+    setRenamingId(null);
+  };
+  // Always keep at least one palette, and at least one color in it — an empty swatch row
+  // anywhere in the app would just be a dead end with nothing to click.
+  const deletePalette = (id) => {
+    if (palettes.length <= 1) return;
+    const remaining = palettes.filter(p => p.id !== id);
+    setPalettes(remaining);
+    if (activeId === id) setActiveId(remaining[0].id);
+  };
+  const addColorToActive = () => {
+    if (!active) return;
+    setPalettes(prev => prev.map(p => p.id === active.id ? { ...p, colors: [...p.colors, newColor] } : p));
+  };
+  const removeColorFromActive = (idx) => {
+    if (!active || active.colors.length <= 1) return;
+    setPalettes(prev => prev.map(p => p.id === active.id ? { ...p, colors: p.colors.filter((_, i) => i !== idx) } : p));
+  };
+
+  return createPortal(
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: isDark ? "#141a24" : T.surface, borderRadius: 16, padding: 24, maxWidth: 420, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>Color Palettes</div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted, lineHeight: 1 }}>×</button>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 16 }}>
+          {palettes.map(p => (
+            <div key={p.id} onClick={() => setActiveId(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 10, cursor: "pointer", background: p.id === activeId ? (isDark ? col.primary + "22" : col.light) : "transparent", border: `1px solid ${p.id === activeId ? col.primary : T.border}` }}>
+              <div style={{ display: "flex", gap: 3, flexShrink: 0 }}>
+                {p.colors.slice(0, 5).map((c, i) => <span key={i} style={{ width: 14, height: 14, borderRadius: "50%", background: c, flexShrink: 0 }} />)}
+              </div>
+              {renamingId === p.id ? (
+                <input
+                  autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
+                  onClick={e => e.stopPropagation()}
+                  onKeyDown={e => { if (e.key === "Enter") commitRename(p.id); if (e.key === "Escape") setRenamingId(null); }}
+                  onBlur={() => commitRename(p.id)}
+                  style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "2px 6px", outline: "none" }}
+                />
+              ) : (
+                <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: p.id === activeId ? 700 : 500, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
+              )}
+              {renamingId !== p.id && (
+                <button onClick={e => { e.stopPropagation(); setRenamingId(p.id); setRenameDraft(p.name); }} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
+                  <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                </button>
+              )}
+              {palettes.length > 1 && (
+                <button onClick={e => { e.stopPropagation(); deletePalette(p.id); }} title="Delete palette" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: 0 }}>×</button>
+              )}
+            </div>
+          ))}
+          <button onClick={addPalette} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "8px 10px", borderRadius: 10, border: `1px dashed ${T.border}`, background: "none", color: col.primary, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
+            + New palette
+          </button>
+        </div>
+
+        {active && (
+          <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 14 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: T.textMuted, marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.04em" }}>Editing &quot;{active.name}&quot;</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+              {active.colors.map((c, i) => (
+                <div key={i} style={{ position: "relative" }}>
+                  <span style={{ display: "block", width: 30, height: 30, borderRadius: "50%", background: c, border: `1px solid ${T.border}` }} />
+                  {active.colors.length > 1 && (
+                    <button onClick={() => removeColorFromActive(i)} title="Remove this color" style={{ position: "absolute", top: -4, right: -4, width: 16, height: 16, borderRadius: "50%", background: "#ef4444", color: "#fff", border: "none", cursor: "pointer", fontSize: 10, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>×</button>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input type="color" value={newColor} onChange={e => setNewColor(e.target.value)} title="Pick a color to add" style={{ width: 36, height: 36, padding: 0, border: `1px solid ${T.border}`, borderRadius: 8, cursor: "pointer", background: "none" }} />
+              <button onClick={addColorToActive} style={{ padding: "8px 14px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>+ Add color</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 // The floating preview that follows the pointer while a drag from useFolderDrag is active —
 // styled to actually look like the card being moved (not just a text pill), centered on the
 // pointer so it reads as "this is the thing you're holding," not a separate status indicator.
@@ -2107,6 +2213,15 @@ export default function FMinusAI() {
   // kept as their own list so a folder can exist (and be renamed) even with zero sets in it.
   const [folders, setFolders] = useState([]);
   const [folderColors, setFolderColors] = useState({}); // { folderName: "#hex" } — absent = default neutral
+  // Saveable color palettes — every "pick a color" swatch row in the app (a set's color, a
+  // folder's color) draws from whichever palette is active here, instead of one hardcoded
+  // list. Lets a student build their own combos ("pastels", "bold ones") and switch between
+  // them, rather than being stuck with a single fixed set of six colors everywhere.
+  const [colorPalettes, setColorPalettes] = useState([
+    { id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] },
+  ]);
+  const [activePaletteId, setActivePaletteId] = useState("default");
+  const activePalette = colorPalettes.find(p => p.id === activePaletteId) || colorPalettes[0];
   // Upcoming-test event ids the student has already acknowledged in the Tutor's heads-up
   // banner — once dismissed, that test stops being surfaced there (and the AI stops being
   // told to bring it up), instead of the old behavior of the AI re-nagging about it in chat.
@@ -2476,6 +2591,7 @@ export default function FMinusAI() {
   // comment. Piped down to every page via sharedProps so any delete action anywhere can use it
   // without its own bespoke confirm state.
   const [confirmDialog, setConfirmDialog] = useState(null); // { title, message, confirmLabel, onConfirm, kind }
+  const [showPaletteManager, setShowPaletteManager] = useState(false);
   // "Don't ask me again" per confirm `kind` (e.g. "delete-file", "delete-set") — a per-device
   // preference, not account data, so it's plain localStorage rather than synced. Keyed by kind
   // so opting out of the file-delete prompt doesn't silently also skip the set/folder ones,
@@ -2831,6 +2947,8 @@ export default function FMinusAI() {
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
+    colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
+    activePaletteId: "default",
   });
 
   // Push a saved (or fresh) data blob into the live app state.
@@ -2863,6 +2981,13 @@ export default function FMinusAI() {
     setMarkColorLabels(d.markColorLabels && typeof d.markColorLabels === "object" ? d.markColorLabels : {});
     setUserName(d.name || "Student");
     setTourDone(d.tourDone !== false); // missing = an account from before the tour existed → don't ambush them
+    // Missing on any account saved before palettes existed — falls back to the same single
+    // default swatch row everyone always had, so an existing student's set/folder colors look
+    // exactly the same as before until they actually make a palette of their own.
+    const loadedPalettes = Array.isArray(d.colorPalettes) && d.colorPalettes.length ? d.colorPalettes
+      : [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }];
+    setColorPalettes(loadedPalettes);
+    setActivePaletteId(d.activePaletteId && loadedPalettes.some(p => p.id === d.activePaletteId) ? d.activePaletteId : loadedPalettes[0].id);
     if (Array.isArray(d.tutorChats) && d.tutorChats.length) {
       setTutorChats(d.tutorChats);
       setActiveTutorChatId(d.activeTutorChatId && d.tutorChats.some(c => c.id === d.activeTutorChatId) ? d.activeTutorChatId : d.tutorChats[0].id);
@@ -2950,7 +3075,7 @@ export default function FMinusAI() {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
       name: userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
-      streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone,
+      streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
       binFiles: binFiles.map(({ file, url, ...f }) => f),
@@ -2958,7 +3083,7 @@ export default function FMinusAI() {
     lastBlobRef.current = blob;
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -3053,7 +3178,7 @@ export default function FMinusAI() {
   const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
-  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent };
+  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true) };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -3760,6 +3885,7 @@ export default function FMinusAI() {
       )}
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
+      <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
     </div>
     </MobileModeContext.Provider>
     </LatexModeContext.Provider>
@@ -4571,11 +4697,12 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 // ============================================================
 // LIBRARY PAGE
 // ============================================================
-const FOLDER_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399", "#94a3b8"];
+// Folder-color swatches now come from the active color palette (see PaletteManagerModal)
+// plus a fixed neutral gray for "no color" — no more hardcoded list here.
 // Lets the Library search box double as a color filter — typing "green" surfaces every
 // folder you've colored green, not just ones whose name/subject literally says "green".
 const FOLDER_COLOR_NAMES = { "#60a5fa": "blue", "#4ade80": "green", "#f97316": "orange", "#c084fc": "purple", "#fb7185": "pink", "#34d399": "teal", "#94a3b8": "gray" };
-function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm }) {
+function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager }) {
   const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
@@ -4864,9 +4991,13 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   </div>
                   {colorPickerFolder === f && (
                     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px 10px", borderTop: `1px solid ${T.border}`, paddingTop: 10 }}>
-                      {FOLDER_COLORS.map(c => (
+                      {[...activePalette.colors, "#94a3b8"].map(c => (
                         <button key={c} onClick={() => { setFolderColor(f, folderColors[f] === c ? null : c); setColorPickerFolder(null); }} style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: folderColors[f] === c ? "2px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
                       ))}
+                      {/* Same active palette as the set-color picker, plus the neutral gray to clear a folder's color. */}
+                      <button type="button" onClick={openPaletteManager} title="Manage color palettes" style={{ width: 18, height: 18, borderRadius: "50%", border: `1px dashed ${T.border}`, background: "none", color: T.textMuted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <svg width="9" height="9" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
+                      </button>
                     </div>
                   )}
                   {/* Also a drop target — not just the title bar above — so dropping a dragged
@@ -5012,9 +5143,13 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   </div>
                   {colorPickerFolder === f && (
                     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 16px 14px" }}>
-                      {FOLDER_COLORS.map(c => (
+                      {[...activePalette.colors, "#94a3b8"].map(c => (
                         <button key={c} onClick={() => { setFolderColor(f, folderColors[f] === c ? null : c); setColorPickerFolder(null); }} style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: folderColors[f] === c ? "2px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
                       ))}
+                      {/* Same active palette as the set-color picker, plus the neutral gray to clear a folder's color. */}
+                      <button type="button" onClick={openPaletteManager} title="Manage color palettes" style={{ width: 20, height: 20, borderRadius: "50%", border: `1px dashed ${T.border}`, background: "none", color: T.textMuted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <svg width="9" height="9" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
+                      </button>
                     </div>
                   )}
                   {/* Also a drop target — not just the title bar above — so dropping a dragged
@@ -5066,7 +5201,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent }) {
+function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, activePalette, openPaletteManager }) {
   const minimal = useContext(MinimalModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
@@ -5403,10 +5538,16 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         {!STANDARD_SUBJECTS.includes(subject) && (
           <Input T={T} autoFocus value={subject} onChange={e => setSubject(e.target.value)} placeholder="Enter subject" style={{ width: "100%", marginBottom: 12 }} />
         )}
-        <div style={{ display: "flex", gap: 8 }}>
-          {["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"].map(c => (
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {activePalette.colors.map(c => (
             <button key={c} onClick={() => setColor(c)} style={{ width: 28, height: 28, borderRadius: "50%", background: c, border: color === c ? "3px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
           ))}
+          {/* Swatches come from whichever palette is active in Settings' Color Palettes —
+              this jumps straight to managing them (new palette, new colors) without leaving
+              the set editor. */}
+          <button type="button" onClick={openPaletteManager} title="Manage color palettes" style={{ width: 28, height: 28, borderRadius: "50%", border: `1px dashed ${T.border}`, background: "none", color: T.textMuted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <svg width="13" height="13" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
+          </button>
         </div>
       </div>
 
@@ -7190,7 +7331,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent, activePalette, openPaletteManager }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [dragging, setDragging] = useState(false);
@@ -7863,9 +8004,13 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
               </div>
               {colorPickerFolder === f && (
                 <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px 10px", borderTop: `1px solid ${T.border}`, paddingTop: 10 }}>
-                  {FOLDER_COLORS.map(c => (
+                  {[...activePalette.colors, "#94a3b8"].map(c => (
                     <button key={c} onClick={() => { setFolderColor(f, folderColors[f] === c ? null : c); setColorPickerFolder(null); }} style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: folderColors[f] === c ? "2px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
                   ))}
+                  {/* Same active palette as the set-color picker, plus the neutral gray to clear a folder's color. */}
+                  <button type="button" onClick={openPaletteManager} title="Manage color palettes" style={{ width: 18, height: 18, borderRadius: "50%", border: `1px dashed ${T.border}`, background: "none", color: T.textMuted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <svg width="9" height="9" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
+                  </button>
                 </div>
               )}
               {/* Also a drop target — not just the title bar above — so dropping a dragged
@@ -7981,12 +8126,12 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                   style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 8px", outline: "none" }}
                 />
               ) : (
-                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{viewFile.name}</div>
-                  <button onClick={() => startRenameFile(viewFile)} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
-                    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
-                  </button>
-                </div>
+                // Click the title itself to rename — no separate pencil button to hit.
+                <div
+                  onClick={e => { e.stopPropagation(); startRenameFile(viewFile); }}
+                  title="Click to rename"
+                  style={{ fontWeight: 700, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer", borderRadius: 6, padding: "3px 8px", margin: "-3px -8px" }}
+                >{viewFile.name}</div>
               )}
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
                 <button onClick={() => setViewFullscreen(f => !f)} title={viewFullscreen ? "Exit fullscreen" : "Fullscreen"} style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>
@@ -11414,7 +11559,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -12460,52 +12605,59 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         </div>
       )}
 
-      {/* Drop paper notes / files to transcribe verbatim into a note — picking, dropping, or
-          photographing a file only stages it below; nothing is read until confirmed. */}
-      <div
-        data-tour="notes"
-        onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(files => files.length && setPendingFiles(files)); }}
-        style={{ border: `2px dashed ${dragOver ? col.primary : T.border}`, borderRadius: 16, padding: "20px 18px", textAlign: "center", marginBottom: 20, background: dragOver ? (isDark ? col.primary + "14" : col.light) : T.surface, transition: "all 0.15s" }}
-      >
-        <input ref={notesFileInputRef} type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
-        <input ref={notesFolderInputRef} type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
-        <div style={{ width: 42, height: 42, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
-          <svg width="22" height="22" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>
+      <input ref={notesFileInputRef} type="file" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
+      <input ref={notesFolderInputRef} type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { if (e.target.files.length) setPendingFiles(Array.from(e.target.files)); e.target.value = ""; }} />
+      {transcribing || (pendingFiles && pendingFiles.length) ? (
+        // Staging/loading is a status step, not a "how do I add files" affordance — one plain
+        // centered box, same as before.
+        <div data-tour="notes" style={{ border: `1px solid ${T.border}`, borderRadius: 16, padding: "20px 18px", textAlign: "center", marginBottom: 20, background: T.surface }}>
+          <div style={{ width: 42, height: 42, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
+            <svg width="22" height="22" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>
+          </div>
+          {transcribing ? (
+            <>
+              <div style={{ fontWeight: 700, color: T.text }}>Transcribing your notes<Dots /></div>
+              <div style={{ marginTop: 12, display: "flex", gap: 5, justifyContent: "center" }}>
+                {[0, 1, 2].map(d => <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />)}
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ fontWeight: 700, color: T.text }}>{pendingFiles.length} file{pendingFiles.length === 1 ? "" : "s"} ready to transcribe</div>
+              <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pendingFiles.map(f => f.name).join(", ")}</div>
+              <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+                <button type="button" onClick={() => { const files = pendingFiles; setPendingFiles(null); transcribeFiles(files); }} style={{ padding: "8px 16px", background: col.primary, color: "#fff", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 700 }}>Transcribe into note{pendingFiles.length === 1 ? "" : "s"}</button>
+                <button type="button" onClick={() => setPendingFiles(null)} style={{ padding: "8px 16px", background: "transparent", color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Cancel</button>
+              </div>
+            </>
+          )}
         </div>
-        {transcribing ? (
-          <>
-            <div style={{ fontWeight: 700, color: T.text }}>Transcribing your notes<Dots /></div>
-            <div style={{ marginTop: 12, display: "flex", gap: 5, justifyContent: "center" }}>
-              {[0, 1, 2].map(d => <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />)}
-            </div>
-          </>
-        ) : pendingFiles && pendingFiles.length ? (
-          <>
-            <div style={{ fontWeight: 700, color: T.text }}>{pendingFiles.length} file{pendingFiles.length === 1 ? "" : "s"} ready to transcribe</div>
-            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pendingFiles.map(f => f.name).join(", ")}</div>
-            <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-              <button type="button" onClick={() => { const files = pendingFiles; setPendingFiles(null); transcribeFiles(files); }} style={{ padding: "8px 16px", background: col.primary, color: "#fff", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 700 }}>Transcribe into note{pendingFiles.length === 1 ? "" : "s"}</button>
-              <button type="button" onClick={() => setPendingFiles(null)} style={{ padding: "8px 16px", background: "transparent", color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Cancel</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div style={{ fontWeight: 700, color: T.text }}>Drop paper notes, files, or a whole folder here</div>
-            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>Photo of handwritten notes, PDF, Word, or text — we transcribe every word into a note, nothing left out.</div>
-            <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                {...fileOrFolderPress}
-                title="Click to pick files — press and hold (or right-click) to pick a whole folder"
-                style={{ padding: "8px 16px", background: col.primary, color: "#fff", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}
-              >Choose files</button>
-              <button type="button" onClick={() => canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true)} style={{ padding: "8px 16px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Take a photo</button>
-            </div>
-          </>
-        )}
-      </div>
+      ) : (
+        // Same two-tile layout and spacing as the Resource Bin's uploader (rather than one
+        // stretched single box), so the two pages read as one consistent pattern — the icon
+        // and copy stay Notes-specific so it's still clearly its own thing.
+        <div data-tour="notes" style={{ display: "flex", gap: mobile ? 8 : 12, marginBottom: 20, flexWrap: "wrap" }}>
+          <div
+            onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(files => files.length && setPendingFiles(files)); }}
+            onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            {...fileOrFolderPress}
+            title="Click to pick files — press and hold (or right-click) to pick a whole folder"
+            style={{ flex: "2 1 320px", borderRadius: 16, padding: mobile ? "12px 12px" : "26px 20px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px dashed ${dragOver ? col.primary : T.border}`, background: dragOver ? (isDark ? col.primary + "14" : col.light) : T.surface2 }}
+          >
+            <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Drop paper notes, files, or a whole folder here</div>
+            {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Handwritten notes, PDF, Word, or text — transcribed word for word</div>}
+          </div>
+          <div
+            onClick={() => canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true)}
+            style={{ flex: "1 1 160px", borderRadius: 16, padding: mobile ? "12px 12px" : "26px 20px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}
+          >
+            <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} viewBox="0 0 30 30" fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: mobile ? 0 : 6 }}><rect x="3" y="8" width="24" height="18" rx="3" /><circle cx="15" cy="17" r="5" /><path d="M11 8l1.5-3h5L18 8" /></svg>
+            <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Take a photo</div>
+            {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>A page of handwritten notes</div>}
+          </div>
+        </div>
+      )}
       {(() => {
         // Drag a note onto a folder header (or the Unfiled bar) to file it there — same
         // mechanism and same shared `folders` list as dragging a set in the Library.
@@ -12656,9 +12808,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                   </div>
                   {colorPickerFolder === f && (
                     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px 10px" }}>
-                      {FOLDER_COLORS.map(c => (
+                      {[...activePalette.colors, "#94a3b8"].map(c => (
                         <button key={c} onClick={() => { setFolderColor(f, folderColors[f] === c ? null : c); setColorPickerFolder(null); }} style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: folderColors[f] === c ? "2px solid #1e293b" : "2px solid transparent", cursor: "pointer" }} />
                       ))}
+                      {/* Same active palette as the set-color picker, plus the neutral gray to clear a folder's color. */}
+                      <button type="button" onClick={openPaletteManager} title="Manage color palettes" style={{ width: 18, height: 18, borderRadius: "50%", border: `1px dashed ${T.border}`, background: "none", color: T.textMuted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <svg width="9" height="9" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
+                      </button>
                     </div>
                   )}
                   {/* Also a drop target — not just the title bar above — so dropping a dragged
@@ -12831,7 +12987,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
   const barTrack = { background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 8, height: 8 };
 
   return (
-    <div style={{ padding: 24, maxWidth: 760, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(760px, 75%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>Progress</div>
 
       {minimal && (
@@ -13108,7 +13264,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
   ];
 
   return (
-    <div style={{ padding: 24, maxWidth: 720, margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
+    <div style={{ padding: 24, maxWidth: "max(720px, 75%)", margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Badges</div>
       <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked — tap an earned badge to flip it and see when you got it.</div>
 
@@ -13138,7 +13294,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
                 None unlocked yet{locked.length > 0 ? " — tap “Show all” to see what’s here." : "."}
               </div>
             ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 22 }}>
                 {shown.map((b, i) => {
                   const earned = earnedBadges.includes(b.id);
                   const hidden = b.rarity === "mythical" && !earned;
@@ -13304,7 +13460,7 @@ function TourIntro({ onYes, onNo, col, isDark }) {
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr, trackEvent }) {
+function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -13438,6 +13594,15 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
           ))}
         </div>
         <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Hover over a color to see its name. Dark backgrounds are marked with a dot.</div>
+      </div>
+
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Color Palettes</div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>The colors offered whenever you pick one for a set or a folder. Build your own combos and switch between them — the one shown here is the active one.</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {activePalette.colors.map(c => <span key={c} style={{ width: 28, height: 28, borderRadius: "50%", background: c, border: `1px solid ${T.border}` }} />)}
+          <button type="button" onClick={openPaletteManager} style={{ marginLeft: 4, padding: "8px 14px", borderRadius: 10, border: "none", background: isDark ? col.primary + "22" : col.light, color: col.primary, cursor: "pointer", fontSize: 12.5, fontWeight: 700 }}>Manage palettes</button>
+        </div>
       </div>
       </>}
 
