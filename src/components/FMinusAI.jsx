@@ -11881,9 +11881,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, marks: updater(n.marks || []) } : n));
     setActiveNote(prev => (prev ? { ...prev, marks: updater(prev.marks || []) } : prev));
   };
-  const addHighlight = (text, x, y) => {
+  const addHighlight = (text, x, y, color) => {
     if (!activeNote || !activeNote.id) return;
-    const mark = { id: "m" + Date.now(), text, color: MARK_COLORS[(activeNote.marks || []).length % MARK_COLORS.length], note: "", starred: false };
+    const mark = { id: "m" + Date.now(), text, color: color || MARK_COLORS[(activeNote.marks || []).length % MARK_COLORS.length], note: "", starred: false };
     updateNoteMarks(prev => [...prev, mark]);
     setMarkPopoverPos({ x, y });
     setOpenMarkId(mark.id);
@@ -12812,10 +12812,20 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         </div>
         <div style={{ fontSize: 11, color: T.textMuted, marginTop: 18, fontStyle: "italic" }}>Tip: highlight any part of this note to ask the Tutor about it, turn it into a diagram, or save it as a colored annotation with your own comment.</div>
         {sel && (
-          <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 130), (typeof window !== "undefined" ? window.innerWidth : 400) - 130), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", gap: 6, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: 6, boxShadow: "var(--sh-md)" }}>
-            <button onClick={() => { sendToTutor(sel.text, "explain"); setSel(null); }} style={{ padding: "6px 12px", background: col.primary, color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Ask Tutor</button>
-            <button onClick={() => { sendToTutor(sel.text, "diagram"); setSel(null); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Make a diagram</button>
-            <button onClick={() => { addHighlight(sel.text, sel.x, sel.y + 40); setSel(null); }} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Highlight</button>
+          // Every annotation tool right here in one bar the moment you select text — pick a
+          // color and it's highlighted immediately, no separate "click Highlight, then wait
+          // for a popup, then pick a color" steps.
+          <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 160), (typeof window !== "undefined" ? window.innerWidth : 400) - 160), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", alignItems: "center", gap: 8, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "6px 10px", boxShadow: "var(--sh-md)" }}>
+            {MARK_COLORS.map(c => (
+              <button key={c} onClick={() => { addHighlight(sel.text, sel.x, sel.y + 40, c); setSel(null); }} title="Highlight" style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} />
+            ))}
+            <div style={{ width: 1, alignSelf: "stretch", background: T.border }} />
+            <button onClick={() => { sendToTutor(sel.text, "explain"); setSel(null); }} title="Ask Tutor" style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, display: "flex", padding: 0, flexShrink: 0 }}>
+              <svg width="16" height="16" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
+            </button>
+            <button onClick={() => { sendToTutor(sel.text, "diagram"); setSel(null); }} title="Make a diagram" style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, display: "flex", padding: 0, flexShrink: 0 }}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect x="8.5" y="8.5" width="6" height="6" rx="1.5" /><path d="M4.5 7.5v3a1 1 0 0 0 1 1h1M11.5 8.5v-1a1 1 0 0 0-1-1h-1" /></svg>
+            </button>
           </div>
         )}
         {openMarkId && (() => {
