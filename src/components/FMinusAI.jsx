@@ -13025,7 +13025,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 </>
               ) : (
                 <>
-                  <button onClick={() => openNote(n, true)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Edit</button>
+                  {/* This button (the obvious click target) opens read/view mode, same as
+                      clicking the card itself — that's where annotating lives, and it's clean
+                      rendered text, not raw {{bold}}-style markup everywhere. The note's own
+                      "Edit" button, right there once it's open, is the deliberate way in to
+                      actually change the text. */}
+                  <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
                   {/* Only THIS note's button locks while it's generating — every other note's
                       Generate Terms stays clickable, so several can run at once instead of one
                       generation freezing every other button in the list. */}
