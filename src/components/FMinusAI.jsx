@@ -1099,18 +1099,21 @@ function scheduleReview(card, confidence) {
 // answer the student is STILL trying to reach, never the answer itself. `priorHints` (if the
 // student asks again on the same question) tells the model to go a little further than last
 // time instead of just repeating the same hint.
+// Lets a real failure (a rate limit, a dropped connection, a bad response) actually reach the
+// caller instead of being swallowed into a silent "" — that used to leave a student staring at
+// a hint button that visibly finished loading and then just... did nothing, with no way to tell
+// a real error apart from the model genuinely having nothing to add. Every caller below now
+// catches this itself and tells the student when it actually failed.
 async function socraticHint(question, answer, priorHints = []) {
   const already = priorHints.length
     ? ` Hints already given, from least to most revealing so far: ${priorHints.map((h, i) => `(${i + 1}) ${h}`).join(" ")} — make this NEXT one a bit more specific/revealing than the last, but still short of the actual answer.`
     : "";
-  try {
-    const text = await callAI(
-      "You are a Socratic tutor. The student is actively trying to answer a question themselves and has NOT answered yet — your job is to help them get there on their own, not to tell them. Give ONE short hint: a guiding question, a related fact, or a nudge toward the right way of thinking about it. Never state the answer, never paraphrase it closely enough that it's obviously the same thing, and never confirm or deny anything since they haven't answered yet. Plain text, 1-2 sentences, no markdown, no preamble like \"Hint:\"." + already,
-      `Question/term: ${question}\nActual correct answer (for your reference ONLY — never reveal or closely paraphrase this): ${answer}`,
-      120
-    );
-    return cleanTutor(text) || "";
-  } catch { return ""; }
+  const text = await callAI(
+    "You are a Socratic tutor. The student is actively trying to answer a question themselves and has NOT answered yet — your job is to help them get there on their own, not to tell them. Give ONE short hint: a guiding question, a related fact, or a nudge toward the right way of thinking about it. Never state the answer, never paraphrase it closely enough that it's obviously the same thing, and never confirm or deny anything since they haven't answered yet. Plain text, 1-2 sentences, no markdown, no preamble like \"Hint:\"." + already,
+    `Question/term: ${question}\nActual correct answer (for your reference ONLY — never reveal or closely paraphrase this): ${answer}`,
+    120
+  );
+  return cleanTutor(text) || "";
 }
 // The brief "Know! / Almost! / Didn't know" badge that pops up over a flashcard right after it's
 // marked — same three outcomes and colors as the rating buttons, so the flash reads as a direct
@@ -5870,8 +5873,13 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
   const getHint = async () => {
     if (hintLoading || !card) return;
     setHintLoading(true);
-    const h = await socraticHint(card.term, card.def, hints);
-    if (h) setHints(prev => [...prev, h]);
+    try {
+      const h = await socraticHint(card.term, card.def, hints);
+      if (h) setHints(prev => [...prev, h]);
+      else addNotification("Couldn't get a hint for that — try again.");
+    } catch {
+      addNotification("Couldn't get a hint — check your connection and try again.");
+    }
     setHintLoading(false);
   };
 
@@ -6229,8 +6237,13 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
   const getHint = async () => {
     if (hintLoading || !q) return;
     setHintLoading(true);
-    const h = await socraticHint(`${q.prompt} ${q.card.term}`, q.answer, hints);
-    if (h) setHints(prev => [...prev, h]);
+    try {
+      const h = await socraticHint(`${q.prompt} ${q.card.term}`, q.answer, hints);
+      if (h) setHints(prev => [...prev, h]);
+      else addNotification("Couldn't get a hint for that — try again.");
+    } catch {
+      addNotification("Couldn't get a hint — check your connection and try again.");
+    }
     setHintLoading(false);
   };
 
@@ -6594,8 +6607,13 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
   const getHint = async () => {
     if (hintLoading || !q) return;
     setHintLoading(true);
-    const h = await socraticHint(q.prompt, q.answer, hints);
-    if (h) setHints(prev => [...prev, h]);
+    try {
+      const h = await socraticHint(q.prompt, q.answer, hints);
+      if (h) setHints(prev => [...prev, h]);
+      else addNotification("Couldn't get a hint for that — try again.");
+    } catch {
+      addNotification("Couldn't get a hint — check your connection and try again.");
+    }
     setHintLoading(false);
   };
   useEffect(() => {
