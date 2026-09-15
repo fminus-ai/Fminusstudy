@@ -3270,7 +3270,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} setBinFiles={setBinFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -3778,7 +3778,7 @@ export default function FMinusAI() {
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat}
               sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
-              binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
+              binFiles={binFiles} setBinFiles={setBinFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
               notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)}
@@ -5288,6 +5288,10 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const [topic, setTopic] = useState("");
   const [uploadedFile, setUploadedFile] = useState(null); // raw File, when generating from an upload instead
   const [generating, setGenerating] = useState(false);
+  // Set once an AI generation finishes and auto-saves — from then on, this draft IS that saved
+  // set (see generate() and save() below), so clicking Save updates it instead of creating a
+  // second, duplicate set.
+  const [autoSavedSetId, setAutoSavedSetId] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const cameraInputRef = useRef(null);
   const canUseNativeCamera = useCanUseNativeCamera();
@@ -5357,6 +5361,16 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const DECK_SCHEMA = "Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. Cover EVERY key term, concept, date, formula, and fact a student would need to know — the small details too, not just headlines. Make as many cards as the material actually warrants: thin material may only need a handful, but rich material can easily need 20, 30, or more — never stop early or pad to hit some round number, and never leave something out just to keep the count down. No markdown, no extra text. " + MATH_LATEX_RULE;
   const generate = async () => {
     if ((!topic.trim() && !uploadedFile) || generating) return;
+    // Captured now, before any `await` — generation can take a while, and if the student
+    // navigates away (or this draft page otherwise unmounts) partway through, this closure
+    // keeps running regardless; reading `title`/`subject`/`folder`/`color` off component state
+    // at the END instead would silently see nothing (or the wrong draft) once that's happened.
+    // setSets/addNotification/etc. below are the app's own state, not this page's, so the
+    // result still lands even if nobody's watching this screen anymore when it finishes.
+    const titleAtStart = title.trim();
+    const subjectAtStart = subject;
+    const folderAtStart = folder;
+    const colorAtStart = color;
     setGenerating(true);
     try {
       let built;
@@ -5438,10 +5452,26 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       }
       built = (Array.isArray(built) ? built : []).filter(c => c && c.term && c.def).map(c => ({ term: String(c.term), def: String(c.def) }));
       if (!built.length) throw new Error("empty");
+      // Saves straight to Sets the moment it's done, the same way every other AI-generated
+      // thing in this app already works (Tutor's "make me a test," Notes' transcribe) — no
+      // "come back and click Save" step required, so leaving this page (or the app) mid-
+      // generation doesn't lose it. Still fills the review draft below too, for whoever's
+      // still watching and wants to tweak it before it's used.
+      const finalTitle = titleAtStart || derivedTitle || (topic.trim() ? topic.trim() : "Untitled Set");
+      if (folderAtStart.trim()) createFolder(folderAtStart, { silent: true });
+      const newSet = {
+        id: "s" + Date.now(), title: finalTitle, subject: subjectAtStart, folder: folderAtStart, color: colorAtStart,
+        cards: built.map((c, i) => ({ term: c.term, def: c.def, image: null, id: "c" + Date.now() + i, confidence: 0 })),
+      };
+      setSets(prev => [newSet, ...prev]);
+      setAutoSavedSetId(newSet.id); // from here, Save (below) updates this set instead of duplicating it
+      trackEvent("set_created", { source: uploadedFile ? "create_set_upload" : "create_set_manual", cardCount: newSet.cards.length });
+      earnBadge("b1"); if (sets.length >= 6) earnBadge("b5");
+      addXP(15);
+      addNotification(`"${finalTitle}" is ready — ${built.length} cards saved to Sets.`);
       setCards(built);
-      if (!title.trim()) setTitle(derivedTitle);
-      setMode("manual"); // drop into the normal editable list so they can review/tweak it
-      addNotification(`Generated ${built.length} cards — review them below, then save.`);
+      if (!title.trim()) setTitle(finalTitle);
+      setMode("manual"); // still drops into the editable list, in case whoever's here wants to tweak the now-saved set
     } catch (err) {
       // A real server/API error (bad key, rate limit) has an actual message worth showing —
       // "try rephrasing" is actively misleading if rephrasing was never going to help.
@@ -5460,6 +5490,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     setTitle(""); setSubject("Science"); setFolder(""); setColor("#60a5fa");
     setCards([{ term: "", def: "" }, { term: "", def: "" }]);
     setTopic(""); setUploadedFile(null); setMode("manual");
+    setAutoSavedSetId(null); // the auto-saved set itself stays in Sets — this just disconnects this draft from it
     addNotification("Cleared — start fresh whenever you're ready.");
   };
 
@@ -5467,14 +5498,18 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     if (!title.trim() || cards.filter(c => c.term.trim()).length === 0) { addNotification("Add a title and at least one card!"); return; }
     if (folder.trim()) createFolder(folder, { silent: true }); // typing a new folder name here registers it, same as using "+ Folder" in the Library
     const kept = cards.filter(c => c.term.trim());
-    if (isEditing) {
+    // Editing an existing set works the same whether that set came from the Library's own Edit
+    // action, or is one this same draft already auto-saved a moment ago (see generate()) —
+    // either way, Save here updates it in place instead of creating a second, duplicate set.
+    const targetId = isEditing ? editSet.id : autoSavedSetId;
+    if (targetId) {
       const updatedSet = {
-        ...editSet, title: title.trim(), subject, folder, color,
+        ...(isEditing ? editSet : {}), id: targetId, title: title.trim(), subject, folder, color,
         cards: kept.map((c, i) => c.id ? { ...c, term: c.term, def: c.def, image: c.image || null } : { term: c.term, def: c.def, image: c.image || null, id: "c" + Date.now() + i, confidence: 0 }),
       };
-      setSets(prev => prev.map(x => x.id === editSet.id ? updatedSet : x));
-      addNotification("Set updated");
-      onDoneEdit && onDoneEdit();
+      setSets(prev => prev.map(x => x.id === targetId ? updatedSet : x));
+      addNotification(isEditing ? "Set updated" : "Set updated with your changes");
+      if (isEditing) onDoneEdit && onDoneEdit();
       navigate("library");
       return;
     }
@@ -5596,6 +5631,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           <Btn col={col} onClick={generate} style={{ width: "100%", opacity: generating || (!topic.trim() && !uploadedFile) ? 0.6 : 1 }}>
             {generating ? <>Generating<Dots /></> : "Generate deck"}
           </Btn>
+          {generating && <div style={{ fontSize: 11, color: T.textMuted, textAlign: "center", marginTop: 6 }}>Feel free to leave this page — it'll keep going and land in Sets when it's done.</div>}
         </div>
       ) : (<>
       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
@@ -9540,7 +9576,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onStartStudy, onUndo, onFlipCard, binFiles, setBinFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -9592,7 +9628,13 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // message and resends the edited text, so a stale exchange never lingers below it.
   const [editingIndex, setEditingIndex] = useState(null);
   const [editDraft, setEditDraft] = useState("");
-  const [doc, setDoc] = useState(null); // { name, text, image, media, mediaType, mediaKind } attached document/screenshot/recording — `media`+mediaKind ("audio"|"video") for a lecture recording, `image` for a photo/screenshot
+  // Every attached document/screenshot/recording, not just one — { name, text, image, media,
+  // mediaType, mediaKind, annotation } per entry, `media`+mediaKind ("audio"|"video") for a
+  // lecture recording, `image` for a photo/screenshot. addDoc appends (multiple files build up
+  // rather than replacing each other); removeDoc drops one by its index.
+  const [docs, setDocs] = useState([]);
+  const addDoc = (d) => setDocs(prev => [...prev, d]);
+  const removeDoc = (i) => setDocs(prev => prev.filter((_, idx) => idx !== i));
   // A tutor-generated worksheet the student is filling in / getting graded — see WorksheetModal.
   const [worksheet, setWorksheet] = useState(null);
   const [grading, setGrading] = useState(false);
@@ -9645,14 +9687,14 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
       ? `Make a diagram that visualizes this:\n\n"${text}"`
       : `Explain this clearly:\n\n"${text}"`;
     // A cropped selection (e.g. a boxed region in the Bin's annotator) rides along on the
-    // prompt itself. setDoc shows it as the attached chip and keeps it around for any
-    // follow-up messages, but send() also gets it directly as an override — reading `doc` off
+    // prompt itself. addDoc shows it as an attached chip and keeps it around for any
+    // follow-up messages, but send() also gets it directly as an override — reading `docs` off
     // state inside send() at fire time would still see whatever was attached before this, since
-    // setDoc's update won't have committed by then.
+    // addDoc's update won't have committed by then.
     const attachedDoc = image ? { name: name || "Selection", image, mediaType } : null;
     clearPrompt && clearPrompt();
     setTimeout(() => {
-      if (attachedDoc) setDoc(attachedDoc);
+      if (attachedDoc) addDoc(attachedDoc);
       send(msg, undefined, attachedDoc);
     }, 150);
   }, [initialPrompt]);
@@ -9687,22 +9729,21 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     const raw = (overrideText || input).trim();
     if (!raw) return;
     // `overrideDoc` lets a caller attach something in the very same call that sends the first
-    // message about it (see the initialPrompt effect below) — reading `doc` state here instead
-    // would race: setDoc's update hasn't committed to a re-render yet when a setTimeout'd send()
-    // fires moments later, so this closure would still see the OLD doc, not what was just set.
-    const activeDoc = overrideDoc || doc;
-    // Stamp the file onto THIS message only the first time it goes out — a follow-up question
-    // about the same still-attached file shouldn't repeat the chip on every single message.
-    const attachment = (activeDoc && deliveredDocRef.current !== activeDoc)
-      ? {
-          name: activeDoc.name,
-          kind: activeDoc.image ? "image" : activeDoc.media ? "media" : "file",
-          thumbnail: activeDoc.image ? `data:${activeDoc.mediaType};base64,${activeDoc.image}` : null,
-        }
-      : null;
-    if (attachment) deliveredDocRef.current = activeDoc;
+    // message about it (see the initialPrompt effect above) — reading `docs` state here instead
+    // would race: addDoc's update hasn't committed to a re-render yet when a setTimeout'd send()
+    // fires moments later, so this closure would still see the OLD docs, not what was just added.
+    const activeDocs = overrideDoc ? [...docs, overrideDoc] : docs;
+    // Stamp each file onto THIS message only the first time it goes out — a follow-up question
+    // about the same still-attached files shouldn't repeat their chips on every single message.
+    const newDocs = activeDocs.filter(d => !deliveredDocsRef.current.has(d));
+    const attachments = newDocs.map(d => ({
+      name: d.name,
+      kind: d.image ? "image" : d.media ? "media" : "file",
+      thumbnail: d.image ? `data:${d.mediaType};base64,${d.image}` : null,
+    }));
+    newDocs.forEach(d => deliveredDocsRef.current.add(d));
     setInput("");
-    setMessages(prev => [...prev, { role: "user", text: raw, ...(attachment ? { attachment } : {}) }]);
+    setMessages(prev => [...prev, { role: "user", text: raw, ...(attachments.length ? { attachments } : {}) }]);
     if (soundOn) playSound("send");
 
     // "Undo" is handled instantly, without a round-trip to the AI — it needs to be immediate
@@ -9752,6 +9793,25 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
       const d = new Date(); d.setDate(d.getDate() + i);
       return `${d.toLocaleDateString("en-US", { weekday: "long" })} ${localDateStr(d)}`;
     }).join(", ");
+    // Describes every attached doc, not just one — each gets its own numbered paragraph when
+    // there's more than one, so the model can tell them apart and answer about the right one
+    // instead of only ever seeing the single most-recently-attached file.
+    const docsPromptSection = activeDocs.length ? activeDocs.map((d, i) => {
+      const label = activeDocs.length > 1 ? `ATTACHMENT ${i + 1} of ${activeDocs.length}, named "${d.name}"` : `a document named "${d.name}"`;
+      const body = d.text
+        ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${d.text.slice(0, 9000)}`
+        : d.media
+        ? ` It is a${d.mediaKind === "video" ? " video" : "n audio recording"} (e.g. a lecture) — listen to${d.mediaKind === "video" ? "/watch" : ""} it to answer.`
+        : " It is an image/screenshot — read it visually to answer. If it looks rotated or sideways, mentally reorient it and read it correctly anyway instead of treating it as unreadable.";
+      const note = d.annotation ? `\n\nThe student's own notes/annotation on this one:\n${d.annotation}` : "";
+      return `The student has ATTACHED ${label} to this conversation.${body}${note}`;
+    }).join("\n\n") : "";
+    // The most recently attached doc is treated as "what the student is currently pointing at" —
+    // when a broad/vague instruction ("summarize this", "quiz me on it") arrives right alongside
+    // a freshly attached file, that new attachment is almost always what it's actually about,
+    // not whatever the conversation happened to be discussing before it. Told to the model
+    // explicitly rather than left for it to infer from recency alone.
+    const latestDocNote = activeDocs.length ? `\n\nIMPORTANT: "${activeDocs[activeDocs.length - 1].name}" was JUST attached with this message. If the student's message is broad, vague, or generic ("explain this", "summarize it", "what is this", "quiz me on this") rather than clearly continuing the prior topic, treat it as being about this newly attached file — not about whatever this conversation was discussing before. Only fall back to the earlier topic if the message clearly, explicitly continues it instead (e.g. it names something from before, or the new file is obviously just supporting evidence for that same ongoing thread).` : "";
     const systemPrompt = `You are Tutor, the F-Minus AI study tutor — a brilliant, friendly academic tutor for students. You can:
 - Solve math problems step by step (algebra, geometry, calculus, statistics)
 - Identify themes, motifs, symbolism, and literary devices in texts
@@ -9802,7 +9862,7 @@ Answer what was actually asked. Fully answer the student's actual question first
 
 Study plans: when the student asks you to build a study plan (in chat, not the Calendar's own "Generate a study plan" flow, which already asks this itself), don't assume they have hours of free time. If they haven't already told you how much time they actually have and when, ask first — one short question — before writing the plan. Once you know, pace it realistically to that: a plan for "45 minutes tonight" should look nothing like a plan for "all weekend."
 
-${activeDoc ? `The student has ATTACHED a document to this conversation named "${activeDoc.name}".${activeDoc.text ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${activeDoc.text.slice(0, 9000)}` : activeDoc.media ? ` It is a${activeDoc.mediaKind === "video" ? " video" : "n audio recording"} (e.g. a lecture) — listen to${activeDoc.mediaKind === "video" ? "/watch" : ""} it to answer.` : " It is an image/screenshot — read it visually to answer. If it looks rotated or sideways, mentally reorient it and read it correctly anyway instead of treating it as unreadable."}${activeDoc.annotation ? `\n\nThe student's own notes/annotation on this document:\n${activeDoc.annotation}` : ""}` : ""}
+${docsPromptSection}${latestDocNote}
 
 ${editTargetNote ? `The student has ${anote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them.
 Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out.
@@ -9849,12 +9909,15 @@ Formatting rules (important):
       // (e.g. solving all 30 questions in an uploaded worksheet), instead of a fixed cap ever
       // being the reason a reply stops partway through.
       const REPLY_MAX_TOKENS = 4000;
-      if (activeDoc && (activeDoc.image || activeDoc.media)) {
-        // Attached screenshot/image or audio/video recording → use vision/listening so the
-        // tutor can actually read/hear it, instead of just seeing its filename.
+      // Every attached screenshot/image or audio/video recording rides along as its own content
+      // block (not just the most recent one) so the tutor can actually see/hear all of them,
+      // not only whichever was attached last — text-only docs are handled separately, embedded
+      // straight into the system prompt above.
+      const mediaDocs = activeDocs.filter(d => d.image || d.media);
+      if (mediaDocs.length) {
         reply = await callAIUntilDone(
           systemPrompt,
-          [{ type: activeDoc.image ? "image" : "media", source: { type: "base64", media_type: activeDoc.mediaType, data: activeDoc.image || activeDoc.media } }, { type: "text", text: raw }],
+          [...mediaDocs.map(d => ({ type: d.image ? "image" : "media", source: { type: "base64", media_type: d.mediaType, data: d.image || d.media } })), { type: "text", text: raw }],
           REPLY_MAX_TOKENS,
           history
         );
@@ -10053,52 +10116,64 @@ Formatting rules (important):
 
   const toB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
 
+  // Whatever gets attached in chat also lands in the Resource Bin — same as uploading a file
+  // while making a set, so there's a real, direct way to get a file INTO the Bin from a Tutor
+  // conversation instead of it only ever existing as this chat's temporary attachment.
+  const addToBinToo = (file) => {
+    if (!setBinFiles) return;
+    const id = "f" + Date.now();
+    setBinFiles(prev => [{ id, name: file.name, size: file.size, type: file.type, url: URL.createObjectURL(file), file, dataUrl: null, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }, ...prev]);
+    fileToDataUrl(file).then(dataUrl => {
+      setBinFiles(prev => prev.map(x => x.id === id ? { ...x, dataUrl } : x));
+    }).catch(() => {});
+  };
+
   // Attach a document/screenshot/recording so the tutor can read (or listen to) it and cite it.
   const attachFile = async (file) => {
     if (!file) return;
     const kind = fileKind(file);
     const tooLarge = mediaTooLargeReason(file, kind);
     if (tooLarge) { addNotification(tooLarge); return; }
+    addToBinToo(file);
     try {
       if (kind.image) {
         const { base64: image, mediaType } = await resizeImageForAI(file);
-        setDoc({ name: file.name, image, mediaType });
+        addDoc({ name: file.name, image, mediaType });
       } else if (kind.audio || kind.video) {
         addNotification(kind.video ? "Reading video…" : "Listening to audio…");
         const media = await toB64(file);
-        setDoc({ name: file.name, media, mediaType: file.type, mediaKind: kind.video ? "video" : "audio" });
+        addDoc({ name: file.name, media, mediaType: file.type, mediaKind: kind.video ? "video" : "audio" });
       } else {
         addNotification("Reading document…");
         const text = await extractFileText(file);
         if (text) {
-          setDoc({ name: file.name, text });
+          addDoc({ name: file.name, text });
         } else if (fileKind(file).label === "PDF") {
           // No text layer — a scan/photo saved as PDF. Attach its first page as an image instead
           // of giving up; the Tutor can then read it the same way it reads a plain photo. Only
-          // page 1 (unlike the Bin's multi-file generate, `doc` here only has room for one image) —
-          // covers the very common single-page worksheet/note case even if a longer scan loses
-          // its later pages.
+          // page 1 — covers the very common single-page worksheet/note case even if a longer
+          // scan loses its later pages.
           const [firstPage] = await scannedPdfPageImages(file);
           if (!firstPage) { addNotification(`Couldn't read "${file.name}".`); return; }
-          setDoc({ name: file.name, image: firstPage, mediaType: "image/png" });
+          addDoc({ name: file.name, image: firstPage, mediaType: "image/png" });
         } else {
           addNotification(`Couldn't read text from "${file.name}".`);
           return;
         }
       }
       if (soundOn) playSound("add");
-      addNotification(`Attached "${file.name}".`);
+      addNotification(`Attached "${file.name}" — also saved to your Resource Bin.`);
     } catch { addNotification("Couldn't attach that file."); }
   };
 
   // A file sent over from the Bin ("Ask Tutor") — read its content (and any annotation
-  // the student wrote on it in the Bin) into the same `doc` attachment the tutor already reads.
+  // the student wrote on it in the Bin) into the same attached-docs list the tutor already reads.
   const afile = attachedFileId ? (binFiles || []).find(f => f.id === attachedFileId) : null;
   const announcedFile = useRef(null);
-  // Tracks which `doc` object has already been shown on a sent message bubble, by reference —
-  // `doc` only gets a new object identity when a genuinely new file is attached, so this stays
-  // stable across follow-up messages about the same file (no repeated chip on every message).
-  const deliveredDocRef = useRef(null);
+  // Tracks which doc objects have already been shown on a sent message bubble, by reference —
+  // a doc only gets a new object identity when a genuinely new file is attached, so this stays
+  // stable across follow-up messages about the same files (no repeated chip on every message).
+  const deliveredDocsRef = useRef(new Set());
   useEffect(() => {
     if (!afile || announcedFile.current === afile.id) return;
     announcedFile.current = afile.id;
@@ -10111,23 +10186,23 @@ Formatting rules (important):
         const combinedNote = [afile.annotation, marksNote].filter(Boolean).join("\n\n");
         if (kind.image) {
           const { base64: image, mediaType } = await resizeImageForAI(afile.file || afile);
-          setDoc({ name: afile.name, image, mediaType, annotation: combinedNote });
+          addDoc({ name: afile.name, image, mediaType, annotation: combinedNote });
         } else if (kind.audio || kind.video) {
           const media = await toB64(afile.file || afile);
-          setDoc({ name: afile.name, media, mediaType: afile.type, mediaKind: kind.video ? "video" : "audio", annotation: combinedNote });
+          addDoc({ name: afile.name, media, mediaType: afile.type, mediaKind: kind.video ? "video" : "audio", annotation: combinedNote });
         } else {
           const text = await extractFileText(afile.file || afile);
           if (text) {
-            setDoc({ name: afile.name, text, annotation: combinedNote });
+            addDoc({ name: afile.name, text, annotation: combinedNote });
           } else if (kind.label === "PDF") {
             // No text layer — a scan/photo saved as PDF; see scannedPdfPageImages. Only its
             // first page (same single-image limit as attachFile's own PDF fallback above).
             const [firstPage] = await scannedPdfPageImages(afile.file || afile);
-            setDoc(firstPage
+            addDoc(firstPage
               ? { name: afile.name, image: firstPage, mediaType: "image/png", annotation: combinedNote }
               : { name: afile.name, text: "", annotation: combinedNote });
           } else {
-            setDoc({ name: afile.name, text: "", annotation: combinedNote });
+            addDoc({ name: afile.name, text: "", annotation: combinedNote });
           }
         }
         setMessages(prev => [...prev, { role: "ai", text: `I'm looking at "${afile.name}" from your Bin${combinedNote ? ", including the notes you added on it" : ""}. Ask me anything about it.` }]);
@@ -10143,7 +10218,10 @@ Formatting rules (important):
   // bare topic, same as a topic-only Create Set generation.
   const makeTestFromTutor = async (topic, count, folder) => {
     if (quizzing) return;
-    const source = doc || (anote ? { name: anote.title, text: anote.content || "" } : null);
+    // Several files can be attached at once now, but a single-source flow like this one
+    // (and buildWorksheet below) uses whichever was attached most recently — the one the
+    // student is most likely pointing at when they say "make a test from this."
+    const source = docs[docs.length - 1] || (anote ? { name: anote.title, text: anote.content || "" } : null);
     setQuizzing(true);
     const n = Math.max(4, Math.min(25, Number(count) || 10));
     const guide = "Create a quiz. " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text. ` + MATH_LATEX_RULE;
@@ -10181,7 +10259,7 @@ Formatting rules (important):
   // (open note or attached doc) is captured now so grading later checks answers against the
   // exact material the questions came from, even if the student detaches it in the meantime.
   const buildWorksheet = (data) => {
-    const src = doc || (anote ? { name: anote.title, text: anote.content || "" } : null);
+    const src = docs[docs.length - 1] || (anote ? { name: anote.title, text: anote.content || "" } : null);
     const questions = (Array.isArray(data?.questions) ? data.questions : [])
       .map(q => (typeof q === "string" ? q : q?.q || q?.question || ""))
       .map(q => String(q).trim())
@@ -10277,7 +10355,7 @@ Formatting rules (important):
     "Make a diagram of this note",
     "Clean up and organize this note",
     "Quiz me on this note",
-  ] : doc ? [
+  ] : docs.length ? [
     "Make a worksheet from this",
     "What are the most important points?",
     "Quiz me on this",
@@ -10337,22 +10415,21 @@ Formatting rules (important):
           </span>
         </div>
       )}
-      {/* Once this file has actually gone out in a sent message, stop showing it as "attached"
+      {/* Once a file has actually gone out in a sent message, stop showing it as "attached"
           here — otherwise it reads as if it's still going to be attached to whatever's typed
           next. It keeps informing the Tutor on follow-up questions regardless (via the
-          conversation history), this is purely about not cluttering the compose area. */}
-      {doc && deliveredDocRef.current !== doc && (
+          conversation history), this is purely about not cluttering the compose area. Every
+          still-undelivered attached file gets its own chip, not just the one most recent. */}
+      {docs.some(d => !deliveredDocsRef.current.has(d)) && (
         <div style={{ padding: "8px 16px 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 6, background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontWeight: 600 }}>
-            <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 2v6M4 5h6" /></svg>
-            {doc.name}
-            <button onClick={() => { setDoc(null); announcedFile.current = null; clearAttachedFile && clearAttachedFile(); }} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 13, padding: 0, marginLeft: 2 }}>×</button>
-          </span>
-          {doc.annotation && (
-            <span style={{ display: "flex", alignItems: "center", gap: 6, background: T.surface2, color: T.textMuted, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontStyle: "italic", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={doc.annotation}>
-              &quot;{doc.annotation}&quot;
+          {docs.map((d, i) => !deliveredDocsRef.current.has(d) && (
+            <span key={i} style={{ display: "flex", alignItems: "center", gap: 6, background: isDark ? col.primary + "22" : col.light, color: col.primary, borderRadius: 20, padding: "5px 12px", fontSize: 12, fontWeight: 600 }}>
+              <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 2v6M4 5h6" /></svg>
+              {d.name}
+              {d.annotation && <span style={{ fontStyle: "italic", opacity: 0.85, maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={d.annotation}>&quot;{d.annotation}&quot;</span>}
+              <button onClick={() => { removeDoc(i); if (docs.length <= 1) { announcedFile.current = null; clearAttachedFile && clearAttachedFile(); } }} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 13, padding: 0, marginLeft: 2 }}>×</button>
             </span>
-          )}
+          ))}
         </div>
       )}
     </>
@@ -10362,8 +10439,8 @@ Formatting rules (important):
   // bottom (once a conversation has started), so it's one function instead of two copies.
   const renderComposer = () => (
     <>
-      <input ref={tutorPhotoInputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { attachFile(e.target.files[0]); e.target.value = ""; }} />
-      <input ref={tutorDocInputRef} type="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { attachFile(e.target.files[0]); e.target.value = ""; }} />
+      <input ref={tutorPhotoInputRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => { Array.from(e.target.files).forEach(attachFile); e.target.value = ""; }} />
+      <input ref={tutorDocInputRef} type="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.csv,.md" multiple style={{ display: "none" }} onChange={e => { Array.from(e.target.files).forEach(attachFile); e.target.value = ""; }} />
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) attachFile(f); }} />
       <button type="button" onClick={() => setShowAttachMenu(true)} title="Attach a photo or document" style={{ width: 48, height: 48, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
@@ -10564,7 +10641,7 @@ Formatting rules (important):
           if (!e.dataTransfer.files.length) return;
           e.preventDefault();
           setFileDragOver(false);
-          attachFile(e.dataTransfer.files[0]);
+          Array.from(e.dataTransfer.files).forEach(attachFile);
         }}
       >
         {fileDragOver && (
@@ -10755,19 +10832,22 @@ Formatting rules (important):
                     {m.text}
                   </div>
                 </div>
-                {m.attachment && (
-                  // The file actually goes out WITH this message — shown under the sent bubble
-                  // itself, not just as a chip that lingers in the composer above the input.
-                  m.attachment.kind === "image" && m.attachment.thumbnail ? (
-                    <img src={m.attachment.thumbnail} alt={m.attachment.name} style={{ maxWidth: 140, maxHeight: 140, borderRadius: 10, display: "block", objectFit: "cover" }} />
-                  ) : (
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, background: isDark ? col.primary + "22" : col.light, color: col.primary, fontSize: 11.5, fontWeight: 600, minWidth: 0 }}>
-                      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                        <path d="M7 2v6M4 5h6" />
-                      </svg>
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.attachment.name}</span>
-                    </div>
-                  )
+                {m.attachments && m.attachments.length > 0 && (
+                  // Every file that actually went out WITH this message — shown under the sent
+                  // bubble itself, not just as a chip that lingers in the composer above the
+                  // input. Could be several now, not just one.
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" }}>
+                    {m.attachments.map((a, i) => a.kind === "image" && a.thumbnail ? (
+                      <img key={i} src={a.thumbnail} alt={a.name} style={{ maxWidth: 140, maxHeight: 140, borderRadius: 10, display: "block", objectFit: "cover" }} />
+                    ) : (
+                      <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, background: isDark ? col.primary + "22" : col.light, color: col.primary, fontSize: 11.5, fontWeight: 600, minWidth: 0 }}>
+                        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                          <path d="M7 2v6M4 5h6" />
+                        </svg>
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.name}</span>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             )}
