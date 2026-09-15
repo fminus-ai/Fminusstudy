@@ -1366,9 +1366,17 @@ function useMultiSelect(itemAttr) {
         // A real drag, not just a stray click on empty space (which shouldn't wipe selection).
         if (x2 - x1 > 4 || y2 - y1 > 4) {
           const ids = new Set();
-          document.querySelectorAll(`[${itemAttr}]`).forEach(el => {
+          // A folder header isn't itself one selectable item — it's tagged with
+          // data-select-group (a JSON array of the ids it contains) instead, so sweeping the
+          // marquee over a folder selects everything filed in it, same as sweeping over each
+          // item individually would.
+          document.querySelectorAll(`[${itemAttr}], [data-select-group]`).forEach(el => {
             const r = el.getBoundingClientRect();
-            if (r.left < x2 && r.right > x1 && r.top < y2 && r.bottom > y1) ids.add(el.getAttribute(itemAttr));
+            if (r.left < x2 && r.right > x1 && r.top < y2 && r.bottom > y1) {
+              const group = el.getAttribute("data-select-group");
+              if (group) { try { JSON.parse(group).forEach(id => ids.add(id)); } catch {} }
+              else ids.add(el.getAttribute(itemAttr));
+            }
           });
           setSelectedIds(ids);
         }
@@ -5029,12 +5037,37 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
               const items = filtered.filter(s => (s.folder || "").trim() === f);
               const open = isFolderOpen(f);
               const isRenaming = renamingFolder === f;
+              // A folder isn't a selectable item on its own — checking its box (or sweeping the
+              // marquee over it, via data-select-group below) just selects every set inside it,
+              // same result as clicking each one individually.
+              const folderSelected = selectMode && items.length > 0 && items.every(s => selectedSetIds.has(s.id));
+              const toggleFolderSelected = () => setSelectedSetIds(prev => {
+                const next = new Set(prev);
+                const ids = items.map(s => s.id);
+                if (ids.every(id => next.has(id))) ids.forEach(id => next.delete(id));
+                else ids.forEach(id => next.add(id));
+                return next;
+              });
               return (
                 <div key={f} style={{ border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }}>
                   <div
                     data-drop-folder={f}
+                    data-select-group={selectMode ? JSON.stringify(items.map(s => s.id)) : undefined}
                     style={{ display: "flex", alignItems: "center", gap: 4, height: 40, padding: "0 8px 0 14px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}
                   >
+                    {selectMode && items.length > 0 && (
+                      <button
+                        onClick={toggleFolderSelected}
+                        title={folderSelected ? "Deselect folder" : "Select folder"}
+                        style={{
+                          width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0,
+                          border: `2px solid ${folderSelected ? col.primary : T.border}`, background: folderSelected ? col.primary : "transparent",
+                          cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                        }}
+                      >
+                        {folderSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                      </button>
+                    )}
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
                       <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                       {isRenaming ? (
@@ -5179,12 +5212,34 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
               const items = filtered.filter(s => (s.folder || "").trim() === f);
               const open = isFolderOpen(f);
               const isRenaming = renamingFolder === f;
+              const folderSelected = selectMode && items.length > 0 && items.every(s => selectedSetIds.has(s.id));
+              const toggleFolderSelected = () => setSelectedSetIds(prev => {
+                const next = new Set(prev);
+                const ids = items.map(s => s.id);
+                if (ids.every(id => next.has(id))) ids.forEach(id => next.delete(id));
+                else ids.forEach(id => next.add(id));
+                return next;
+              });
               return (
                 <div key={f} className="card" style={{ borderRadius: 16, overflow: "hidden", outline: dragOverFolder === f ? `2px solid ${col.primary}` : "none" }}>
                   <div
                     data-drop-folder={f}
+                    data-select-group={selectMode ? JSON.stringify(items.map(s => s.id)) : undefined}
                     style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 12px 10px 16px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}
                   >
+                    {selectMode && items.length > 0 && (
+                      <button
+                        onClick={toggleFolderSelected}
+                        title={folderSelected ? "Deselect folder" : "Select folder"}
+                        style={{
+                          width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0,
+                          border: `2px solid ${folderSelected ? col.primary : T.border}`, background: folderSelected ? col.primary : "transparent",
+                          cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                        }}
+                      >
+                        {folderSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                      </button>
+                    )}
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
                       <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: folderColors[f] ? folderColors[f] + "22" : col.light, color: folderColors[f] || col.primary }}>
                         <TablerIcon id="bin" size={16} color={folderColors[f] || col.primary} />
@@ -8095,11 +8150,32 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         {folderNames.map(f => {
           const items = binFiles.filter(file => (file.folder || "").trim() === f);
           const isRenaming = renamingFolder === f;
+          const folderSelected = selectMode && items.length > 0 && items.every(file => selectedFileIds.has(file.id));
+          const toggleFolderSelected = () => setSelectedFileIds(prev => {
+            const next = new Set(prev);
+            const ids = items.map(file => file.id);
+            if (ids.every(id => next.has(id))) ids.forEach(id => next.delete(id));
+            else ids.forEach(id => next.add(id));
+            return next;
+          });
           return (
             <div key={f} style={{ border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 10, overflow: "hidden" }}>
               {/* Unlike Library/Notes, a Bin folder is never collapsed — every file always
                   stays visible here, so nothing in the Bin can go missing behind a click. */}
-              <div data-drop-folder={f} style={{ display: "flex", alignItems: "center", gap: 4, height: 42, padding: "0 8px 0 14px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}>
+              <div data-drop-folder={f} data-select-group={selectMode ? JSON.stringify(items.map(file => file.id)) : undefined} style={{ display: "flex", alignItems: "center", gap: 4, height: 42, padding: "0 8px 0 14px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}>
+                {selectMode && items.length > 0 && (
+                  <button
+                    onClick={toggleFolderSelected}
+                    title={folderSelected ? "Deselect folder" : "Select folder"}
+                    style={{
+                      width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0,
+                      border: `2px solid ${folderSelected ? col.primary : T.border}`, background: folderSelected ? col.primary : "transparent",
+                      cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                    }}
+                  >
+                    {folderSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                  </button>
+                )}
                 <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%" }}>
                   <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                   {isRenaming ? (
@@ -12947,12 +13023,34 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               const items = notes.filter(n => (n.folder || "").trim() === f);
               const open = isFolderOpen(f);
               const isRenaming = renamingFolder === f;
+              const folderSelected = selectMode && items.length > 0 && items.every(n => selectedNoteIds.has(n.id));
+              const toggleFolderSelected = () => setSelectedNoteIds(prev => {
+                const next = new Set(prev);
+                const ids = items.map(n => n.id);
+                if (ids.every(id => next.has(id))) ids.forEach(id => next.delete(id));
+                else ids.forEach(id => next.add(id));
+                return next;
+              });
               return (
                 <div key={f} className={minimal ? "" : "card"} style={{ border: minimal ? `1px solid ${dragOverFolder === f ? col.primary : T.border}` : "none", borderRadius: minimal ? 8 : 16, overflow: "hidden", outline: !minimal && dragOverFolder === f ? `2px solid ${col.primary}` : "none" }}>
                   <div
                     data-drop-folder={f}
+                    data-select-group={selectMode ? JSON.stringify(items.map(n => n.id)) : undefined}
                     style={{ display: "flex", alignItems: "center", gap: minimal ? 4 : 6, height: minimal ? 40 : "auto", padding: minimal ? "0 8px 0 14px" : "10px 12px 10px 16px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}
                   >
+                    {selectMode && items.length > 0 && (
+                      <button
+                        onClick={toggleFolderSelected}
+                        title={folderSelected ? "Deselect folder" : "Select folder"}
+                        style={{
+                          width: 20, height: 20, borderRadius: "50%", flexShrink: 0, padding: 0,
+                          border: `2px solid ${folderSelected ? col.primary : T.border}`, background: folderSelected ? col.primary : "transparent",
+                          cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                        }}
+                      >
+                        {folderSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                      </button>
+                    )}
                     <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: minimal ? "100%" : "auto", padding: minimal ? 0 : "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
                       {minimal ? (
                         <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
