@@ -1554,6 +1554,37 @@ function PaletteManagerModal({ open, onClose, palettes, setPalettes, activeId, s
 // The floating preview that follows the pointer while a drag from useFolderDrag is active —
 // styled to actually look like the card being moved (not just a text pill), centered on the
 // pointer so it reads as "this is the thing you're holding," not a separate status indicator.
+// "Import a folder" — the deliberate, opt-in way a folder made on a different tab becomes
+// available here too (see createFolder/importFolderToTab's own comments for why a brand-new
+// folder doesn't just show up on every tab on its own). Hidden entirely when there's nothing
+// to import, so it never sits around as a dead button on a fresh account.
+function ImportFolderButton({ importable, onImport, folderColors, col, isDark, T }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+  useEffect(() => {
+    if (!open) return;
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [open]);
+  if (!importable.length) return null;
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <Btn col={col} variant="secondary" onClick={() => setOpen(o => !o)}>Import Folder</Btn>
+      {open && (
+        <div data-menu-root style={{ position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 200, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 180, maxHeight: 260, overflowY: "auto" }}>
+          {importable.map(f => (
+            <button key={f} onClick={() => { onImport(f); setOpen(false); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>
+              <span style={{ width: 10, height: 10, borderRadius: "50%", background: folderColors[f] || T.textMuted, flexShrink: 0 }} />
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DragGhost({ ghostPos, label, col, T }) {
   if (!ghostPos || !label) return null;
   return createPortal(
@@ -2562,13 +2593,33 @@ export default function FMinusAI() {
   // Folders are user-defined sort labels shared by sets AND notes — subjects or anything else.
   // `folders` holds the list itself (so an empty one still exists to file things into); each set
   // or note separately carries the folder name it's currently filed under.
+  // A brand-new folder only shows up as an option on the tab it was actually made from — see
+  // `folderTabs` below — so creating "Bio" in Sets doesn't silently make it appear as a pickable
+  // (empty, confusing) folder in the Bin or Notes too. Each page works out its own visible list
+  // by combining this with whatever already genuinely has content there (see e.g. LibraryPage's
+  // `folderNames`), so a folder that DOES have real things filed in it from multiple tabs still
+  // shows everywhere it has content — this only governs a freshly-created EMPTY folder's default
+  // visibility, not anything already in use.
+  const [folderTabs, setFolderTabs] = useState({}); // { folderName: ["library"|"bin"|"notes", ...] }
   const createFolder = (name, opts = {}) => {
     const trimmed = name.trim();
     if (!trimmed) return;
     const exists = folders.some(f => f.toLowerCase() === trimmed.toLowerCase());
     if (exists) return;
     setFolders(prev => [...prev, trimmed]);
+    if (opts.tab) setFolderTabs(prev => ({ ...prev, [trimmed]: [opts.tab] }));
     if (!opts.silent) addNotification(`Folder "${trimmed}" created`);
+  };
+  // The explicit, opt-in way a folder becomes visible on a tab it wasn't created from — the
+  // student picks it themselves (see each page's "Import a folder" control) instead of it just
+  // showing up there on its own.
+  const importFolderToTab = (name, tab) => {
+    setFolderTabs(prev => {
+      const current = prev[name] || [];
+      if (current.includes(tab)) return prev;
+      return { ...prev, [name]: [...current, tab] };
+    });
+    addNotification(`"${name}" is now available here too`);
   };
   const renameFolder = (oldName, newName) => {
     const trimmed = newName.trim();
@@ -2584,6 +2635,11 @@ export default function FMinusAI() {
       if (!(oldName in prev)) return prev;
       const { [oldName]: color, ...rest } = prev;
       return { ...rest, [trimmed]: color };
+    });
+    setFolderTabs(prev => {
+      if (!(oldName in prev)) return prev;
+      const { [oldName]: tabs, ...rest } = prev;
+      return { ...rest, [trimmed]: tabs };
     });
     addNotification(`Folder renamed to "${trimmed}"`);
   };
@@ -2624,6 +2680,11 @@ export default function FMinusAI() {
     setNotes(prev => prev.filter(n => (n.folder || "").trim() !== name));
     setBinFiles(prev => prev.filter(f => (f.folder || "").trim() !== name));
     setFolderColors(prev => {
+      if (!(name in prev)) return prev;
+      const { [name]: _, ...rest } = prev;
+      return rest;
+    });
+    setFolderTabs(prev => {
       if (!(name in prev)) return prev;
       const { [name]: _, ...rest } = prev;
       return rest;
@@ -2943,7 +3004,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [],
+    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [],
     avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
@@ -2956,6 +3017,10 @@ export default function FMinusAI() {
     setSets(Array.isArray(d.sets) ? d.sets : INITIAL_SETS);
     setFolders(Array.isArray(d.folders) ? d.folders : []);
     setFolderColors(d.folderColors && typeof d.folderColors === "object" ? d.folderColors : {});
+    // Missing on any account saved before per-tab folder visibility existed — {} is the right
+    // fallback there too, since every existing folder already has real content (that's the only
+    // way it could exist pre-migration), so each page's own content-based fallback still shows it.
+    setFolderTabs(d.folderTabs && typeof d.folderTabs === "object" ? d.folderTabs : {});
     setDismissedTestReminders(Array.isArray(d.dismissedTestReminders) ? d.dismissedTestReminders : []);
     setStudiedSetIds(Array.isArray(d.studiedSetIds) ? d.studiedSetIds : []);
     setPerfectQuizCount(Number.isFinite(d.perfectQuizCount) ? d.perfectQuizCount : 0);
@@ -3074,7 +3139,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
+      name: userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -3083,7 +3148,7 @@ export default function FMinusAI() {
     lastBlobRef.current = blob;
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -3178,7 +3243,7 @@ export default function FMinusAI() {
   const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
-  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true) };
+  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -4702,7 +4767,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 // Lets the Library search box double as a color filter — typing "green" surfaces every
 // folder you've colored green, not just ones whose name/subject literally says "green".
 const FOLDER_COLOR_NAMES = { "#60a5fa": "blue", "#4ade80": "green", "#f97316": "orange", "#c084fc": "purple", "#fb7185": "pink", "#34d399": "teal", "#94a3b8": "gray" };
-function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager }) {
+function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager, folderTabs, importFolderToTab }) {
   const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
@@ -4715,7 +4780,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const commitRenameFolder = (f) => { renameFolder(f, folderRenameDraft); setRenamingFolder(null); };
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
-  const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
+  const commitNewFolder = () => { createFolder(newFolderName, { tab: "library" }); setNewFolderName(""); setAddingFolder(false); };
   const [colorPickerFolder, setColorPickerFolder] = useState(null); // folder name whose color swatch row is open
   const [shareTarget, setShareTarget] = useState(null); // set currently open in the Share modal, or null
   const shareMenu = useExitAnimation(!!shareTarget, 200);
@@ -4815,6 +4880,11 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const searchLower = search.trim().toLowerCase();
   const folderColorName = (f) => FOLDER_COLOR_NAMES[folderColors[f]] || "";
   const filtered = sets.filter(s => s.title.toLowerCase().includes(searchLower) || s.subject?.toLowerCase().includes(searchLower) || (s.folder || "").toLowerCase().includes(searchLower) || folderColorName((s.folder || "").trim()).includes(searchLower));
+  // A brand-new empty folder only counts as "visible here" if it was actually made from Sets
+  // (or explicitly imported in) — see createFolder/importFolderToTab. Any folder with a real
+  // set already in it always shows regardless (the union with filtered's own folder names
+  // below), so this only affects an empty folder made from a different tab.
+  const visibleFolders = folders.filter(f => (folderTabs[f] || []).includes("library"));
   // Sets carry a `folder` label (set on create/edit), but folders also exist in their own
   // right via `folders` state — that's what lets an empty folder still show up, and be renamed.
   // While searching, only show folders that actually have a matching set in them, or — since
@@ -4822,9 +4892,12 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   // typing "green" surfaces every folder colored green, not just ones with "green" in the name).
   const searching = !!searchLower;
   const folderNames = [...new Set([
-    ...(searching ? folders.filter(f => folderColorName(f).includes(searchLower)) : folders),
+    ...(searching ? visibleFolders.filter(f => folderColorName(f).includes(searchLower)) : visibleFolders),
     ...filtered.map(s => (s.folder || "").trim()).filter(Boolean),
   ])].sort((a, b) => a.localeCompare(b));
+  // What "Import a folder" (below) offers: everywhere else a folder exists that doesn't
+  // already show here.
+  const importableFolders = folders.filter(f => !folderNames.includes(f));
   const unfiled = filtered.filter(s => !(s.folder || "").trim());
   const isFolderOpen = (f) => (search.trim() ? true : expandedFolder === f);
 
@@ -4837,6 +4910,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSetSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
         {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedSetIds(new Set(filtered.map(s => s.id)))}>Select All</Btn>}
         <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
+        <ImportFolderButton importable={importableFolders} onImport={f => importFolderToTab(f, "library")} folderColors={folderColors} col={col} isDark={isDark} T={T} />
         <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
       </div>
 
@@ -4854,7 +4928,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
             {bulkMoveOpen && createPortal(
               <div data-menu-root style={{ position: "fixed", top: bulkMovePos.top, left: bulkMovePos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 150, maxHeight: 240, overflowY: "auto" }}>
                 <button onClick={() => { setBulkMoveOpen(false); bulkMoveSetsToFolder(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Unfiled</button>
-                {folders.map(f => (
+                {folderNames.map(f => (
                   <button key={f} onClick={() => { setBulkMoveOpen(false); bulkMoveSetsToFolder(f); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>{f}</button>
                 ))}
               </div>,
@@ -5201,7 +5275,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, activePalette, openPaletteManager }) {
+function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, activePalette, openPaletteManager, folderTabs }) {
   const minimal = useContext(MinimalModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
@@ -5458,7 +5532,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       // generation doesn't lose it. Still fills the review draft below too, for whoever's
       // still watching and wants to tweak it before it's used.
       const finalTitle = titleAtStart || derivedTitle || (topic.trim() ? topic.trim() : "Untitled Set");
-      if (folderAtStart.trim()) createFolder(folderAtStart, { silent: true });
+      if (folderAtStart.trim()) createFolder(folderAtStart, { silent: true, tab: "library" });
       const newSet = {
         id: "s" + Date.now(), title: finalTitle, subject: subjectAtStart, folder: folderAtStart, color: colorAtStart,
         cards: built.map((c, i) => ({ term: c.term, def: c.def, image: null, id: "c" + Date.now() + i, confidence: 0 })),
@@ -5496,7 +5570,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
 
   const save = () => {
     if (!title.trim() || cards.filter(c => c.term.trim()).length === 0) { addNotification("Add a title and at least one card!"); return; }
-    if (folder.trim()) createFolder(folder, { silent: true }); // typing a new folder name here registers it, same as using "+ Folder" in the Library
+    if (folder.trim()) createFolder(folder, { silent: true, tab: "library" }); // typing a new folder name here registers it, same as using "+ Folder" in the Library
     const kept = cards.filter(c => c.term.trim());
     // Editing an existing set works the same whether that set came from the Library's own Edit
     // action, or is one this same draft already auto-saved a moment ago (see generate()) —
@@ -5567,7 +5641,9 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           </select>
           <Input T={T} value={folder} onChange={e => setFolder(e.target.value)} placeholder="Folder (subject, or anything else)" list="folder-options" style={{ flex: 1 }} />
           <datalist id="folder-options">
-            {folders.map(f => <option key={f} value={f} />)}
+            {/* Only folders already relevant to Sets — one made fresh on the Bin or in Notes
+                (and never imported into Sets) shouldn't suggest itself here. */}
+            {folders.filter(f => (folderTabs[f] || []).includes("library") || sets.some(s => (s.folder || "").trim() === f)).map(f => <option key={f} value={f} />)}
           </datalist>
         </div>
         {!STANDARD_SUBJECTS.includes(subject) && (
@@ -7371,7 +7447,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent, activePalette, openPaletteManager }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [dragging, setDragging] = useState(false);
@@ -7421,7 +7497,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const commitRenameFolder = (f) => { renameFolder(f, folderRenameDraft); setRenamingFolder(null); };
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
-  const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
+  const commitNewFolder = () => { createFolder(newFolderName, { tab: "bin" }); setNewFolderName(""); setAddingFolder(false); };
   const [colorPickerFolder, setColorPickerFolder] = useState(null);
   const moveFileToFolder = (id, folderName) => {
     const target = binFiles.find(f => f.id === id);
@@ -7780,7 +7856,12 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
   // Folders — same shared list as Library's and Notes', so a folder can hold sets, notes, AND
   // bin files. `folders` state can hold an empty folder; the merge with any `.folder` actually
   // present on a file is what lets a folder still show even if only `folders` knows about it.
-  const folderNames = [...new Set([...folders, ...binFiles.map(f => (f.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+  // A brand-new empty folder only counts as "visible here" if it was actually made from the
+  // Bin (or explicitly imported in) — see createFolder/importFolderToTab. Any folder that
+  // already has a real file in it always shows regardless, via the union below.
+  const visibleFolders = folders.filter(f => (folderTabs[f] || []).includes("bin"));
+  const folderNames = [...new Set([...visibleFolders, ...binFiles.map(f => (f.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+  const importableFolders = folders.filter(f => !folderNames.includes(f));
   const unfiledFiles = binFiles.filter(f => !(f.folder || "").trim());
 
   const fileRow = (file, i) => {
@@ -7939,6 +8020,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
           <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
           {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedFileIds(new Set(binFiles.map(f => f.id)))}>Select All</Btn>}
           <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
+          <ImportFolderButton importable={importableFolders} onImport={f => importFolderToTab(f, "bin")} folderColors={folderColors} col={col} isDark={isDark} T={T} />
         </div>
       </div>
       {/* The explainer paragraph is helpful on desktop but just eats a phone screen — hide it there. */}
@@ -11645,7 +11727,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -11725,6 +11807,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const startRenameNote = (n) => { setRenamingNoteId(n.id); setRenameDraft(n.title); };
   // Folders — same shared list as the Library's, so a folder can hold both sets and notes.
   const [expandedFolder, setExpandedFolder] = useState(null);
+  // A brand-new empty folder only counts as "visible here" if it was actually made from Notes
+  // (or explicitly imported in) — see createFolder/importFolderToTab. Any folder that already
+  // has a real note in it always shows regardless, via the union where folderNames is built.
+  const visibleFolders = (folders || []).filter(f => (folderTabs[f] || []).includes("notes"));
+  const importableFolders = (folders || []).filter(f => !visibleFolders.includes(f) && !notes.some(n => (n.folder || "").trim() === f));
   // A note generated elsewhere (currently: the Resource Bin's "Notes" action) can ask to land
   // here with its folder already expanded, instead of the flat list — same pattern as Library's
   // openFolderRequest, consumed once then cleared.
@@ -11739,7 +11826,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const commitRenameFolder = (f) => { renameFolder(f, folderRenameDraft); setRenamingFolder(null); };
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
-  const commitNewFolder = () => { createFolder(newFolderName); setNewFolderName(""); setAddingFolder(false); };
+  const commitNewFolder = () => { createFolder(newFolderName, { tab: "notes" }); setNewFolderName(""); setAddingFolder(false); };
   const [colorPickerFolder, setColorPickerFolder] = useState(null);
   const moveNoteToFolder = (id, folderName) => {
     const target = notes.find(n => n.id === id);
@@ -12648,6 +12735,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitNoteSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
           {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedNoteIds(new Set(notes.map(n => n.id)))}>Select All</Btn>}
           <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
+          <ImportFolderButton importable={importableFolders} onImport={f => importFolderToTab(f, "notes")} folderColors={folderColors} col={col} isDark={isDark} T={T} />
           <Btn col={col} onClick={newNote}>+ New Note</Btn>
         </div>
       </div>
@@ -12666,7 +12754,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             {bulkMoveOpen && createPortal(
               <div data-menu-root style={{ position: "fixed", top: bulkMovePos.top, left: bulkMovePos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 150, maxHeight: 240, overflowY: "auto" }}>
                 <button onClick={() => { setBulkMoveOpen(false); bulkMoveNotesToFolder(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Unfiled</button>
-                {folders.map(f => (
+                {[...new Set([...visibleFolders, ...notes.map(n => (n.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b)).map(f => (
                   <button key={f} onClick={() => { setBulkMoveOpen(false); bulkMoveNotesToFolder(f); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>{f}</button>
                 ))}
               </div>,
@@ -12849,7 +12937,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           );
         };
 
-        const folderNames = [...new Set([...(folders || []), ...notes.map(n => (n.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+        const folderNames = [...new Set([...visibleFolders, ...notes.map(n => (n.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
         const unfiled = notes.filter(n => !(n.folder || "").trim());
         const isFolderOpen = (f) => expandedFolder === f;
 
