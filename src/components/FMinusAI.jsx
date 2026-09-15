@@ -7377,7 +7377,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const cameraInputRef = useRef(null);
   const canUseNativeCamera = useCanUseNativeCamera();
   const [showCamera, setShowCamera] = useState(false);
-  const [working, setWorking] = useState(null);   // id of the file currently being turned into cards
+  const [working, setWorking] = useState([]);   // [{id, mode}] — every file currently being turned into cards/notes, so several can run at once instead of one generation locking out every other file's button
   const [review, setReview] = useState(null);     // { title, cards, sourceNoun, mode, fileId }
   const [noteReview, setNoteReview] = useState(null); // { fileId, drafts: [{title, content}], index } — same "edit before saving" step as the cards/quiz review above; usually one draft, more if the material split into several notes
   const [ready, setReady] = useState(null);       // { fileId, set } once a set is saved — same pattern as Notes
@@ -7606,7 +7606,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // together in a single deck — the same "acts on the whole selection" rule dragging one
   // selected file already follows, not just the one whose button was clicked.
   const makeCards = async (files, mode = "flashcards") => {
-    setWorking({ id: files[0].id, mode });
+    setWorking(prev => [...prev, { id: files[0].id, mode }]);
     const isQuiz = mode === "quiz";
     // Shared output schema so generated items can be definitions, real questions, or true/false facts.
     const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Include a real mix — at least a third of the items should be \"tf\". Cover the material thoroughly: make as many items as it actually warrants — thin material may only need a handful, rich material can easily need 20-30 or more — never stop early or pad to a round number. No markdown, no extra text. " + MATH_LATEX_RULE;
@@ -7622,7 +7622,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         // fill in, not a guess.
         addNotification(files.length > 1 ? "Couldn't read the actual content of any of the selected files — add cards manually so nothing gets invented." : `Couldn't read the actual content of "${files[0].name}" — add cards manually so nothing gets invented.`);
         setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
-        setWorking(null);
+        setWorking(prev => prev.filter(w => w.id !== files[0].id));
         return;
       }
       const multi = files.length > 1;
@@ -7657,7 +7657,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       addNotification("Couldn't generate automatically — add items manually");
       setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
     }
-    setWorking(null);
+    setWorking(prev => prev.filter(w => w.id !== files[0].id));
   };
 
   // Read one or more files' content and write organized study notes straight into the Notes tab.
@@ -7668,7 +7668,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // not actually in the source) and reviewNotesStructure (fixes sectioning/organization) — a
   // real "generate, then check the work" loop instead of trusting one shot to get it right.
   const makeNotes = async (files) => {
-    setWorking({ id: files[0].id, mode: "notes" });
+    setWorking(prev => [...prev, { id: files[0].id, mode: "notes" }]);
     const fallbackTitle = materialTitle(files);
     const guide = `You write real, well-organized study notes from a student's uploaded material — the kind of clean, sectioned notes you'd find on Studocu or a top student's Notion page. NEVER a single flat wall of 20-50 bullet points sitting under one title — that is the single worst, laziest way to take notes, and it is not acceptable here.
 
@@ -7691,7 +7691,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       const { blocks, readableNames, skippedNames } = await buildMaterialBlocks(files);
       if (!blocks.length) {
         addNotification(files.length > 1 ? "Couldn't read the actual content of any of the selected files — try others." : `Couldn't read the actual content of "${files[0].name}" — try another file.`);
-        setWorking(null);
+        setWorking(prev => prev.filter(w => w.id !== files[0].id));
         return;
       }
       const multi = files.length > 1;
@@ -7724,7 +7724,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
     } catch {
       addNotification("Couldn't generate notes from that file — try another one.");
     }
-    setWorking(null);
+    setWorking(prev => prev.filter(w => w.id !== files[0].id));
   };
 
   const saveNoteReview = () => {
@@ -7866,9 +7866,11 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 const top = Math.min(r.bottom + 4, window.innerHeight - 80 - 8);
                 setGenMenuPos({ top: Math.max(8, top), left: Math.max(8, left) });
                 setOpenGenMenu(file.id);
-              }} disabled={!!working} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: working && working.id !== file.id ? 0.5 : 1 }}>
-                {working && working.id === file.id ? <>Working ({working.mode})<Dots /></> : "Generate"}
-                {!(working && working.id === file.id) && <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 3.5L5 6.5L8 3.5" /></svg>}
+              }} disabled={working.some(w => w.id === file.id)} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working.some(w => w.id === file.id) ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: 1 }}>
+                {/* Only THIS file's button locks while it's generating — every other file's
+                    Generate stays clickable, so several can run at once. */}
+                {working.find(w => w.id === file.id) ? <>Working ({working.find(w => w.id === file.id).mode})<Dots /></> : "Generate"}
+                {!working.some(w => w.id === file.id) && <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 3.5L5 6.5L8 3.5" /></svg>}
               </button>
               {openGenMenu === file.id && (() => {
                 // Generating from a file that's part of the current multi-selection covers the
@@ -11681,7 +11683,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     setMarkPopoverPos({ x, y });
     setOpenMarkId(mark.id);
   };
-  const [working, setWorking] = useState(null);   // note id currently being converted
+  const [working, setWorking] = useState([]);   // note ids currently being converted — several can run at once, not just one
   const [ready, setReady] = useState(null);        // { noteId, set } once cards exist
   const [transcribing, setTranscribing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -12457,7 +12459,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     const group = Array.isArray(noteOrGroup) ? noteOrGroup : [noteOrGroup];
     const primary = group[0];
     const multi = group.length > 1;
-    setWorking(primary.id); setReady(null);
+    setWorking(prev => [...prev, primary.id]); setReady(null);
     try {
       const material = multi
         ? group.map((n, i) => `Note ${i + 1}: "${n.title}"\n\n${n.content || "(no body text)"}`).join("\n\n---\n\n")
@@ -12483,7 +12485,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     } catch {
       addNotification(multi ? "Couldn't turn those notes into cards — try adding more detail." : "Couldn't turn that note into cards — try adding more detail.");
     }
-    setWorking(null);
+    setWorking(prev => prev.filter(id => id !== primary.id));
   };
 
   // Studying a set made from a note should return the student to Notes when they finish, not to Sets.
@@ -12770,7 +12772,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 style={{ fontSize: 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none", marginBottom: 4, width: "100%" }}
               />
             ) : (
-              <div onClick={!selectMode ? guardNoteClick(() => openNote(n)) : undefined} style={{ cursor: "pointer" }}>
+              // Opens straight into read/view mode — that's where highlighting and annotating
+              // live (see the highlight-and-comment code below), so the most natural click
+              // (the card itself) should land there, not in edit mode. The explicit "Edit"
+              // button below is the deliberate way in to actually change the text.
+              <div onClick={!selectMode ? guardNoteClick(() => openNote(n, false)) : undefined} style={{ cursor: "pointer" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   {selectMode && (
                     <button
@@ -12808,9 +12814,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 </>
               ) : (
                 <>
-                  <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
-                  <button onClick={() => makeCards((selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? [n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)] : n)} disabled={!!working} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working && working !== n.id ? 0.5 : 1 }}>
-                    {working === n.id ? <>Generating terms<Dots /></> : `Generate Terms${(selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? ` (${selectedNoteIds.size} notes)` : ""}`}
+                  <button onClick={() => openNote(n, true)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Edit</button>
+                  {/* Only THIS note's button locks while it's generating — every other note's
+                      Generate Terms stays clickable, so several can run at once instead of one
+                      generation freezing every other button in the list. */}
+                  <button onClick={() => makeCards((selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? [n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)] : n)} disabled={working.includes(n.id)} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working.includes(n.id) ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working.includes(n.id) ? 0.7 : 1 }}>
+                    {working.includes(n.id) ? <>Generating terms<Dots /></> : `Generate Terms${(selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? ` (${selectedNoteIds.size} notes)` : ""}`}
                   </button>
                 </>
               )}
