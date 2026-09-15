@@ -7124,7 +7124,11 @@ function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onD
             onBlur={() => { if (!m.text.trim()) onDelete(m.id); setEditingTextId(null); }}
             style={{
               position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, minWidth: 100, maxWidth: 220,
-              fontSize: 13, color: m.color, background: "rgba(255,255,255,0.92)", border: `1.5px dashed ${m.color}`,
+              // Text stays a fixed dark color, never the mark's own (sometimes light/yellow)
+              // color — a pale mark color on this same near-white translucent glass used to go
+              // almost unreadable. The color's still right there on the border, so the note is
+              // still clearly "yours," it just isn't gambling legibility on which one you picked.
+              fontSize: 13, color: "#1e293b", background: "rgba(255,255,255,0.92)", border: `1.5px dashed ${m.color}`,
               borderRadius: 4, padding: 4, resize: "both", pointerEvents: "auto", zIndex: 5,
             }}
           />
@@ -7132,7 +7136,7 @@ function MarkerLayer({ page, marks, tool, color, thickness, onAdd, onUpdate, onD
           <div key={m.id} onClick={e => { if (tool === "select") { e.stopPropagation(); setOpenNoteId(m.id); } else if (tool === "text") { e.stopPropagation(); setEditingTextId(m.id); } }}
             style={{
               position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, maxWidth: 220,
-              fontSize: 13, fontWeight: 600, color: m.color, background: "rgba(255,255,255,0.85)", border: `1px solid ${m.color}66`,
+              fontSize: 13, fontWeight: 600, color: "#1e293b", background: "rgba(255,255,255,0.85)", border: `1px solid ${m.color}66`, borderLeft: `3px solid ${m.color}`,
               borderRadius: 4, padding: "2px 5px", cursor: tool === "select" || tool === "text" ? "pointer" : "default",
               pointerEvents: tool === "select" || tool === "text" ? "auto" : "none", whiteSpace: "pre-wrap",
             }}
