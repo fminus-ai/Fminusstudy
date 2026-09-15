@@ -2498,6 +2498,8 @@ export default function FMinusAI() {
   const [account, setAccount] = useState(null);   // { id, name, email } once signed in
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
   const [saveError, setSaveError] = useState(false); // last cloud save failed, but we have a good baseline — safe to retry
+  const [saveErrorDetail, setSaveErrorDetail] = useState(""); // the actual error, for diagnosing a save that keeps failing "no matter what"
+  const trimmedForCloudRef = useRef(false); // fires the "your biggest files stayed local-only" notice once, not on every save
   const [loadFailed, setLoadFailed] = useState(false); // couldn't read cloud AND no local mirror — must reload, never overwrite
   // Blocks autosave when we couldn't establish a trustworthy baseline (cloud unreachable AND no
   // local mirror). Without it, a transient load failure boots the app into empty `freshData`, and
@@ -3000,16 +3002,59 @@ export default function FMinusAI() {
     return null;
   };
   // Save the whole progress blob for a user (insert or update their row) and mirror it locally.
+  // Every save re-sends the WHOLE progress blob — including every Resource Bin file's full
+  // base64 content — since Supabase upsert replaces the row wholesale, not just the fields that
+  // changed. Once the Bin holds enough files, that payload can quietly outgrow what a single
+  // request can carry, and EVERY save from then on fails identically ("no matter what") since
+  // the same oversized blob gets sent again every time — not flakiness, a hard ceiling. Rather
+  // than let one huge Bin block the sync of everything else (sets, notes, XP, streak...), this
+  // trims the biggest file contents out of the CLOUD copy specifically — largest first, only as
+  // many as it actually needs to drop — until the payload fits. Nothing is lost: the untouched,
+  // full blob (every file's content included) still always goes to the local mirror below, so
+  // this device keeps working exactly as before; only syncing that specific huge file to OTHER
+  // devices is what's deferred.
+  const CLOUD_PAYLOAD_TARGET = 2_500_000; // ~2.5MB of JSON, comfortably under typical request-size ceilings
+  const trimForCloud = (blob) => {
+    const full = JSON.stringify(blob);
+    if (full.length <= CLOUD_PAYLOAD_TARGET || !Array.isArray(blob.binFiles) || !blob.binFiles.length) {
+      return { blob, trimmed: false };
+    }
+    const bySize = blob.binFiles
+      .map((f, i) => ({ i, size: (f.dataUrl || "").length }))
+      .filter(x => x.size > 0)
+      .sort((a, b) => b.size - a.size);
+    const binFiles = blob.binFiles.map(f => ({ ...f }));
+    let remaining = full.length;
+    let trimmed = false;
+    for (const { i, size } of bySize) {
+      if (remaining <= CLOUD_PAYLOAD_TARGET) break;
+      binFiles[i] = { ...binFiles[i], dataUrl: null };
+      remaining -= size;
+      trimmed = true;
+    }
+    return { blob: { ...blob, binFiles }, trimmed };
+  };
   const saveUserData = async (userId, blob) => {
     if (!userId) return;
     try {
-      const { error } = await supabase.from("profiles").upsert({ id: userId, data: blob });
+      const { blob: cloudBlob, trimmed } = trimForCloud(blob);
+      const { error } = await supabase.from("profiles").upsert({ id: userId, data: cloudBlob });
       if (error) throw error;
       setSaveError(false);
-      writeLocal(userId, blob, false);      // throttled mirror of known-good state
-    } catch {
+      setSaveErrorDetail("");
+      writeLocal(userId, blob, false);      // throttled mirror of known-good state, always full/untrimmed
+      if (trimmed && !trimmedForCloudRef.current) {
+        trimmedForCloudRef.current = true;
+        addNotification("Your Resource Bin has gotten large — your biggest files are staying on this device for now while everything else keeps syncing.");
+      }
+    } catch (err) {
+      // Swallowing this used to mean a save that fails for a real, fixable reason (this trim,
+      // an expired session, an actual outage) looked identical to a random blip — no way to
+      // tell them apart, or to know it's still the SAME reason on every retry.
+      console.error("Cloud save failed:", err);
       writeLocal(userId, blob, true);       // force: don't lose the unsynced state
       setSaveError(true);
+      setSaveErrorDetail(err?.message || String(err));
     }
   };
 
@@ -3953,7 +3998,12 @@ export default function FMinusAI() {
             </>
           ) : (
             <>
-              <span>⚠️ Saved on this device but not synced to the cloud yet. Your copy is safe.</span>
+              <span>
+                ⚠️ Saved on this device but not synced to the cloud yet. Your copy is safe.
+                {/* The real reason, right here instead of just a swallowed error — so if this
+                    keeps happening, there's an actual cause to point at instead of a guess. */}
+                {saveErrorDetail && <span style={{ display: "block", fontWeight: 400, opacity: 0.85, marginTop: 3, fontSize: 11.5 }}>{saveErrorDetail}</span>}
+              </span>
               <button onClick={() => { if (account && lastBlobRef.current) saveUserData(account.id, lastBlobRef.current); }} style={{ flexShrink: 0, background: isDark ? "#7f1d1d" : "#b91c1c", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
             </>
           )}
@@ -11877,10 +11927,24 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     () => notesFolderInputRef.current?.click(),
   );
   const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
+  // A persistent highlighter toolbar (see the read-mode render below), matching the Bin's
+  // file-annotator: arm a color and every selection highlights instantly in it, no per-
+  // highlight popup — a real highlighter, not a one-shot button. null = not armed, falls
+  // back to the old "select text, pick from a small popup" flow below.
+  const [armedHighlightColor, setArmedHighlightColor] = useState(null);
   const onSelect = () => {
     const s = window.getSelection && window.getSelection();
     const text = s ? String(s).toString().trim() : "";
     if (!text || text.length < 2) { setSel(null); return; }
+    if (armedHighlightColor) {
+      try {
+        const r = s.getRangeAt(0).getBoundingClientRect();
+        addHighlight(text, r.left + r.width / 2, r.top + 40, armedHighlightColor);
+      } catch {}
+      s.removeAllRanges();
+      setSel(null);
+      return;
+    }
     try {
       const r = s.getRangeAt(0).getBoundingClientRect();
       setSel({ text, x: r.left + r.width / 2, y: r.top });
@@ -12822,13 +12886,37 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       ) : (<>
         <div style={{ fontSize: 26, fontWeight: 800, color: T.text, marginBottom: 4 }}>{title || "Untitled"}</div>
         {activeNote.updated && <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>{activeNote.updated}</div>}
+        {/* The annotating toolbar — always here while viewing a note, same as the Bin's file
+            annotator, not something that only flashes up after you already select text. Arm a
+            color and it becomes a real highlighter: every selection highlights instantly in
+            that color until you tap it again to put it away. */}
+        <div style={{ position: "sticky", top: 0, zIndex: 10, background: T.surface, paddingBottom: 10, marginBottom: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface2, borderRadius: 10, padding: "6px 10px", flexWrap: "wrap" }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.03em" }}>Highlighter</span>
+            {MARK_COLORS.map(c => (
+              <button key={c} onClick={() => setArmedHighlightColor(prev => prev === c ? null : c)} title={armedHighlightColor === c ? "Put the highlighter away" : "Highlight in this color"}
+                style={{ width: 22, height: 22, borderRadius: "50%", background: c, cursor: "pointer", flexShrink: 0, padding: 0, border: armedHighlightColor === c ? `2px solid ${T.text}` : "2px solid transparent", boxShadow: armedHighlightColor === c ? "var(--sh-sm)" : "none" }}
+              />
+            ))}
+            {armedHighlightColor && (
+              <button onClick={() => setArmedHighlightColor(null)} style={{ marginLeft: 2, background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 11, fontWeight: 600 }}>Done highlighting</button>
+            )}
+            <div style={{ width: 1, alignSelf: "stretch", background: T.border, margin: "0 2px" }} />
+            <button onClick={() => { if (sel) { sendToTutor(sel.text, "explain"); setSel(null); } }} disabled={!sel} title={sel ? "Ask Tutor about the selected text" : "Select text first"} style={{ background: "none", border: "none", cursor: sel ? "pointer" : "default", color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, display: "flex", padding: 0, flexShrink: 0 }}>
+              <svg width="16" height="16" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
+            </button>
+            <button onClick={() => { if (sel) { sendToTutor(sel.text, "diagram"); setSel(null); } }} disabled={!sel} title={sel ? "Turn the selected text into a diagram" : "Select text first"} style={{ background: "none", border: "none", cursor: sel ? "pointer" : "default", color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, display: "flex", padding: 0, flexShrink: 0 }}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect x="8.5" y="8.5" width="6" height="6" rx="1.5" /><path d="M4.5 7.5v3a1 1 0 0 0 1 1h1M11.5 8.5v-1a1 1 0 0 0-1-1h-1" /></svg>
+            </button>
+          </div>
+          <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>{armedHighlightColor ? "Select any text to highlight it — tap the color again when you're done." : "Pick a color to start highlighting, or select text for Ask Tutor / diagram."}</div>
+        </div>
         <div style={{ height: 1, background: T.border, marginBottom: 16 }} />
         <div onMouseUp={onSelect} onTouchEnd={onSelect}>
           {content.trim()
             ? <NoteText text={content} color={T.text} headingColor={col.primary} marks={activeNote.marks || []} onMarkClick={(mark, e) => { setMarkPopoverPos({ x: e.clientX, y: e.clientY }); setOpenMarkId(mark.id); }} />
             : <div style={{ fontSize: 14, color: T.textMuted }}>This note is empty. Tap Edit to add something.</div>}
         </div>
-        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 18, fontStyle: "italic" }}>Tip: highlight any part of this note to ask the Tutor about it, turn it into a diagram, or save it as a colored annotation with your own comment.</div>
         {sel && (
           // Every annotation tool right here in one bar the moment you select text — pick a
           // color and it's highlighted immediately, no separate "click Highlight, then wait
