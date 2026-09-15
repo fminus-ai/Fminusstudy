@@ -7786,8 +7786,22 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         return { term: String(c.term), def, type, note: c.note ? String(c.note) : "" };
       });
       if (!cards.length) throw new Error("no cards");
-      setReview({ title, cards, sourceNoun, mode, fileId: files[0].id });
-      if (skippedNames.length) addNotification(`Generated from ${readableNames.length} of ${files.length} files — couldn't read "${skippedNames.join('", "')}".`);
+      // Saves straight to Sets the moment it's done — same reasoning as Create Set's AI
+      // generation and everything else in this app that generates something: leaving this
+      // page (or the app) mid-generation, or navigating to a different tab, shouldn't lose a
+      // result that already finished, which is exactly what happened before when this only
+      // ever lived in `review`, a piece of state that vanishes the instant this page unmounts.
+      // Still opens the same editable review below for whoever's still watching — saving there
+      // now just updates this same set instead of creating a duplicate (see saveReview).
+      const savedSet = {
+        id: "s" + Date.now(), title: title.trim() || "New Set", subject: "Other", folder: "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
+        cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
+      };
+      setSets(prev => [savedSet, ...prev]);
+      trackEvent("set_created", { source: "bin_generate", cardCount: savedSet.cards.length, isQuiz });
+      addXP(25);
+      addNotification(`"${savedSet.title}" is ready — ${cards.length} ${isQuiz ? "questions" : "cards"} saved to Sets.${skippedNames.length ? ` Couldn't read "${skippedNames.join('", "')}".` : ""}`);
+      setReview({ title, cards, sourceNoun, mode, fileId: files[0].id, savedSetId: savedSet.id });
     } catch {
       addNotification("Couldn't generate automatically — add items manually");
       setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
@@ -7852,10 +7866,18 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         if (content) drafts.push({ title: draft.title, content });
       }
       if (!drafts.length) throw new Error("empty");
-      // Same "review before it's saved" step the cards/quiz flow already gets — land in
-      // editable drafts first instead of writing straight to Notes.
-      setNoteReview({ fileId: files[0].id, drafts, index: 0 });
-      if (skippedNames.length) addNotification(`Notes generated from ${readableNames.length} of ${files.length} files — couldn't read "${skippedNames.join('", "')}".`);
+      // Saves straight to Notes the moment it's done — same reasoning as makeCards above:
+      // leaving this page mid-generation shouldn't lose a result that already finished. Still
+      // opens the same editable review below for whoever's still watching — saving there now
+      // just updates these same notes instead of creating duplicates (see saveNoteReview).
+      const noteFolder = "From Bin";
+      const stamp = Date.now();
+      const savedNotes = drafts.map((d, i) => ({ id: `n${stamp}${i}`, title: d.title.trim() || "New Note", content: d.content.trim(), subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() }));
+      setNotes(prev => [...savedNotes, ...prev]);
+      trackEvent("note_created", { source: "bin_generate", count: savedNotes.length });
+      addXP(20 * savedNotes.length); earnBadge("b16");
+      addNotification((savedNotes.length === 1 ? `"${savedNotes[0].title}" saved to your Notes tab.` : `${savedNotes.length} notes saved to your Notes tab.`) + (skippedNames.length ? ` Couldn't read "${skippedNames.join('", "')}".` : ""));
+      setNoteReview({ fileId: files[0].id, drafts, index: 0, savedNoteIds: savedNotes.map(n => n.id) });
     } catch {
       addNotification("Couldn't generate notes from that file — try another one.");
     }
@@ -7865,16 +7887,31 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
   const saveNoteReview = () => {
     const noteFolder = "From Bin";
     const stamp = Date.now();
-    const toSave = noteReview.drafts
-      .map(d => ({ title: d.title.trim() || "New Note", content: d.content.trim() }))
-      .filter(d => d.content);
-    if (!toSave.length) { addNotification("Add some content before saving"); return; }
-    const newNotes = toSave.map((d, i) => ({ id: `n${stamp}${i}`, title: d.title, content: d.content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() }));
-    setNotes(prev => [...newNotes, ...prev]);
-    trackEvent("note_created", { source: "bin_generate", count: newNotes.length });
-    addXP(20 * newNotes.length); earnBadge("b16");
+    const savedIds = noteReview.savedNoteIds || [];
+    // Paired with each draft's ORIGINAL index (before dropping empties) so an already-saved
+    // note (see makeNotes) gets updated in place rather than duplicated — a draft the student
+    // cleared out entirely gets its already-saved note deleted instead of just skipped.
+    const kept = [];
+    const droppedIds = [];
+    noteReview.drafts.forEach((d, i) => {
+      const title = d.title.trim() || "New Note";
+      const content = d.content.trim();
+      const existingId = savedIds[i];
+      if (content) kept.push({ id: existingId || `n${stamp}${i}`, title, content });
+      else if (existingId) droppedIds.push(existingId);
+    });
+    if (!kept.length) { addNotification("Add some content before saving"); return; }
+    const noteObjs = kept.map(k => ({ id: k.id, title: k.title, content: k.content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() }));
+    if (savedIds.length) {
+      setNotes(prev => prev.filter(n => !droppedIds.includes(n.id)).map(n => noteObjs.find(o => o.id === n.id) || n));
+      addNotification(noteObjs.length === 1 ? `"${noteObjs[0].title}" updated.` : `${noteObjs.length} notes updated.`);
+    } else {
+      setNotes(prev => [...noteObjs, ...prev]);
+      trackEvent("note_created", { source: "bin_generate", count: noteObjs.length });
+      addXP(20 * noteObjs.length); earnBadge("b16");
+      addNotification(noteObjs.length === 1 ? `Notes saved to your Notes tab from "${noteObjs[0].title}"` : `${noteObjs.length} notes saved to your Notes tab.`);
+    }
     setNoteReview(null);
-    addNotification(newNotes.length === 1 ? `Notes saved to your Notes tab from "${newNotes[0].title}"` : `${newNotes.length} notes saved to your Notes tab.`);
     // Lands on Notes with the folder this note was just filed into already open, instead of
     // the flat list — same as onNotesGenerated's caller wires up for the Library-equivalent.
     onNotesGenerated ? onNotesGenerated(noteFolder) : navigate("notes");
@@ -7891,19 +7928,25 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
     const cards = review.cards.filter(c => c.term.trim() && c.def.trim());
     if (!cards.length) { addNotification("Add at least one complete item"); return; }
     const isQuiz = review.mode === "quiz";
-    const newSet = {
-      id: "s" + Date.now(), title: review.title.trim() || "New Set", subject: "Other", folder: "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
+    const setId = review.savedSetId || "s" + Date.now();
+    const set = {
+      id: setId, title: review.title.trim() || "New Set", subject: "Other", folder: "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
       cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
     };
-    setSets(prev => [newSet, ...prev]);
-    trackEvent("set_created", { source: "bin_generate", cardCount: newSet.cards.length, isQuiz });
-    addXP(25);
+    // If generation already auto-saved this (see makeCards), this just updates that same set
+    // in place instead of creating a second, duplicate one.
+    if (review.savedSetId) setSets(prev => prev.map(x => x.id === setId ? set : x));
+    else {
+      setSets(prev => [set, ...prev]);
+      trackEvent("set_created", { source: "bin_generate", cardCount: set.cards.length, isQuiz });
+      addXP(25);
+    }
     // Same pattern as Notes: land back on the file with a "Study as" choice covering all
     // four modes, instead of some paths force-starting Test and others just redirecting
     // to Library with no choice at all.
-    setReady({ fileId: review.fileId, set: newSet });
+    setReady({ fileId: review.fileId, set });
     setReview(null);
-    addNotification(`"${newSet.title}" saved with ${cards.length} ${isQuiz ? "questions" : "cards"} — pick a study mode below.`);
+    addNotification(review.savedSetId ? `"${set.title}" updated with your changes.` : `"${set.title}" saved with ${cards.length} ${isQuiz ? "questions" : "cards"} — pick a study mode below.`);
   };
 
   const tile = { borderRadius: 16, padding: mobile ? "12px 12px" : "26px 20px", textAlign: "center", cursor: "pointer", transition: "all 0.2s" };
@@ -8006,7 +8049,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 const top = Math.min(r.bottom + 4, window.innerHeight - 80 - 8);
                 setGenMenuPos({ top: Math.max(8, top), left: Math.max(8, left) });
                 setOpenGenMenu(file.id);
-              }} disabled={working.some(w => w.id === file.id)} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working.some(w => w.id === file.id) ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: 1 }}>
+              }} disabled={working.some(w => w.id === file.id)} title={working.some(w => w.id === file.id) ? "Feel free to switch tabs — it'll keep going and land wherever it's headed when it's done" : undefined} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working.some(w => w.id === file.id) ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: 1 }}>
                 {/* Only THIS file's button locks while it's generating — every other file's
                     Generate stays clickable, so several can run at once. */}
                 {working.find(w => w.id === file.id) ? <>Working ({working.find(w => w.id === file.id).mode})<Dots /></> : "Generate"}
@@ -12986,7 +13029,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                   {/* Only THIS note's button locks while it's generating — every other note's
                       Generate Terms stays clickable, so several can run at once instead of one
                       generation freezing every other button in the list. */}
-                  <button onClick={() => makeCards((selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? [n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)] : n)} disabled={working.includes(n.id)} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working.includes(n.id) ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working.includes(n.id) ? 0.7 : 1 }}>
+                  <button onClick={() => makeCards((selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? [n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)] : n)} disabled={working.includes(n.id)} title={working.includes(n.id) ? "Feel free to switch tabs — it'll keep going and land in Sets when it's done" : undefined} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working.includes(n.id) ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working.includes(n.id) ? 0.7 : 1 }}>
                     {working.includes(n.id) ? <>Generating terms<Dots /></> : `Generate Terms${(selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? ` (${selectedNoteIds.size} notes)` : ""}`}
                   </button>
                 </>
