@@ -3839,22 +3839,29 @@ export default function FMinusAI() {
           animation: tutorPanelClosing ? "panelOut 0.4s cubic-bezier(.32,0,.67,0) both" : "panelIn 0.28s cubic-bezier(.22,.61,.36,1) both",
           transition: (tutorDragging || tutorResizing) ? "none" : undefined,
         }}>
-          {/* Side handle — a clear "push this away" arrow pointing the direction the panel
-              slides when it closes. Solid brand color (not a neutral surface tone), since it
-              sits outside the panel over the page background and needs to actually stand out.
-              Lives OUTSIDE the overflow:hidden card below (a sibling, not a child) — it was
-              previously clipped and invisible because it sat outside that card's own bounds.
-              Desktop-only: on mobile the panel is full-screen, so there's no page background
-              beside it for a tab to sit on — the in-card × close button below covers it. */}
+          {/* Side handle, split into two — a left arrow to open the same conversation as the
+              full Tutor tab, and a right arrow ("push this away") that slides the panel closed.
+              Solid brand color (not a neutral surface tone), since it sits outside the panel
+              over the page background and needs to actually stand out. Lives OUTSIDE the
+              overflow:hidden card below (a sibling, not a child) — it was previously clipped
+              and invisible because it sat outside that card's own bounds. Desktop-only: on
+              mobile the panel is full-screen, so there's no page background beside it for a
+              tab to sit on — the in-card × close button below covers it. */}
           {!isMobile && (
-          <button onClick={() => setTutorOpen(false)} title="Push the panel away" style={{
-            position: "absolute", top: "50%", left: -28, transform: "translateY(-50%)", zIndex: 5,
-            width: 28, height: 68, borderRadius: "14px 0 0 14px", background: col.primary, border: "none",
-            cursor: "pointer", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "var(--sh-lift)",
-            transition: "width 0.15s, filter 0.15s",
-          }}>
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
-          </button>
+          <div style={{ position: "absolute", top: "50%", left: -28, transform: "translateY(-50%)", zIndex: 5, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lift)", borderRadius: "14px 0 0 14px", overflow: "hidden" }}>
+            <button onClick={() => navigate("tutor")} title="Open in the Tutor tab" style={{
+              width: 28, height: 34, background: col.primary, border: "none", borderBottom: "1px solid rgba(255,255,255,0.25)",
+              cursor: "pointer", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 7H2M6 3L2 7l4 4" /></svg>
+            </button>
+            <button onClick={() => setTutorOpen(false)} title="Push the panel away" style={{
+              width: 28, height: 34, background: col.primary, border: "none",
+              cursor: "pointer", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
+            </button>
+          </div>
           )}
 
           {/* Card: rounded corners + clipping live here, not on the outer positioned wrapper.
@@ -3884,12 +3891,8 @@ export default function FMinusAI() {
               {!isMobile && <div style={{ width: 34, height: 4, borderRadius: 2, background: isDark ? "#ffffff2a" : "#00000018" }} />}
             </div>
             <div style={{ position: "absolute", top: 12, right: 12, zIndex: 5, display: "flex", gap: 6 }}>
-              <button onClick={() => navigate("tutor")} title="Open in the Tutor tab" style={{
-                width: 30, height: 30, borderRadius: "50%", background: isDark ? "#ffffff1a" : "#00000010", border: "none", cursor: "pointer",
-                color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center",
-              }}>
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M6.5 2H2.5a1 1 0 0 0-1 1v9.5a1 1 0 0 0 1 1H12a1 1 0 0 0 1-1V9" /><path d="M9 2h4.5v4.5M13.3 2.7L7.5 8.5" /></svg>
-              </button>
+              {/* The "open in the Tutor tab" action moved to the left-edge arrow handle
+                  (below) — no separate expand button here anymore, just Close. */}
               <button onClick={() => setTutorOpen(false)} title="Close" style={{
                 width: 30, height: 30, borderRadius: "50%", background: isDark ? "#ffffff1a" : "#00000010", border: "none", cursor: "pointer",
                 color: T.textMuted, fontSize: 17, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center",
@@ -10927,7 +10930,12 @@ Formatting rules (important):
           </div>
         )}
       {(inPanel || mobile) && (
-        <div style={{ padding: "10px 12px 0", flexShrink: 0, display: "flex", alignItems: "center", gap: 10 }}>
+        // position+zIndex here isn't decorative — in the floating panel, this row sits directly
+        // under the outer card's full-width drag handle (its own zIndex:4, covering this exact
+        // top strip so the panel can be grabbed from anywhere along it). Without a z-index of
+        // its own this row has none (position:static), so that invisible drag layer silently
+        // wins every click aimed at Chat History — this is the fix for that.
+        <div style={{ position: "relative", zIndex: 6, padding: "10px 12px 0", flexShrink: 0, display: "flex", alignItems: "center", gap: 10 }}>
           <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h10M2.5 7.5h10M2.5 11.5h6" /></svg>
           </button>
