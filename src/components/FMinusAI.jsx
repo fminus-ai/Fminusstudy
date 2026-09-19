@@ -154,13 +154,17 @@ async function factCheckAgainstSource(draftItems, source) {
   if (!Array.isArray(draftItems) || !draftItems.length) return draftItems;
   const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and a DRAFT JSON array of study items generated from it. Check each item one by one: keep it ONLY if its content is explicitly present in the source — not commonly true, not a reasonable guess, not something usually associated with the topic. Return ONLY the corrected JSON array, same shape and field names as the draft, with any item that isn't actually grounded in the source removed entirely. Don't rewrite items that pass — return them exactly as given, unchanged. If every item is grounded, return the draft unchanged.";
   const draftJson = JSON.stringify(draftItems);
+  // This pass only ever removes items, never adds — but it still has to echo the WHOLE array
+  // back, so its budget has to cover the biggest deck any caller can generate (up to ~30 rich
+  // items with type/def/note), or it truncates the array and end items just vanish.
+  const CHECK_TOKENS = 6000;
   try {
     let raw;
     if (source.blocks) {
       const resp = await fetch(AI_ENDPOINT, {
         method: "POST", headers: await aiHeaders(),
         body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: 2500, system,
+          model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
           messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT:\n" + draftJson }] }],
         }),
       });
@@ -173,7 +177,7 @@ async function factCheckAgainstSource(draftItems, source) {
       const resp = await fetch(AI_ENDPOINT, {
         method: "POST", headers: await aiHeaders(),
         body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: 2500, system,
+          model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
           messages: [{ role: "user", content: [
             { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
             { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT:\n` + draftJson },
@@ -184,7 +188,7 @@ async function factCheckAgainstSource(draftItems, source) {
       if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
       raw = data.content?.[0]?.text || "";
     } else {
-      raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT:\n${draftJson}`, 2500);
+      raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT:\n${draftJson}`, CHECK_TOKENS);
     }
     const checked = parseAiJson(raw);
     return Array.isArray(checked) && checked.length ? checked : draftItems;
@@ -197,13 +201,17 @@ async function factCheckAgainstSource(draftItems, source) {
 async function factCheckNotesAgainstSource(notesText, source) {
   if (!notesText) return notesText;
   const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and DRAFT study notes generated from it. Rewrite the notes, keeping the exact same formatting (## and ### headings with any emoji, • bullets, {{bold}}/{{italic}} tags, tables), but remove any statement, detail, or example that isn't explicitly present in the source — not commonly true, not a reasonable inference, not filling an incomplete detail. Return ONLY the corrected notes text, nothing else. If everything is already grounded, return the notes unchanged.";
+  // This pass has to echo the ENTIRE notes text back (it's a rewrite, not a diff) — capping it
+  // below what the generation pass (makeNotes, 5000) was allowed to write would silently lop
+  // the end off any note that actually used that room, on every single note generated.
+  const NOTES_PASS_TOKENS = 5500;
   try {
     let raw;
     if (source.blocks) {
       const resp = await fetch(AI_ENDPOINT, {
         method: "POST", headers: await aiHeaders(),
         body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: 1600, system,
+          model: "claude-sonnet-4-6", max_tokens: NOTES_PASS_TOKENS, system,
           messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT NOTES:\n" + notesText }] }],
         }),
       });
@@ -216,7 +224,7 @@ async function factCheckNotesAgainstSource(notesText, source) {
       const resp = await fetch(AI_ENDPOINT, {
         method: "POST", headers: await aiHeaders(),
         body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: 1600, system,
+          model: "claude-sonnet-4-6", max_tokens: NOTES_PASS_TOKENS, system,
           messages: [{ role: "user", content: [
             { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
             { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT NOTES:\n` + notesText },
@@ -227,7 +235,7 @@ async function factCheckNotesAgainstSource(notesText, source) {
       if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
       raw = data.content?.[0]?.text || "";
     } else {
-      raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT NOTES:\n${notesText}`, 1600);
+      raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT NOTES:\n${notesText}`, NOTES_PASS_TOKENS);
     }
     return raw.trim() || notesText;
   } catch {
@@ -245,7 +253,9 @@ async function reviewNotesStructure(notesText) {
   if (!notesText) return notesText;
   const system = "You are a strict study-notes editor doing a final structure pass. You'll be given a draft set of study notes. Your job is to fix how it's ORGANIZED AND PRESENTED — you may split, relabel, and re-nest what's there (including turning one dense bullet into a sub-heading plus several labeled bullets), but you may never introduce a fact, term, date, name, or example that isn't already present in the draft, and never drop one that is.\n\nRewrite so it reads like clean, sectioned course notes (the kind of notes on Studocu or a well-kept Notion page) — never one long flat list of same-kind bullets under a single heading:\n- Every \"## \" heading should be prefixed with one fitting emoji if it isn't already (e.g. \"## 📅 Assessment Information\").\n- If a \"## \" section (or a long run of bullets with no heading at all) is really a set of several distinct NAMED items — themes, categories, groups, vocabulary terms, eras — and they're all sitting in one shared bullet list instead of each getting its own sub-heading, split it: give each named item its own \"### \" sub-heading (its real name), and turn what was one dense bullet about it into several short bullets underneath that each lead with a bolded label before the colon — {{bold}}Definition:{{/bold}}, {{bold}}Example:{{/bold}}, or whatever labels the content actually breaks into. Every fact from the original bullet must still be present, just re-labeled and split apart — don't shorten or drop any of it.\n- If more than roughly 8 \"• \" bullets sit under one \"## \" with no sub-structure and they're NOT a set of named items (just a long list of related facts), still split it into \"### \" sub-headings that group the related bullets together, instead of leaving it as one undivided list.\n- If the whole thing is just one \"## \" heading (or none at all) followed by a long bullet dump, break it into multiple topical \"## \" sections first, then apply the two rules above within each.\n- Bold ({{bold}}...{{/bold}}) a key term the first time it's defined, if it isn't already.\n- Keep the one-line overview at the very top (no heading) and the final \"## Key Takeaways\" section exactly where they are, if present.\n- If the notes are already well-organized by these standards, return them completely unchanged.\n\nReturn ONLY the corrected notes text, nothing else — no commentary, no markdown fences.";
   try {
-    const raw = await callAI(system, notesText, 1600);
+    // Same reasoning as factCheckNotesAgainstSource just above: this rewrites the whole note,
+    // so it needs at least as much room as the generation pass was given to write it.
+    const raw = await callAI(system, notesText, 5500);
     return raw.trim() || notesText;
   } catch {
     return notesText;
@@ -355,18 +365,54 @@ async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = [])
   return data.content?.[0]?.text || "";
 }
 
+// Pulls the plain text out of a userContent value, which is either a raw string or an array of
+// Anthropic-shaped content blocks (text + image/media) — used below to read what the student
+// actually asked for regardless of which shape this particular call sent.
+function extractRequestText(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    const block = content.find((b) => b?.type === "text");
+    return block?.text || "";
+  }
+  return "";
+}
+
+// Detects a "give me N things" style ask (questions, flashcards, examples, steps, ...) so an
+// undercounted reply can be caught even when the model itself reports finishReason "STOP" —
+// i.e. it believes it's done. This matters because the smaller/faster models this app runs on
+// (see route.ts's GEMINI_MODEL comment) can lose track of a long, rigid, repetitive-format
+// instruction ("20 questions, 100 words each") and stop early of their own accord, well under
+// the token cap — a real premature stop, not a length cutoff, which finishReason alone can't see.
+function requestedItemCount(text) {
+  if (!text) return null;
+  const m = text.match(/\b(\d+)\s+(questions?|flashcards?|examples?|problems?|items?|reasons?|facts?|points?|words?|steps?|sentences?|paragraphs?|terms?|definitions?)\b/i);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+// Counts numbered entries already written (matches "1.", "1)", "Question 1:", etc. at the start
+// of a line) — the common styles the AI uses when it enumerates an answer.
+function countAnsweredItems(text) {
+  if (!text) return 0;
+  return (text.match(/^\s*(?:question\s+)?\d+\s*[.):]/gim) || []).length;
+}
+
 // Like callAI, but for the Tutor's own replies, where a big multi-part ask ("answer all 30
-// questions in this file") must never be silently cut off partway through just because one
-// reply hit its token cap. Gemini reports finishReason: "MAX_TOKENS" when that happens (as
-// opposed to "STOP", a real natural end) — this keeps asking it to continue exactly where it
-// left off, feeding the partial reply back in as its own turn, and stitches every piece
-// together into one seamless answer. MAX_CONTINUATIONS is a backstop against a runaway loop,
-// not an expected ceiling — a normal reply finishes in one turn either way.
-const MAX_CONTINUATIONS = 8;
+// questions in this file", "give me 20 questions") must never be silently cut off partway
+// through. Two independent signals trigger a continuation: Gemini reporting
+// finishReason: "MAX_TOKENS" (a real length cutoff), OR the reply itself containing fewer
+// numbered items than the student asked for (a premature "I'm done" from the model, which
+// reports finishReason: "STOP" and so wouldn't be caught by the first check alone). Either way
+// this keeps asking it to continue exactly where it left off, feeding the partial reply back in
+// as its own turn, and stitches every piece together into one seamless answer.
+// MAX_CONTINUATIONS is a backstop against a runaway loop, not an expected ceiling — a normal
+// reply finishes in one turn either way, and this is high enough to cover any realistically
+// large ask (e.g. 50+ questions) rather than capping out on a real one.
+const MAX_CONTINUATIONS = 25;
 async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = []) {
   let combined = "";
   let turnHistory = history;
   let turnContent = userContent;
+  const requestedCount = requestedItemCount(extractRequestText(userContent));
   for (let i = 0; i < MAX_CONTINUATIONS; i++) {
     const resp = await fetch(AI_ENDPOINT, {
       method: "POST",
@@ -382,9 +428,15 @@ async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = [
     if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
     const text = data.content?.[0]?.text || "";
     combined += text;
-    if (data.finishReason !== "MAX_TOKENS" || !text) break;
+    if (!text) break;
+    const hitTokenCap = data.finishReason === "MAX_TOKENS";
+    const answeredSoFar = requestedCount ? countAnsweredItems(combined) : requestedCount;
+    const undercounted = requestedCount != null && answeredSoFar < requestedCount;
+    if (!hitTokenCap && !undercounted) break;
     turnHistory = [...turnHistory, { role: "user", content: turnContent }, { role: "assistant", content: text }];
-    turnContent = "Continue exactly where you left off — do not repeat anything you already wrote, do not restate finished steps or questions, just keep going until the entire original request is fully answered.";
+    turnContent = undercounted && !hitTokenCap
+      ? `You were asked for ${requestedCount} total, but this reply only has ${answeredSoFar}. Continue writing the rest now — do not stop until all ${requestedCount} are written, do not repeat or restate any already written, and continue the numbering from ${answeredSoFar + 1}.`
+      : "Continue exactly where you left off — do not repeat anything you already wrote, do not restate finished steps or questions, just keep going until the entire original request is fully answered.";
   }
   return combined;
 }
@@ -1011,6 +1063,39 @@ const BG_OPTIONS = {
   midnight:  { hex: "#0a0e1a", dark: true,  label: "Midnight" },
 };
 
+// Preset color palettes — ready-made thematic swatch sets offered in Settings > Thematics >
+// Color Palettes (PaletteManagerModal) alongside whatever custom ones a student builds. Adding
+// one just copies its colors into a new palette in colorPalettes; nothing here is special or
+// referenced again once that happens.
+const PRESET_PALETTES = [
+  { name: "Pastel",      colors: ["#a7c7e7", "#b5ead7", "#ffdac1", "#e2c2ff", "#ffb7b2", "#fff5ba"] },
+  { name: "Jewel Tones", colors: ["#7c3aed", "#0891b2", "#be123c", "#166534", "#b45309", "#1e3a8a"] },
+  { name: "Earth",       colors: ["#8d6e63", "#a3b18a", "#dda15e", "#606c38", "#bc6c25", "#6b705c"] },
+  { name: "Neon",        colors: ["#39ff14", "#ff00ff", "#00ffff", "#ff073a", "#fff01f", "#0aefff"] },
+  { name: "Ocean",       colors: ["#0369a1", "#0891b2", "#0d9488", "#164e63", "#38bdf8", "#67e8f9"] },
+  { name: "Monochrome",  colors: ["#1f2937", "#4b5563", "#9ca3af", "#d1d5db", "#111827", "#6b7280"] },
+];
+
+// ============================================================
+// TIME OF DAY — drives Night Mode's "Auto" setting and the per-time-of-day theme schedule
+// below. Both read the device's own local clock (never anything server-side), so they always
+// match whatever time zone the student is actually in.
+// ============================================================
+function isNightHoursNow(d = new Date()) {
+  const h = d.getHours();
+  return h >= 19 || h < 7;
+}
+// Four broad slots, not per-minute or sunrise/sunset precision — the point is "the app feels
+// different by evening," not an astronomically exact schedule.
+function timeSlotNow(d = new Date()) {
+  const h = d.getHours();
+  if (h >= 5 && h < 11) return "morning";
+  if (h >= 11 && h < 17) return "afternoon";
+  if (h >= 17 && h < 21) return "evening";
+  return "night";
+}
+const THEME_SCHEDULE_DEFAULT = { enabled: false, morning: "gold", afternoon: "teal", evening: "sunset", night: "indigo" };
+
 // ============================================================
 // LANGUAGES — chrome (nav, titles, key headings) translate live.
 // Body content stays in English; missing entries fall back to English.
@@ -1475,6 +1560,11 @@ function PaletteManagerModal({ open, onClose, palettes, setPalettes, activeId, s
     setActiveId(id);
     setRenamingId(id); setRenameDraft(name);
   };
+  const addPresetPalette = (preset) => {
+    const id = "pal" + Date.now();
+    setPalettes(prev => [...prev, { id, name: preset.name, colors: [...preset.colors] }]);
+    setActiveId(id);
+  };
   const commitRename = (id) => {
     const name = renameDraft.trim();
     setPalettes(prev => prev.map(p => p.id === id ? { ...p, name: name || p.name } : p));
@@ -1535,6 +1625,21 @@ function PaletteManagerModal({ open, onClose, palettes, setPalettes, activeId, s
           <button onClick={addPalette} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "8px 10px", borderRadius: 10, border: `1px dashed ${T.border}`, background: "none", color: col.primary, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
             + New palette
           </button>
+        </div>
+
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.04em" }}>Or add a preset</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {PRESET_PALETTES.map(preset => (
+              <button key={preset.name} type="button" onClick={() => addPresetPalette(preset)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 10, cursor: "pointer", background: "none", border: `1px dashed ${T.border}`, textAlign: "left" }}>
+                <div style={{ display: "flex", gap: 3, flexShrink: 0 }}>
+                  {preset.colors.slice(0, 5).map((c, i) => <span key={i} style={{ width: 14, height: 14, borderRadius: "50%", background: c, flexShrink: 0 }} />)}
+                </div>
+                <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: T.text }}>{preset.name}</span>
+                <span style={{ fontSize: 11, color: col.primary, fontWeight: 700, flexShrink: 0 }}>+ Add</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {active && (
@@ -2293,6 +2398,11 @@ export default function FMinusAI() {
     { id: "e2", title: "Algebra Quiz",    date: localDateStr(new Date(Date.now() + 12 * 86400000)), color: "#60a5fa" },
   ]);
   const [notes, setNotes] = useState([]);
+  // Progress's "Things to Learn" list — a running checklist of specific topics/skills, not tied
+  // to any flashcard set. { id, text, status: "to_learn"|"learned", source: "tutor"|"manual",
+  // createdAt, learnedAt }. Anything can end up here: a topic the Tutor was just asked about, a
+  // skill the student says they want to work on, or one typed in by hand on the Progress page.
+  const [learningItems, setLearningItems] = useState([]);
   const [xp, setXp] = useState(120);
   // One entry per calendar day the student has been active: { date: "YYYY-MM-DD", xp }.
   // Today's entry is kept live (rewritten in place as xp changes below); every earlier day's
@@ -2317,9 +2427,27 @@ export default function FMinusAI() {
   const [badgeEarnedDates, setBadgeEarnedDates] = useState({}); // badgeId -> date string, for the flip-to-see-date view
   const [notifications, setNotifications] = useState([]); // persistent — the bell dropdown; only cleared by hand
   const [toasts, setToasts] = useState([]); // ephemeral — the pop-up in the corner, auto-dismisses
+  // Background AI jobs (generating a deck, notes, or a test) run as plain async calls kicked off
+  // from a page component — they were never actually killed by switching tabs (the fetch and the
+  // save-to-Sets/Notes at the end both live in the App's own state, which never unmounts), but the
+  // page's OWN "generating..." spinner is local state that dies the instant that page unmounts, so
+  // switching tabs made a still-running job look dead even though it kept working underneath. This
+  // is the one piece of "is anything happening" status that survives navigation — rendered as a
+  // small persistent pill outside the per-page conditional render, below. Call startJob(label) when
+  // a generation begins and finishJob(id) when it ends (success or failure) — every page's own
+  // local spinner is untouched and still drives its own in-page UI while that page stays mounted.
+  const [activeJobs, setActiveJobs] = useState([]); // [{ id, label }]
+  const startJob = (label) => {
+    const id = "job" + Date.now() + Math.random().toString(36).slice(2);
+    setActiveJobs(prev => [...prev, { id, label }]);
+    return id;
+  };
+  const finishJob = (id) => setActiveJobs(prev => prev.filter(j => j.id !== id));
   const [badgePopup, setBadgePopup] = useState(null);
   const [theme, setTheme] = useState("teal");
   const [bgKey, setBgKey] = useState("cream");
+  const [nightMode, setNightMode] = useState("off"); // "off" | "on" | "auto" — see isNightHoursNow
+  const [themeSchedule, setThemeSchedule] = useState(THEME_SCHEDULE_DEFAULT); // per-time-of-day accent, see timeSlotNow
   const [minimalMode, setMinimalMode] = useState(false); // Notion-style flat mode — reversible, see MINIMAL_T
   const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
   const [soundOn, setSoundOn] = useState(true);
@@ -2519,8 +2647,24 @@ export default function FMinusAI() {
 
   // Theme accent and background color apply in minimal mode too — minimal only flattens
   // the surfaces/shadows, it doesn't lock the user out of Thematics.
-  const col = THEMES[theme];
-  const bgOpt = BG_OPTIONS[bgKey];
+
+  // Night Mode's "auto" setting and the theme schedule both need a live re-render as the clock
+  // crosses a boundary (7pm, a new time-of-day slot) even if the student never touches a
+  // setting — this tick is the only thing that changes on it, forcing the real Date() reads
+  // below to run again. Only runs while one of those two features is actually turned on.
+  const [, setClockTick] = useState(0);
+  useEffect(() => {
+    if (nightMode !== "auto" && !themeSchedule.enabled) return;
+    const id = setInterval(() => setClockTick(t => t + 1), 60000);
+    return () => clearInterval(id);
+  }, [nightMode, themeSchedule.enabled]);
+
+  const activeThemeName = themeSchedule.enabled ? (themeSchedule[timeSlotNow()] || theme) : theme;
+  const col = THEMES[activeThemeName];
+  const nightActive = nightMode === "on" || (nightMode === "auto" && isNightHoursNow());
+  // Night mode only ever swaps a LIGHT background choice to a dark one — if the student already
+  // picked a dark background, or night mode isn't active, their own bgKey is used as-is.
+  const bgOpt = (nightActive && !BG_OPTIONS[bgKey].dark) ? BG_OPTIONS.midnight : BG_OPTIONS[bgKey];
   const isDark = bgOpt.dark;
   const T = th(isDark, minimalMode);
 
@@ -2528,8 +2672,8 @@ export default function FMinusAI() {
   // every call site below just names the event — it never has to remember to attach context
   // itself, and a later "does theme affect X" question never has to join against anything.
   const trackEvent = useCallback((eventName, metadata) => {
-    track(eventName, metadata, { theme, bgKey, isDark, minimalMode, language });
-  }, [theme, bgKey, isDark, minimalMode, language]);
+    track(eventName, metadata, { theme: activeThemeName, bgKey, isDark, minimalMode, language, nightMode, themeScheduleOn: themeSchedule.enabled });
+  }, [activeThemeName, bgKey, isDark, minimalMode, language, nightMode, themeSchedule.enabled]);
 
   // "How long someone used the app" isn't one event, it's the gap between the first and last
   // event of a session_id — computed later, at query time, from whichever events already
@@ -2819,6 +2963,37 @@ export default function FMinusAI() {
     navigate("study");
     setTutorOpen(true);
   };
+  // Silent bookkeeping for the Tutor's <log_learning> tag — unlike every other Tutor action
+  // above, this never navigates or opens the panel, because it's meant to fire constantly and
+  // quietly in the background as topics come up mid-conversation, not as a one-off "do a thing"
+  // command. Matches against an existing item by its text (case-insensitive) so a later "I get
+  // it now" on the same topic updates that entry instead of creating a near-duplicate one.
+  const logLearningFromTutor = (itemsRaw) => {
+    const items = (Array.isArray(itemsRaw) ? itemsRaw : [itemsRaw])
+      .map(it => ({ text: String(it?.item || "").trim(), status: it?.status === "learned" ? "learned" : "to_learn" }))
+      .filter(it => it.text);
+    if (!items.length) return;
+    const added = [], learned = [];
+    setLearningItems(prev => {
+      let next = [...prev];
+      items.forEach(({ text, status }) => {
+        const idx = next.findIndex(li => li.text.toLowerCase() === text.toLowerCase());
+        const today = localDateStr(new Date());
+        if (idx !== -1) {
+          if (next[idx].status !== status) {
+            next[idx] = { ...next[idx], status, learnedAt: status === "learned" ? today : next[idx].learnedAt };
+            if (status === "learned") learned.push(text);
+          }
+        } else {
+          next = [{ id: "lrn" + Date.now() + next.length, text, status, source: "tutor", createdAt: today, learnedAt: status === "learned" ? today : null }, ...next];
+          (status === "learned" ? learned : added).push(text);
+        }
+      });
+      return next;
+    });
+    if (learned.length) addNotification(`Marked as learned: ${learned.join(", ")}.`);
+    else if (added.length) addNotification(`Added to Things to Learn: ${added.join(", ")}.`);
+  };
   // Reverses whichever of the four Tutor actions above fired most recently — a data-creating
   // action (create_event) gets its data removed too, everything else just goes back to
   // wherever the student was right before the action happened. Single-level: only the last
@@ -3060,8 +3235,8 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [],
-    avatar: "bob", theme: "teal", bgKey: "cream", language: "English", minimalMode: false, markColorLabels: {},
+    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [],
+    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {},
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
     colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
@@ -3087,6 +3262,7 @@ export default function FMinusAI() {
     setBadgeEarnedDates(d.badgeEarnedDates && typeof d.badgeEarnedDates === "object" ? d.badgeEarnedDates : {});
     setNotes(Array.isArray(d.notes) ? d.notes : []);
     setTestEvents(Array.isArray(d.testEvents) ? d.testEvents : []);
+    setLearningItems(Array.isArray(d.learningItems) ? d.learningItems : []);
     // Reconstruct a real, usable File from each file's persisted data: URI — without this a
     // reload would restore the Resource Bin's rows but leave every file dead (unreadable,
     // unviewable, un-generate-from-able), which looks exactly like the file having vanished.
@@ -3097,6 +3273,8 @@ export default function FMinusAI() {
     setAvatar(d.avatar || "bob");
     setTheme(d.theme || "teal");
     setBgKey(d.bgKey || "cream");
+    setNightMode(d.nightMode === "on" || d.nightMode === "auto" ? d.nightMode : "off");
+    setThemeSchedule(d.themeSchedule && typeof d.themeSchedule === "object" ? { ...THEME_SCHEDULE_DEFAULT, ...d.themeSchedule } : THEME_SCHEDULE_DEFAULT);
     setLanguage(d.language || "English");
     setMinimalMode(!!d.minimalMode);
     setMarkColorLabels(d.markColorLabels && typeof d.markColorLabels === "object" ? d.markColorLabels : {});
@@ -3195,7 +3373,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels,
+      name: userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, language, minimalMode, markColorLabels,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -3204,7 +3382,7 @@ export default function FMinusAI() {
     lastBlobRef.current = blob;
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, avatar, theme, bgKey, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -3299,7 +3477,7 @@ export default function FMinusAI() {
   const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
-  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab };
+  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -3396,7 +3574,7 @@ export default function FMinusAI() {
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
+    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -3516,6 +3694,7 @@ export default function FMinusAI() {
         @keyframes fadeIn { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
         @keyframes fadeOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-8px); } }
         @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes fm-spin { to { transform: rotate(360deg); } }
         @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
         @keyframes bounceDot { 0%, 80%, 100% { transform: translateY(0); opacity: .45; } 40% { transform: translateY(-6px); opacity: 1; } }
         /* A gentler, organic drift for the Tutor "thinking" dots — small movement
@@ -3988,6 +4167,20 @@ export default function FMinusAI() {
 
       {/* Toast */}
       <ToastStack notifications={toasts} isDark={isDark} col={col} />
+      {/* Background job pills — rendered outside the per-page conditional above, so they stay
+          visible no matter which tab is active. The generation itself was never actually killed
+          by switching tabs (see activeJobs' own comment), but its "still working" spinner used
+          to live only on the page that started it — this is what makes it visible everywhere. */}
+      {activeJobs.length > 0 && (
+        <div style={{ position: "fixed", left: 16, bottom: (loadFailed || saveError) && account ? 76 : 16, zIndex: 9998, display: "flex", flexDirection: "column", gap: 8, maxWidth: "min(340px, calc(100vw - 32px))" }}>
+          {activeJobs.map(j => (
+            <div key={j.id} style={{ display: "flex", alignItems: "center", gap: 10, background: isDark ? "#141a24" : "#fff", color: T.text, border: `1px solid ${T.border}`, borderRadius: 12, padding: "10px 14px", fontSize: 13, fontWeight: 600, boxShadow: "0 8px 24px rgba(0,0,0,0.18)" }}>
+              <span style={{ width: 14, height: 14, borderRadius: "50%", border: `2px solid ${col.primary}33`, borderTopColor: col.primary, flexShrink: 0, animation: "fm-spin 0.8s linear infinite" }} />
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{j.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {/* Sync-status pill — the one bit of state the user can't afford to lose silently.
           loadFailed: we never got a trustworthy baseline, so the only safe action is Reload
           (a save-retry here could overwrite real cloud data with an empty session).
@@ -5386,7 +5579,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, activePalette, openPaletteManager, folderTabs }) {
+function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, activePalette, openPaletteManager, folderTabs, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
@@ -5557,6 +5750,10 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     const folderAtStart = folder;
     const colorAtStart = color;
     setGenerating(true);
+    // Outlives this page — see the comment above about why leaving mid-generation is safe. The
+    // pill this shows lives at the App level, so it's the one piece of "still working on it"
+    // feedback that survives navigating to a different tab while this is in flight.
+    const jobId = startJob(`Generating "${titleAtStart || topic.trim() || (uploadedFile ? uploadedFile.name.replace(/\.[^/.]+$/, "") : "deck")}"...`);
     try {
       let built;
       let derivedTitle = topic.trim();
@@ -5567,6 +5764,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         if (tooLarge) {
           addNotification(tooLarge);
           setGenerating(false);
+          finishJob(jobId);
           return;
         }
         if (isMediaKind(kind)) {
@@ -5581,7 +5779,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           const resp = await fetch(AI_ENDPOINT, {
             method: "POST", headers: await aiHeaders(),
             body: JSON.stringify({
-              model: "claude-sonnet-4-6", max_tokens: 2000,
+              model: "claude-sonnet-4-6", max_tokens: 4000,
               system: `You build a study flashcard deck from the study material in a ${noun}. ${verb} and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. ` + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
               messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: `Build a flashcard deck from this ${noun}.` }] }],
             }),
@@ -5598,7 +5796,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           const scannedImages = (!unsupported && !content && kind.label === "PDF") ? await scannedPdfPageImages(uploadedFile) : [];
           if (content && content.trim().length >= 20) {
             const system = "You build a study flashcard deck from the student's own study material — cover the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
-            const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 3000);
+            const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 5000);
             built = parseAiJson(out);
             built = await factCheckAgainstSource(built, { text: content });
           } else if (scannedImages.length) {
@@ -5607,7 +5805,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             const blocks = scannedImages.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
             const resp = await fetch(AI_ENDPOINT, {
               method: "POST", headers: await aiHeaders(),
-              body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 3000, system, messages: [{ role: "user", content: [...blocks, { type: "text", text: `Build a flashcard deck from this scanned document ("${uploadedFile.name}").` }] }] }),
+              body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 5000, system, messages: [{ role: "user", content: [...blocks, { type: "text", text: `Build a flashcard deck from this scanned document ("${uploadedFile.name}").` }] }] }),
             });
             const data = await resp.json();
             if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
@@ -5627,12 +5825,13 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             if (!title.trim()) setTitle(derivedTitle);
             setMode("manual");
             setGenerating(false);
+            finishJob(jobId);
             return;
           }
         }
       } else {
         const system = "You build a study flashcard deck for a student on the topic they give you. " + DECK_SCHEMA;
-        const out = await callAI(system, `Build a flashcard deck for: "${topic.trim()}"`, 2000);
+        const out = await callAI(system, `Build a flashcard deck for: "${topic.trim()}"`, 4000);
         built = parseAiJson(out);
       }
       built = (Array.isArray(built) ? built : []).filter(c => c && c.term && c.def).map(c => ({ term: String(c.term), def: String(c.def) }));
@@ -5664,6 +5863,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       addNotification(msg || (uploadedFile ? "Couldn't read that file — try another, or add cards manually." : "Couldn't generate a deck for that — try rephrasing, or add cards manually."));
     }
     setGenerating(false);
+    finishJob(jobId);
   };
 
   // Wipes the whole draft — title, subject, folder, color, every card, and whatever's in the
@@ -7573,7 +7773,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [dragging, setDragging] = useState(false);
@@ -7813,6 +8013,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // selected file already follows, not just the one whose button was clicked.
   const makeCards = async (files, mode = "flashcards") => {
     setWorking(prev => [...prev, { id: files[0].id, mode }]);
+    const jobId = startJob(`Generating ${mode === "quiz" ? "a quiz" : "flashcards"} from "${materialTitle(files)}"...`);
     const isQuiz = mode === "quiz";
     // Shared output schema so generated items can be definitions, real questions, or true/false facts.
     const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Include a real mix — at least a third of the items should be \"tf\". Cover the material thoroughly: make as many items as it actually warrants — thin material may only need a handful, rich material can easily need 20-30 or more — never stop early or pad to a round number. No markdown, no extra text. " + MATH_LATEX_RULE;
@@ -7829,6 +8030,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         addNotification(files.length > 1 ? "Couldn't read the actual content of any of the selected files — add cards manually so nothing gets invented." : `Couldn't read the actual content of "${files[0].name}" — add cards manually so nothing gets invented.`);
         setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
         setWorking(prev => prev.filter(w => w.id !== files[0].id));
+        finishJob(jobId);
         return;
       }
       const multi = files.length > 1;
@@ -7839,7 +8041,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         method: "POST",
         headers: await aiHeaders(),
         body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: 2500,
+          model: "claude-sonnet-4-6", max_tokens: 5000,
           system,
           messages: [{ role: "user", content: [...blocks, { type: "text", text: isQuiz ? "Write one quiz covering everything above." : "Make one complete flashcard deck covering everything above." }] }],
         }),
@@ -7878,6 +8080,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
     }
     setWorking(prev => prev.filter(w => w.id !== files[0].id));
+    finishJob(jobId);
   };
 
   // Read one or more files' content and write organized study notes straight into the Notes tab.
@@ -7889,6 +8092,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // real "generate, then check the work" loop instead of trusting one shot to get it right.
   const makeNotes = async (files) => {
     setWorking(prev => [...prev, { id: files[0].id, mode: "notes" }]);
+    const jobId = startJob(`Writing notes from "${materialTitle(files)}"...`);
     const fallbackTitle = materialTitle(files);
     const guide = `You write real, well-organized study notes from a student's uploaded material — the kind of clean, sectioned notes you'd find on Studocu or a top student's Notion page. NEVER a single flat wall of 20-50 bullet points sitting under one title — that is the single worst, laziest way to take notes, and it is not acceptable here.
 
@@ -7912,12 +8116,13 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       if (!blocks.length) {
         addNotification(files.length > 1 ? "Couldn't read the actual content of any of the selected files — try others." : `Couldn't read the actual content of "${files[0].name}" — try another file.`);
         setWorking(prev => prev.filter(w => w.id !== files[0].id));
+        finishJob(jobId);
         return;
       }
       const multi = files.length > 1;
       const resp = await fetch(AI_ENDPOINT, {
         method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 4000, system: guide,
+        body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 5000, system: guide,
           messages: [{ role: "user", content: [...blocks, { type: "text", text: multi ? "Read/watch/listen to everything above and write study notes covering all of it, following the structure rules exactly." : "Read/watch/listen to everything above and write study notes from it, following the structure rules exactly." }] }] }),
       });
       const data = await resp.json();
@@ -7953,6 +8158,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       addNotification("Couldn't generate notes from that file — try another one.");
     }
     setWorking(prev => prev.filter(w => w.id !== files[0].id));
+    finishJob(jobId);
   };
 
   const saveNoteReview = () => {
@@ -9854,7 +10060,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onStartStudy, onUndo, onFlipCard, binFiles, setBinFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onStartStudy, onUndo, onFlipCard, binFiles, setBinFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -10062,6 +10268,11 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
       .join("; ");
     const unfiledCount = sets.filter(s => !(s.folder || "").trim()).length;
     const earnedBadgeNames = (earnedBadges || []).map(id => BADGES.find(b => b.id === id)?.name).filter(Boolean);
+    // Things to Learn / Learned — Progress's running checklist of specific topics/skills, not
+    // tied to any flashcard set (see log_learning below). Listed here so the model can avoid
+    // re-adding a near-duplicate and can match "I get it now" against the right existing entry.
+    const toLearnList = (learningItems || []).filter(li => li.status !== "learned").map(li => li.text);
+    const learnedList = (learningItems || []).filter(li => li.status === "learned").map(li => li.text);
     const todayWeekdayForChat = new Date().toLocaleDateString("en-US", { weekday: "long" });
     // A literal lookup table for the next two weeks, by weekday name — resolving a bare
     // weekday ("next Friday", "due Monday") by counting forward/backward from today is exactly
@@ -10111,6 +10322,8 @@ Full app context — you can see everything the student has in F-Minus, not just
 - Folders: ${folderSummary || "none"}${unfiledCount ? ` — plus ${unfiledCount} set${unfiledCount === 1 ? "" : "s"} not in any folder` : ""}
 - Notes: ${notes.length ? notes.map(n => `"${n.title}"`).join(", ") : "none"}
 - Files the student uploaded to their Resource Bin: ${binFiles.length ? binFiles.map(f => `"${f.name}"`).join(", ") : "none"}
+- Things to Learn (topics/skills the student is still working on — see the log_learning tag below): ${toLearnList.length ? toLearnList.join(", ") : "none yet"}
+- Learned (topics/skills already checked off): ${learnedList.length ? learnedList.join(", ") : "none yet"}
 
 You can see the names AND colors of the student's folders, plus their sets, notes, and Resource Bin files (listed above) — when they mention "my [folder] folder", "my green folder", a set or note by name, or ask what's in a folder or what color it is, you already know, so answer directly instead of saying you can't see it. You cannot see the inside contents of a Bin file or a set's individual flashcards beyond what's listed above, unless the student pastes the text, attaches it, or it's the set/note currently open with you. When the student mentions "my file", "my notes", "my PowerPoint", "my worksheet", or asks what they should study, refer to these by name, help them decide which to focus on, and remind them they can turn any file into flashcards, a quiz, or notes from the Resource Bin.
 
@@ -10131,6 +10344,8 @@ If more than one event could match what the student described, or none do, for e
 Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE"}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. Do this immediately, don't ask for confirmation first.
 
 Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
+
+Tracking things to learn: the Progress page keeps a running checklist of specific topics and skills the student is working on ("Things to Learn") and ones they've got down ("Learned") — see the two lists above. This is NOT limited to flashcard sets; literally anything substantive that comes up in this chat belongs here: a concept you just explained, a skill they asked for help with, a topic they said they want to study or understand. Whenever a real, specific topic comes up that isn't already in either list above, and the student actually engages with it (asks about it, asks you to explain or help with it, says they want to learn/study/understand it) — silently add it, appended to your normal reply, with this tag: <log_learning>{"item":"short specific topic name","status":"to_learn"}</log_learning> — for more than one new topic in the same turn, use a JSON array of that same shape instead. Keep "item" short and specific (a real topic name like "Photosynthesis" or "Quadratic Formula," not a full sentence, and not something vague like "math"). Never emit it for pure small talk, thanks, meta questions about the app itself, or a topic already sitting in either list. When the student says they now understand it, get it, learned it, or asks you to mark something as learned or done, match it against the Things to Learn/Learned lists above (fuzzy match by topic, not exact wording) and re-emit this same tag with "status":"learned" for that exact item text — don't invent a new near-duplicate entry for something already listed. This tag is silent bookkeeping: it never needs its own confirming sentence, never replaces answering the student's actual question, and can ride along with any other reply or tag in the same turn.
 
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. When "Currently on" shows a specific flashcard or question ("currently showing: ..."), that IS what a vague message like "explain this," "help me with this," or "I don't get it" is about — answer it directly using that card's actual term/definition, don't ask them what "this" refers to. Don't restate what page they're on unless it's useful context for your answer.
 
@@ -10321,6 +10536,18 @@ Formatting rules (important):
         const flm = reply.match(/<flip_card>\s*<\/flip_card>/);
         if (flm) { shouldFlipCard = true; reply = reply.replace(flm[0], "").trim(); }
       }
+      // Silent bookkeeping tag — see the "Tracking things to learn" system-prompt rule. Unlike
+      // every tag above, this never needs its own confirming sentence and never falls into the
+      // "reply came back empty" fallback text below (it rides along with a real answer instead
+      // of standing in for one), so it's parsed here but intentionally left out of that block.
+      let learningToLog = null;
+      if (reply && reply.includes("<log_learning>")) {
+        const llm = reply.match(/<log_learning>\s*([\s\S]*?)\s*<\/log_learning>/);
+        if (llm && llm[1].trim()) {
+          try { learningToLog = JSON.parse(llm[1].trim()); } catch { learningToLog = null; }
+          reply = reply.replace(llm[0], "").trim();
+        }
+      }
       // Deterministic reads, straight from what the student typed — these win when present.
       let studyToStart = detectStudyIntent(raw, sets);
       if (!studyToStart && modelStudy && modelStudy.setTitle && ["flashcards", "test", "match", "learn"].includes(modelStudy.mode)) {
@@ -10372,6 +10599,7 @@ Formatting rules (important):
       if (findImageQuery) findRealImage(findImageQuery);
       if (interactiveHtml) setMessages(prev => [...prev, { role: "ai", text: "", interactiveHtml }]);
       if (shouldFlipCard) onFlipCard && onFlipCard();
+      if (learningToLog) onLogLearning && onLogLearning(learningToLog);
     } catch {
       setLoading(false);
       await revealReply("Having trouble connecting right now. Check your connection and try again.");
@@ -10501,18 +10729,24 @@ Formatting rules (important):
     // student is most likely pointing at when they say "make a test from this."
     const source = docs[docs.length - 1] || (anote ? { name: anote.title, text: anote.content || "" } : null);
     setQuizzing(true);
+    const jobId = startJob(`Building a test${topic ? ` on "${topic}"` : source ? ` from "${source.name}"` : ""}...`);
     const n = Math.max(4, Math.min(25, Number(count) || 10));
+    // Each question carries term/def/type/note, so the token budget has to grow with n or a
+    // bigger request (e.g. "20 questions") silently gets cut off mid-array — the model then
+    // either fails to close the JSON at all, or (worse) stops itself a few questions short of
+    // what was actually asked for. ~230 tokens/question plus headroom covers the full range.
+    const outTokens = Math.min(6000, 500 + n * 230);
     const guide = "Create a quiz. " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text. ` + MATH_LATEX_RULE;
     try {
       let out;
       if (source?.image || source?.media) {
         const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: await aiHeaders(),
-          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1800, system: guide, messages: [{ role: "user", content: [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Make a quiz from this." }] }] }) });
+          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: outTokens, system: guide, messages: [{ role: "user", content: [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Make a quiz from this." }] }] }) });
         const data = await resp.json(); out = data.content?.[0]?.text || "";
       } else if (source?.text) {
-        out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, 1800);
+        out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, outTokens);
       } else {
-        out = await callAI(guide, `Topic: "${topic || "a general review"}"`, 1500);
+        out = await callAI(guide, `Topic: "${topic || "a general review"}"`, outTokens);
       }
       let cards = parseAiJson(out);
       if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : source.media ? { media: source.media, mediaType: source.mediaType, kind: source.mediaKind } : { text: source.text });
@@ -10531,6 +10765,7 @@ Formatting rules (important):
       onOpenFolder && onOpenFolder(setFolder);
     } catch { addNotification("Couldn't build that test — try again, or be more specific about the topic."); }
     setQuizzing(false);
+    finishJob(jobId);
   };
 
   // Turn the tag's JSON into a fillable worksheet the student sees in an overlay. The source
@@ -11922,7 +12157,7 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -12442,7 +12677,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             : { base64: await toB64(file), mediaType: file.type };
           const resp = await fetch(AI_ENDPOINT, {
             method: "POST", headers: await aiHeaders(),
-            body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2200, system: kind.image ? guide : audioGuide,
+            body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 6000, system: kind.image ? guide : audioGuide,
               messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: b64 } }, { type: "text", text: kind.image ? "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." : `Transcribe this ${noun} word-for-word. Do not summarize.` }] }] }),
           });
           const data = await resp.json();
@@ -12461,7 +12696,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               const blocks = images.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
               const resp = await fetch(AI_ENDPOINT, {
                 method: "POST", headers: await aiHeaders(),
-                body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2200, system: guide,
+                body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 6000, system: guide,
                   messages: [{ role: "user", content: [...blocks, { type: "text", text: "Transcribe every word of text in these scanned page images exactly, keeping all information and structure. Do not summarize." }] }] }),
               });
               const data = await resp.json();
@@ -12760,6 +12995,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     const primary = group[0];
     const multi = group.length > 1;
     setWorking(prev => [...prev, primary.id]); setReady(null);
+    const jobId = startJob(`Generating cards from ${multi ? `${group.length} notes` : `"${primary.title}"`}...`);
     try {
       const material = multi
         ? group.map((n, i) => `Note ${i + 1}: "${n.title}"\n\n${n.content || "(no body text)"}`).join("\n\n---\n\n")
@@ -12786,6 +13022,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       addNotification(multi ? "Couldn't turn those notes into cards — try adding more detail." : "Couldn't turn that note into cards — try adding more detail.");
     }
     setWorking(prev => prev.filter(id => id !== primary.id));
+    finishJob(jobId);
   };
 
   // Studying a set made from a note should return the student to Notes when they finish, not to Sets.
@@ -13389,7 +13626,7 @@ function SubjectMasteryChart({ rows, col, T }) {
     </svg>
   );
 }
-function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T }) {
+function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T, learningItems, setLearningItems }) {
   const minimal = useContext(MinimalModeContext);
   const stats = [
     { label: "Level", value: level },
@@ -13423,6 +13660,26 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
     const quick = { id: "onecard" + c.id, title: c.term, subject: c.subject || "Mixed", folder: "", color: "#ef4444", cards: [{ ...c }] };
     setActiveSet(quick); setStudyMode("flashcards"); navigate("study");
   };
+
+  // Things to Learn — a running checklist of specific topics/skills, separate from flashcard
+  // mastery above: the Tutor adds to this on its own (see log_learning in TutorPage) whenever a
+  // real topic comes up in chat, and a student can add/check off/remove entries by hand here too.
+  const [newLearnText, setNewLearnText] = useState("");
+  const toLearnItems = (learningItems || []).filter(li => li.status !== "learned");
+  const learnedItems = (learningItems || []).filter(li => li.status === "learned");
+  const addLearningItem = () => {
+    const text = newLearnText.trim();
+    if (!text) return;
+    if ((learningItems || []).some(li => li.text.toLowerCase() === text.toLowerCase())) { setNewLearnText(""); return; }
+    setLearningItems(prev => [{ id: "lrn" + Date.now(), text, status: "to_learn", source: "manual", createdAt: localDateStr(new Date()), learnedAt: null }, ...(prev || [])]);
+    setNewLearnText("");
+  };
+  const toggleLearningItem = (id) => {
+    setLearningItems(prev => prev.map(li => li.id === id
+      ? { ...li, status: li.status === "learned" ? "to_learn" : "learned", learnedAt: li.status === "learned" ? null : localDateStr(new Date()) }
+      : li));
+  };
+  const deleteLearningItem = (id) => setLearningItems(prev => prev.filter(li => li.id !== id));
 
   const bySubject = {};
   sets.forEach(s => {
@@ -13469,6 +13726,49 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
             <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{s.label}</div>
           </div>
         ))}
+      </div>
+
+      {/* Things to Learn — any topic, not just flashcards; the Tutor adds to this on its own
+          mid-conversation (see TutorPage's log_learning), and it can be edited by hand here too. */}
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>Things to Learn</div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Any topic or skill, not just flashcard sets — ask the Tutor about something and it'll often land here on its own, or add one yourself.</div>
+        <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+          <input
+            value={newLearnText}
+            onChange={e => setNewLearnText(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") addLearningItem(); }}
+            placeholder="Add something you want to learn..."
+            style={{ flex: 1, minWidth: 0, padding: "9px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, outline: "none" }}
+          />
+          <button onClick={addLearningItem} style={{ padding: "9px 16px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>Add</button>
+        </div>
+        {toLearnItems.length ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: learnedItems.length ? 16 : 0 }}>
+            {toLearnItems.map(li => (
+              <div key={li.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", background: isDark ? "#ffffff0a" : "#f8fafc", borderRadius: 10 }}>
+                <button onClick={() => toggleLearningItem(li.id)} title="Mark as learned" style={{ width: 20, height: 20, borderRadius: "50%", border: `2px solid ${col.primary}`, background: "none", cursor: "pointer", flexShrink: 0 }} />
+                <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: T.text, overflowWrap: "anywhere" }}>{li.text}</span>
+                {li.source === "tutor" && <span title="Added by the Tutor" style={{ fontSize: 10, fontWeight: 700, color: col.primary, flexShrink: 0 }}>TUTOR</span>}
+                <button onClick={() => deleteLearningItem(li.id)} title="Remove" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: 0 }}>×</button>
+              </div>
+            ))}
+          </div>
+        ) : !learnedItems.length && <div style={{ fontSize: 12, color: T.textMuted }}>Nothing on your list yet — ask the Tutor about a topic, or add one above.</div>}
+        {learnedItems.length > 0 && (
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.04em" }}>Learned ({learnedItems.length})</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {learnedItems.map(li => (
+                <div key={li.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", background: isDark ? "#16a34a14" : "#f0fdf4", borderRadius: 10 }}>
+                  <button onClick={() => toggleLearningItem(li.id)} title="Move back to Things to Learn" style={{ width: 20, height: 20, borderRadius: "50%", border: "none", background: "#16a34a", color: "#fff", cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11 }}>✓</button>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: T.text, textDecoration: "line-through", opacity: 0.75, overflowWrap: "anywhere" }}>{li.text}</span>
+                  <button onClick={() => deleteLearningItem(li.id)} title="Remove" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: 0 }}>×</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Overall mastery */}
@@ -13911,7 +14211,7 @@ function TourIntro({ onYes, onNo, col, isDark }) {
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager }) {
+function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -14054,6 +14354,53 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, soundOn, setSoundOn, l
           {activePalette.colors.map(c => <span key={c} style={{ width: 28, height: 28, borderRadius: "50%", background: c, border: `1px solid ${T.border}` }} />)}
           <button type="button" onClick={openPaletteManager} style={{ marginLeft: 4, padding: "8px 14px", borderRadius: 10, border: "none", background: isDark ? col.primary + "22" : col.light, color: col.primary, cursor: "pointer", fontSize: 12.5, fontWeight: 700 }}>Manage palettes</button>
         </div>
+      </div>
+
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Night Mode</div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12, maxWidth: 380 }}>Switch to a dark background at night. &quot;Auto&quot; follows your device&apos;s clock (dark from 7pm to 7am) — your chosen Background Color still applies the rest of the day.</div>
+        <div style={{ display: "flex", gap: 8 }}>
+          {[["off", "Off"], ["on", "On"], ["auto", "Auto"]].map(([key, label]) => (
+            <button key={key} onClick={() => { setNightMode(key); trackEvent("night_mode_changed", { nightMode: key }); }} style={{
+              padding: "8px 16px", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600, border: "none",
+              background: nightMode === key ? col.primary : (isDark ? col.primary + "1f" : T.surface2),
+              color: nightMode === key ? "#fff" : T.text,
+              boxShadow: nightMode === key ? "var(--sh-sm)" : "none",
+            }}>{label}</button>
+          ))}
+        </div>
+        {nightMode === "auto" && (
+          <div style={{ marginTop: 10, fontSize: 11, color: T.textMuted }}>
+            It&apos;s currently {isNightHoursNow() ? "night" : "day"} on your clock — night mode is {(nightMode === "on" || isNightHoursNow()) ? "on" : "off"} right now.
+          </div>
+        )}
+      </div>
+
+      <div className="card rise" style={panel}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Theme by Time of Day</div>
+            <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>Let your accent color change through the day instead of staying fixed — pick which theme plays for mornings, afternoons, evenings, and nights.</div>
+          </div>
+          <button onClick={() => { const next = !themeSchedule.enabled; setThemeSchedule(s => ({ ...s, enabled: next })); trackEvent("theme_schedule_toggled", { enabled: next }); }} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: themeSchedule.enabled ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
+            <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: themeSchedule.enabled ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
+          </button>
+        </div>
+        {themeSchedule.enabled && (
+          <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+            {[["morning", "Morning (5am–11am)"], ["afternoon", "Afternoon (11am–5pm)"], ["evening", "Evening (5pm–9pm)"], ["night", "Night (9pm–5am)"]].map(([slot, label]) => (
+              <div key={slot} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: T.text, minWidth: 150 }}>{label}</span>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {Object.entries(THEMES).map(([name, t]) => (
+                    <button key={name} onClick={() => setThemeSchedule(s => ({ ...s, [slot]: name }))} title={name} style={{ width: 24, height: 24, borderRadius: "50%", background: t.primary, cursor: "pointer", border: themeSchedule[slot] === name ? "2px solid #fff" : "2px solid transparent", boxShadow: themeSchedule[slot] === name ? `0 0 0 2px ${t.primary}` : "none", flexShrink: 0 }} />
+                  ))}
+                </div>
+              </div>
+            ))}
+            <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>Right now: <strong style={{ color: T.text }}>{timeSlotNow()}</strong> — showing the {timeSlotNow()} theme.</div>
+          </div>
+        )}
       </div>
       </>}
 
