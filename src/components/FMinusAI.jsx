@@ -10225,7 +10225,11 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
       kind: d.image ? "image" : d.media ? "media" : "file",
       thumbnail: d.image ? `data:${d.mediaType};base64,${d.image}` : null,
     }));
-    newDocs.forEach(d => deliveredDocsRef.current.add(d));
+    // historyOverride (when this send is an edit's resend) is the truncated array the new
+    // message is about to be appended onto, so its length is exactly that message's new index —
+    // this is what lets an edit later undo just this delivery, and not an earlier message's.
+    const newMsgIndex = (historyOverride || messages).length;
+    newDocs.forEach(d => deliveredDocsRef.current.set(d, newMsgIndex));
     setInput("");
     setMessages(prev => [...prev, { role: "user", text: raw, ...(attachments.length ? { attachments } : {}) }]);
     if (soundOn) playSound("send");
@@ -10617,6 +10621,14 @@ Formatting rules (important):
     const before = messages.slice(0, i);
     setEditingIndex(null); setEditDraft("");
     setMessages(before);
+    // Any doc whose attachment chip lived on a message from here on is about to be erased —
+    // un-deliver it (see deliveredDocsRef's own comment) so it's treated as brand-new again:
+    // the resend below shows its chip, and if it's the only thing keeping a still-attached doc
+    // visible, the "attached, not yet sent" chip above the input picks it back up too, instead
+    // of the attachment just disappearing because this exact message used to be the one showing it.
+    for (const [doc, deliveredAt] of deliveredDocsRef.current) {
+      if (deliveredAt >= i) deliveredDocsRef.current.delete(doc);
+    }
     send(raw, before);
   };
 
@@ -10679,7 +10691,9 @@ Formatting rules (important):
   // Tracks which doc objects have already been shown on a sent message bubble, by reference —
   // a doc only gets a new object identity when a genuinely new file is attached, so this stays
   // stable across follow-up messages about the same files (no repeated chip on every message).
-  const deliveredDocsRef = useRef(new Set());
+  // Maps doc -> the index of the message that showed it, so editing that message away (see
+  // saveEditMessage) can "un-deliver" it again instead of the attachment silently vanishing.
+  const deliveredDocsRef = useRef(new Map());
   useEffect(() => {
     if (!afile || announcedFile.current === afile.id) return;
     announcedFile.current = afile.id;
@@ -13554,7 +13568,7 @@ function XPTrendChart({ history, col, isDark, T }) {
   if (history.length < 2) {
     return <div style={{ fontSize: 12, color: T.textMuted, textAlign: "center", padding: "28px 0" }}>Keep studying — your XP trend will show up here after a couple of days.</div>;
   }
-  const w = 600, h = 160, padL = 4, padR = 4, padT = 14, padB = 22;
+  const w = 600, h = 220, padL = 4, padR = 4, padT = 14, padB = 22;
   const xs = history.map((_, i) => padL + (history.length === 1 ? 0 : (i / (history.length - 1)) * (w - padL - padR)));
   const minXp = Math.min(...history.map(p => p.xp));
   const maxXp = Math.max(...history.map(p => p.xp));
@@ -13575,7 +13589,15 @@ function XPTrendChart({ history, col, isDark, T }) {
 
   return (
     <div style={{ position: "relative" }}>
-      <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} onMouseMove={onMove} onMouseLeave={() => setHoverIdx(null)} style={{ display: "block", cursor: "crosshair", overflow: "visible" }}>
+      {/* preserveAspectRatio="none": without it, the default "meet" behavior keeps the 600x{h}
+          viewBox's aspect ratio and letterboxes/centers the drawn chart inside this box once
+          the container (width: 100%) is any width other than exactly 600px — which is every
+          real width. onMove and the tooltip below both do a plain linear rect.width <-> w
+          (and rect.height <-> h) mapping, which is only correct once nothing is letterboxed;
+          "none" is what makes the rendered box and the coordinate math agree, so the crosshair
+          actually tracks the mouse instead of only covering the chart's own drawn width while
+          the mouse sweeps the whole (wider) box. */}
+      <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} preserveAspectRatio="none" onMouseMove={onMove} onMouseLeave={() => setHoverIdx(null)} style={{ display: "block", cursor: "crosshair", overflow: "visible" }}>
         <line x1={padL} y1={h - padB} x2={w - padR} y2={h - padB} stroke={T.border} strokeWidth="1" />
         <path d={areaPath} fill={col.primary} opacity={isDark ? 0.16 : 0.1} stroke="none" />
         <path d={linePath} fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
