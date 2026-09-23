@@ -56,6 +56,42 @@ async function aiHeaders() {
   return h;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// route.ts's own fetchWithRetry already retries Gemini's transient 503/429 responses a few
+// times before ever answering back — but a request that never gets a response at all (our
+// proxy timing out, or the browser losing its connection to OUR server, not Google's) skips
+// that retry entirely and comes back as a flat 502/504. That's the case every AI-backed feature
+// funnels through here for: one quick retry on exactly those two statuses, or on the fetch
+// itself throwing (offline, a dropped connection), before surfacing a real failure. Anything
+// else (a bad request, a missing server key, real auth) is rethrown immediately — retrying
+// those would just add delay with zero chance of a different outcome.
+async function postAI(payload, retries = 1) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    let resp, data;
+    try {
+      resp = await fetch(AI_ENDPOINT, {
+        method: "POST",
+        headers: await aiHeaders(),
+        body: JSON.stringify(payload),
+      });
+      data = await resp.json();
+    } catch (e) {
+      lastErr = e;
+      if (attempt < retries) { await sleep(600 * (attempt + 1)); continue; }
+      throw lastErr;
+    }
+    if (resp.ok) return data;
+    const message = data?.error?.message || `AI request failed (${resp.status})`;
+    const transient = resp.status === 502 || resp.status === 504;
+    if (!transient || attempt >= retries) throw new Error(message);
+    lastErr = new Error(message);
+    await sleep(600 * (attempt + 1));
+  }
+  throw lastErr;
+}
+
 // ============================================================
 // USAGE ANALYTICS
 // ============================================================
@@ -161,31 +197,21 @@ async function factCheckAgainstSource(draftItems, source) {
   try {
     let raw;
     if (source.blocks) {
-      const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
-          messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT:\n" + draftJson }] }],
-        }),
+      const data = await postAI({
+        model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
+        messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT:\n" + draftJson }] }],
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
       raw = data.content?.[0]?.text || "";
     } else if (source.image || source.media) {
       const isMedia = !!source.media;
       const label = isMedia ? (source.kind === "video" ? "video" : "audio recording") : "image";
-      const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
-          messages: [{ role: "user", content: [
-            { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
-            { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT:\n` + draftJson },
-          ] }],
-        }),
+      const data = await postAI({
+        model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
+        messages: [{ role: "user", content: [
+          { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
+          { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT:\n` + draftJson },
+        ] }],
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
       raw = data.content?.[0]?.text || "";
     } else {
       raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT:\n${draftJson}`, CHECK_TOKENS);
@@ -208,31 +234,21 @@ async function factCheckNotesAgainstSource(notesText, source) {
   try {
     let raw;
     if (source.blocks) {
-      const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: NOTES_PASS_TOKENS, system,
-          messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT NOTES:\n" + notesText }] }],
-        }),
+      const data = await postAI({
+        model: "claude-sonnet-4-6", max_tokens: NOTES_PASS_TOKENS, system,
+        messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT NOTES:\n" + notesText }] }],
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
       raw = data.content?.[0]?.text || "";
     } else if (source.image || source.media) {
       const isMedia = !!source.media;
       const label = isMedia ? (source.kind === "video" ? "video" : "audio recording") : "image";
-      const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: NOTES_PASS_TOKENS, system,
-          messages: [{ role: "user", content: [
-            { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
-            { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT NOTES:\n` + notesText },
-          ] }],
-        }),
+      const data = await postAI({
+        model: "claude-sonnet-4-6", max_tokens: NOTES_PASS_TOKENS, system,
+        messages: [{ role: "user", content: [
+          { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
+          { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT NOTES:\n` + notesText },
+        ] }],
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data?.error?.message || "fact-check failed");
       raw = data.content?.[0]?.text || "";
     } else {
       raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT NOTES:\n${notesText}`, NOTES_PASS_TOKENS);
@@ -344,24 +360,15 @@ const playSound = (type) => {
 // message and have no conversation to remember. The chat Tutor is the one caller that passes it,
 // so it can actually see what was said earlier instead of treating every turn as a fresh chat.
 async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = []) {
-  const resp = await fetch(AI_ENDPOINT, {
-    method: "POST",
-    headers: await aiHeaders(),
-    body: JSON.stringify({
-      model: "claude-sonnet-4-6",
-      max_tokens: maxTokens,
-      system: systemPrompt,
-      messages: [...history, { role: "user", content: userMessage }],
-    }),
+  // postAI already retries a dead/timed-out proxy call and throws a real Error (with a real
+  // message, when there is one) on anything that isn't — every caller here wraps this in
+  // try/catch expecting exactly that, instead of a server error silently coming back as "".
+  const data = await postAI({
+    model: "claude-sonnet-4-6",
+    max_tokens: maxTokens,
+    system: systemPrompt,
+    messages: [...history, { role: "user", content: userMessage }],
   });
-  const data = await resp.json();
-  // Every caller wraps this in try/catch expecting a real failure to surface as one — without
-  // this check, a server error (missing API key, rate limit, bad request) came back as `data
-  // = { error: {...} }` with no `content`, so this silently returned "" as if the AI had just
-  // replied with nothing, and callers went on to fail confusingly later (JSON.parse on an
-  // empty string, or a chat reply of "I'm not sure how to answer that") instead of reporting
-  // the real cause.
-  if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
   return data.content?.[0]?.text || "";
 }
 
@@ -414,18 +421,12 @@ async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = [
   let turnContent = userContent;
   const requestedCount = requestedItemCount(extractRequestText(userContent));
   for (let i = 0; i < MAX_CONTINUATIONS; i++) {
-    const resp = await fetch(AI_ENDPOINT, {
-      method: "POST",
-      headers: await aiHeaders(),
-      body: JSON.stringify({
-        model: "claude-sonnet-4-6",
-        max_tokens: maxTokens,
-        system: systemPrompt,
-        messages: [...turnHistory, { role: "user", content: turnContent }],
-      }),
+    const data = await postAI({
+      model: "claude-sonnet-4-6",
+      max_tokens: maxTokens,
+      system: systemPrompt,
+      messages: [...turnHistory, { role: "user", content: turnContent }],
     });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
     const text = data.content?.[0]?.text || "";
     combined += text;
     if (!text) break;
@@ -5776,16 +5777,11 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           const { base64, mediaType } = kind.image
             ? await resizeImageForAI(uploadedFile)
             : { base64: await readBase64(uploadedFile), mediaType: uploadedFile.type };
-          const resp = await fetch(AI_ENDPOINT, {
-            method: "POST", headers: await aiHeaders(),
-            body: JSON.stringify({
-              model: "claude-sonnet-4-6", max_tokens: 4000,
-              system: `You build a study flashcard deck from the study material in a ${noun}. ${verb} and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. ` + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
-              messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: `Build a flashcard deck from this ${noun}.` }] }],
-            }),
+          const data = await postAI({
+            model: "claude-sonnet-4-6", max_tokens: 4000,
+            system: `You build a study flashcard deck from the study material in a ${noun}. ${verb} and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. ` + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
+            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: `Build a flashcard deck from this ${noun}.` }] }],
           });
-          const data = await resp.json();
-          if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
           built = parseAiJson(data.content?.[0]?.text);
           built = kind.image
             ? await factCheckAgainstSource(built, { image: base64, mediaType })
@@ -5803,12 +5799,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             // No text layer — a scan/photo saved as PDF, not actually unreadable. See scannedPdfPageImages.
             const system = "You build a study flashcard deck from the study material shown in the attached scanned page image(s). Read everything in them and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
             const blocks = scannedImages.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
-            const resp = await fetch(AI_ENDPOINT, {
-              method: "POST", headers: await aiHeaders(),
-              body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 5000, system, messages: [{ role: "user", content: [...blocks, { type: "text", text: `Build a flashcard deck from this scanned document ("${uploadedFile.name}").` }] }] }),
-            });
-            const data = await resp.json();
-            if (!resp.ok) throw new Error(data?.error?.message || `AI request failed (${resp.status})`);
+            const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 5000, system, messages: [{ role: "user", content: [...blocks, { type: "text", text: `Build a flashcard deck from this scanned document ("${uploadedFile.name}").` }] }] });
             built = parseAiJson(data.content?.[0]?.text);
             built = await factCheckAgainstSource(built, { blocks });
           } else {
@@ -8037,17 +8028,11 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       const system = isQuiz
         ? `You turn the attached study material${multi ? " (several files, labeled Material 1, 2, ...)" : ""} into a single quiz covering all of it. Read/watch/listen to everything provided and test the key facts, terms, definitions, dates, formulas, and concepts covered. ` + NO_HALLUCINATION_RULE + " " + quizSchema
         : `You turn the attached study material${multi ? " (several files, labeled Material 1, 2, ...)" : ""} into a single thorough study deck covering all of it. Read/watch/listen to everything provided and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. ` + NO_HALLUCINATION_RULE + " " + flashSchema;
-      const resp = await fetch(AI_ENDPOINT, {
-        method: "POST",
-        headers: await aiHeaders(),
-        body: JSON.stringify({
-          model: "claude-sonnet-4-6", max_tokens: 5000,
-          system,
-          messages: [{ role: "user", content: [...blocks, { type: "text", text: isQuiz ? "Write one quiz covering everything above." : "Make one complete flashcard deck covering everything above." }] }],
-        }),
+      const data = await postAI({
+        model: "claude-sonnet-4-6", max_tokens: 5000,
+        system,
+        messages: [{ role: "user", content: [...blocks, { type: "text", text: isQuiz ? "Write one quiz covering everything above." : "Make one complete flashcard deck covering everything above." }] }],
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data?.error?.message || "generation failed");
       let cards = parseAiJson(data.content?.[0]?.text || "[]");
       cards = await factCheckAgainstSource(cards, { blocks });
       if (files.some(f => fileKind(f).image)) earnBadge("b10"); // Snapper — flashcards from a photo specifically
@@ -8120,13 +8105,8 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         return;
       }
       const multi = files.length > 1;
-      const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 5000, system: guide,
-          messages: [{ role: "user", content: [...blocks, { type: "text", text: multi ? "Read/watch/listen to everything above and write study notes covering all of it, following the structure rules exactly." : "Read/watch/listen to everything above and write study notes from it, following the structure rules exactly." }] }] }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data?.error?.message || "generation failed");
+      const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 5000, system: guide,
+        messages: [{ role: "user", content: [...blocks, { type: "text", text: multi ? "Read/watch/listen to everything above and write study notes covering all of it, following the structure rules exactly." : "Read/watch/listen to everything above and write study notes from it, following the structure rules exactly." }] }] });
       let parsed = parseAiJson(data.content?.[0]?.text || "");
       if (!Array.isArray(parsed)) parsed = parsed ? [parsed] : [];
       parsed = parsed
@@ -9027,13 +9007,8 @@ For each event return an object: {"title": short label (see above), "date": the 
       if (tooLarge) { addNotification(tooLarge); setImporting(false); return; }
       if (isMediaKind(kind)) {
         const { base64, mediaType } = kind.image ? await resizeImageForAI(file) : { base64: await fileToDataUrl(file).then(d => d.split(",")[1]), mediaType: file.type };
-        const resp = await fetch(AI_ENDPOINT, {
-          method: "POST", headers: await aiHeaders(),
-          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2000, system: schema,
-            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: "Extract every dated event from this." }] }] }),
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data?.error?.message || "extraction failed");
+        const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 2000, system: schema,
+          messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: "Extract every dated event from this." }] }] });
         events = parseAiJson(data.content?.[0]?.text || "");
       } else {
         const unsupported = unsupportedFormatReason(file);
@@ -9043,13 +9018,8 @@ For each event return an object: {"title": short label (see above), "date": the 
           const images = await scannedPdfPageImages(file);
           if (images.length) {
             const blocks = images.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
-            const resp = await fetch(AI_ENDPOINT, {
-              method: "POST", headers: await aiHeaders(),
-              body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2000, system: schema,
-                messages: [{ role: "user", content: [...blocks, { type: "text", text: "Extract every dated event from these scanned pages." }] }] }),
-            });
-            const data = await resp.json();
-            if (!resp.ok) throw new Error(data?.error?.message || "extraction failed");
+            const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 2000, system: schema,
+              messages: [{ role: "user", content: [...blocks, { type: "text", text: "Extract every dated event from these scanned pages." }] }] });
             events = parseAiJson(data.content?.[0]?.text || "");
           }
         } else if (text) {
@@ -10754,9 +10724,8 @@ Formatting rules (important):
     try {
       let out;
       if (source?.image || source?.media) {
-        const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: await aiHeaders(),
-          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: outTokens, system: guide, messages: [{ role: "user", content: [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Make a quiz from this." }] }] }) });
-        const data = await resp.json(); out = data.content?.[0]?.text || "";
+        const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: outTokens, system: guide, messages: [{ role: "user", content: [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Make a quiz from this." }] }] });
+        out = data.content?.[0]?.text || "";
       } else if (source?.text) {
         out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, outTokens);
       } else {
@@ -10811,9 +10780,8 @@ Formatting rules (important):
       let out;
       const src = worksheet.source;
       if (src?.image) {
-        const resp = await fetch(AI_ENDPOINT, { method: "POST", headers: await aiHeaders(),
-          body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1800, system: guide, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: src.mediaType, data: src.image } }, { type: "text", text: `The source material is the attached image. Grade these answers:\n\n${qa}` }] }] }) });
-        const data = await resp.json(); out = data.content?.[0]?.text || "";
+        const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 1800, system: guide, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: src.mediaType, data: src.image } }, { type: "text", text: `The source material is the attached image. Grade these answers:\n\n${qa}` }] }] });
+        out = data.content?.[0]?.text || "";
       } else {
         out = await callAI(guide, `Source material:\n\n${(src?.text || "").slice(0, 9000) || "(no source text — grade on general correctness)"}\n\nGrade these answers:\n\n${qa}`, 1800);
       }
@@ -10835,12 +10803,8 @@ Formatting rules (important):
     const placeholderId = "img" + Date.now();
     setMessages(prev => [...prev, { role: "ai", text: "", imageLoading: true, id: placeholderId }]);
     try {
-      const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({ image: true, prompt }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.image) throw new Error(data?.error?.message || "The model didn't return an image.");
+      const data = await postAI({ image: true, prompt });
+      if (!data.image) throw new Error("The model didn't return an image.");
       setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: "", image: data.image } : m));
       if (soundOn) playSound("receive");
       earnBadge && earnBadge("b45"); // Picture This
@@ -10859,12 +10823,8 @@ Formatting rules (important):
     const placeholderId = "realimg" + Date.now();
     setMessages(prev => [...prev, { role: "ai", text: "", imageLoading: true, id: placeholderId }]);
     try {
-      const resp = await fetch(AI_ENDPOINT, {
-        method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({ findImage: true, query }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.image) throw new Error(data?.error?.message || "Couldn't find a real photo for that.");
+      const data = await postAI({ findImage: true, query });
+      if (!data.image) throw new Error("Couldn't find a real photo for that.");
       setMessages(prev => prev.map(m => m.id === placeholderId ? { role: "ai", text: "", realImage: data.image } : m));
       if (soundOn) playSound("receive");
       earnBadge && earnBadge("b45"); // Picture This
@@ -12465,6 +12425,29 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     reader.readAsDataURL(file);
   };
 
+  // Pasting a screenshot (a Snip/Cmd+Shift+4 capture, or any image copied to the clipboard)
+  // drops it straight into the note at the cursor — same `![](data-url)` insert as the
+  // "/image" slash command, just skipping the save-to-disk-then-pick-the-file round trip.
+  // Falls through to the browser's normal text paste when the clipboard holds no image.
+  const onContentPaste = (e) => {
+    const item = Array.from(e.clipboardData?.items || []).find(it => it.kind === "file" && it.type.startsWith("image/"));
+    if (!item) return;
+    e.preventDefault();
+    const file = item.getAsFile();
+    if (!file) return;
+    const el = contentRef.current;
+    const start = el ? el.selectionStart : content.length;
+    const end = el ? el.selectionEnd : content.length;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const insert = `![](${reader.result})\n`;
+      setContent(c => c.slice(0, start) + insert + c.slice(end));
+      const caretAt = start + insert.length;
+      requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(caretAt, caretAt); } });
+    };
+    reader.readAsDataURL(file);
+  };
+
   // ---- Formatting toolbar (Bold/Italic/etc.) -------------------------------------------
   // Wraps the current selection in a {{name}}...{{/name}} inline style token — the same
   // token NoteText's renderInline already understands. With nothing selected, it inserts an
@@ -12689,13 +12672,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           const { base64: b64, mediaType } = kind.image
             ? await resizeImageForAI(file)
             : { base64: await toB64(file), mediaType: file.type };
-          const resp = await fetch(AI_ENDPOINT, {
-            method: "POST", headers: await aiHeaders(),
-            body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 6000, system: kind.image ? guide : audioGuide,
-              messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: b64 } }, { type: "text", text: kind.image ? "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." : `Transcribe this ${noun} word-for-word. Do not summarize.` }] }] }),
-          });
-          const data = await resp.json();
-          if (!resp.ok) throw new Error(data?.error?.message || "transcription failed");
+          const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 6000, system: kind.image ? guide : audioGuide,
+            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: b64 } }, { type: "text", text: kind.image ? "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." : `Transcribe this ${noun} word-for-word. Do not summarize.` }] }] });
           content = (data.content?.[0]?.text || "").trim();
         } else {
           // Text-based files: the extracted text IS the transcription — keep it verbatim.
@@ -12708,13 +12686,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             const images = await scannedPdfPageImages(file.file || file);
             if (images.length) {
               const blocks = images.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
-              const resp = await fetch(AI_ENDPOINT, {
-                method: "POST", headers: await aiHeaders(),
-                body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 6000, system: guide,
-                  messages: [{ role: "user", content: [...blocks, { type: "text", text: "Transcribe every word of text in these scanned page images exactly, keeping all information and structure. Do not summarize." }] }] }),
-              });
-              const data = await resp.json();
-              if (!resp.ok) throw new Error(data?.error?.message || "transcription failed");
+              const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 6000, system: guide,
+                messages: [{ role: "user", content: [...blocks, { type: "text", text: "Transcribe every word of text in these scanned page images exactly, keeping all information and structure. Do not summarize." }] }] });
               content = (data.content?.[0]?.text || "").trim();
             }
           }
@@ -13086,7 +13059,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           onSelect={onEditorSelect}
           onMouseUp={onEditorSelect}
           onKeyUp={onEditorSelect}
-          placeholder="Start writing, or type / for commands..."
+          onPaste={onContentPaste}
+          placeholder="Start writing, or type / for commands, or paste an image..."
           style={{ width: "100%", minHeight: mobile ? "30vh" : "60vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", overflow: "hidden", color: T.text }}
         />
         {slash && (
