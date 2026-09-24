@@ -2451,6 +2451,7 @@ export default function FMinusAI() {
   const [themeSchedule, setThemeSchedule] = useState(THEME_SCHEDULE_DEFAULT); // per-time-of-day accent, see timeSlotNow
   const [minimalMode, setMinimalMode] = useState(false); // Notion-style flat mode — reversible, see MINIMAL_T
   const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
+  const [notesAutosave, setNotesAutosave] = useState(true); // Notes editor: silently persist edits as you type, vs. only on an explicit Save — see the switch next to Save
   const [soundOn, setSoundOn] = useState(true);
   const [latexMath, setLatexMath] = useState(true); // render math as real typeset LaTeX via KaTeX; see LatexModeContext
   const [language, setLanguage] = useState("English");
@@ -3237,7 +3238,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], folders: [], folderColors: {}, folderTabs: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [],
-    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {},
+    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
     colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
@@ -3278,6 +3279,7 @@ export default function FMinusAI() {
     setThemeSchedule(d.themeSchedule && typeof d.themeSchedule === "object" ? { ...THEME_SCHEDULE_DEFAULT, ...d.themeSchedule } : THEME_SCHEDULE_DEFAULT);
     setLanguage(d.language || "English");
     setMinimalMode(!!d.minimalMode);
+    setNotesAutosave(d.notesAutosave !== false); // missing = an account from before this switch existed → keep the safe default (on)
     setMarkColorLabels(d.markColorLabels && typeof d.markColorLabels === "object" ? d.markColorLabels : {});
     setUserName(d.name || "Student");
     setTourDone(d.tourDone !== false); // missing = an account from before the tour existed → don't ambush them
@@ -3374,7 +3376,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, language, minimalMode, markColorLabels,
+      name: userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, language, minimalMode, markColorLabels, notesAutosave,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -3383,7 +3385,7 @@ export default function FMinusAI() {
     lastBlobRef.current = blob;
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, language, minimalMode, markColorLabels, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -3572,7 +3574,7 @@ export default function FMinusAI() {
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} setBinFiles={setBinFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} {...sharedProps} />,
+    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
@@ -9971,7 +9973,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   // Print a clean, blank copy in a new tab — numbered questions with ruled answer lines and a
   // name/date header, styled for paper (serif, black on white) rather than the app's theme.
   const printWorksheet = () => {
-    const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    const esc = (s) => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const items = qs.map((q) => `<li><div class="q">${mathToHtml(q.q, latexMode)}</div><div class="ln"></div><div class="ln"></div><div class="ln"></div></li>`).join("");
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(worksheet.title)}</title>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/katex.min.css">
@@ -11566,6 +11568,18 @@ const NOTE_STYLE_MAP = {
 // fixed order, for the text-color and highlight pickers.
 const NOTE_TEXT_COLORS = ["red", "orange", "green", "blue", "purple"];
 const NOTE_HIGHLIGHT_COLORS = ["yellowbg", "greenbg", "bluebg", "pinkbg"];
+// A Docs-style font picker and point-size list — these ride the same {{name:value}} carrying
+// syntax {{link:url}} already uses, rather than NOTE_STYLE_MAP's fixed named styles, since the
+// value (which font, which exact size) is chosen per-use, not one of a handful of presets.
+const NOTE_FONTS = [
+  { name: "Arial", css: "Arial, Helvetica, sans-serif" },
+  { name: "Georgia", css: "Georgia, 'Times New Roman', serif" },
+  { name: "Times New Roman", css: "'Times New Roman', Times, serif" },
+  { name: "Courier New", css: "'Courier New', Courier, monospace" },
+  { name: "Verdana", css: "Verdana, Geneva, sans-serif" },
+  { name: "Comic Sans MS", css: "'Comic Sans MS', 'Comic Sans', cursive" },
+];
+const NOTE_FONT_SIZES = [8, 9, 10, 11, 12, 14, 18, 24, 36, 48];
 // A single dot in the toolbar's text-color/highlight popover — a real component (not a plain
 // helper called mid-render) since it's the one place the toolbar needs an onClick that only
 // touches the editor's ref inside the handler, never during render itself.
@@ -11639,12 +11653,15 @@ function renderInline(text, marks, onMarkClick, lineIndex) {
   const parts = [];
   const active = {}; // name -> true, or the URL string for "link"
   let key = 0;
+  const VALUE_CARRYING = ["link", "font", "size"]; // {{name:value}} — a per-use value, not one of NOTE_STYLE_MAP's fixed named styles
   tokens.forEach(tok => {
-    if (tok.type === "open" && (NOTE_STYLE_MAP[tok.name] || tok.name === "link")) active[tok.name] = tok.name === "link" ? (tok.value || "") : true;
+    if (tok.type === "open" && (NOTE_STYLE_MAP[tok.name] || VALUE_CARRYING.includes(tok.name))) active[tok.name] = VALUE_CARRYING.includes(tok.name) ? (tok.value || "") : true;
     else if (tok.type === "close") delete active[tok.name];
     else if (tok.type === "text") {
-      const names = Object.keys(active).filter(n => n !== "link");
+      const names = Object.keys(active).filter(n => !VALUE_CARRYING.includes(n));
       const style = names.reduce((s, n) => ({ ...s, ...NOTE_STYLE_MAP[n] }), {});
+      if (active.font) style.fontFamily = active.font;
+      if (active.size) style.fontSize = active.size;
       const hasBg = names.some(n => NOTE_STYLE_MAP[n]?.background);
       const inner = <span style={{ ...style, padding: hasBg ? "1px 4px" : 0, borderRadius: hasBg ? 4 : 0 }}>{renderMarkedRun(tok.value, marks, onMarkClick, lineIndex)}</span>;
       parts.push(
@@ -11676,16 +11693,21 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
   const lines = String(text || "").split("\n");
   const titleCase = (s) => s.toLowerCase().replace(/\b([a-z])/g, (m, c) => c.toUpperCase());
   const isKey = (s) => /\bkey\s+(takeaway|understanding|point|idea|concept)s?\b/i.test(s);
-  const heading = (t, level, key, k) => {
+  const heading = (t, level, key, k, align) => {
     const size = level === 1 ? 22 : level === 2 ? 18 : 15;
-    return <div key={k} data-mline={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4 }}>{mathify(t)}</div>;
+    return <div key={k} data-mline={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4, textAlign: align || "left" }}>{mathify(t)}</div>;
   };
 
   const blocks = [];
   let i = 0;
   while (i < lines.length) {
     const raw = lines[i];
-    const line = raw.replace(/\s+$/, "");
+    let line = raw.replace(/\s+$/, "");
+    // A bare, unclosed {{align:X}} prefix — see blockNodeToTokenLines' comment where it's
+    // written. Only headings and plain paragraphs (below) actually re-apply it.
+    let lineAlign = null;
+    const alignMatch = line.match(/^\{\{align:(center|right|justify)\}\}/);
+    if (alignMatch) { lineAlign = alignMatch[1]; line = line.slice(alignMatch[0].length); }
 
     // Code block: ```...```
     if (/^```/.test(line.trim())) {
@@ -11771,15 +11793,15 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
     if (/^#{1,3}\s+/.test(line)) {
       const level = line.match(/^(#{1,3})/)[1].length;
       const t = line.replace(/^#{1,3}\s+/, "").trim();
-      blocks.push(heading(t, level, isKey(t), i)); i++; continue;
+      blocks.push(heading(t, level, isKey(t), i, lineAlign)); i++; continue;
     }
     if (/^#{4,6}\s+/.test(line)) { // legacy deep headings collapse to H3
       const t = line.replace(/^#{1,6}\s+/, "").trim();
-      blocks.push(heading(t, 3, isKey(t), i)); i++; continue;
+      blocks.push(heading(t, 3, isKey(t), i, lineAlign)); i++; continue;
     }
     // legacy ALL-CAPS heading -> show as Title Case, bigger + bold
     if (line.length <= 60 && /[A-Z]/.test(line) && line === line.toUpperCase() && /^[A-Z0-9 ,'&()/:.-]+$/.test(line) && !/^•/.test(line)) {
-      blocks.push(heading(titleCase(line.trim()), 2, isKey(line), i)); i++; continue;
+      blocks.push(heading(titleCase(line.trim()), 2, isKey(line), i, lineAlign)); i++; continue;
     }
 
     if (/^!!!\s+/.test(line)) {
@@ -11826,7 +11848,7 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
       i++; continue;
     }
 
-    blocks.push(<div key={i} data-mline={i} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "3px 0" }}>{renderInline(line, marks, onMarkClick, i)}</div>);
+    blocks.push(<div key={i} data-mline={i} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "3px 0", textAlign: lineAlign || "left" }}>{renderInline(line, marks, onMarkClick, i)}</div>);
     i++;
   }
   return <>{blocks}</>;
@@ -11845,7 +11867,7 @@ function styleObjToCss(obj) {
 // (katex.renderToString already returns one). `latexOn` should be whatever the LaTeX toggle
 // currently is, so a printed copy matches what the student sees on screen.
 function mathToHtml(text, latexOn) {
-  const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const esc = (s) => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   if (!latexOn) return esc(mathify(stripMathDelims(text)));
   if (!/\$|\\\(|\\\[/.test(text)) return esc(mathify(text));
   let out = "", last = 0, m;
@@ -11861,7 +11883,7 @@ function mathToHtml(text, latexOn) {
   return out;
 }
 function noteInlineToHtml(text, latexOn = true) {
-  const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const esc = (s) => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   if (!text.includes("{{")) return mathToHtml(text, latexOn);
   let out = "", last = 0, m;
   const re = /\{\{(\/?)(\w+)(?::([^}]*))?\}\}/g;
@@ -11869,6 +11891,8 @@ function noteInlineToHtml(text, latexOn = true) {
     out += mathToHtml(text.slice(last, m.index), latexOn);
     const isClose = m[1] === "/", name = m[2];
     if (name === "link") out += isClose ? "</a>" : `<a href="${esc(m[3] || "")}" style="color:#3b82f6;text-decoration:underline">`;
+    else if (name === "font") out += isClose ? "</span>" : `<span style="font-family:${esc(m[3] || "")}">`;
+    else if (name === "size") out += isClose ? "</span>" : `<span style="font-size:${esc(m[3] || "")}">`;
     else if (NOTE_STYLE_MAP[name]) out += isClose ? "</span>" : `<span style="${styleObjToCss(NOTE_STYLE_MAP[name])}${NOTE_STYLE_MAP[name].background ? ";padding:1px 4px;border-radius:4px" : ""}">`;
     last = re.lastIndex;
   }
@@ -11886,17 +11910,21 @@ function noteContentToPrintHtml(text, latexOn = true) {
   let html = "", listTag = null;
   const closeList = () => { if (listTag) { html += `</${listTag}>`; listTag = null; } };
   for (const raw of lines) {
-    const line = raw.replace(/\s+$/, "");
+    let line = raw.replace(/\s+$/, "");
+    let lineAlign = null;
+    const alignMatch = line.match(/^\{\{align:(center|right|justify)\}\}/);
+    if (alignMatch) { lineAlign = alignMatch[1]; line = line.slice(alignMatch[0].length); }
+    const alignAttr = lineAlign ? ` style="text-align:${lineAlign}"` : "";
     let m;
     if (line.trim() === "") { closeList(); html += `<div style="height:10px"></div>`; }
     else if (/^-{3,}\s*$/.test(line.trim())) { closeList(); html += "<hr>"; }
-    else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { closeList(); const lvl = Math.min(m[1].length, 3); html += `<h${lvl}>${noteInlineToHtml_(m[2].trim())}</h${lvl}>`; }
+    else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { closeList(); const lvl = Math.min(m[1].length, 3); html += `<h${lvl}${alignAttr}>${noteInlineToHtml_(m[2].trim())}</h${lvl}>`; }
     else if ((m = line.match(/^>\s+(.*)$/))) { closeList(); html += `<blockquote>${noteInlineToHtml_(m[1])}</blockquote>`; }
     else if ((m = line.match(/^!!!\s+(.*)$/))) { closeList(); html += `<div class="callout">${noteInlineToHtml_(m[1])}</div>`; }
     else if ((m = line.match(/^\[( |x|X)\]\s+(.*)$/))) { closeList(); const on = /x/i.test(m[1]); html += `<div>${on ? "☑" : "☐"} <span style="${on ? "text-decoration:line-through;opacity:.6" : ""}">${noteInlineToHtml_(m[2])}</span></div>`; }
     else if ((m = line.match(/^\d+\.\s+(.*)$/))) { if (listTag !== "ol") { closeList(); html += "<ol>"; listTag = "ol"; } html += `<li>${noteInlineToHtml_(m[1])}</li>`; }
     else if ((m = line.match(/^[•\-*]\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += `<li>${noteInlineToHtml_(m[1])}</li>`; }
-    else { closeList(); html += `<p>${noteInlineToHtml_(line)}</p>`; }
+    else { closeList(); html += `<p${alignAttr}>${noteInlineToHtml_(line)}</p>`; }
   }
   closeList();
   return html;
@@ -11911,7 +11939,7 @@ function noteContentToPrintHtml(text, latexOn = true) {
 // two functions are the boundary: tokensToEditableHtml loads that plain text into the live
 // DOM, and editableHtmlToTokens reads the DOM back into that same plain text after an edit.
 function tokenInlineToEditableHtml(text) {
-  const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const esc = (s) => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   if (!text.includes("{{")) return esc(text);
   let out = "", last = 0, m;
   const re = /\{\{(\/?)(\w+)(?::([^}]*))?\}\}/g;
@@ -11923,8 +11951,10 @@ function tokenInlineToEditableHtml(text) {
     else if (name === "italic") out += isClose ? "</i>" : "<i>";
     else if (name === "underline") out += isClose ? "</u>" : "<u>";
     else if (name === "strike") out += isClose ? "</s>" : "<s>";
-    else if (name === "small") out += isClose ? "</span>" : `<span data-cat="size" style="font-size:0.82em">`;
-    else if (name === "large") out += isClose ? "</span>" : `<span data-cat="size" style="font-size:1.3em">`;
+    else if (name === "small") out += isClose ? "</span>" : `<span data-cat="size" style="font-size:0.82em">`; // legacy — the toolbar now writes {{size:Npx}} instead, this is only for notes saved before that existed
+    else if (name === "large") out += isClose ? "</span>" : `<span data-cat="size" style="font-size:1.3em">`; // legacy, same as above
+    else if (name === "font") out += isClose ? "</span>" : `<span data-cat="font" style="font-family:${esc(m[3] || "")}">`;
+    else if (name === "size") out += isClose ? "</span>" : `<span data-cat="size" style="font-size:${esc(m[3] || "")}">`;
     else if (NOTE_TEXT_COLORS.includes(name)) out += isClose ? "</span>" : `<span data-cat="color" style="color:${NOTE_STYLE_MAP[name].color}">`;
     else if (NOTE_HIGHLIGHT_COLORS.includes(name)) out += isClose ? "</span>" : `<span data-cat="bg" style="background-color:${NOTE_STYLE_MAP[name].background};color:${NOTE_STYLE_MAP[name].color}">`;
     last = re.lastIndex;
@@ -11937,12 +11967,18 @@ function tokenInlineToEditableHtml(text) {
 // creates a new block — see the `defaultParagraphSeparator` set on the editor.
 function tokensToEditableHtml(text) {
   const lines = String(text || "").split("\n");
-  const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const esc = (s) => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const inl = (t) => tokenInlineToEditableHtml(t) || "<br>";
   let html = "", i = 0;
   while (i < lines.length) {
     const raw = lines[i];
-    const line = raw.replace(/\s+$/, "");
+    let line = raw.replace(/\s+$/, "");
+    // A bare, unclosed {{align:X}} prefix — see blockNodeToTokenLines' comment. Stripped here
+    // regardless of block type so it never shows up as literal text; only heading/plain-
+    // paragraph lines actually re-apply it below.
+    let lineAlign = null;
+    const alignMatch = line.match(/^\{\{align:(center|right|justify)\}\}/);
+    if (alignMatch) { lineAlign = alignMatch[1]; line = line.slice(alignMatch[0].length); }
     if (/^```/.test(line.trim())) {
       const codeLines = []; i++;
       while (i < lines.length && !/^```/.test(lines[i].trim())) { codeLines.push(lines[i]); i++; }
@@ -11988,10 +12024,10 @@ function tokensToEditableHtml(text) {
     if (/^-{3,}\s*$/.test(line.trim())) { html += "<hr>"; i++; continue; }
     if (/^#{1,3}\s+/.test(line)) {
       const level = line.match(/^(#{1,3})/)[1].length;
-      html += `<h${level}>${inl(line.replace(/^#{1,3}\s+/, "").trim())}</h${level}>`;
+      html += `<h${level}${lineAlign ? ` style="text-align:${lineAlign}"` : ""}>${inl(line.replace(/^#{1,3}\s+/, "").trim())}</h${level}>`;
       i++; continue;
     }
-    if (/^#{4,6}\s+/.test(line)) { html += `<h3>${inl(line.replace(/^#{1,6}\s+/, "").trim())}</h3>`; i++; continue; }
+    if (/^#{4,6}\s+/.test(line)) { html += `<h3${lineAlign ? ` style="text-align:${lineAlign}"` : ""}>${inl(line.replace(/^#{1,6}\s+/, "").trim())}</h3>`; i++; continue; }
     if (/^!!!\s+/.test(line)) { html += `<div data-block="callout">${inl(line.replace(/^!!!\s+/, ""))}</div>`; i++; continue; }
     if (/^>\s+/.test(line)) { html += `<blockquote>${inl(line.replace(/^>\s+/, ""))}</blockquote>`; i++; continue; }
     if (/^\[( |x|X)\]\s+/.test(line)) {
@@ -12011,7 +12047,7 @@ function tokensToEditableHtml(text) {
       html += "</ul>";
       continue;
     }
-    html += `<div>${inl(line)}</div>`;
+    html += `<div${lineAlign ? ` style="text-align:${lineAlign}"` : ""}>${inl(line)}</div>`;
     i++;
   }
   return html || "<div><br></div>";
@@ -12060,17 +12096,42 @@ function inlineNodeToTokens(node) {
   if (NOTE_INLINE_TAG_TOKEN[tag]) { const name = NOTE_INLINE_TAG_TOKEN[tag]; return `{{${name}}}${childText()}{{/${name}}}`; }
   if (tag === "A") return `{{link:${node.getAttribute("href") || ""}}}${childText()}{{/link}}`;
   if (tag === "SPAN") {
+    const cat = node.getAttribute("data-cat");
     const style = node.style;
-    let name = null;
-    if (node.getAttribute("data-cat") === "size") name = (parseFloat(style.fontSize) || 1) >= 1.1 ? "large" : "small";
-    else if (style.backgroundColor) name = nearestNoteColorName(cssColorToHex(style.backgroundColor), "bg");
-    else if (style.color) name = nearestNoteColorName(cssColorToHex(style.color), "text");
-    return name ? `{{${name}}}${childText()}{{/${name}}}` : childText();
+    // Font/size are free-form CSS values (an actual pixel size, an actual font stack) rather
+    // than one of NOTE_STYLE_MAP's fixed named styles, so the exact value round-trips verbatim
+    // — no named-preset lookup needed the way colors have one, and it also means a font-family
+    // or font-size that arrived from a PASTE (not our own toolbar) survives just as exactly.
+    if (cat === "size" || (!cat && style.fontSize)) return `{{size:${style.fontSize}}}${childText()}{{/size}}`;
+    if (cat === "font" || (!cat && style.fontFamily)) return `{{font:${style.fontFamily}}}${childText()}{{/font}}`;
+    if (cat === "bg" || (!cat && style.backgroundColor)) {
+      const name = nearestNoteColorName(cssColorToHex(style.backgroundColor), "bg");
+      return name ? `{{${name}}}${childText()}{{/${name}}}` : childText();
+    }
+    if (cat === "color" || (!cat && style.color)) {
+      const name = nearestNoteColorName(cssColorToHex(style.color), "text");
+      return name ? `{{${name}}}${childText()}{{/${name}}}` : childText();
+    }
+    return childText();
   }
   return childText();
 }
 // One block-level DOM element (a direct child of the editor root) -> its plain-token line(s).
+// A block-level element's own explicit text-align (not applicable to list/table containers —
+// Docs itself aligns per-paragraph, not per-list) rides along as a bare, unclosed {{align:X}}
+// prefix on each line it produces — tokensToEditableHtml/NoteText/noteContentToPrintHtml all
+// strip it back off and apply it to whichever element they build for that line, but only for
+// the "plain paragraph" and heading cases (the common case: centering a title or justifying a
+// paragraph) — an aligned bullet/quote/checklist/table line keeps the marker out of the visible
+// text but doesn't re-apply the alignment on reload, a narrow, deliberate scope cut rather than
+// visible garbage or a crash.
 function blockNodeToTokenLines(node) {
+  const lines = blockNodeToTokenLinesInner(node);
+  const align = node.style && node.style.textAlign;
+  if (align && align !== "left" && align !== "start") return lines.map(l => `{{align:${align}}}${l}`);
+  return lines;
+}
+function blockNodeToTokenLinesInner(node) {
   const tag = node.tagName;
   const inline = (n) => Array.from(n.childNodes).map(inlineNodeToTokens).join("").replace(/\n+$/, "");
   if (tag === "H1") return ["# " + inline(node)];
@@ -12469,7 +12530,29 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob }) {
+// One formatting-toolbar icon button — a real top-level component (not one defined inline
+// inside NotesPage's render) so React sees a stable component type across renders instead of
+// a brand-new function value every time, which is what actually breaks reconciliation/hover
+// state for anything defined that way. Docs' own toolbar buttons hover to a flat gray fill
+// rather than this app's usual tinted-primary hover, hence the plain background swap here
+// instead of reaching for col.primary.
+function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
+  const hoverBg = isDark ? "#3c4043" : "#e8eaed";
+  return (
+    <button
+      type="button"
+      onMouseDown={e => e.preventDefault()}
+      onClick={onClick}
+      onMouseEnter={e => { e.currentTarget.style.background = hoverBg; }}
+      onMouseLeave={e => { e.currentTarget.style.background = active ? hoverBg : "transparent"; }}
+      title={title}
+      style={{ width: 30, height: 30, borderRadius: 4, border: "none", cursor: "pointer", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontFamily: "Arial, sans-serif", background: active ? hoverBg : "transparent" }}
+    >
+      {children}
+    </button>
+  );
+}
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -12974,7 +13057,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     });
     syncContentFromDom();
   };
-  const setFontSize = (size) => size ? wrapSelectionInSpan("size", `font-size:${size === "large" ? "1.3em" : "0.82em"}`) : clearCategoryInSelection("size");
+  const setFontSize = (px) => px ? wrapSelectionInSpan("size", `font-size:${px}px`) : clearCategoryInSelection("size");
+  const setFontFamily = (css) => css ? wrapSelectionInSpan("font", `font-family:${css}`) : clearCategoryInSelection("font");
   const setTextColor = (c) => c ? wrapSelectionInSpan("color", `color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("color");
   const setHighlight = (c) => c ? wrapSelectionInSpan("bg", `background-color:${NOTE_STYLE_MAP[c].background};color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("bg");
   const insertLink = () => {
@@ -12986,6 +13070,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     if (range && !range.collapsed) document.execCommand("createLink", false, url.trim());
     else document.execCommand("insertHTML", false, `<a href="${url.trim().replace(/"/g, "&quot;")}">${url.trim()}</a>`);
     syncContentFromDom();
+  };
+  const insertImageFromToolbar = () => {
+    if (!restoreSavedRange()) return;
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    pendingImageSpot.current = sel.getRangeAt(0).cloneRange();
+    imageInputRef.current?.click();
   };
   const clearInlineFormatting = () => {
     if (!requireLiveSelectionText()) return;
@@ -13028,40 +13119,57 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
 
   // The always-visible formatting toolbar shown above the editor — unlike the "/" menu
   // (fast, but has to be discovered), every one of these is a plain visible button so
-  // formatting a note doesn't require knowing the slash commands exist.
-  const toolbarBtn = { width: 30, height: 30, borderRadius: 7, border: "none", cursor: "pointer", background: isDark ? col.primary + "1a" : T.surface2, color: T.text, fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
+  // formatting a note doesn't require knowing the slash commands exist. Icons, grouping, and
+  // order below deliberately mirror Google Docs' own toolbar (undo/redo, style, font, size,
+  // bold/italic/underline/strike, color/highlight, align, lists, indent, link/image, clear
+  // formatting) — drawn as our own simple stroke icons rather than Google's actual (proprietary)
+  // artwork, since we can't embed that directly, but built to read the same at a glance.
   const annotateToolBtn = { width: 24, height: 24, borderRadius: 6, border: "none", cursor: "pointer", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
-  const toolbarSelect = { height: 30, borderRadius: 7, border: "none", background: isDark ? col.primary + "1a" : T.surface2, color: T.text, fontSize: 12, fontWeight: 600, padding: "0 6px", cursor: "pointer" };
-  const toolbarDivider = <div style={{ width: 1, height: 20, background: T.border, margin: "0 2px" }} />;
+  const toolbarSelect = { height: 30, borderRadius: 4, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 13, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
+  const toolbarDivider = <div style={{ width: 1, height: 22, background: T.border, margin: "0 4px" }} />;
   const writerQuickBtn = { padding: "5px 9px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, fontSize: 11, fontWeight: 600, cursor: "pointer" };
   const writingBtn = { padding: "6px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" };
   const thinkingDots = (size = 5) => [0, 1, 2].map(d => <span key={d} style={{ width: size, height: size, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />);
   const toolbar = (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${T.border}` }}>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("undo"); syncContentFromDom(); } }} title="Undo (Ctrl/Cmd+Z)" style={toolbarBtn}>↶</button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("redo"); syncContentFromDom(); } }} title="Redo (Ctrl/Cmd+Shift+Z)" style={toolbarBtn}>↷</button>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${T.border}` }}>
+      <ToolbarIconBtn isDark={isDark} title="Undo (Ctrl/Cmd+Z)" onClick={() => { if (restoreSavedRange()) { document.execCommand("undo"); syncContentFromDom(); } }}>
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h7a4 4 0 1 1 0 8H8" /><path d="M4 9l3.2-3.2M4 9l3.2 3.2" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Redo (Ctrl/Cmd+Shift+Z)" onClick={() => { if (restoreSavedRange()) { document.execCommand("redo"); syncContentFromDom(); } }}>
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 9H7a4 4 0 1 0 0 8h3" /><path d="M14 9l-3.2-3.2M14 9l-3.2 3.2" /></svg>
+      </ToolbarIconBtn>
       {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={toolbarSelect} title="Paragraph style">
-        <option value="ph" disabled>Style</option>
-        <option value="0">Paragraph</option>
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 108 }} title="Paragraph style">
+        <option value="ph" disabled>Normal text</option>
+        <option value="0">Normal text</option>
         <option value="1">Heading 1</option>
         <option value="2">Heading 2</option>
         <option value="3">Heading 3</option>
       </select>
       {toolbarDivider}
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("bold"); syncContentFromDom(); } }} title="Bold (Ctrl/Cmd+B)" style={toolbarBtn}><b>B</b></button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("italic"); syncContentFromDom(); } }} title="Italic (Ctrl/Cmd+I)" style={toolbarBtn}><i>I</i></button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("underline"); syncContentFromDom(); } }} title="Underline (Ctrl/Cmd+U)" style={toolbarBtn}><u>U</u></button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("strikethrough"); syncContentFromDom(); } }} title="Strikethrough" style={toolbarBtn}><s>S</s></button>
-      {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "normal" ? "" : e.target.value)} style={toolbarSelect} title="Font size">
-        <option value="ph" disabled>Size</option>
-        <option value="small">Small</option>
-        <option value="normal">Normal</option>
-        <option value="large">Large</option>
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "ph" ? null : e.target.value)} style={{ ...toolbarSelect, width: 96 }} title="Font">
+        <option value="ph" disabled>Arial</option>
+        <option value="">Default</option>
+        {NOTE_FONTS.map(f => <option key={f.name} value={f.css} style={{ fontFamily: f.css }}>{f.name}</option>)}
       </select>
+      {toolbarDivider}
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "ph" ? null : Number(e.target.value))} style={{ ...toolbarSelect, width: 52 }} title="Font size">
+        <option value="ph" disabled>11</option>
+        <option value="">Default</option>
+        {NOTE_FONT_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
+      </select>
+      {toolbarDivider}
+      <ToolbarIconBtn isDark={isDark} title="Bold (Ctrl/Cmd+B)" onClick={() => { if (restoreSavedRange()) { document.execCommand("bold"); syncContentFromDom(); } }}>B</ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Italic (Ctrl/Cmd+I)" onClick={() => { if (restoreSavedRange()) { document.execCommand("italic"); syncContentFromDom(); } }}><i>I</i></ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Underline (Ctrl/Cmd+U)" onClick={() => { if (restoreSavedRange()) { document.execCommand("underline"); syncContentFromDom(); } }}><u>U</u></ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Strikethrough" onClick={() => { if (restoreSavedRange()) { document.execCommand("strikethrough"); syncContentFromDom(); } }}><s>S</s></ToolbarIconBtn>
       <div style={{ position: "relative" }} data-color-menu>
-        <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => setColorMenuOpen(o => o === "text" ? null : "text")} title="Text color" style={toolbarBtn}><span style={{ borderBottom: "2.5px solid #ef4444" }}>A</span></button>
+        <ToolbarIconBtn isDark={isDark} title="Text color" onClick={() => setColorMenuOpen(o => o === "text" ? null : "text")}>
+          <span style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
+            <span style={{ fontFamily: "Arial, sans-serif" }}>A</span>
+            <span style={{ width: 14, height: 3, background: "#ef4444", marginTop: 1 }} />
+          </span>
+        </ToolbarIconBtn>
         {colorMenuOpen === "text" && (
           <div data-color-menu style={{ position: "absolute", top: 36, left: 0, zIndex: 60, display: "flex", gap: 6, alignItems: "center", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: 8, boxShadow: "var(--sh-md)" }}>
             {NOTE_TEXT_COLORS.map(name => <NoteColorSwatch key={name} name={name} onPick={setTextColor} onDone={() => setColorMenuOpen(null)} T={T} />)}
@@ -13070,9 +13178,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         )}
       </div>
       <div style={{ position: "relative" }} data-color-menu>
-        <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => setColorMenuOpen(o => o === "highlight" ? null : "highlight")} title="Highlight" style={toolbarBtn}>
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l4 4-6.5 6.5H3v-4z" /><path d="M2 14.5h12" /></svg>
-        </button>
+        <ToolbarIconBtn isDark={isDark} title="Highlight color" onClick={() => setColorMenuOpen(o => o === "highlight" ? null : "highlight")}>
+          <span style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
+            <svg width="15" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l4 4-6.5 6.5H3v-4z" /><path d="M2 14.5h12" /></svg>
+          </span>
+        </ToolbarIconBtn>
         {colorMenuOpen === "highlight" && (
           <div data-color-menu style={{ position: "absolute", top: 36, left: 0, zIndex: 60, display: "flex", gap: 6, alignItems: "center", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: 8, boxShadow: "var(--sh-md)" }}>
             {NOTE_HIGHLIGHT_COLORS.map(name => <NoteColorSwatch key={name} name={name} onPick={setHighlight} onDone={() => setColorMenuOpen(null)} T={T} />)}
@@ -13081,23 +13191,51 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         )}
       </div>
       {toolbarDivider}
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyLeft"); syncContentFromDom(); } }} title="Align left" style={toolbarBtn}>⇤</button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyCenter"); syncContentFromDom(); } }} title="Align center" style={toolbarBtn}>↔</button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyRight"); syncContentFromDom(); } }} title="Align right" style={toolbarBtn}>⇥</button>
+      <ToolbarIconBtn isDark={isDark} title="Insert link (Ctrl/Cmd+K)" onClick={insertLink}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M7.5 10.5l3-3" /><path d="M7 5.3l.9-.9a2.6 2.6 0 0 1 3.7 3.7l-.9.9" /><path d="M11 12.7l-.9.9a2.6 2.6 0 0 1-3.7-3.7l.9-.9" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Insert image" onClick={insertImageFromToolbar}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><rect x="1.5" y="2.5" width="15" height="13" rx="1.5" /><circle cx="6" cy="7" r="1.4" /><path d="M2.5 13.5l4-4.2 2.8 2.8 3.2-3.6 3 3.5" /></svg>
+      </ToolbarIconBtn>
       {toolbarDivider}
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={toggleBullet} title="Bulleted list" style={toolbarBtn}>•≡</button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={toggleNumbered} title="Numbered list" style={toolbarBtn}>1.≡</button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={toggleChecklist} title="Checklist" style={toolbarBtn}>☑</button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={toggleQuote} title="Quote" style={toolbarBtn}>❝</button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("indent"); syncContentFromDom(); } }} title="Indent" style={toolbarBtn}>→|</button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("outdent"); syncContentFromDom(); } }} title="Outdent" style={toolbarBtn}>|←</button>
+      <ToolbarIconBtn isDark={isDark} title="Align left" onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyLeft"); syncContentFromDom(); } }}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M2 8h9M2 12h14M2 16h9" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Align center" onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyCenter"); syncContentFromDom(); } }}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M4.5 8h9M2 12h14M4.5 16h9" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Align right" onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyRight"); syncContentFromDom(); } }}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M7 8h9M2 12h14M7 16h9" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Justify" onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyFull"); syncContentFromDom(); } }}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M2 8h14M2 12h14M2 16h14" /></svg>
+      </ToolbarIconBtn>
       {toolbarDivider}
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={insertLink} title="Insert link" style={toolbarBtn}>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6.5 9.5l3-3M7 4.5l.7-.7a2.5 2.5 0 0 1 3.5 3.5l-.7.7M9 11.5l-.7.7a2.5 2.5 0 0 1-3.5-3.5l.7-.7" /></svg>
-      </button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={clearInlineFormatting} title="Clear formatting" style={toolbarBtn}>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l10 10M8 3h5l-6 6M4 13h8" /></svg>
-      </button>
+      <ToolbarIconBtn isDark={isDark} title="Bulleted list" onClick={toggleBullet}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="2.2" cy="4" r="1.1" fill="currentColor" stroke="none" /><path d="M6 4h10" /><circle cx="2.2" cy="9" r="1.1" fill="currentColor" stroke="none" /><path d="M6 9h10" /><circle cx="2.2" cy="14" r="1.1" fill="currentColor" stroke="none" /><path d="M6 14h10" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Numbered list" onClick={toggleNumbered}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><text x="0" y="5.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">1.</text><path d="M6 4h10" /><text x="0" y="10.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">2.</text><path d="M6 9h10" /><text x="0" y="15.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">3.</text><path d="M6 14h10" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Checklist" onClick={toggleChecklist}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="0.8" y="2.3" width="4" height="4" rx="1" /><path d="M1.6 4.3l1 1 1.8-2" /><path d="M6.5 4.3h10" /><rect x="0.8" y="11.3" width="4" height="4" rx="1" /><path d="M6.5 13.3h10" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Quote" onClick={toggleQuote}>
+        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 4.5c-1.7 1-2.3 2.6-2.3 4.8S3.7 13 5.5 13" /><path d="M11.5 4.5c-1.7 1-2.3 2.6-2.3 4.8s1 3.7 2.8 3.7" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Decrease indent" onClick={() => { if (restoreSavedRange()) { document.execCommand("outdent"); syncContentFromDom(); } }}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M5.5 6.5l-2.5 2 2.5 2" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Increase indent" onClick={() => { if (restoreSavedRange()) { document.execCommand("indent"); syncContentFromDom(); } }}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M3 6.5l2.5 2-2.5 2" /></svg>
+      </ToolbarIconBtn>
+      {toolbarDivider}
+      <ToolbarIconBtn isDark={isDark} title="Clear formatting" onClick={clearInlineFormatting}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeLinecap="round">
+          <text x="1" y="13" fontSize="13" fontFamily="Georgia, serif" stroke="none" fill="currentColor">T</text>
+          <path d="M3 3l12 12" strokeWidth="1.4" />
+        </svg>
+      </ToolbarIconBtn>
     </div>
   );
 
@@ -13384,13 +13522,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const autosaveTimer = useRef(null);
   const flushAutosave = () => {
     if (autosaveTimer.current) { clearTimeout(autosaveTimer.current); autosaveTimer.current = null; }
-    if (editing && activeNote && (title.trim() || content.trim())) persistDraft();
+    if (notesAutosave && editing && activeNote && (title.trim() || content.trim())) persistDraft();
   };
   // Debounced autosave: any edit while the editor is open lands in `notes` ~1s after you stop
   // typing, with no history entry (history is only for deliberate Save/Restore checkpoints, so
-  // it doesn't fill up with one entry per keystroke pause).
+  // it doesn't fill up with one entry per keystroke pause). The switch next to Save (below) lets
+  // a student turn this off entirely and go back to only-on-explicit-Save, same as before.
   useEffect(() => {
-    if (!editing || !activeNote) return;
+    if (!notesAutosave || !editing || !activeNote) { if (!notesAutosave) setSaveStatus("idle"); return; }
     if (!activeNote.id && !title.trim()) { setSaveStatus("idle"); return; } // nothing to create yet
     if (activeNote.id && title === (activeNote.title || "") && content === (activeNote.content || "")) return; // nothing changed
     setSaveStatus("saving");
@@ -13398,7 +13537,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     autosaveTimer.current = setTimeout(() => { persistDraft(); setSaveStatus("saved"); }, 900);
     return () => { if (autosaveTimer.current) clearTimeout(autosaveTimer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, content, editing]);
+  }, [title, content, editing, notesAutosave]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const save = () => {
     if (!title.trim()) { addNotification("Give your note a title first."); return; }
@@ -13440,7 +13579,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // how a student gets a PDF of the note: every browser's print dialog offers "Save as PDF" as
   // a destination, so a dedicated PDF-export path would just be this same output a second way.
   const printNote = () => {
-    const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    const esc = (s) => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title || "Note")}</title>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/katex.min.css">
       <style>
@@ -13601,8 +13740,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
         {editing
           ? <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span style={{ fontSize: 11.5, color: T.textMuted, marginRight: 2 }}>
-                {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : ""}
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }} title={notesAutosave ? "Autosave is on — Save also checkpoints a restorable version" : "Autosave is off — nothing persists until you tap Save"}>
+                <span style={{ fontSize: 11.5, color: T.textMuted }}>Autosave</span>
+                <button onClick={() => setNotesAutosave(!notesAutosave)} style={{ width: 32, height: 18, borderRadius: 9, flexShrink: 0, background: notesAutosave ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
+                  <div style={{ width: 14, height: 14, borderRadius: "50%", background: "#fff", position: "absolute", top: 2, left: notesAutosave ? 16 : 2, transition: "left 0.2s", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
+                </button>
+              </div>
+              <span style={{ fontSize: 11.5, color: T.textMuted, marginRight: 2, minWidth: 40 }}>
+                {notesAutosave ? (saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : "") : ""}
               </span>
               {activeNote.id && <Btn col={col} variant="secondary" onClick={() => setHistoryOpen(true)}>History</Btn>}
               <Btn col={col} variant={writingMode ? "primary" : "secondary"} onClick={() => setWritingMode(w => !w)}>Writing Mode</Btn>
