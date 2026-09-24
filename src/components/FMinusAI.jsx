@@ -3697,6 +3697,22 @@ export default function FMinusAI() {
         @keyframes fm-spin { to { transform: rotate(360deg); } }
         @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
         @keyframes bounceDot { 0%, 80%, 100% { transform: translateY(0); opacity: .45; } 40% { transform: translateY(-6px); opacity: 1; } }
+        .fm-note-editor h1, .fm-note-editor h2, .fm-note-editor h3 { margin: 0.6em 0 0.3em; line-height: 1.3; }
+        .fm-note-editor h1 { font-size: 1.6em; font-weight: 800; }
+        .fm-note-editor h2 { font-size: 1.35em; font-weight: 800; }
+        .fm-note-editor h3 { font-size: 1.1em; font-weight: 800; }
+        .fm-note-editor blockquote { border-left: 3px solid currentColor; opacity: .85; padding-left: 12px; margin: 8px 0; font-style: italic; }
+        .fm-note-editor ul, .fm-note-editor ol { padding-left: 26px; margin: 4px 0; }
+        .fm-note-editor pre { background: rgba(127,127,127,0.12); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.9em; }
+        .fm-note-editor table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+        .fm-note-editor td, .fm-note-editor th { border: 1px solid rgba(127,127,127,0.3); padding: 6px 10px; text-align: left; }
+        .fm-note-editor hr { border: none; border-top: 1px solid rgba(127,127,127,0.3); margin: 16px 0; }
+        .fm-note-editor img { max-width: 100%; border-radius: 10px; }
+        .fm-note-editor summary { cursor: pointer; font-weight: 600; }
+        .fm-note-editor [data-block="callout"] { background: rgba(127,127,127,0.12); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+        .fm-note-editor [data-block="bookmark"] { display: block; border: 1px solid rgba(127,127,127,0.3); border-radius: 10px; padding: 10px 12px; margin: 8px 0; text-decoration: none; cursor: default; }
+        .fm-note-editor [data-block="check"] { display: flex; align-items: flex-start; gap: 8px; }
+        .fm-note-editor [data-block="check"] input { margin-top: 4px; }
         /* A gentler, organic drift for the Tutor "thinking" dots — small movement
            in both axes plus a light scale pulse, not a rigid up-down bounce. */
         @keyframes floatDot {
@@ -11604,11 +11620,18 @@ function NoteColorSwatch({ name, onPick, onDone, T }) {
 // simple substring matching rather than character offsets, since NoteText explodes a note
 // into many separate block elements (headings, bullets, tables...) rather than one flat text
 // node, so there's no single coordinate space to store an offset against.
-function splitByMarks(text, marks) {
-  if (!marks || !marks.length || !text) return [{ text }];
+// `lineIndex` scopes the match to the one block a mark was actually created in (marks made
+// before this existed carry no lineIndex and still match anywhere, for backward compatibility)
+// — without it, highlighting a short/common phrase in one bullet would also light up (and
+// fight over delete/click targeting with) the same phrase anywhere else in the note.
+function splitByMarks(text, marks, lineIndex) {
+  // String(...) on both sides — lineIndex arrives as a raw number from NoteText's loop index
+  // but as a string from the DOM's data-mline attribute (HTML attributes are always strings),
+  // and a mark's lineIndex is captured at creation time from that same DOM attribute.
+  const relevant = (marks || []).filter(m => m.text && (m.lineIndex == null || String(m.lineIndex) === String(lineIndex)));
+  if (!relevant.length || !text) return [{ text }];
   let segments = [{ text }];
-  marks.forEach(mark => {
-    if (!mark.text) return;
+  relevant.forEach(mark => {
     const next = [];
     segments.forEach(seg => {
       if (seg.mark || !seg.text.includes(mark.text)) { next.push(seg); return; }
@@ -11621,14 +11644,26 @@ function splitByMarks(text, marks) {
   });
   return segments;
 }
-function renderMarkedRun(text, marks, onMarkClick) {
-  return splitByMarks(text, marks).map((seg, i) => seg.mark
-    ? <mark key={i} onClick={e => { e.stopPropagation(); onMarkClick && onMarkClick(seg.mark, e); }} title={seg.mark.note || "Highlighted — click to add a note"} style={{ background: seg.mark.color + "66", cursor: onMarkClick ? "pointer" : "default", borderRadius: 3, padding: "0 1px" }}>{seg.mark.starred ? "★ " : ""}<MathText>{seg.text}</MathText></mark>
+// Visual style per annotation kind — highlight (background), underline, strikethrough, and
+// a plain comment (dotted underline, no color change) — mark.style defaults to "highlight"
+// for marks saved before the other kinds existed.
+function markStyle(mark) {
+  const color = mark.color || "#fbbf24";
+  switch (mark.style) {
+    case "underline": return { background: "transparent", borderBottom: `2.5px solid ${color}`, paddingBottom: 1 };
+    case "strike": return { background: "transparent", textDecoration: "line-through", textDecorationColor: color, textDecorationThickness: "2px" };
+    case "comment": return { background: "transparent", borderBottom: `1.5px dotted ${color}` };
+    default: return { background: color + "66", borderRadius: 3, padding: "0 1px" };
+  }
+}
+function renderMarkedRun(text, marks, onMarkClick, lineIndex) {
+  return splitByMarks(text, marks, lineIndex).map((seg, i) => seg.mark
+    ? <mark key={i} onClick={e => { e.stopPropagation(); onMarkClick && onMarkClick(seg.mark, e); }} title={seg.mark.note || "Annotated — click to add a note"} style={{ ...markStyle(seg.mark), cursor: onMarkClick ? "pointer" : "default" }}>{seg.mark.starred ? "★ " : ""}<MathText>{seg.text}</MathText></mark>
     : <Fragment key={i}><MathText>{seg.text}</MathText></Fragment>
   );
 }
-function renderInline(text, marks, onMarkClick) {
-  if (!text.includes("{{")) return renderMarkedRun(text, marks, onMarkClick);
+function renderInline(text, marks, onMarkClick, lineIndex) {
+  if (!text.includes("{{")) return renderMarkedRun(text, marks, onMarkClick, lineIndex);
   const tokens = [];
   // An open tag may carry a value after a colon — only "link" uses it (the URL), e.g.
   // {{link:https://example.com}}...{{/link}} — everything else is a bare {{name}}.
@@ -11651,7 +11686,7 @@ function renderInline(text, marks, onMarkClick) {
       const names = Object.keys(active).filter(n => n !== "link");
       const style = names.reduce((s, n) => ({ ...s, ...NOTE_STYLE_MAP[n] }), {});
       const hasBg = names.some(n => NOTE_STYLE_MAP[n]?.background);
-      const inner = <span style={{ ...style, padding: hasBg ? "1px 4px" : 0, borderRadius: hasBg ? 4 : 0 }}>{renderMarkedRun(tok.value, marks, onMarkClick)}</span>;
+      const inner = <span style={{ ...style, padding: hasBg ? "1px 4px" : 0, borderRadius: hasBg ? 4 : 0 }}>{renderMarkedRun(tok.value, marks, onMarkClick, lineIndex)}</span>;
       parts.push(
         active.link !== undefined
           ? <a key={key++} href={active.link} target="_blank" rel="noopener noreferrer" style={{ color: style.color || "#3b82f6", textDecoration: "underline" }}>{inner}</a>
@@ -11664,13 +11699,13 @@ function renderInline(text, marks, onMarkClick) {
 
 // A collapsible toggle block — the one piece of NoteText that needs its own open/closed
 // state, since the rest of the renderer is stateless.
-function ToggleBlock({ title, color, headingColor, marks, onMarkClick, children }) {
+function ToggleBlock({ title, color, headingColor, marks, onMarkClick, lineIndex, children }) {
   const [open, setOpen] = useState(false);
   return (
-    <div style={{ margin: "4px 0" }}>
+    <div style={{ margin: "4px 0" }} data-mline={lineIndex}>
       <div onClick={() => setOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14, lineHeight: 1.7, color, fontWeight: 600 }}>
         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke={headingColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? "rotate(90deg)" : "none", transition: "transform 0.15s", flexShrink: 0 }}><path d="M3 1l4 4-4 4" /></svg>
-        {renderInline(title, marks, onMarkClick)}
+        {renderInline(title, marks, onMarkClick, lineIndex)}
       </div>
       {open && <div style={{ marginLeft: 18, marginTop: 2 }}>{children}</div>}
     </div>
@@ -11683,7 +11718,7 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
   const isKey = (s) => /\bkey\s+(takeaway|understanding|point|idea|concept)s?\b/i.test(s);
   const heading = (t, level, key, k) => {
     const size = level === 1 ? 22 : level === 2 ? 18 : 15;
-    return <div key={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4 }}>{mathify(t)}</div>;
+    return <div key={k} data-mline={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4 }}>{mathify(t)}</div>;
   };
 
   const blocks = [];
@@ -11742,8 +11777,8 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
       const childLines = [];
       while (i < lines.length && /^ {2}/.test(lines[i])) { childLines.push(lines[i].replace(/^ {2}/, "")); i++; }
       blocks.push(
-        <ToggleBlock key={`toggle-${startI}`} title={t} color={color} headingColor={headingColor} marks={marks} onMarkClick={onMarkClick}>
-          {childLines.map((cl, ci) => <div key={ci} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}>{renderInline(cl, marks, onMarkClick)}</div>)}
+        <ToggleBlock key={`toggle-${startI}`} title={t} color={color} headingColor={headingColor} marks={marks} onMarkClick={onMarkClick} lineIndex={startI}>
+          {childLines.map((cl, ci) => <div key={ci} data-mline={`${startI}-${ci}`} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}>{renderInline(cl, marks, onMarkClick, `${startI}-${ci}`)}</div>)}
         </ToggleBlock>
       );
       continue;
@@ -11762,7 +11797,7 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
         <div key={`table-${i}`} style={{ overflowX: "auto", margin: "10px 0" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
             {header && <thead><tr>{header.map((c, ci) => <th key={ci} style={{ textAlign: "left", padding: "6px 10px", borderBottom: `2px solid ${headingColor}55`, color: headingColor, fontWeight: 700 }}>{mathify(c)}</th>)}</tr></thead>}
-            <tbody>{body.map((r, ri) => <tr key={ri}>{r.map((c, ci) => <td key={ci} style={{ padding: "6px 10px", borderBottom: `1px solid ${headingColor}22`, color }}>{renderInline(c, marks, onMarkClick)}</td>)}</tr>)}</tbody>
+            <tbody>{body.map((r, ri) => <tr key={ri}>{r.map((c, ci) => <td key={ci} data-mline={`table-${i}-${ri}-${ci}`} style={{ padding: "6px 10px", borderBottom: `1px solid ${headingColor}22`, color }}>{renderInline(c, marks, onMarkClick, `table-${i}-${ri}-${ci}`)}</td>)}</tr>)}</tbody>
           </table>
         </div>
       );
@@ -11790,9 +11825,9 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
     if (/^!!!\s+/.test(line)) {
       const t = line.replace(/^!!!\s+/, "");
       blocks.push(
-        <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", background: headingColor + "12", borderRadius: 10, padding: "10px 12px", margin: "8px 0" }}>
+        <div key={i} data-mline={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", background: headingColor + "12", borderRadius: 10, padding: "10px 12px", margin: "8px 0" }}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={headingColor} strokeWidth="1.6" style={{ marginTop: 2, flexShrink: 0 }}><circle cx="8" cy="8" r="6.5" /><path d="M8 5.2v3.6M8 10.8h.01" strokeLinecap="round" /></svg>
-          <span style={{ fontSize: 14, lineHeight: 1.6, color }}>{renderInline(t, marks, onMarkClick)}</span>
+          <span style={{ fontSize: 14, lineHeight: 1.6, color }}>{renderInline(t, marks, onMarkClick, i)}</span>
         </div>
       );
       i++; continue;
@@ -11800,7 +11835,7 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
 
     if (/^>\s+/.test(line)) {
       const t = line.replace(/^>\s+/, "");
-      blocks.push(<div key={i} style={{ borderLeft: `3px solid ${headingColor}`, paddingLeft: 12, margin: "8px 0", fontSize: 14, lineHeight: 1.7, color, fontStyle: "italic", opacity: 0.9 }}>{renderInline(t, marks, onMarkClick)}</div>);
+      blocks.push(<div key={i} data-mline={i} style={{ borderLeft: `3px solid ${headingColor}`, paddingLeft: 12, margin: "8px 0", fontSize: 14, lineHeight: 1.7, color, fontStyle: "italic", opacity: 0.9 }}>{renderInline(t, marks, onMarkClick, i)}</div>);
       i++; continue;
     }
 
@@ -11808,11 +11843,11 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
       const checked = /^\[(x|X)\]/.test(line);
       const t = line.replace(/^\[( |x|X)\]\s+/, "");
       blocks.push(
-        <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}>
+        <div key={i} data-mline={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}>
           <span style={{ width: 16, height: 16, borderRadius: 4, border: `1.6px solid ${headingColor}`, background: checked ? headingColor : "transparent", flexShrink: 0, marginTop: 3, display: "flex", alignItems: "center", justifyContent: "center" }}>
             {checked && <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1.5 5l2.5 2.5 4.5-5" /></svg>}
           </span>
-          <span style={{ textDecoration: checked ? "line-through" : "none", opacity: checked ? 0.6 : 1 }}>{renderInline(t, marks, onMarkClick)}</span>
+          <span style={{ textDecoration: checked ? "line-through" : "none", opacity: checked ? 0.6 : 1 }}>{renderInline(t, marks, onMarkClick, i)}</span>
         </div>
       );
       i++; continue;
@@ -11821,17 +11856,17 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
     if (/^\d+\.\s+/.test(line)) {
       const num = line.match(/^(\d+)\./)[1];
       const t = line.replace(/^\d+\.\s+/, "");
-      blocks.push(<div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0, fontWeight: 700, minWidth: 18 }}>{num}.</span><span>{renderInline(t, marks, onMarkClick)}</span></div>);
+      blocks.push(<div key={i} data-mline={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0, fontWeight: 700, minWidth: 18 }}>{num}.</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
       i++; continue;
     }
 
     if (/^[•\-*]\s+/.test(line)) {
       const t = line.replace(/^[•\-*]\s+/, "");
-      blocks.push(<div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0 }}>•</span><span>{renderInline(t, marks, onMarkClick)}</span></div>);
+      blocks.push(<div key={i} data-mline={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0 }}>•</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
       i++; continue;
     }
 
-    blocks.push(<div key={i} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "3px 0" }}>{renderInline(line, marks, onMarkClick)}</div>);
+    blocks.push(<div key={i} data-mline={i} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "3px 0" }}>{renderInline(line, marks, onMarkClick, i)}</div>);
     i++;
   }
   return <>{blocks}</>;
@@ -11905,6 +11940,325 @@ function noteContentToPrintHtml(text, latexOn = true) {
   }
   closeList();
   return html;
+}
+
+// ---- The note editor's rich-text <-> plain-token round trip -----------------------------
+// The editor itself is a real contentEditable (so typing shows actual bold/colored/list
+// formatting live, and pasting from Word/Docs/Sheets keeps its structure), but every other
+// consumer of a note (fact-checking, the AI Tutor's edit-note flow, public-note previews,
+// search) still reads/writes the same plain "## heading / • bullet / {{bold}}...{{/bold}}"
+// text NoteText has always rendered — so nothing outside the editor needs to change. These
+// two functions are the boundary: tokensToEditableHtml loads that plain text into the live
+// DOM, and editableHtmlToTokens reads the DOM back into that same plain text after an edit.
+function tokenInlineToEditableHtml(text) {
+  const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  if (!text.includes("{{")) return esc(text);
+  let out = "", last = 0, m;
+  const re = /\{\{(\/?)(\w+)(?::([^}]*))?\}\}/g;
+  while ((m = re.exec(text)) !== null) {
+    out += esc(text.slice(last, m.index));
+    const isClose = m[1] === "/", name = m[2];
+    if (name === "link") out += isClose ? "</a>" : `<a href="${esc(m[3] || "")}">`;
+    else if (name === "bold") out += isClose ? "</b>" : "<b>";
+    else if (name === "italic") out += isClose ? "</i>" : "<i>";
+    else if (name === "underline") out += isClose ? "</u>" : "<u>";
+    else if (name === "strike") out += isClose ? "</s>" : "<s>";
+    else if (name === "small") out += isClose ? "</span>" : `<span data-cat="size" style="font-size:0.82em">`;
+    else if (name === "large") out += isClose ? "</span>" : `<span data-cat="size" style="font-size:1.3em">`;
+    else if (NOTE_TEXT_COLORS.includes(name)) out += isClose ? "</span>" : `<span data-cat="color" style="color:${NOTE_STYLE_MAP[name].color}">`;
+    else if (NOTE_HIGHLIGHT_COLORS.includes(name)) out += isClose ? "</span>" : `<span data-cat="bg" style="background-color:${NOTE_STYLE_MAP[name].background};color:${NOTE_STYLE_MAP[name].color}">`;
+    last = re.lastIndex;
+  }
+  out += esc(text.slice(last));
+  return out;
+}
+// Plain-token text -> the HTML the contentEditable actually shows. One <div> (or <h1-3>/
+// <blockquote>/<li>/...) per line/block, matching how the browser's own Enter key already
+// creates a new block — see the `defaultParagraphSeparator` set on the editor.
+function tokensToEditableHtml(text) {
+  const lines = String(text || "").split("\n");
+  const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const inl = (t) => tokenInlineToEditableHtml(t) || "<br>";
+  let html = "", i = 0;
+  while (i < lines.length) {
+    const raw = lines[i];
+    const line = raw.replace(/\s+$/, "");
+    if (/^```/.test(line.trim())) {
+      const codeLines = []; i++;
+      while (i < lines.length && !/^```/.test(lines[i].trim())) { codeLines.push(lines[i]); i++; }
+      if (i < lines.length) i++;
+      html += `<pre><code>${esc(codeLines.join("\n"))}</code></pre>`;
+      continue;
+    }
+    if (/^!\[.*\]\(.+\)\s*$/.test(line)) {
+      const m = line.match(/^!\[(.*)\]\((.+)\)\s*$/);
+      // No trailing spacer <div> here (unlike the runtime insert paths in pickSlashCommand/
+      // onImagePicked) — this is the LOAD path, and a spacer added on every load would show up
+      // as a stray extra blank line in editableHtmlToTokens's output every single time the note
+      // is reopened, since there's no corresponding line in the original text for it to match.
+      html += `<div data-block="img" contenteditable="false"><img src="${esc(m[2])}" alt="${esc(m[1] || "")}" /></div>`;
+      i++; continue;
+    }
+    if (/^\[bookmark\]\(.+\)\s*$/.test(line)) {
+      const m = line.match(/^\[bookmark\]\((.+)\)\s*$/);
+      html += `<div data-block="bookmark" data-url="${esc(m[1])}" contenteditable="false">🔖 ${esc(m[1])}</div>`;
+      i++; continue;
+    }
+    if (/^▸\s+/.test(line)) {
+      const t = line.replace(/^▸\s+/, ""); i++;
+      const childLines = [];
+      while (i < lines.length && /^ {2}/.test(lines[i])) { childLines.push(lines[i].replace(/^ {2}/, "")); i++; }
+      html += `<details><summary>${inl(t)}</summary>${childLines.length ? childLines.map(cl => `<div>${inl(cl)}</div>`).join("") : "<div><br></div>"}</details>`;
+      continue;
+    }
+    if (/^\|.*\|\s*$/.test(line)) {
+      const rows = [];
+      while (i < lines.length && /^\|.*\|\s*$/.test(lines[i].replace(/\s+$/, ""))) {
+        rows.push(lines[i].replace(/\s+$/, "").replace(/^\||\|$/g, "").split("|").map(c => c.trim()));
+        i++;
+      }
+      let header = null, body = rows;
+      if (rows.length > 1 && rows[1].every(c => /^:?-{2,}:?$/.test(c))) { header = rows[0]; body = rows.slice(2); }
+      html += "<table>";
+      if (header) html += `<thead><tr>${header.map(c => `<th>${inl(c)}</th>`).join("")}</tr></thead>`;
+      html += `<tbody>${body.map(r => `<tr>${r.map(c => `<td>${inl(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      continue;
+    }
+    if (line.trim() === "") { html += "<div><br></div>"; i++; continue; }
+    if (/^-{3,}\s*$/.test(line.trim())) { html += "<hr>"; i++; continue; }
+    if (/^#{1,3}\s+/.test(line)) {
+      const level = line.match(/^(#{1,3})/)[1].length;
+      html += `<h${level}>${inl(line.replace(/^#{1,3}\s+/, "").trim())}</h${level}>`;
+      i++; continue;
+    }
+    if (/^#{4,6}\s+/.test(line)) { html += `<h3>${inl(line.replace(/^#{1,6}\s+/, "").trim())}</h3>`; i++; continue; }
+    if (/^!!!\s+/.test(line)) { html += `<div data-block="callout">${inl(line.replace(/^!!!\s+/, ""))}</div>`; i++; continue; }
+    if (/^>\s+/.test(line)) { html += `<blockquote>${inl(line.replace(/^>\s+/, ""))}</blockquote>`; i++; continue; }
+    if (/^\[( |x|X)\]\s+/.test(line)) {
+      const checked = /^\[(x|X)\]/.test(line);
+      html += `<div data-block="check" data-checked="${checked}"><input type="checkbox" contenteditable="false"${checked ? " checked" : ""} />${inl(line.replace(/^\[( |x|X)\]\s+/, ""))}</div>`;
+      i++; continue;
+    }
+    if (/^\d+\.\s+/.test(line)) {
+      html += "<ol>";
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].replace(/\s+$/, ""))) { html += `<li>${inl(lines[i].replace(/\s+$/, "").replace(/^\d+\.\s+/, ""))}</li>`; i++; }
+      html += "</ol>";
+      continue;
+    }
+    if (/^[•\-*]\s+/.test(line)) {
+      html += "<ul>";
+      while (i < lines.length && /^[•\-*]\s+/.test(lines[i].replace(/\s+$/, ""))) { html += `<li>${inl(lines[i].replace(/\s+$/, "").replace(/^[•\-*]\s+/, ""))}</li>`; i++; }
+      html += "</ul>";
+      continue;
+    }
+    html += `<div>${inl(line)}</div>`;
+    i++;
+  }
+  return html || "<div><br></div>";
+}
+// Reverse-maps a CSS color (hex or rgb()) back to the nearest of our own named swatches — the
+// toolbar only ever applies one of those exact hex values, so this is an exact match for
+// anything typed here; it only has to approximate for colors pasted in from somewhere else.
+function cssColorToHex(value) {
+  if (!value) return null;
+  const v = String(value).trim();
+  if (v.startsWith("#")) return v.length === 4 ? "#" + v.slice(1).split("").map(c => c + c).join("") : v.toLowerCase();
+  const m = v.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+  if (m) return "#" + [1, 2, 3].map(i => Number(m[i]).toString(16).padStart(2, "0")).join("");
+  return null;
+}
+function hexToRgb(hex) {
+  const h = hex.replace("#", "");
+  const n = h.length === 3 ? h.split("").map(c => c + c).join("") : h;
+  const v = parseInt(n, 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+function nearestNoteColorName(hex, kind) {
+  if (!hex) return null;
+  const [r, g, b] = hexToRgb(hex);
+  const pool = kind === "bg" ? NOTE_HIGHLIGHT_COLORS : NOTE_TEXT_COLORS;
+  let best = null, bestDist = Infinity;
+  pool.forEach(name => {
+    const swatchHex = kind === "bg" ? NOTE_STYLE_MAP[name].background : NOTE_STYLE_MAP[name].color;
+    const [sr, sg, sb] = hexToRgb(swatchHex);
+    const dist = (r - sr) ** 2 + (g - sg) ** 2 + (b - sb) ** 2;
+    if (dist < bestDist) { bestDist = dist; best = name; }
+  });
+  return best;
+}
+const NOTE_INLINE_TAG_TOKEN = { B: "bold", STRONG: "bold", I: "italic", EM: "italic", U: "underline", S: "strike", STRIKE: "strike", DEL: "strike" };
+function inlineNodeToTokens(node) {
+  // \u00a0 (non-breaking space, from execCommand output) reads back as a plain space; \u200b
+  // is the zero-width placeholder pickSlashCommand's color/highlight commands insert purely
+  // to give the caret somewhere to land inside an otherwise-empty styled span.
+  if (node.nodeType === 3) return node.textContent.replace(/ /g, " ").replace(/​/g, "");
+  if (node.nodeType !== 1) return "";
+  const tag = node.tagName;
+  if (tag === "BR") return "\n";
+  if (tag === "INPUT" || tag === "IMG") return "";
+  const childText = () => Array.from(node.childNodes).map(inlineNodeToTokens).join("");
+  if (NOTE_INLINE_TAG_TOKEN[tag]) { const name = NOTE_INLINE_TAG_TOKEN[tag]; return `{{${name}}}${childText()}{{/${name}}}`; }
+  if (tag === "A") return `{{link:${node.getAttribute("href") || ""}}}${childText()}{{/link}}`;
+  if (tag === "SPAN") {
+    const style = node.style;
+    let name = null;
+    if (node.getAttribute("data-cat") === "size") name = (parseFloat(style.fontSize) || 1) >= 1.1 ? "large" : "small";
+    else if (style.backgroundColor) name = nearestNoteColorName(cssColorToHex(style.backgroundColor), "bg");
+    else if (style.color) name = nearestNoteColorName(cssColorToHex(style.color), "text");
+    return name ? `{{${name}}}${childText()}{{/${name}}}` : childText();
+  }
+  return childText();
+}
+// One block-level DOM element (a direct child of the editor root) -> its plain-token line(s).
+function blockNodeToTokenLines(node) {
+  const tag = node.tagName;
+  const inline = (n) => Array.from(n.childNodes).map(inlineNodeToTokens).join("").replace(/\n+$/, "");
+  if (tag === "H1") return ["# " + inline(node)];
+  if (tag === "H2") return ["## " + inline(node)];
+  if (tag === "H3") return ["### " + inline(node)];
+  if (tag === "BLOCKQUOTE") { const t = inline(node); return (t ? t.split("\n") : [""]).map(l => "> " + l); }
+  if (tag === "UL") return Array.from(node.children).filter(li => li.tagName === "LI").map(li => "• " + inline(li));
+  if (tag === "OL") return Array.from(node.children).filter(li => li.tagName === "LI").map((li, idx) => `${idx + 1}. ` + inline(li));
+  if (tag === "PRE") { const code = node.querySelector("code") || node; return ["```", code.textContent.replace(/\n+$/, ""), "```"]; }
+  if (tag === "HR") return ["---"];
+  if (tag === "TABLE") {
+    const ths = Array.from(node.querySelectorAll("thead th")).map(th => inline(th) || " ");
+    const rows = Array.from(node.querySelectorAll("tbody tr")).map(tr => Array.from(tr.children).map(td => inline(td) || " "));
+    const lines = [];
+    if (ths.length) { lines.push("| " + ths.join(" | ") + " |"); lines.push("| " + ths.map(() => "---").join(" | ") + " |"); }
+    rows.forEach(r => lines.push("| " + r.join(" | ") + " |"));
+    return lines;
+  }
+  if (tag === "DETAILS") {
+    const summary = node.querySelector("summary");
+    const lines = ["▸ " + (summary ? inline(summary) : "Toggle")];
+    Array.from(node.children).filter(c => c.tagName !== "SUMMARY").forEach(child => {
+      const text = child.tagName === "DIV" || child.tagName === "P" ? inline(child) : blockNodeToTokenLines(child).join("\n");
+      (text || "").split("\n").forEach(l => lines.push("  " + l));
+    });
+    return lines;
+  }
+  if (tag === "IMG") return [`![${node.getAttribute("alt") || ""}](${node.getAttribute("src") || ""})`];
+  const block = node.getAttribute && node.getAttribute("data-block");
+  if (block === "img") { const img = node.querySelector("img"); return img ? [`![${img.getAttribute("alt") || ""}](${img.getAttribute("src") || ""})`] : []; }
+  if (block === "bookmark") return [`[bookmark](${node.getAttribute("data-url") || ""})`];
+  if (block === "callout") return ["!!! " + inline(node)];
+  if (block === "check") {
+    const checked = node.getAttribute("data-checked") === "true";
+    const text = Array.from(node.childNodes).filter(c => c.nodeName !== "INPUT").map(inlineNodeToTokens).join("");
+    return [`[${checked ? "x" : " "}] ${text}`];
+  }
+  return [inline(node)];
+}
+// The editor's live DOM -> the same plain-token text every other note consumer expects.
+function editableHtmlToTokens(root) {
+  if (!root) return "";
+  const lines = [];
+  Array.from(root.childNodes).forEach(node => {
+    if (node.nodeType === 3) { lines.push(node.textContent); return; }
+    if (node.nodeType !== 1) return;
+    lines.push(...blockNodeToTokenLines(node));
+  });
+  return lines.join("\n");
+}
+// Finds the {node, offset} DOM position `offset` characters into `root`'s text — the
+// counterpart to reading a Range's text with Range.toString(), used to rebuild a Range over
+// a "/" slash-command trigger from plain character offsets into its containing line.
+function domPositionAtOffset(root, offset) {
+  let remaining = offset, last = null;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    const len = node.textContent.length;
+    if (remaining <= len) return { node, offset: remaining };
+    remaining -= len; last = node; node = walker.nextNode();
+  }
+  if (last) return { node: last, offset: last.textContent.length };
+  return { node: root, offset: 0 };
+}
+// Pasting from Word/Docs/Sheets carries real HTML on the clipboard — this is what actually
+// keeps bold/italic/headings/lists/links/colors/tables instead of the plain-text-only paste a
+// <textarea> was stuck with. DOMPurify strips anything unsafe; the explicit tag/attr allowlist
+// also keeps the result to exactly what editableHtmlToTokens above knows how to read back, so
+// nothing pasted in silently vanishes the next time the note is opened.
+function sanitizePastedHtml(html) {
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: ["b", "strong", "i", "em", "u", "s", "strike", "del", "a", "p", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "span", "table", "thead", "tbody", "tr", "td", "th", "img", "hr", "pre", "code"],
+    ALLOWED_ATTR: ["href", "src", "alt", "style"],
+    ALLOWED_URI_REGEXP: /^(?:https?:|data:image\/|mailto:)/i,
+    ALLOW_DATA_ATTR: false,
+  });
+}
+const PASTE_BLOCK_TAGS = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "BLOCKQUOTE", "TABLE", "PRE", "HR"]);
+// execCommand("insertHTML", ...) inserts a pasted fragment AT the caret inside whatever block
+// it's in — it does NOT split that block the way pressing Enter does, so pasting multi-
+// paragraph/list/heading content (any real Word/Docs/Sheets copy) at a caret nests every
+// pasted block INSIDE the current line instead of becoming its own lines, which then collapses
+// into one run-on line once read back out. This splits the current block in two around the
+// caret and inserts the pasted top-level nodes as real siblings between the two halves —
+// dropping either half if it turned out to be empty, so pasting into a blank note doesn't
+// leave a stray empty line behind.
+function insertBlocksAtCaret(editorRoot, wrapperNodes) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !wrapperNodes.length) return;
+  let range = sel.getRangeAt(0);
+  // A real (non-collapsed) selection being pasted over — delete it first so what's left is a
+  // plain collapsed caret at the deletion point, same as every other case below.
+  if (!range.collapsed) { range.deleteContents(); range = sel.getRangeAt(0); }
+
+  // Normally the caret's container is a descendant of some direct child of the editor root —
+  // but a click into an otherwise-empty root (or Range.collapse right after selectNodeContents)
+  // can leave the container AS the root itself, with an offset into its childNodes list rather
+  // than into any block's own content. Resolve that case to "caret at the very start of the
+  // block at that childNodes index" so the rest of this function has one consistent shape to
+  // work with.
+  let block, caretNode, caretOffset;
+  if (range.startContainer === editorRoot) {
+    block = editorRoot.childNodes[range.startOffset] || editorRoot.lastChild;
+    caretNode = block; caretOffset = 0;
+  } else {
+    block = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+    while (block && block.parentElement !== editorRoot) block = block.parentElement;
+    caretNode = range.startContainer; caretOffset = range.startOffset;
+  }
+  if (!block) { wrapperNodes.forEach(n => editorRoot.appendChild(n)); return; }
+
+  const hasRealContent = (rangeOrFragment) => {
+    const text = rangeOrFragment.textContent || "";
+    const hasAtomic = typeof rangeOrFragment.querySelector === "function" && rangeOrFragment.querySelector("img,hr,input");
+    return text.trim().length > 0 || !!hasAtomic;
+  };
+  const preRange = document.createRange();
+  preRange.setStart(block, 0);
+  preRange.setEnd(caretNode, caretOffset);
+  const hadContentBefore = hasRealContent(preRange.cloneContents());
+
+  const tailRange = document.createRange();
+  tailRange.setStart(caretNode, caretOffset);
+  tailRange.setEndAfter(block.lastChild || block);
+  const tailFragment = tailRange.extractContents();
+  const hadContentAfter = hasRealContent(tailFragment);
+
+  const referenceNode = block.nextSibling;
+  if (!hadContentBefore) block.remove();
+  wrapperNodes.forEach(n => editorRoot.insertBefore(n, referenceNode));
+
+  const sel2 = window.getSelection();
+  if (hadContentAfter) {
+    const tailBlock = block.cloneNode(false);
+    tailBlock.appendChild(tailFragment);
+    editorRoot.insertBefore(tailBlock, referenceNode);
+    const caret = document.createRange();
+    caret.setStart(tailBlock, 0);
+    caret.collapse(true);
+    sel2.removeAllRanges(); sel2.addRange(caret);
+  } else {
+    const last = wrapperNodes[wrapperNodes.length - 1];
+    const caret = document.createRange();
+    caret.selectNodeContents(last);
+    caret.collapse(false);
+    sel2.removeAllRanges(); sel2.addRange(caret);
+  }
 }
 
 // Once a student has explicitly blocked camera/mic access for this site, no website can make
@@ -12120,22 +12474,6 @@ function SlashCommandGlyph({ glyph, glyphColor, col, isDark }) {
   );
 }
 
-// Where to put the slash menu, vertically, inside a <textarea> — textareas don't expose
-// the caret's real pixel position, and the DOM-mirroring trick to approximate it has a lot
-// of ways to quietly go wrong (font/box-model copying edge cases). This trades exact
-// horizontal placement (it just hugs the left edge of the textarea) for something that
-// reliably works: count newlines up to the cursor and multiply by the known line height.
-function getCaretLineCoords(textarea, position) {
-  const style = window.getComputedStyle(textarea);
-  const lineHeight = parseFloat(style.lineHeight) || Math.round(parseFloat(style.fontSize) * 1.3);
-  const linesBefore = textarea.value.slice(0, position).split("\n").length; // 1-based
-  return {
-    top: linesBefore * lineHeight - textarea.scrollTop,
-    left: parseFloat(style.paddingLeft) || 0,
-    height: lineHeight,
-  };
-}
-
 function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
   if (!items.length) return null;
   return (
@@ -12183,36 +12521,53 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     () => notesFileInputRef.current?.click(),
     () => notesFolderInputRef.current?.click(),
   );
-  const [sel, setSel] = useState(null); // { text, x, y } current highlight in read view
-  // A persistent highlighter toolbar (see the read-mode render below), matching the Bin's
-  // file-annotator: arm a color and every selection highlights instantly in it, no per-
-  // highlight popup — a real highlighter, not a one-shot button. null = not armed, falls
+  const [sel, setSel] = useState(null); // { text, x, y, lineIndex } current highlight in read view
+  // A persistent annotate toolbar (see the read-mode render below), matching the Bin's
+  // file-annotator: arm a tool and every selection is annotated with it instantly, no per-
+  // selection popup — a real highlighter, not a one-shot button. null = not armed, falls
   // back to the old "select text, pick from a small popup" flow below.
-  const [armedHighlightColor, setArmedHighlightColor] = useState(null);
+  // { kind: "highlight"|"underline", color } | { kind: "strike"|"comment"|"erase" } | null
+  const [armedTool, setArmedTool] = useState(null);
+  const [markMode, setMarkMode] = useState("highlight"); // which tool a color swatch click arms: "highlight" | "underline"
+  // Which block a selection actually lives in — see splitByMarks/NoteText's data-mline — so a
+  // mark only ever matches the exact line it was made on, not any other line that happens to
+  // repeat the same word or phrase (that mismatch was the root cause of highlights that seemed
+  // to "belong" to the wrong text and couldn't be reliably clicked to erase).
+  const selectionLineIndex = (node) => {
+    const el = node && (node.nodeType === 3 ? node.parentElement : node);
+    const host = el && el.closest ? el.closest("[data-mline]") : null;
+    return host ? host.getAttribute("data-mline") : null;
+  };
   const onSelect = () => {
     const s = window.getSelection && window.getSelection();
     const text = s ? String(s).toString().trim() : "";
     if (!text || text.length < 2) { setSel(null); return; }
-    if (armedHighlightColor) {
+    if (armedTool) {
       try {
-        const r = s.getRangeAt(0).getBoundingClientRect();
-        addHighlight(text, r.left + r.width / 2, r.top + 40, armedHighlightColor);
+        const range = s.getRangeAt(0);
+        const r = range.getBoundingClientRect();
+        const lineIndex = selectionLineIndex(range.commonAncestorContainer);
+        if (armedTool.kind === "erase") eraseMarksOverlapping(text, lineIndex);
+        else addMark(text, r.left + r.width / 2, r.top + 40, armedTool.color, lineIndex, armedTool.kind);
       } catch {}
       s.removeAllRanges();
       setSel(null);
       return;
     }
     try {
-      const r = s.getRangeAt(0).getBoundingClientRect();
-      setSel({ text, x: r.left + r.width / 2, y: r.top });
+      const range = s.getRangeAt(0);
+      const r = range.getBoundingClientRect();
+      setSel({ text, x: r.left + r.width / 2, y: r.top, lineIndex: selectionLineIndex(range.commonAncestorContainer) });
     } catch { setSel(null); }
   };
   const [activeNote, setActiveNote] = useState(null);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(""); const [content, setContent] = useState("");
   // Highlight-and-comment annotations, separate from editing the note's actual text — read
-  // mode only. Kept on the note object itself (`marks: [{ id, text, color, note, starred }]`)
-  // so they persist the same way the rest of a note already does.
+  // mode only. Kept on the note object itself (`marks: [{ id, text, lineIndex, style, color,
+  // note, starred }]`) so they persist the same way the rest of a note already does. `style`
+  // is "highlight" (default, for marks saved before the other kinds existed), "underline",
+  // "strike", or "comment" — see markStyle() for how each renders.
   const [openMarkId, setOpenMarkId] = useState(null);
   const [markPopoverPos, setMarkPopoverPos] = useState(null);
   const updateNoteMarks = (updater) => {
@@ -12220,12 +12575,26 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, marks: updater(n.marks || []) } : n));
     setActiveNote(prev => (prev ? { ...prev, marks: updater(prev.marks || []) } : prev));
   };
-  const addHighlight = (text, x, y, color) => {
+  const addMark = (text, x, y, color, lineIndex, style = "highlight") => {
     if (!activeNote || !activeNote.id) return;
-    const mark = { id: "m" + Date.now(), text, color: color || MARK_COLORS[(activeNote.marks || []).length % MARK_COLORS.length], note: "", starred: false };
+    const mark = { id: "m" + Date.now(), text, lineIndex, style, color: color || MARK_COLORS[(activeNote.marks || []).length % MARK_COLORS.length], note: "", starred: false };
     updateNoteMarks(prev => [...prev, mark]);
     setMarkPopoverPos({ x, y });
     setOpenMarkId(mark.id);
+  };
+  // The eraser tool: dragging over any existing mark on the same line removes it outright,
+  // rather than requiring you to find and click its exact highlighted span to open the
+  // popover just to hit Delete — a real eraser, not a one-shot undo.
+  const eraseMarksOverlapping = (text, lineIndex) => {
+    let removed = 0;
+    updateNoteMarks(prev => prev.filter(m => {
+      const sameLine = m.lineIndex == null || lineIndex == null || m.lineIndex === lineIndex;
+      const overlaps = sameLine && (m.text.includes(text) || text.includes(m.text));
+      if (overlaps) removed++;
+      return !overlaps;
+    }));
+    if (openMarkId) setOpenMarkId(null);
+    addNotification(removed ? `Erased ${removed} annotation${removed === 1 ? "" : "s"}.` : "Nothing there to erase.");
   };
   const [working, setWorking] = useState([]);   // note ids currently being converted — several can run at once, not just one
   const [ready, setReady] = useState(null);        // { noteId, set } once cards exist
@@ -12337,15 +12706,26 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   };
 
   // Slash-command menu (Notion-style "/") in the note editor.
+  // ---- The rich-text editor itself --------------------------------------------------------
+  // A real contentEditable, not a plain textarea — typing shows actual bold/colored/list
+  // formatting live (a textarea can never do that, it's plain text only), and pasting from
+  // Word/Docs/Sheets keeps its structure via onEditorPaste's sanitized-HTML insert below,
+  // instead of a textarea's forced plain-text-only paste. `content` (the plain "## / • /
+  // {{bold}}" token text every other note consumer already reads) is kept in sync FROM this
+  // live DOM after every edit — see syncContentFromDom — rather than driving the DOM itself,
+  // which is what avoids the caret jumping to the start on every keystroke that a naive
+  // "rebuild innerHTML from state" controlled component would cause.
   const contentRef = useRef(null);
   const imageInputRef = useRef(null);
-  const pendingImageSpot = useRef(null); // { triggerStart, pos } while the file picker is open
-  const [slash, setSlash] = useState(null); // { query, triggerStart, x, y, selected }
+  const pendingImageSpot = useRef(null); // a cloned Range to insert the picked image at, while the file picker is open
+  // The editor's last known selection/caret, kept fresh by onEditorSelect on every click/key/
+  // selection change inside it — every formatting action restores this before acting, rather
+  // than depending on the live browser selection still pointing at the editor (a toolbar
+  // button click, or even just a `<select>` opening, moves focus off it).
+  const savedRangeRef = useRef(null);
+  const [slash, setSlash] = useState(null); // { query, x, y, selected, block, start, end }
   // Which formatting-toolbar swatch popover ("text" or "highlight" color) is open, if any.
   const [colorMenuOpen, setColorMenuOpen] = useState(null);
-  // The editor is a plain textarea, so while editing you see the raw {{color}}/{{large}} tokens,
-  // not the styling — which makes color/size look like they "did nothing." A live preview renders
-  // the formatted result as you type so the formatting is actually visible. On by default.
   const slashItems = slash
     ? SLASH_COMMANDS.filter(c => {
         const q = slash.query.toLowerCase();
@@ -12353,216 +12733,312 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       })
     : [];
 
-  // Auto-grow the editor textarea to fit its content, so the whole page scrolls instead of a
-  // trapped inner scrollbar. Without this the textarea is a fixed 60vh box whose bottom sits
-  // under the mobile keyboard — you literally can't scroll to the end of a long note.
-  useEffect(() => {
+  const syncContentFromDom = () => {
     const el = contentRef.current;
     if (!el) return;
-    // Resetting to "auto" to re-measure scrollHeight forces the page's scrolling container to
-    // momentarily shrink (this textarea IS most of the page's height) — if you were scrolled
-    // down, the browser clamps that container's scroll position to fit before the height is set
-    // back. The container has CSS scroll-behavior: smooth, so restoring it with a plain
-    // `scrollTop =` assignment animated the jump back into place instead of applying it
-    // instantly — every keystroke snapped to the top and then visibly glided back down, which
-    // is the actual "glitch." `behavior: "instant"` bypasses that and lands it immediately.
-    const scroller = el.closest("main") || document.scrollingElement;
-    const prevScrollTop = scroller ? scroller.scrollTop : 0;
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + "px";
-    if (scroller) scroller.scrollTo({ top: prevScrollTop, behavior: "instant" });
-  }, [content, editing, activeNote]);
+    setContent(editableHtmlToTokens(el));
+    const s = window.getSelection();
+    if (s && s.rangeCount && el.contains(s.anchorNode)) savedRangeRef.current = s.getRangeAt(0).cloneRange();
+  };
+  // Loads the plain-token text into the live DOM — only for "external" changes to `content`
+  // (opening/switching a note, restoring a history version, an AI Writer reveal finishing),
+  // never as a reaction to the user's own typing (that would fight the caret every keystroke).
+  const loadContentIntoDom = (text) => {
+    const el = contentRef.current;
+    if (!el) return;
+    el.innerHTML = tokensToEditableHtml(text);
+  };
+  useEffect(() => {
+    if (editing && contentRef.current) loadContentIntoDom(content);
+    // Only when switching which note is open/being edited — see loadContentIntoDom's comment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, activeNote?.id]);
 
-  const onContentChange = (e) => {
-    const val = e.target.value;
-    setContent(val);
-    const el = e.target;
-    const pos = el.selectionStart;
-    // Find the start of the current "word" the caret is in; open the menu only if it
-    // starts with "/" right after the start of a line or a space (not mid-word).
-    let start = pos;
-    while (start > 0 && !/[\n ]/.test(val[start - 1])) start--;
-    const token = val.slice(start, pos);
+  const restoreSavedRange = () => {
+    const el = contentRef.current;
+    if (!el) return false;
+    el.focus();
+    const s = window.getSelection();
+    const r = savedRangeRef.current;
+    if (r && el.contains(r.startContainer) && el.contains(r.endContainer)) { s.removeAllRanges(); s.addRange(r); return true; }
+    const fallback = document.createRange();
+    fallback.selectNodeContents(el);
+    fallback.collapse(false);
+    s.removeAllRanges(); s.addRange(fallback);
+    savedRangeRef.current = fallback.cloneRange();
+    return true;
+  };
+  // Font size/color/highlight need an actual non-collapsed selection — there's no sensible
+  // "click to type in blue" mode for a swatch the way there is for Bold.
+  const requireLiveSelectionText = () => {
+    const el = contentRef.current;
+    const r = savedRangeRef.current;
+    if (!el || !r || r.collapsed || !el.contains(r.startContainer) || !el.contains(r.endContainer)) {
+      addNotification("Select the text you want to change first, then pick a size or color.");
+      return null;
+    }
+    return r;
+  };
+
+  const onEditorSelect = () => {
+    const el = contentRef.current;
+    const s = window.getSelection();
+    if (!el || !s || !s.rangeCount || !el.contains(s.anchorNode)) return;
+    const range = s.getRangeAt(0);
+    savedRangeRef.current = range.cloneRange();
+    setSelection(range.collapsed ? null : (range.toString().trim() ? { text: range.toString() } : null));
+  };
+
+  // Finds the direct-child-of-the-editor block element(s) (a <div>, <h1-3>, <li>'s <ul>/<ol>,
+  // ...) the current selection spans — the DOM analog of "which lines does this touch."
+  const findCurrentBlocks = () => {
+    const el = contentRef.current;
+    const s = window.getSelection();
+    if (!el || !s.rangeCount) return [];
+    const range = s.getRangeAt(0);
+    const nodeToBlock = (n) => { let b = n.nodeType === 3 ? n.parentElement : n; while (b && b.parentElement !== el) b = b.parentElement; return b; };
+    const startBlock = nodeToBlock(range.startContainer), endBlock = nodeToBlock(range.endContainer);
+    if (!startBlock) return [];
+    if (startBlock === endBlock) return [startBlock];
+    const blocks = []; let cur = startBlock;
+    while (cur) { blocks.push(cur); if (cur === endBlock) break; cur = cur.nextElementSibling; }
+    return blocks;
+  };
+  const toggleChecklistOnSingleBlock = (b) => {
+    const div = document.createElement("div");
+    if (b.getAttribute && b.getAttribute("data-block") === "check") {
+      Array.from(b.childNodes).filter(c => c.nodeName !== "INPUT").forEach(c => div.appendChild(c));
+      if (!div.childNodes.length) div.appendChild(document.createElement("br"));
+    } else {
+      div.setAttribute("data-block", "check"); div.setAttribute("data-checked", "false");
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.setAttribute("contenteditable", "false");
+      div.appendChild(cb);
+      while (b.firstChild) div.appendChild(b.firstChild);
+    }
+    b.replaceWith(div);
+    return div;
+  };
+  const onEditorClick = (e) => {
+    const cb = e.target.closest && e.target.closest('input[type="checkbox"]');
+    if (!cb || !contentRef.current || !contentRef.current.contains(cb)) return;
+    const div = cb.closest('[data-block="check"]');
+    if (!div) return;
+    div.setAttribute("data-checked", cb.checked ? "true" : "false");
+    div.style.textDecoration = cb.checked ? "line-through" : "none";
+    div.style.opacity = cb.checked ? "0.6" : "1";
+    syncContentFromDom();
+  };
+
+  const onEditorInput = () => {
+    syncContentFromDom();
+    updateSlashFromCaret();
+  };
+  // The plain text of the current block from its start up to the caret, plus a live Range —
+  // used to detect a "/" trigger and to place the slash menu at the caret's real position
+  // (Range.getBoundingClientRect() — far more accurate than a textarea's line-height guess).
+  const currentLineTextBeforeCaret = () => {
+    const el = contentRef.current;
+    const s = window.getSelection();
+    if (!el || !s.rangeCount) return { text: "", range: null, block: null };
+    const range = s.getRangeAt(0);
+    if (!range.collapsed || !el.contains(range.startContainer)) return { text: "", range: null, block: null };
+    let block = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+    while (block && block.parentElement !== el) block = block.parentElement;
+    if (!block) return { text: "", range: null, block: null };
+    const pre = document.createRange();
+    pre.selectNodeContents(block);
+    pre.setEnd(range.startContainer, range.startOffset);
+    return { text: pre.toString(), range: range.cloneRange(), block };
+  };
+  const updateSlashFromCaret = () => {
+    const { text: lineText, range, block } = currentLineTextBeforeCaret();
+    if (!range) { if (slash) setSlash(null); return; }
+    let start = lineText.length;
+    while (start > 0 && !/[\n ]/.test(lineText[start - 1])) start--;
+    const token = lineText.slice(start);
     if (token.startsWith("/")) {
-      const coords = getCaretLineCoords(el, pos);
-      const rect = el.getBoundingClientRect();
-      const x = Math.min(rect.left + coords.left, window.innerWidth - 276);
-      const y = Math.min(rect.top + coords.top + 6, window.innerHeight - 330);
-      setSlash({ query: token.slice(1), triggerStart: start, x, y, selected: 0 });
-    } else if (slash) {
-      setSlash(null);
-    }
-  };
-
-  // Splices text in at the trigger position and places the cursor `caretOffset` after it.
-  const spliceAtTrigger = (triggerStart, pos, textToInsert, caretOffset) => {
-    const before = content.slice(0, triggerStart);
-    const after = content.slice(pos);
-    setContent(before + textToInsert + after);
-    const caretAt = before.length + (caretOffset ?? textToInsert.length);
-    const el = contentRef.current;
-    requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(caretAt, caretAt); } });
-  };
-
-  // "Block actions" (duplicate/delete) act on the nearest non-empty line above the one
-  // you typed "/" on, since typing "/" always starts on an otherwise-empty line.
-  const runBlockAction = (action, triggerStart, pos) => {
-    const cleared = content.slice(0, triggerStart) + content.slice(pos);
-    const lines = cleared.split("\n");
-    const curLineIdx = cleared.slice(0, triggerStart).split("\n").length - 1;
-    let targetIdx = curLineIdx - 1;
-    while (targetIdx >= 0 && lines[targetIdx].trim() === "") targetIdx--;
-    if (targetIdx >= 0) {
-      if (action === "duplicate") lines.splice(targetIdx + 1, 0, lines[targetIdx]);
-      else if (action === "delete") lines.splice(targetIdx, 1);
-    } else if (action === "delete" || action === "duplicate") {
-      addNotification("No block above to " + action + ".");
-    }
-    setContent(lines.join("\n"));
-    const el = contentRef.current;
-    requestAnimationFrame(() => el?.focus());
+      const rect = range.getBoundingClientRect();
+      const x = Math.min(rect.left, (typeof window !== "undefined" ? window.innerWidth : 800) - 276);
+      const y = Math.min(rect.bottom + 6, (typeof window !== "undefined" ? window.innerHeight : 600) - 330);
+      setSlash({ query: token.slice(1), x, y, selected: 0, block, start, end: lineText.length });
+    } else if (slash) setSlash(null);
   };
 
   const pickSlashCommand = (cmd) => {
     if (!slash) return;
-    const el = contentRef.current;
-    const pos = el ? el.selectionStart : slash.triggerStart + 1 + slash.query.length;
-    const { triggerStart } = slash;
+    const { block, start, end } = slash;
     setSlash(null);
+    const el = contentRef.current;
+    if (!el || !block || !el.contains(block)) return;
+    // Every command starts from a clean line — remove the "/query" trigger text itself first.
+    const a = domPositionAtOffset(block, start), b = domPositionAtOffset(block, end);
+    const delRange = document.createRange();
+    delRange.setStart(a.node, a.offset); delRange.setEnd(b.node, b.offset);
+    delRange.deleteContents();
+    const caretRange = document.createRange();
+    caretRange.setStart(a.node, a.offset); caretRange.collapse(true);
+    const liveSel = window.getSelection();
+    liveSel.removeAllRanges(); liveSel.addRange(caretRange);
+    savedRangeRef.current = caretRange.cloneRange();
 
-    if (cmd.action === "image") {
-      pendingImageSpot.current = { triggerStart, pos };
-      imageInputRef.current?.click();
-      return;
-    }
+    if (cmd.action === "image") { pendingImageSpot.current = caretRange.cloneRange(); imageInputRef.current?.click(); return; }
     if (cmd.action === "web") {
       const url = (typeof window !== "undefined" ? window.prompt("Paste a URL to bookmark:") : "") || "";
-      spliceAtTrigger(triggerStart, pos, url.trim() ? `[bookmark](${url.trim()})\n` : "");
+      if (url.trim()) { restoreSavedRange(); document.execCommand("insertHTML", false, `<div data-block="bookmark" data-url="${url.trim().replace(/"/g, "&quot;")}" contenteditable="false">🔖 ${url.trim()}</div><div><br></div>`); }
+      syncContentFromDom();
       return;
     }
     if (cmd.action === "duplicate" || cmd.action === "delete") {
-      runBlockAction(cmd.action, triggerStart, pos);
+      let ref = block.previousElementSibling;
+      while (ref && ref.textContent.trim() === "" && !ref.querySelector("img,input,hr")) ref = ref.previousElementSibling;
+      if (!ref) addNotification("No block above to " + cmd.action + ".");
+      else if (cmd.action === "duplicate") ref.insertAdjacentElement("afterend", ref.cloneNode(true));
+      else ref.remove();
+      syncContentFromDom();
       return;
     }
-    if (cmd.wrap) {
-      const open = `{{${cmd.wrap}}}`, close = `{{/${cmd.wrap}}}`;
-      spliceAtTrigger(triggerStart, pos, open + close, open.length);
-      return;
+    restoreSavedRange();
+    if (cmd.id === "h1") document.execCommand("formatBlock", false, "H1");
+    else if (cmd.id === "h2") document.execCommand("formatBlock", false, "H2");
+    else if (cmd.id === "h3") document.execCommand("formatBlock", false, "H3");
+    else if (cmd.id === "todo") toggleChecklistOnSingleBlock(block);
+    else if (cmd.id === "bullet") document.execCommand("insertUnorderedList");
+    else if (cmd.id === "numbered") document.execCommand("insertOrderedList");
+    else if (cmd.id === "toggle") document.execCommand("insertHTML", false, `<details open><summary>Toggle</summary><div><br></div></details><div><br></div>`);
+    else if (cmd.id === "code") document.execCommand("insertHTML", false, `<pre><code><br></code></pre><div><br></div>`);
+    else if (cmd.id === "divider") document.execCommand("insertHTML", false, `<hr><div><br></div>`);
+    else if (cmd.id === "callout") document.execCommand("insertHTML", false, `<div data-block="callout"><br></div>`);
+    else if (cmd.id === "quote") document.execCommand("formatBlock", false, "BLOCKQUOTE");
+    else if (cmd.id === "table") document.execCommand("insertHTML", false, `<table><thead><tr><th>Header</th><th>Header</th></tr></thead><tbody><tr><td>Cell</td><td>Cell</td></tr></tbody></table><div><br></div>`);
+    else if (cmd.wrap) {
+      const sel = window.getSelection();
+      if (!sel.rangeCount) return;
+      const range = sel.getRangeAt(0);
+      const span = document.createElement("span");
+      const isBg = cmd.wrap === "yellowbg";
+      span.setAttribute("data-cat", isBg ? "bg" : "color");
+      span.style.cssText = isBg ? `background-color:${NOTE_STYLE_MAP.yellowbg.background};color:${NOTE_STYLE_MAP.yellowbg.color}` : `color:${NOTE_STYLE_MAP[cmd.wrap].color}`;
+      span.appendChild(document.createTextNode("​"));
+      range.insertNode(span);
+      const caret = document.createRange();
+      caret.setStart(span.firstChild, 1); caret.collapse(true);
+      sel.removeAllRanges(); sel.addRange(caret);
+      savedRangeRef.current = caret.cloneRange();
     }
-    spliceAtTrigger(triggerStart, pos, cmd.insert, cmd.cursorOffset);
+    syncContentFromDom();
   };
 
   const onImagePicked = (file) => {
     const spot = pendingImageSpot.current;
     pendingImageSpot.current = null;
-    if (!file || !spot) return;
+    if (!file || !spot || !contentRef.current) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const before = content.slice(0, spot.triggerStart);
-      const after = content.slice(spot.pos);
-      setContent(before + `![](${reader.result})\n` + after);
+      const sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(spot);
+      document.execCommand("insertHTML", false, `<div data-block="img" contenteditable="false"><img src="${reader.result}" alt="" /></div><div><br></div>`);
+      syncContentFromDom();
     };
     reader.readAsDataURL(file);
   };
 
+  // Word/Docs/Sheets carry real HTML on the clipboard — sanitize it (see sanitizePastedHtml)
+  // and insert THAT, instead of the plain-text-only paste a <textarea> was stuck with. This is
+  // the actual fix for "pasting from Word loses all its formatting."
+  const onEditorPaste = (e) => {
+    e.preventDefault();
+    const dt = e.clipboardData;
+    const html = dt && dt.getData("text/html");
+    const plain = dt ? dt.getData("text/plain") : "";
+    if (html && html.trim()) {
+      const sanitized = sanitizePastedHtml(html);
+      const wrapper = document.createElement("div");
+      wrapper.innerHTML = sanitized;
+      const nodes = Array.from(wrapper.childNodes);
+      const hasBlock = nodes.some(n => n.nodeType === 1 && PASTE_BLOCK_TAGS.has(n.tagName));
+      if (hasBlock && contentRef.current) insertBlocksAtCaret(contentRef.current, nodes);
+      else document.execCommand("insertHTML", false, sanitized);
+    } else if (plain) {
+      const esc = (s) => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+      document.execCommand("insertHTML", false, esc(plain).replace(/\r\n|\r|\n/g, "<br>"));
+    }
+    syncContentFromDom();
+  };
+
   // ---- Formatting toolbar (Bold/Italic/etc.) -------------------------------------------
-  // Wraps the current selection in a {{name}}...{{/name}} inline style token — the same
-  // token NoteText's renderInline already understands. With nothing selected, it inserts an
-  // empty pair and parks the caret between them so typing continues in that style, matching
-  // how a real toolbar's Bold button behaves.
-  const wrapInlineStyle = (name, value) => {
-    const el = contentRef.current;
-    if (!el) return;
-    const start = el.selectionStart, end = el.selectionEnd;
-    const open = value !== undefined ? `{{${name}:${value}}}` : `{{${name}}}`;
-    const close = `{{/${name}}}`;
-    const selected = content.slice(start, end);
-    setContent(content.slice(0, start) + open + selected + close + content.slice(end));
-    const caretAt = start === end ? start + open.length : start + open.length + selected.length + close.length;
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caretAt, caretAt); });
+  // Bold/italic/underline/strike/lists/headings/quote/link/undo/redo are all real native
+  // contentEditable commands — the browser already knows how to toggle and render them.
+  // Font size, text color, and highlight aren't (there's no built-in "1.3em" or one of our
+  // five swatch colors), so those wrap the selection in our own <span data-cat="...">.
+  const wrapSelectionInSpan = (dataCat, cssText) => {
+    if (!requireLiveSelectionText()) return;
+    restoreSavedRange();
+    const sel = window.getSelection();
+    const range = sel.getRangeAt(0);
+    const span = document.createElement("span");
+    span.setAttribute("data-cat", dataCat);
+    span.style.cssText = cssText;
+    try { span.appendChild(range.extractContents()); range.insertNode(span); } catch { return; }
+    const newRange = document.createRange();
+    newRange.selectNodeContents(span);
+    sel.removeAllRanges(); sel.addRange(newRange);
+    syncContentFromDom();
   };
-  // Font size, text color, and highlight are each exclusive within their own category (you
-  // can be small XOR large, red XOR blue, ...), unlike bold/italic/etc. which can freely
-  // stack — so this strips any existing wrap from that category before applying the new
-  // one, instead of nesting another one on top. Requires an actual selection (there's no
-  // sensible "click to type in blue" mode for a dropdown/swatch the way there is for Bold).
-  const wrapExclusive = (categoryNames, chosen) => {
-    const el = contentRef.current;
-    if (!el) return;
-    const start = el.selectionStart, end = el.selectionEnd;
-    // Size/color/highlight apply to a selection — silently doing nothing reads as "it's broken,"
-    // so tell the student what to do instead.
-    if (start === end) { addNotification("Select the text you want to change first, then pick a size or color."); return; }
-    const pattern = new RegExp(`\\{\\{\\/?(?:${categoryNames.join("|")})\\}\\}`, "g");
-    const stripped = content.slice(start, end).replace(pattern, "");
-    const withChosen = chosen ? `{{${chosen}}}${stripped}{{/${chosen}}}` : stripped;
-    setContent(content.slice(0, start) + withChosen + content.slice(end));
-    const caretAt = start + withChosen.length;
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caretAt, caretAt); });
+  const clearCategoryInSelection = (dataCat) => {
+    if (!requireLiveSelectionText()) return;
+    restoreSavedRange();
+    const sel = window.getSelection();
+    const range = sel.getRangeAt(0);
+    Array.from(contentRef.current.querySelectorAll(`span[data-cat="${dataCat}"]`)).forEach(span => {
+      if (range.intersectsNode(span)) { while (span.firstChild) span.parentNode.insertBefore(span.firstChild, span); span.remove(); }
+    });
+    syncContentFromDom();
   };
-  const setFontSize = (size) => wrapExclusive(["small", "large"], size);
-  const setTextColor = (c) => wrapExclusive(NOTE_TEXT_COLORS, c);
-  const setHighlight = (c) => wrapExclusive(NOTE_HIGHLIGHT_COLORS, c);
+  const setFontSize = (size) => size ? wrapSelectionInSpan("size", `font-size:${size === "large" ? "1.3em" : "0.82em"}`) : clearCategoryInSelection("size");
+  const setTextColor = (c) => c ? wrapSelectionInSpan("color", `color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("color");
+  const setHighlight = (c) => c ? wrapSelectionInSpan("bg", `background-color:${NOTE_STYLE_MAP[c].background};color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("bg");
   const insertLink = () => {
     const url = (typeof window !== "undefined" ? window.prompt("Link URL:") : "") || "";
     if (!url.trim()) return;
-    wrapInlineStyle("link", url.trim());
+    if (!restoreSavedRange()) return;
+    const sel = window.getSelection();
+    const range = sel.rangeCount ? sel.getRangeAt(0) : null;
+    if (range && !range.collapsed) document.execCommand("createLink", false, url.trim());
+    else document.execCommand("insertHTML", false, `<a href="${url.trim().replace(/"/g, "&quot;")}">${url.trim()}</a>`);
+    syncContentFromDom();
   };
-  // Strips every inline style/link token from the selection, leaving the plain text.
   const clearInlineFormatting = () => {
-    const el = contentRef.current;
-    if (!el) return;
-    const start = el.selectionStart, end = el.selectionEnd;
-    if (start === end) return;
-    const selected = content.slice(start, end).replace(/\{\{\/?\w+(?::[^}]*)?\}\}/g, "");
-    setContent(content.slice(0, start) + selected + content.slice(end));
-    const caretAt = start + selected.length;
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caretAt, caretAt); });
+    if (!requireLiveSelectionText()) return;
+    restoreSavedRange();
+    document.execCommand("removeFormat");
+    const sel = window.getSelection();
+    if (sel.rangeCount) {
+      const range = sel.getRangeAt(0);
+      Array.from(contentRef.current.querySelectorAll("span[data-cat]")).forEach(span => {
+        if (range.intersectsNode(span)) { while (span.firstChild) span.parentNode.insertBefore(span.firstChild, span); span.remove(); }
+      });
+    }
+    syncContentFromDom();
+  };
+  const setHeading = (level) => { if (!restoreSavedRange()) return; document.execCommand("formatBlock", false, level ? `H${level}` : "P"); syncContentFromDom(); };
+  const toggleBullet = () => { if (!restoreSavedRange()) return; document.execCommand("insertUnorderedList"); syncContentFromDom(); };
+  const toggleNumbered = () => { if (!restoreSavedRange()) return; document.execCommand("insertOrderedList"); syncContentFromDom(); };
+  const toggleChecklist = () => { if (!restoreSavedRange()) return; findCurrentBlocks().forEach(toggleChecklistOnSingleBlock); syncContentFromDom(); };
+  const toggleQuote = () => {
+    if (!restoreSavedRange()) return;
+    const already = findCurrentBlocks().every(b => b.tagName === "BLOCKQUOTE");
+    document.execCommand("formatBlock", false, already ? "P" : "BLOCKQUOTE");
+    syncContentFromDom();
   };
 
-  // Every block-level prefix the toolbar (or the slash menu) can put on a line — used to
-  // strip whichever one is already there before applying a different one, so clicking
-  // "Heading 1" on a bulleted line switches it to a heading instead of prepending "# " to "• ".
-  const ALL_BLOCK_PREFIXES = [/^#{1,6}\s+/, /^[•\-*]\s+/, /^\d+\.\s+/, /^\[( |x|X)\]\s+/, /^>\s+/];
-  // Applies `prefixFor` to every line the selection touches, unless every one of those lines
-  // already matches `matchPattern` — in which case it strips instead, so clicking the same
-  // toolbar button twice toggles the format off (a real toggle, unlike the slash menu's
-  // one-shot insert).
-  const toggleBlockFormat = (matchPattern, prefixFor) => {
-    const el = contentRef.current;
-    if (!el) return;
-    const start = el.selectionStart, end = el.selectionEnd;
-    const lineStart = content.lastIndexOf("\n", start - 1) + 1;
-    const lineEndIdx = content.indexOf("\n", end);
-    const lineEnd = lineEndIdx === -1 ? content.length : lineEndIdx;
-    const lines = content.slice(lineStart, lineEnd).split("\n");
-    const alreadyOn = lines.every(l => !l.trim() || matchPattern.test(l));
-    let n = 0;
-    const next = lines.map(l => {
-      if (!l.trim()) return l;
-      const bare = ALL_BLOCK_PREFIXES.reduce((s, p) => s.replace(p, ""), l);
-      if (alreadyOn) return bare;
-      n++;
-      return prefixFor(bare, n);
-    }).join("\n");
-    setContent(content.slice(0, lineStart) + next + content.slice(lineEnd));
-    requestAnimationFrame(() => el.focus());
-  };
-  const setHeading = (level) => {
-    if (!level) { toggleBlockFormat(/(?!)/, (s) => s); return; } // "Paragraph" — always strip, never toggle back on
-    toggleBlockFormat(new RegExp(`^#{${level}}\\s+`), (s) => "#".repeat(level) + " " + s);
-  };
-  const toggleBullet = () => toggleBlockFormat(/^[•\-*]\s+/, (s) => "• " + s);
-  const toggleNumbered = () => toggleBlockFormat(/^\d+\.\s+/, (s, n) => `${n}. ` + s);
-  const toggleChecklist = () => toggleBlockFormat(/^\[( |x|X)\]\s+/, (s) => "[ ] " + s);
-  const toggleQuote = () => toggleBlockFormat(/^>\s+/, (s) => "> " + s);
-
-  const onContentKeyDown = (e) => {
-    // Same shortcuts as any real editor's toolbar — Cmd on Mac, Ctrl elsewhere.
+  const onEditorKeyDown = (e) => {
+    // Same shortcuts as any real editor's toolbar — Cmd on Mac, Ctrl elsewhere. The browser's
+    // own execCommand handles the actual bold/italic/underline toggle and live rendering.
     if (e.metaKey || e.ctrlKey) {
-      if (e.key === "b") { e.preventDefault(); wrapInlineStyle("bold"); return; }
-      if (e.key === "i") { e.preventDefault(); wrapInlineStyle("italic"); return; }
-      if (e.key === "u") { e.preventDefault(); wrapInlineStyle("underline"); return; }
+      if (e.key === "b") { e.preventDefault(); document.execCommand("bold"); syncContentFromDom(); return; }
+      if (e.key === "i") { e.preventDefault(); document.execCommand("italic"); syncContentFromDom(); return; }
+      if (e.key === "u") { e.preventDefault(); document.execCommand("underline"); syncContentFromDom(); return; }
     }
     if (!slash) return;
     if (e.key === "Escape") { e.preventDefault(); setSlash(null); return; }
@@ -12575,6 +13051,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // (fast, but has to be discovered), every one of these is a plain visible button so
   // formatting a note doesn't require knowing the slash commands exist.
   const toolbarBtn = { width: 30, height: 30, borderRadius: 7, border: "none", cursor: "pointer", background: isDark ? col.primary + "1a" : T.surface2, color: T.text, fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
+  const annotateToolBtn = { width: 24, height: 24, borderRadius: 6, border: "none", cursor: "pointer", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
   const toolbarSelect = { height: 30, borderRadius: 7, border: "none", background: isDark ? col.primary + "1a" : T.surface2, color: T.text, fontSize: 12, fontWeight: 600, padding: "0 6px", cursor: "pointer" };
   const toolbarDivider = <div style={{ width: 1, height: 20, background: T.border, margin: "0 2px" }} />;
   const writerQuickBtn = { padding: "5px 9px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, fontSize: 11, fontWeight: 600, cursor: "pointer" };
@@ -12582,7 +13059,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const thinkingDots = (size = 5) => [0, 1, 2].map(d => <span key={d} style={{ width: size, height: size, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />);
   const toolbar = (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${T.border}` }}>
-      <select value="ph" onChange={e => setHeading(Number(e.target.value))} style={toolbarSelect} title="Paragraph style">
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("undo"); syncContentFromDom(); } }} title="Undo (Ctrl/Cmd+Z)" style={toolbarBtn}>↶</button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("redo"); syncContentFromDom(); } }} title="Redo (Ctrl/Cmd+Shift+Z)" style={toolbarBtn}>↷</button>
+      {toolbarDivider}
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={toolbarSelect} title="Paragraph style">
         <option value="ph" disabled>Style</option>
         <option value="0">Paragraph</option>
         <option value="1">Heading 1</option>
@@ -12590,19 +13070,19 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <option value="3">Heading 3</option>
       </select>
       {toolbarDivider}
-      <button type="button" onClick={() => wrapInlineStyle("bold")} title="Bold (Ctrl/Cmd+B)" style={toolbarBtn}><b>B</b></button>
-      <button type="button" onClick={() => wrapInlineStyle("italic")} title="Italic (Ctrl/Cmd+I)" style={toolbarBtn}><i>I</i></button>
-      <button type="button" onClick={() => wrapInlineStyle("underline")} title="Underline (Ctrl/Cmd+U)" style={toolbarBtn}><u>U</u></button>
-      <button type="button" onClick={() => wrapInlineStyle("strike")} title="Strikethrough" style={toolbarBtn}><s>S</s></button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("bold"); syncContentFromDom(); } }} title="Bold (Ctrl/Cmd+B)" style={toolbarBtn}><b>B</b></button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("italic"); syncContentFromDom(); } }} title="Italic (Ctrl/Cmd+I)" style={toolbarBtn}><i>I</i></button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("underline"); syncContentFromDom(); } }} title="Underline (Ctrl/Cmd+U)" style={toolbarBtn}><u>U</u></button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("strikethrough"); syncContentFromDom(); } }} title="Strikethrough" style={toolbarBtn}><s>S</s></button>
       {toolbarDivider}
-      <select value="ph" onChange={e => setFontSize(e.target.value === "normal" ? "" : e.target.value)} style={toolbarSelect} title="Font size">
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "normal" ? "" : e.target.value)} style={toolbarSelect} title="Font size">
         <option value="ph" disabled>Size</option>
         <option value="small">Small</option>
         <option value="normal">Normal</option>
         <option value="large">Large</option>
       </select>
       <div style={{ position: "relative" }} data-color-menu>
-        <button type="button" onClick={() => setColorMenuOpen(o => o === "text" ? null : "text")} title="Text color" style={toolbarBtn}><span style={{ borderBottom: "2.5px solid #ef4444" }}>A</span></button>
+        <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => setColorMenuOpen(o => o === "text" ? null : "text")} title="Text color" style={toolbarBtn}><span style={{ borderBottom: "2.5px solid #ef4444" }}>A</span></button>
         {colorMenuOpen === "text" && (
           <div data-color-menu style={{ position: "absolute", top: 36, left: 0, zIndex: 60, display: "flex", gap: 6, alignItems: "center", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: 8, boxShadow: "var(--sh-md)" }}>
             {NOTE_TEXT_COLORS.map(name => <NoteColorSwatch key={name} name={name} onPick={setTextColor} onDone={() => setColorMenuOpen(null)} T={T} />)}
@@ -12611,7 +13091,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         )}
       </div>
       <div style={{ position: "relative" }} data-color-menu>
-        <button type="button" onClick={() => setColorMenuOpen(o => o === "highlight" ? null : "highlight")} title="Highlight" style={toolbarBtn}>
+        <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => setColorMenuOpen(o => o === "highlight" ? null : "highlight")} title="Highlight" style={toolbarBtn}>
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l4 4-6.5 6.5H3v-4z" /><path d="M2 14.5h12" /></svg>
         </button>
         {colorMenuOpen === "highlight" && (
@@ -12622,22 +13102,28 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         )}
       </div>
       {toolbarDivider}
-      <button type="button" onClick={toggleBullet} title="Bulleted list" style={toolbarBtn}>•≡</button>
-      <button type="button" onClick={toggleNumbered} title="Numbered list" style={toolbarBtn}>1.≡</button>
-      <button type="button" onClick={toggleChecklist} title="Checklist" style={toolbarBtn}>☑</button>
-      <button type="button" onClick={toggleQuote} title="Quote" style={toolbarBtn}>❝</button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyLeft"); syncContentFromDom(); } }} title="Align left" style={toolbarBtn}>⇤</button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyCenter"); syncContentFromDom(); } }} title="Align center" style={toolbarBtn}>↔</button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyRight"); syncContentFromDom(); } }} title="Align right" style={toolbarBtn}>⇥</button>
       {toolbarDivider}
-      <button type="button" onClick={insertLink} title="Insert link" style={toolbarBtn}>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={toggleBullet} title="Bulleted list" style={toolbarBtn}>•≡</button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={toggleNumbered} title="Numbered list" style={toolbarBtn}>1.≡</button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={toggleChecklist} title="Checklist" style={toolbarBtn}>☑</button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={toggleQuote} title="Quote" style={toolbarBtn}>❝</button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("indent"); syncContentFromDom(); } }} title="Indent" style={toolbarBtn}>→|</button>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { if (restoreSavedRange()) { document.execCommand("outdent"); syncContentFromDom(); } }} title="Outdent" style={toolbarBtn}>|←</button>
+      {toolbarDivider}
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={insertLink} title="Insert link" style={toolbarBtn}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6.5 9.5l3-3M7 4.5l.7-.7a2.5 2.5 0 0 1 3.5 3.5l-.7.7M9 11.5l-.7.7a2.5 2.5 0 0 1-3.5-3.5l.7-.7" /></svg>
       </button>
-      <button type="button" onClick={clearInlineFormatting} title="Clear formatting" style={toolbarBtn}>
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={clearInlineFormatting} title="Clear formatting" style={toolbarBtn}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l10 10M8 3h5l-6 6M4 13h8" /></svg>
       </button>
     </div>
   );
 
   // Close the slash menu on any click outside it (menu items themselves use onMouseDown
-  // + preventDefault so picking one doesn't blur the textarea and trigger this first).
+  // + preventDefault so picking one doesn't blur the editor and trigger this first).
   useEffect(() => {
     if (!slash) return;
     const h = (e) => { if (!e.target.closest("[data-slash-menu]") && e.target !== contentRef.current) setSlash(null); };
@@ -12747,35 +13233,34 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
 
   const WRITER_SYSTEM = "You are an expert writing assistant helping a student write essays, stories, articles, letters, or any long-form piece. You write clear, well-structured, natural-sounding prose suited to the piece's apparent level, purpose, and existing voice — never generic filler. When asked to rewrite, continue, or draft text, output ONLY the requested text: no preamble like \"Here's a rewrite:\", no explanation, no surrounding quotation marks, unless the student explicitly asked for commentary or feedback instead.";
 
-  const onEditorSelect = () => {
-    const el = contentRef.current;
-    if (!el) return;
-    let start = el.selectionStart, end = el.selectionEnd;
-    if (end <= start) { setSelection(null); return; }
-    // Snap to whole-word boundaries — an imprecise drag that starts or ends mid-word would
-    // otherwise hand the AI a cut-off word, which then shows up cut off again once an edit is
-    // spliced back into that exact range.
-    while (start > 0 && /\w/.test(content[start - 1])) start--;
-    while (end < content.length && /\w/.test(content[end])) end++;
-    setSelection({ text: content.slice(start, end), start, end });
-  };
-
   // Reveals text into the note gradually, the way the Tutor's chat already types as it
-  // "thinks" — never a silent wait followed by a sudden wall of text. Splices into the frozen
-  // [start,end) range (a zero-width cursor position, or an existing selection being replaced).
-  const revealIntoNote = async (full, start, end) => {
-    const before = content.slice(0, start);
-    const after = content.slice(end);
+  // "thinks" — never a silent wait followed by a sudden wall of text. Types it in right at
+  // the editor's last known caret/selection (savedRangeRef — see restoreSavedRange); if that
+  // was a real selection rather than a collapsed caret, the first insertText call replaces it,
+  // exactly like typing over a highlighted selection would.
+  const revealIntoNote = async (full) => {
+    if (!restoreSavedRange()) return;
     const tokens = full.split(/(\s+)/); // keep whitespace so spacing is preserved
-    let acc = "";
     for (let k = 0; k < tokens.length; k++) {
-      acc += tokens[k];
-      setContent(before + acc + after);
+      document.execCommand("insertText", false, tokens[k]);
       if (tokens[k].trim()) await new Promise(r => setTimeout(r, 14 + Math.random() * 18));
     }
+    syncContentFromDom();
+  };
+  // The plain text from the very start of the note up to the last known caret position —
+  // the DOM equivalent of a textarea's `value.slice(0, selectionStart)`, used to give "Continue
+  // writing" etc. the right context to continue FROM (wherever the cursor actually is), not
+  // just from the end of the note.
+  const textBeforeCaret = () => {
     const el = contentRef.current;
-    const caretAt = before.length + acc.length;
-    requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(caretAt, caretAt); } });
+    const r = savedRangeRef.current;
+    if (!el || !r) return content;
+    try {
+      const pre = document.createRange();
+      pre.selectNodeContents(el);
+      pre.setEnd(r.endContainer, r.endOffset);
+      return pre.toString();
+    } catch { return content; }
   };
 
   // Generates content straight into the note at the cursor, revealed progressively — for
@@ -12798,16 +13283,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   };
   const writeIntoNote = async (instruction, action, maxTokens = 400, unit = null) => {
     if (writerBusy) return;
-    const el = contentRef.current;
-    const pos = el ? el.selectionStart : content.length;
-    const before = content.slice(Math.max(0, pos - 3000), pos); // bounded context, no need to send the whole note
+    const before = textBeforeCaret().slice(-3000); // bounded context, no need to send the whole note
     setWriterBusy(true);
     try {
       const result = await callAI(WRITER_SYSTEM, `Title: "${title || "Untitled"}"\n\n${instruction} Match the existing tone, style, and topic. Do not repeat any of the existing text.\n\nExisting draft so far (may be empty — write from the very start if so):\n"""${before}"""`, maxTokens);
       let cleaned = result.trim().replace(/^"""|"""$/g, "");
       if (unit) cleaned = truncateToUnit(cleaned, unit);
       const needsSpace = before && !/[\s\n]$/.test(before) && !/^[\s\n]/.test(cleaned);
-      await revealIntoNote((needsSpace ? " " : "") + cleaned, pos, pos);
+      await revealIntoNote((needsSpace ? " " : "") + cleaned);
       trackEvent("writing_mode_action", { action });
     } catch { addNotification("Couldn't reach the AI — try again."); }
     setWriterBusy(false);
@@ -12857,7 +13340,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       const result = await callAI(WRITER_SYSTEM, prompt, 1500, history);
       const editMatch = result.match(/<selection_edit>([\s\S]*?)<\/selection_edit>/);
       if (editMatch && sel) {
-        await revealIntoNote(editMatch[1].trim(), sel.start, sel.end);
+        await revealIntoNote(editMatch[1].trim());
         setWriterMessages(prev => [...prev, { role: "assistant", text: "Updated the highlighted text in your note." }]);
         setSelection(null);
       } else {
@@ -12887,33 +13370,100 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // Manual paste from a chat reply — inserted right at wherever the cursor currently is,
   // instantly (it's already visible in the chat, so there's nothing left to reveal).
   const insertWriterReply = (text) => {
-    const el = contentRef.current;
-    const pos = el ? el.selectionStart : content.length;
-    setContent(content.slice(0, pos) + text + content.slice(pos));
-    const caretAt = pos + text.length;
-    requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(caretAt, caretAt); } });
+    if (!restoreSavedRange()) return;
+    document.execCommand("insertText", false, text);
+    syncContentFromDom();
     addNotification("Inserted into your note.");
   };
 
   // Clicking a note drops you straight into edit mode (Save + Share sit top-right there);
   // the card's "View" button passes edit=false to open the read-only view instead.
-  const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit); setWriterMessages([]); setWriterInput(""); setSelection(null); };
-  const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); setWriterMessages([]); setWriterInput(""); setSelection(null); };
-  const closeNote = () => { setActiveNote(null); setShareTarget(null); setWriterMessages([]); setWriterInput(""); setSelection(null); };
-  const save = () => {
-    if (!title.trim()) { addNotification("Give your note a title first."); return; }
+  const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); };
+  const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); };
+  const closeNote = () => { flushAutosave(); setActiveNote(null); setShareTarget(null); setWriterMessages([]); setWriterInput(""); setSelection(null); };
+
+  // Writes the current draft into `notes` — the app's existing cloud-sync effect (see the
+  // profiles-blob autosave near the top of the file) picks up any change to `notes` on its own
+  // debounce, so this is all "autosave" needs to do locally: keep the draft from living only in
+  // this component's state, which is what let a student lose real edits just by tapping Back
+  // instead of Save. `checkpoint` additionally snapshots whatever was there BEFORE this write
+  // into `history`, capped so the note doesn't grow without bound across a long editing life.
+  const persistDraft = ({ checkpoint = false } = {}) => {
+    if (!title.trim() && !content.trim()) return null;
     const stamp = new Date().toLocaleDateString();
     if (activeNote?.id) {
-      const updated = { ...activeNote, title, content, updated: stamp };
-      setNotes(prev => prev.map(n => n.id === activeNote.id ? updated : n));
-      setActiveNote(updated);
-    } else {
-      const created = { id: "n" + Date.now(), title, content, updated: stamp };
-      setNotes(prev => [created, ...prev]);
-      trackEvent("note_created", { source: "notes_manual" });
-      setActiveNote(created);
+      let updated = null;
+      setNotes(prev => prev.map(n => {
+        if (n.id !== activeNote.id) return n;
+        const history = checkpoint
+          ? [{ id: "h" + Date.now(), at: Date.now(), title: n.title, content: n.content }, ...(n.history || [])].slice(0, 25)
+          : (n.history || []);
+        updated = { ...n, title: title.trim() || n.title, content, updated: stamp, history };
+        return updated;
+      }));
+      if (updated) setActiveNote(updated);
+      return updated;
     }
+    if (!title.trim()) return null; // a brand-new note doesn't exist in `notes` at all until it has a title
+    const created = { id: "n" + Date.now(), title: title.trim(), content, updated: stamp, history: [] };
+    setNotes(prev => [created, ...prev]);
+    trackEvent("note_created", { source: "notes_manual" });
+    setActiveNote(created);
+    return created;
+  };
+  const [saveStatus, setSaveStatus] = useState("idle"); // "idle" | "saving" | "saved" — shown next to the Save button while editing
+  const autosaveTimer = useRef(null);
+  const flushAutosave = () => {
+    if (autosaveTimer.current) { clearTimeout(autosaveTimer.current); autosaveTimer.current = null; }
+    if (editing && activeNote && (title.trim() || content.trim())) persistDraft();
+  };
+  // Debounced autosave: any edit while the editor is open lands in `notes` ~1s after you stop
+  // typing, with no history entry (history is only for deliberate Save/Restore checkpoints, so
+  // it doesn't fill up with one entry per keystroke pause).
+  useEffect(() => {
+    if (!editing || !activeNote) return;
+    if (!activeNote.id && !title.trim()) { setSaveStatus("idle"); return; } // nothing to create yet
+    if (activeNote.id && title === (activeNote.title || "") && content === (activeNote.content || "")) return; // nothing changed
+    setSaveStatus("saving");
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(() => { persistDraft(); setSaveStatus("saved"); }, 900);
+    return () => { if (autosaveTimer.current) clearTimeout(autosaveTimer.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [title, content, editing]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const save = () => {
+    if (!title.trim()) { addNotification("Give your note a title first."); return; }
+    if (autosaveTimer.current) { clearTimeout(autosaveTimer.current); autosaveTimer.current = null; }
+    persistDraft({ checkpoint: true });
+    setSaveStatus("saved");
     setEditing(false); if (soundOn) playSound("save"); addNotification("Note saved!");
+  };
+  // Restoring an older version snapshots the current one first (so restoring is itself
+  // undoable), then swaps the note's title/content back to the chosen version's.
+  const restoreHistoryVersion = (entry) => {
+    if (!activeNote?.id) return;
+    requestConfirm({
+      title: "Restore this version?",
+      message: "Your current version will be added to history too, so you can undo this.",
+      confirmLabel: "Restore",
+      kind: "restore-note-version",
+      onConfirm: () => {
+        setNotes(prev => prev.map(n => {
+          if (n.id !== activeNote.id) return n;
+          const snapshot = { id: "h" + Date.now(), at: Date.now(), title: n.title, content: n.content };
+          return { ...n, title: entry.title, content: entry.content, updated: new Date().toLocaleDateString(), history: [snapshot, ...(n.history || [])].slice(0, 25) };
+        }));
+        setTitle(entry.title); setContent(entry.content);
+        loadContentIntoDom(entry.content); // same note stays open, so the effect that loads a freshly-opened note's content won't refire — push it into the live editor directly
+        setActiveNote(prev => {
+          if (!prev) return prev;
+          const snapshot = { id: "h" + Date.now(), at: Date.now(), title: prev.title, content: prev.content };
+          return { ...prev, title: entry.title, content: entry.content, history: [snapshot, ...(prev.history || [])].slice(0, 25) };
+        });
+        setHistoryOpen(false);
+        addNotification("Restored an earlier version.");
+      },
+    });
   };
 
   // Print a clean, styled copy in a new tab — same window.open + write + print pattern as
@@ -13000,6 +13550,34 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     </div>
   );
 
+  // Version history — every entry is a checkpoint made by Save or by restoring an earlier
+  // one (see persistDraft/restoreHistoryVersion above); plain autosave never adds one, so this
+  // doesn't fill up with one entry per pause in typing.
+  const renderHistoryModal = () => historyOpen && activeNote?.id && (
+    <div onClick={() => setHistoryOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", maxHeight: "80vh", display: "flex", flexDirection: "column", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, boxShadow: "var(--sh-lg)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "18px 22px 14px" }}>
+          <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Version history</div>
+          <button onClick={() => setHistoryOpen(false)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
+        </div>
+        <div style={{ overflowY: "auto", padding: "0 12px 16px" }}>
+          {!(activeNote.history || []).length && (
+            <div style={{ padding: "10px 14px 16px", fontSize: 12.5, color: T.textMuted, lineHeight: 1.5 }}>No earlier versions yet — every time you hit Save (or restore a version), the version it replaces shows up here.</div>
+          )}
+          {(activeNote.history || []).map(h => (
+            <div key={h.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 10px", borderRadius: 10 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{h.title || "Untitled"}</div>
+                <div style={{ fontSize: 11, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{new Date(h.at).toLocaleString()} — {String(h.content || "").replace(/\{\{\/?\w+(?::[^}]*)?\}\}/g, "").replace(/\n+/g, " ").trim().slice(0, 60) || "(empty)"}</div>
+              </div>
+              <button onClick={() => restoreHistoryVersion(h)} style={{ padding: "6px 12px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: col.primary, fontSize: 12, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}>Restore</button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
   // Turn a note into an appropriately-sized flashcard set (count scales with the notes).
   // Accepts either one note or (when several are selected and Generate Terms is clicked on any
   // one of them) an array — same "acts on the whole selection, not just the card that was
@@ -13053,12 +13631,17 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
         <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
         {editing
-          ? <div style={{ display: "flex", gap: 8 }}>
+          ? <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span style={{ fontSize: 11.5, color: T.textMuted, marginRight: 2 }}>
+                {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : ""}
+              </span>
+              {activeNote.id && <Btn col={col} variant="secondary" onClick={() => setHistoryOpen(true)}>History</Btn>}
               <Btn col={col} variant={writingMode ? "primary" : "secondary"} onClick={() => setWritingMode(w => !w)}>Writing Mode</Btn>
               <Btn col={col} onClick={save}>Save</Btn>
             </div>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>Tutor</Btn>}
+              {activeNote.id && <Btn col={col} variant="secondary" onClick={() => setHistoryOpen(true)}>History</Btn>}
               <Btn col={col} variant="secondary" onClick={printNote}>Print</Btn>
               <Btn col={col} variant="secondary" onClick={downloadNoteAsText}>Download</Btn>
               <Btn col={col} variant="secondary" onClick={() => setEditing(true)}>Edit</Btn>
@@ -13078,17 +13661,25 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             {writerBusy && <span style={{ display: "flex", gap: 4, alignItems: "center" }}>{thinkingDots(5)}</span>}
           </div>
         )}
-        <textarea
-          ref={contentRef}
-          value={content}
-          onChange={onContentChange}
-          onKeyDown={onContentKeyDown}
-          onSelect={onEditorSelect}
-          onMouseUp={onEditorSelect}
-          onKeyUp={onEditorSelect}
-          placeholder="Start writing, or type / for commands..."
-          style={{ width: "100%", minHeight: mobile ? "30vh" : "60vh", padding: 0, fontSize: 14, lineHeight: 1.8, border: "none", outline: "none", background: "transparent", resize: "none", overflow: "hidden", color: T.text }}
-        />
+        <div style={{ position: "relative" }}>
+          {!content.trim() && (
+            <div style={{ position: "absolute", top: 0, left: 0, fontSize: 14, lineHeight: 1.8, color: T.textMuted, pointerEvents: "none" }}>Start writing, or type / for commands...</div>
+          )}
+          <div
+            ref={contentRef}
+            className="fm-note-editor"
+            contentEditable
+            suppressContentEditableWarning
+            onInput={onEditorInput}
+            onKeyDown={onEditorKeyDown}
+            onPaste={onEditorPaste}
+            onClick={onEditorClick}
+            onSelect={onEditorSelect}
+            onMouseUp={onEditorSelect}
+            onKeyUp={onEditorSelect}
+            style={{ width: "100%", minHeight: mobile ? "30vh" : "60vh", padding: 0, fontSize: 14, lineHeight: 1.8, outline: "none", background: "transparent", color: T.text }}
+          />
+        </div>
         {slash && (
           <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
         )}
@@ -13147,18 +13738,37 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         {activeNote.updated && <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>{activeNote.updated}</div>}
         {/* The annotating toolbar — always here while viewing a note, same as the Bin's file
             annotator, not something that only flashes up after you already select text. Arm a
-            color and it becomes a real highlighter: every selection highlights instantly in
-            that color until you tap it again to put it away. */}
+            tool and every selection is annotated with it instantly, until you tap it again to
+            put it away. Highlight/Underline share the color row (a mode switch decides which
+            one a color click arms); Strikethrough, Comment, and Eraser are their own buttons. */}
         <div style={{ position: "sticky", top: 0, zIndex: 10, background: T.surface, paddingBottom: 10, marginBottom: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface2, borderRadius: 10, padding: "6px 10px", flexWrap: "wrap" }}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.03em" }}>Highlighter</span>
+            <span style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.03em" }}>Annotate</span>
+            <div style={{ display: "flex", borderRadius: 7, overflow: "hidden", border: `1px solid ${T.border}` }}>
+              {[["highlight", "Highlight"], ["underline", "Underline"]].map(([m, label]) => (
+                <button key={m} onClick={() => setMarkMode(m)} title={label} style={{ padding: "4px 7px", fontSize: 11, fontWeight: 700, border: "none", cursor: "pointer", background: markMode === m ? col.primary : "transparent", color: markMode === m ? "#fff" : T.textMuted }}>
+                  {m === "highlight" ? "H" : <span style={{ textDecoration: "underline" }}>U</span>}
+                </button>
+              ))}
+            </div>
             {MARK_COLORS.map(c => (
-              <button key={c} onClick={() => setArmedHighlightColor(prev => prev === c ? null : c)} title={armedHighlightColor === c ? "Put the highlighter away" : "Highlight in this color"}
-                style={{ width: 22, height: 22, borderRadius: "50%", background: c, cursor: "pointer", flexShrink: 0, padding: 0, border: armedHighlightColor === c ? `2px solid ${T.text}` : "2px solid transparent", boxShadow: armedHighlightColor === c ? "var(--sh-sm)" : "none" }}
+              <button key={c} onClick={() => setArmedTool(prev => (prev && prev.kind === markMode && prev.color === c) ? null : { kind: markMode, color: c })}
+                title={armedTool && armedTool.color === c && armedTool.kind === markMode ? "Put the tool away" : `${markMode === "highlight" ? "Highlight" : "Underline"} in this color`}
+                style={{ width: 22, height: 22, borderRadius: "50%", background: c, cursor: "pointer", flexShrink: 0, padding: 0, border: armedTool && armedTool.color === c && armedTool.kind === markMode ? `2px solid ${T.text}` : "2px solid transparent", boxShadow: armedTool && armedTool.color === c && armedTool.kind === markMode ? "var(--sh-sm)" : "none" }}
               />
             ))}
-            {armedHighlightColor && (
-              <button onClick={() => setArmedHighlightColor(null)} style={{ marginLeft: 2, background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 11, fontWeight: 600 }}>Done highlighting</button>
+            <div style={{ width: 1, alignSelf: "stretch", background: T.border, margin: "0 2px" }} />
+            <button onClick={() => setArmedTool(prev => prev && prev.kind === "strike" ? null : { kind: "strike", color: "#ef4444" })} title="Strikethrough" style={{ ...annotateToolBtn, background: armedTool?.kind === "strike" ? col.primary + "22" : "transparent", color: armedTool?.kind === "strike" ? col.primary : T.text }}>
+              <span style={{ textDecoration: "line-through", fontWeight: 700 }}>S</span>
+            </button>
+            <button onClick={() => setArmedTool(prev => prev && prev.kind === "comment" ? null : { kind: "comment", color: col.primary })} title="Comment (no color change, just a note)" style={{ ...annotateToolBtn, background: armedTool?.kind === "comment" ? col.primary + "22" : "transparent", color: armedTool?.kind === "comment" ? col.primary : T.text }}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M2 3h12v7.5H6.5L3 13.5v-3H2z" /></svg>
+            </button>
+            <button onClick={() => setArmedTool(prev => prev && prev.kind === "erase" ? null : { kind: "erase" })} title="Eraser — select an existing annotation to remove it" style={{ ...annotateToolBtn, background: armedTool?.kind === "erase" ? "#ef444422" : "transparent", color: armedTool?.kind === "erase" ? "#ef4444" : T.text }}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><rect x="3.2" y="6.3" width="8.5" height="5.2" rx="1" transform="rotate(-30 7.5 9)" /><path d="M2 13.5h12" strokeLinecap="round" /></svg>
+            </button>
+            {armedTool && (
+              <button onClick={() => setArmedTool(null)} style={{ marginLeft: 2, background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 11, fontWeight: 600 }}>Done</button>
             )}
             <div style={{ width: 1, alignSelf: "stretch", background: T.border, margin: "0 2px" }} />
             <button onClick={() => { if (sel) { sendToTutor(sel.text, "explain"); setSel(null); } }} disabled={!sel} title={sel ? "Ask Tutor about the selected text" : "Select text first"} style={{ background: "none", border: "none", cursor: sel ? "pointer" : "default", color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, display: "flex", padding: 0, flexShrink: 0 }}>
@@ -13168,7 +13778,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect x="8.5" y="8.5" width="6" height="6" rx="1.5" /><path d="M4.5 7.5v3a1 1 0 0 0 1 1h1M11.5 8.5v-1a1 1 0 0 0-1-1h-1" /></svg>
             </button>
           </div>
-          <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>{armedHighlightColor ? "Select any text to highlight it — tap the color again when you're done." : "Pick a color to start highlighting, or select text for Ask Tutor / diagram."}</div>
+          <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>
+            {armedTool
+              ? armedTool.kind === "erase" ? "Select any annotated text to erase it — tap Done when you're finished." : "Select any text to annotate it — tap Done when you're finished."
+              : "Pick a tool to start annotating, or select text for Ask Tutor / diagram."}
+          </div>
         </div>
         <div style={{ height: 1, background: T.border, marginBottom: 16 }} />
         <div onMouseUp={onSelect} onTouchEnd={onSelect}>
@@ -13182,8 +13796,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           // for a popup, then pick a color" steps.
           <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 160), (typeof window !== "undefined" ? window.innerWidth : 400) - 160), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", alignItems: "center", gap: 8, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "6px 10px", boxShadow: "var(--sh-md)" }}>
             {MARK_COLORS.map(c => (
-              <button key={c} onClick={() => { addHighlight(sel.text, sel.x, sel.y + 40, c); setSel(null); }} title="Highlight" style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} />
+              <button key={c} onClick={() => { addMark(sel.text, sel.x, sel.y + 40, c, sel.lineIndex, "highlight"); setSel(null); }} title="Highlight" style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} />
             ))}
+            <div style={{ width: 1, alignSelf: "stretch", background: T.border }} />
+            <button onClick={() => { addMark(sel.text, sel.x, sel.y + 40, "#0ea5e9", sel.lineIndex, "underline"); setSel(null); }} title="Underline" style={{ background: "none", border: "none", cursor: "pointer", color: T.text, display: "flex", padding: 0, flexShrink: 0, fontWeight: 700, fontSize: 13 }}><span style={{ textDecoration: "underline" }}>U</span></button>
+            <button onClick={() => { addMark(sel.text, sel.x, sel.y + 40, "#ef4444", sel.lineIndex, "strike"); setSel(null); }} title="Strikethrough" style={{ background: "none", border: "none", cursor: "pointer", color: T.text, display: "flex", padding: 0, flexShrink: 0, fontWeight: 700, fontSize: 13 }}><span style={{ textDecoration: "line-through" }}>S</span></button>
+            <button onClick={() => { addMark(sel.text, sel.x, sel.y + 40, col.primary, sel.lineIndex, "comment"); setSel(null); }} title="Comment" style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, display: "flex", padding: 0, flexShrink: 0 }}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M2 3h12v7.5H6.5L3 13.5v-3H2z" /></svg>
+            </button>
             <div style={{ width: 1, alignSelf: "stretch", background: T.border }} />
             <button onClick={() => { sendToTutor(sel.text, "explain"); setSel(null); }} title="Ask Tutor" style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, display: "flex", padding: 0, flexShrink: 0 }}>
               <svg width="16" height="16" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
@@ -13211,6 +13831,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       </>)}
 
       {renderShareMenu()}
+      {renderHistoryModal()}
     </div>
   );
 
