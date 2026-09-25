@@ -3204,15 +3204,24 @@ export default function FMinusAI() {
   // be quizzed on just what they don't know, so build the same kind of synthetic, not-actually-
   // saved "set" Progress's Needs Work already does, out of every card across every set sitting
   // below mastery, instead of requiring them to have named one of their real decks.
-  const startStudyFromTutor = (setId, mode) => {
+  // `setIdOrSet` is usually a real set's id (or the "__weak_cards__" sentinel), looked up
+  // against the current `sets` state — but it can also be a whole, just-built set OBJECT
+  // passed directly (see makeTestFromTutor's "studyMode" option). That second form exists
+  // specifically to avoid a real staleness bug: `sets` here is a snapshot from whenever this
+  // closure was created, and a set built moments earlier in the very same Tutor turn (via
+  // setSets, which doesn't apply synchronously) wouldn't exist in THIS `sets` yet — handing
+  // over the object itself sidesteps needing to find it in state at all.
+  const startStudyFromTutor = (setIdOrSet, mode) => {
     if (!["flashcards", "test", "match", "learn"].includes(mode)) return;
     let target;
-    if (setId === "__weak_cards__") {
+    if (setIdOrSet && typeof setIdOrSet === "object") {
+      target = setIdOrSet;
+    } else if (setIdOrSet === "__weak_cards__") {
       const weakCards = sets.flatMap(s => s.cards.filter(c => (c.confidence || 0) < 2));
       if (!weakCards.length) { addNotification("Nothing marked as weak right now — nice work!"); return; }
       target = { id: "weak" + Date.now(), title: "Cards You Don't Know Yet", subject: "Mixed", folder: "", color: "#ef4444", cards: weakCards.map(c => ({ ...c })) };
     } else {
-      target = sets.find(s => s.id === setId);
+      target = sets.find(s => s.id === setIdOrSet);
       if (!target) return;
     }
     setLastTutorAction({ type: "navigate", fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
@@ -3220,6 +3229,42 @@ export default function FMinusAI() {
     setStudyMode(mode);
     navigate("study");
     setTutorOpen(true);
+  };
+  // "Delete my Biology set" / "delete that note" — same directness as deleteEventFromTutor
+  // above (no confirm dialog; recorded onto lastTutorAction so it's undo-able), matched by
+  // title the same exact-then-partial way start_study matches a set.
+  const deleteSetFromTutor = (title) => {
+    const t = String(title || "").trim().toLowerCase();
+    if (!t) return;
+    const target = sets.find(s => s.title.toLowerCase() === t) || sets.find(s => s.title.toLowerCase().includes(t));
+    if (!target) return;
+    setSets(prev => prev.filter(s => s.id !== target.id));
+    addNotification(`Deleted "${target.title}".`);
+    setLastTutorAction({ type: "delete_set", removed: target, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+    setTutorOpen(true);
+  };
+  const deleteNoteFromTutor = (title) => {
+    const t = String(title || "").trim().toLowerCase();
+    if (!t) return;
+    const target = notes.find(n => n.title.toLowerCase() === t) || notes.find(n => n.title.toLowerCase().includes(t));
+    if (!target) return;
+    setNotes(prev => prev.filter(n => n.id !== target.id));
+    addNotification(`Deleted "${target.title}".`);
+    setLastTutorAction({ type: "delete_note", removed: target, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+    setTutorOpen(true);
+  };
+  // "Switch to dark mode" / "make my theme blue" — only ever applies fields that are BOTH
+  // present AND a real, valid option key, so a model typo or hallucinated key just silently
+  // no-ops that one field instead of ever setting something broken.
+  const changeSettingsFromTutor = (opts) => {
+    if (!opts) return;
+    const changed = [];
+    if (opts.theme && THEMES[opts.theme]) { setTheme(opts.theme); changed.push(`theme to ${opts.theme}`); }
+    if (opts.bgKey && BG_OPTIONS[opts.bgKey]) { setBgKey(opts.bgKey); changed.push(`background to ${BG_OPTIONS[opts.bgKey].label}`); }
+    if (["off", "on", "auto"].includes(opts.nightMode)) { setNightMode(opts.nightMode); changed.push(`night mode to ${opts.nightMode}`); }
+    if (typeof opts.soundOn === "boolean") { setSoundOn(opts.soundOn); changed.push(`sound ${opts.soundOn ? "on" : "off"}`); }
+    if (typeof opts.minimalMode === "boolean") { setMinimalMode(opts.minimalMode); changed.push(`minimal mode ${opts.minimalMode ? "on" : "off"}`); }
+    if (changed.length) addNotification(`Changed ${changed.join(", ")}.`);
   };
   // Silent bookkeeping for the Tutor's <log_learning> tag — unlike every other Tutor action
   // above, this never navigates or opens the panel, because it's meant to fire constantly and
@@ -3270,6 +3315,12 @@ export default function FMinusAI() {
     } else if (a.type === "delete_event") {
       setTestEvents(prev => [...prev, a.removed]);
       label = `removing "${a.removed.title}" from your calendar`;
+    } else if (a.type === "delete_set") {
+      setSets(prev => [a.removed, ...prev]);
+      label = `deleting "${a.removed.title}"`;
+    } else if (a.type === "delete_note") {
+      setNotes(prev => [a.removed, ...prev]);
+      label = `deleting "${a.removed.title}"`;
     }
     setActiveSet(a.fromActiveSet ?? null);
     setStudyMode(a.fromStudyMode ?? null);
@@ -3835,7 +3886,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} setBinFiles={setBinFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} setBinFiles={setBinFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -4377,7 +4428,7 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
+              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
               binFiles={binFiles} setBinFiles={setBinFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
@@ -10602,7 +10653,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onStartStudy, onUndo, onFlipCard, binFiles, setBinFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, setBinFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -10881,7 +10932,9 @@ Opening a folder: when the student asks you to open, show, go to, or take them t
 
 Navigating the app: when the student asks you to go to, open, show, or take them to a page or tab of the app, reply with ONE short confirming sentence and end with this exact tag, where pageId is EXACTLY one of: home, library, bin, calendar, explore, notes, progress, badges, settings — <navigate>pageId</navigate>. Match what they say to the closest page: "sets"/"flashcards"/"my sets" → library, "resource bin"/"files"/"bin" → bin, "calendar"/"schedule" → calendar, "explore"/"premade sets" → explore, "notes" → notes, "progress"/"stats"/"analytics" → progress, "badges"/"achievements" → badges, "settings" → settings. Do this immediately when they ask — don't ask for confirmation first. EXCEPTION: if what they're asking for is really "start studying" (see the next rule below), use that instead — don't just navigate to the Library and stop there.
 
-Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. Resolve the set using the Study sets list above (match by title if they named one or mentioned a subject; if they didn't name one, use whichever set seems most relevant to the conversation, or their most recent set if nothing else fits — don't just ask which one unless it's genuinely unclear from context) and reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn". Do this immediately, don't ask for confirmation first.
+Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. First check whether any REAL set in the Study sets list above is actually, genuinely about what they mean — matched by title, or by subject/topic overlap, not just "the most recent one exists so I'll use that." If one truly fits, reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn".
+If NOTHING in the Study sets list is actually about what they asked for — e.g. they were just discussing a topic (check the conversation above — the specifics they already gave you belong in the set, don't regenerate generic ones from scratch) and then said "start a learn on this," "quiz me on that," "make flashcards out of what we just talked about" — do NOT force-pick an existing set just because one exists; there is no unrelated set that "fits" here. Instead use the make_test tag below to build a brand-new set on that exact topic AND add "studyMode":"flashcards"|"test"|"match"|"learn" to its JSON (whichever they asked for) — that single tag creates the set AND drops them straight into studying it, which is exactly what's needed here; do not also emit <start_study> in the same reply when you do this. Only ask which set they mean when it's genuinely ambiguous BETWEEN two or more real candidates — never as a way to avoid deciding between "use a real set" and "make a new one."
+Do this immediately, don't ask for confirmation first.
 When they instead ask to be quizzed/studied/reviewed on just what they don't know — "quiz me on what I don't know," "study my weak cards," "review the ones I got wrong," "test me on my hard ones," anything scoped to WEAKNESS rather than a named set/subject — do NOT pick a real set at all (that's the wrong scope, even if a set seems related). Use <start_study>{"weakCards":true,"mode":"flashcards"}</start_study> instead — this pools every card across every one of their sets sitting below mastery (see "Weak cards" below) into one session, same mode rule as above.
 
 Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
@@ -10890,9 +10943,14 @@ Editing a calendar event: when the student asks you to change, rename, reschedul
 
 Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag: <delete_event>{"id":"..."}</delete_event>. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
+Deleting a set or a note: when the student asks you to delete/remove a flashcard set or a note directly in chat, match it by title against the Study sets / Notes lists above, then reply with ONE short confirming sentence and end with EXACTLY ONE of these tags containing only valid JSON: <delete_set>{"title":"ExactSetTitle"}</delete_set> or <delete_note>{"title":"ExactNoteTitle"}</delete_note>. Do this immediately when it's clear which single one they mean (only ask first if genuinely ambiguous between two candidates) — this is permanent, so get the title right rather than guessing. Same rule as the calendar tags: saying in words that you deleted it does nothing by itself — only the tag actually deletes it.
+
+Changing settings: when the student asks to change how the app looks or sounds — "switch to dark mode," "make my theme blue/red/green/etc," "turn off sound," "turn on minimal mode" — reply with ONE short confirming sentence and end with this exact tag, including ONLY the fields that are actually changing (no markdown fences): <change_settings>{"theme":"...","bgKey":"...","nightMode":"off"|"on"|"auto","soundOn":true|false,"minimalMode":true|false}</change_settings>. theme must be exactly one of: sage, forest, gold, teal, indigo, rose, ocean, sunset, slate. bgKey must be exactly one of: cream, white, mint, lavender, peach, sky, charcoal, navy, darkblue, darkgreen, darkpurple, midnight (the dark-* /charcoal/navy/midnight ones are dark backgrounds — "dark mode"/"night mode look" means pick one of those, or just use nightMode instead if they said "dark mode" generically rather than a specific background). Do this immediately, don't ask for confirmation first.
+
 If more than one event could match what the student described, or none do, for either of the two rules above: ask which one instead of guessing — don't emit the tag and don't claim you made a change.
 
-Making a test/quiz: when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable Test set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE"}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. Do this immediately, don't ask for confirmation first.
+Making a test/quiz (or a brand-new set to study, see above): when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE","studyMode":""}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source, or use whatever the conversation above already established the subject to be); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. studyMode is "" for a plain "make me a test" request (they just land in Sets with it) — but set it to "flashcards"|"test"|"match"|"learn" (matching whatever they actually asked to do) whenever they asked to be dropped straight into studying a topic that has no existing set for it — see "Starting a study session" above. Do this immediately, don't ask for confirmation first.
+Writing notes: when the student asks you to write, make, create, or organize NOTES (not flashcards/a test) on a topic, on a document/note that's attached, or on something the conversation above already covers in enough depth to write up — NEVER write the actual notes out in the chat; the app builds a real, saved Notes entry. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_notes>{"topic":"TOPIC_HERE","folder":"FOLDER_HERE"}</make_notes> — topic is the subject in a few words (leave it "" if a document/note is attached and that's obviously the source, or use whatever the conversation above already established); folder follows the exact same rule as make_test's folder above. Do this immediately, don't ask for confirmation first. This is the tool that means "create its own notes" — a student saying something like "can you write that up as notes" or "make notes on what we just talked about" after a real discussion is exactly this, not something to just answer inline in chat and leave unsaved.
 
 Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
 
@@ -11048,12 +11106,44 @@ Formatting rules (important):
           reply = reply.replace(dem[0], "").trim();
         }
       }
+      let setToDelete = null;
+      if (reply && reply.includes("<delete_set>")) {
+        const dsm = reply.match(/<delete_set>\s*([\s\S]*?)\s*<\/delete_set>/);
+        if (dsm && dsm[1].trim()) {
+          try { setToDelete = JSON.parse(dsm[1].trim()); } catch { setToDelete = null; }
+          reply = reply.replace(dsm[0], "").trim();
+        }
+      }
+      let noteToDelete = null;
+      if (reply && reply.includes("<delete_note>")) {
+        const dnm = reply.match(/<delete_note>\s*([\s\S]*?)\s*<\/delete_note>/);
+        if (dnm && dnm[1].trim()) {
+          try { noteToDelete = JSON.parse(dnm[1].trim()); } catch { noteToDelete = null; }
+          reply = reply.replace(dnm[0], "").trim();
+        }
+      }
+      let settingsToChange = null;
+      if (reply && reply.includes("<change_settings>")) {
+        const csm = reply.match(/<change_settings>\s*([\s\S]*?)\s*<\/change_settings>/);
+        if (csm && csm[1].trim()) {
+          try { settingsToChange = JSON.parse(csm[1].trim()); } catch { settingsToChange = null; }
+          reply = reply.replace(csm[0], "").trim();
+        }
+      }
       let testToMake = null;
       if (reply && reply.includes("<make_test>")) {
         const tm = reply.match(/<make_test>\s*([\s\S]*?)\s*<\/make_test>/);
         if (tm && tm[1].trim()) {
           try { testToMake = JSON.parse(tm[1].trim()); } catch { testToMake = null; }
           reply = reply.replace(tm[0], "").trim();
+        }
+      }
+      let notesToMake = null;
+      if (reply && reply.includes("<make_notes>")) {
+        const nm = reply.match(/<make_notes>\s*([\s\S]*?)\s*<\/make_notes>/);
+        if (nm && nm[1].trim()) {
+          try { notesToMake = JSON.parse(nm[1].trim()); } catch { notesToMake = null; }
+          reply = reply.replace(nm[0], "").trim();
         }
       }
       // A plain-text count in the student's own message always wins over whatever number the
@@ -11137,7 +11227,11 @@ Formatting rules (important):
         else if (eventsToCreate && eventsToCreate.length > 1) said.push(`Added ${eventsToCreate.length} events to your calendar.`);
         if (eventToEdit && eventToEdit.id) said.push("Updated that calendar event.");
         if (eventToDelete && eventToDelete.id) said.push("Removed that calendar event.");
+        if (setToDelete && setToDelete.title) said.push(`Deleted "${setToDelete.title}".`);
+        if (noteToDelete && noteToDelete.title) said.push(`Deleted "${noteToDelete.title}".`);
+        if (settingsToChange) said.push("Updated your settings.");
         if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
+        if (notesToMake) said.push(`Writing notes${notesToMake.topic ? ` on "${notesToMake.topic}"` : ""} now.`);
         if (worksheetToMake) said.push("Made your worksheet — it's open now.");
         if (imagePrompt) said.push("Generating that image now.");
         if (shouldFlipCard) said.push("Flipped it!");
@@ -11155,7 +11249,11 @@ Formatting rules (important):
       if (eventsToCreate && eventsToCreate.length) onCreateEvent && onCreateEvent(eventsToCreate);
       if (eventToEdit && eventToEdit.id) onEditEvent && onEditEvent(eventToEdit);
       if (eventToDelete && eventToDelete.id) onDeleteEvent && onDeleteEvent(eventToDelete);
-      if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count, testToMake.folder);
+      if (setToDelete && setToDelete.title) onDeleteSet && onDeleteSet(setToDelete.title);
+      if (noteToDelete && noteToDelete.title) onDeleteNote && onDeleteNote(noteToDelete.title);
+      if (settingsToChange) onChangeSettings && onChangeSettings(settingsToChange);
+      if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count, testToMake.folder, testToMake.studyMode);
+      if (notesToMake) makeNotesFromTutor(notesToMake.topic, notesToMake.folder);
       if (worksheetToMake) buildWorksheet(worksheetToMake);
       if (imagePrompt) generateImage(imagePrompt);
       if (findImageQuery) findRealImage(findImageQuery);
@@ -11295,7 +11393,13 @@ Formatting rules (important):
   // chat text with nothing behind them. Grounds itself in whatever's attached (a document or
   // an open note) when there is one, same as the cited-quiz button; otherwise builds from the
   // bare topic, same as a topic-only Create Set generation.
-  const makeTestFromTutor = async (topic, count, folder) => {
+  // `studyMode`, when present, means the student asked to jump straight into studying this
+  // brand-new topic (e.g. "start a learn on this" about something no existing set covers) —
+  // after building the set, this lands them directly in that study session instead of just
+  // opening the folder it landed in. Passes the set OBJECT itself to onStartStudy, not its
+  // id — `sets` state won't contain this set yet by the time this runs (setSets below hasn't
+  // actually applied), so looking it up by id there would silently fail.
+  const makeTestFromTutor = async (topic, count, folder, studyMode) => {
     if (quizzing) return;
     // Several files can be attached at once now, but a single-source flow like this one
     // (and buildWorksheet below) uses whichever was attached most recently — the one the
@@ -11318,7 +11422,14 @@ Formatting rules (important):
       } else if (source?.text) {
         out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, outTokens);
       } else {
-        out = await callAI(guide, `Topic: "${topic || "a general review"}"`, outTokens);
+        // Grounds the topic-only path in whatever was actually already discussed, not just
+        // the model's own generic recall of the topic name — a few recent turns often already
+        // contain the specific facts/wording the student wants reflected (dates, names, the
+        // exact framing they used), and re-deriving all of that from scratch instead of using
+        // what's right there is exactly the "forgot what we were talking about" complaint.
+        const recentTurns = (messages || []).filter(m => m.text && m.text.trim()).slice(-8).map(m => `${m.role === "ai" ? "Tutor" : "Student"}: ${m.text}`).join("\n");
+        const topicPrompt = `Topic: "${topic || "a general review"}"` + (recentTurns ? `\n\nRecent conversation (use any specific facts/details already established here instead of re-deriving generic ones):\n${recentTurns}` : "");
+        out = await callAI(guide, topicPrompt, outTokens);
       }
       let cards = parseAiJson(out);
       if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : source.media ? { media: source.media, mediaType: source.mediaType, kind: source.mediaKind } : { text: source.text });
@@ -11330,12 +11441,65 @@ Formatting rules (important):
       setSets(prev => [set, ...prev]);
       trackEvent("set_created", { source: "tutor_make_test", cardCount: cards.length });
       addXP(15); if (soundOn) playSound("complete");
-      addNotification(`Made a ${cards.length}-question test in "${setFolder}" — find it in Sets.`);
       earnBadge && earnBadge("b48"); // On Demand
-      // Lands in Sets with the folder it was just filed into already open, instead of
-      // dropping straight into studying — matches the same teleport-and-open pattern notes get.
-      onOpenFolder && onOpenFolder(setFolder);
-    } catch { addNotification("Couldn't build that test — try again, or be more specific about the topic."); }
+      if (studyMode && ["flashcards", "test", "match", "learn"].includes(studyMode)) {
+        addNotification(`Made a ${cards.length}-card set in "${setFolder}" — starting now.`);
+        onStartStudy && onStartStudy(set, studyMode);
+      } else {
+        addNotification(`Made a ${cards.length}-question test in "${setFolder}" — find it in Sets.`);
+        // Lands in Sets with the folder it was just filed into already open, instead of
+        // dropping straight into studying — matches the same teleport-and-open pattern notes get.
+        onOpenFolder && onOpenFolder(setFolder);
+      }
+    } catch { addNotification("Couldn't build that — try again, or be more specific about the topic."); }
+    setQuizzing(false);
+    finishJob(jobId);
+  };
+
+  // The Tutor's own "write me notes on this" — same idea as makeTestFromTutor just above (a
+  // real, saved Notes entry instead of describing the content in chat), and grounded in the
+  // conversation the same way: a topic the student was JUST discussing already has specifics
+  // worth keeping (their own wording, the facts already established) instead of the model
+  // silently re-deriving generic ones from scratch once it's asked to "write that up."
+  const makeNotesFromTutor = async (topic, folder) => {
+    if (quizzing) return;
+    const source = docs[docs.length - 1] || (anote ? { name: anote.title, text: anote.content || "" } : null);
+    setQuizzing(true);
+    const jobId = startJob(`Writing notes${topic ? ` on "${topic}"` : source ? ` from "${source.name}"` : ""}...`);
+    const guide = `You write real, well-organized study notes — clean and sectioned, never one flat wall of bullets under a single title.
+- Give each real section its own line starting with "## " in Title Case, one fitting emoji prefix (e.g. "## 📅 Assessment Information").
+- When a section is really several distinct named items (e.g. several goals, several eras, several vocabulary terms), give EACH one its own "### " sub-heading (its actual name), not one shared list.
+- Bullets under a heading lead with a bolded label: "• {{bold}}Definition:{{/bold}} ...". Keep each heading's bullet list to roughly 3-8 bullets.
+- Wrap a key term in {{bold}}...{{/bold}} the first time it's defined, {{italic}}...{{/italic}} for gentle emphasis — never markdown ** or __.
+- Start with a one-line overview (no heading), end with a section titled exactly "## Key Takeaways".
+${source ? NO_HALLUCINATION_RULE : ""}
+Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific title","content":"the full notes text, formatted per every rule above"}.` + MATH_LATEX_RULE;
+    try {
+      let out;
+      if (source?.image || source?.media) {
+        const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 4000, system: guide, messages: [{ role: "user", content: [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Write study notes from this." }] }] });
+        out = data.content?.[0]?.text || "";
+      } else if (source?.text) {
+        out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, 4000);
+      } else {
+        const recentTurns = (messages || []).filter(m => m.text && m.text.trim()).slice(-8).map(m => `${m.role === "ai" ? "Tutor" : "Student"}: ${m.text}`).join("\n");
+        const topicPrompt = `Topic: "${topic || "a general review"}"` + (recentTurns ? `\n\nRecent conversation (use any specific facts/details already established here instead of re-deriving generic ones):\n${recentTurns}` : "");
+        out = await callAI(guide, topicPrompt, 4000);
+      }
+      const parsed = parseAiJson(out);
+      let content = String(parsed?.content || "").trim();
+      const title = String(parsed?.title || "").trim() || `Notes: ${topic || "Review"}`;
+      if (!content) throw new Error("empty");
+      if (source) content = await factCheckNotesAgainstSource(content, source.image ? { image: source.image, mediaType: source.mediaType } : source.media ? { media: source.media, mediaType: source.mediaType, kind: source.mediaKind } : { text: source.text });
+      content = cleanTutor(content);
+      const noteFolder = (folder || "").trim() || "From Tutor";
+      const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
+      setNotes(prev => [note, ...prev]);
+      trackEvent("note_created", { source: "tutor_make_notes" });
+      addXP(20); earnBadge && earnBadge("b16");
+      addNotification(`"${title}" saved to your Notes tab, in "${noteFolder}".`);
+      onOpenFolder && onOpenFolder(noteFolder);
+    } catch { addNotification("Couldn't write those notes — try again, or be more specific about the topic."); }
     setQuizzing(false);
     finishJob(jobId);
   };
