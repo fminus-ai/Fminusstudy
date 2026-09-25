@@ -3200,9 +3200,21 @@ export default function FMinusAI() {
   };
   // "Open the flashcards" — jumps straight into a study session for a specific set and mode,
   // instead of leaving the student on the Library list to click into it themselves.
+  // A special sentinel setId ("__weak_cards__") means "not a real set" — the student asked to
+  // be quizzed on just what they don't know, so build the same kind of synthetic, not-actually-
+  // saved "set" Progress's Needs Work already does, out of every card across every set sitting
+  // below mastery, instead of requiring them to have named one of their real decks.
   const startStudyFromTutor = (setId, mode) => {
-    const target = sets.find(s => s.id === setId);
-    if (!target || !["flashcards", "test", "match", "learn"].includes(mode)) return;
+    if (!["flashcards", "test", "match", "learn"].includes(mode)) return;
+    let target;
+    if (setId === "__weak_cards__") {
+      const weakCards = sets.flatMap(s => s.cards.filter(c => (c.confidence || 0) < 2));
+      if (!weakCards.length) { addNotification("Nothing marked as weak right now — nice work!"); return; }
+      target = { id: "weak" + Date.now(), title: "Cards You Don't Know Yet", subject: "Mixed", folder: "", color: "#ef4444", cards: weakCards.map(c => ({ ...c })) };
+    } else {
+      target = sets.find(s => s.id === setId);
+      if (!target) return;
+    }
     setLastTutorAction({ type: "navigate", fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     setActiveSet(target);
     setStudyMode(mode);
@@ -3817,7 +3829,7 @@ export default function FMinusAI() {
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onReviewDue={startReviewDue} onNewSet={goToCreateSet} onViewEvent={(dateStr) => { setCalendarFocusDate(dateStr); navigate("calendar"); }} {...sharedProps} />,
     library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
-    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} returnTo={studyReturnTo} setSets={setSets} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} flipCardSignal={flipCardSignal} {...sharedProps} /> : null,
+    study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} returnTo={studyReturnTo} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} flipCardSignal={flipCardSignal} {...sharedProps} /> : null,
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} setBinFiles={setBinFiles} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
@@ -4009,6 +4021,18 @@ export default function FMinusAI() {
         @keyframes backdropOut { from { opacity: 1; } to { opacity: 0; } }
         @keyframes panelIn { from { opacity: 0; transform: translateX(120%); } to { opacity: 1; transform: translateX(0); } }
         @keyframes panelOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(120%); } }
+        /* The Tutor's Chat History drawer — same eased slide as panelIn/panelOut above (not
+           the much shorter, plain-"ease" transition it used to have, which is what read as
+           "too fast"), just sliding from the left since this drawer is left-anchored instead
+           of right-anchored like the floating panel. */
+        @keyframes sidebarPushIn { from { opacity: 0; transform: translateX(-100%); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes sidebarPushOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-100%); } }
+        /* A note's read-mode body — selecting text there is how you pick what to annotate, so
+           it still works exactly the same; this only swaps the browser's own plain default
+           selection color for a themed one (the highlighter's own default amber), so a plain
+           drag-select doesn't look identical to picking something to annotate. */
+        .fm-note-select ::selection { background: rgba(251, 191, 36, 0.4); }
+        .fm-note-select ::-moz-selection { background: rgba(251, 191, 36, 0.4); }
         @keyframes bubbleIn { from { opacity: 0; transform: translateY(50px) scale(0.4); } to { opacity: 1; transform: translateY(0) scale(1); } }
         @keyframes bubbleOut { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(50px) scale(0.4); } }
         /* Suggestion-chip marquee. The track holds two identical copies, so translating it
@@ -4300,8 +4324,11 @@ export default function FMinusAI() {
               tab to sit on. */}
           {!isMobile && (
           <div style={{ position: "absolute", top: "50%", left: -28, transform: "translateY(-50%)", zIndex: 5, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lift)", borderRadius: "14px 0 0 14px", overflow: "hidden" }}>
+            {/* Back to its original height (68px) — splitting this into two stacked 34px
+                buttons and then removing the redundant one left it at half its old height,
+                which read as small/cramped compared to before. */}
             <button onClick={() => navigate("tutor")} title="Open in the Tutor tab" style={{
-              width: 28, height: 34, background: col.primary, border: "none",
+              width: 28, height: 68, background: col.primary, border: "none",
               cursor: "pointer", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
             }}>
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 7H2M6 3L2 7l4 4" /></svg>
@@ -4513,6 +4540,7 @@ const TABLER_ICON_MAP = {
   library: "ti-books", bin: "ti-folder", notes: "ti-notes", badges: "ti-award",
   progress: "ti-chart-line", settings: "ti-settings", search: "ti-search", bell: "ti-bell",
   flame: "ti-flame", flashcards: "ti-cards", plus: "ti-plus", star: "ti-star", chevron: "ti-chevron-right",
+  history: "ti-history", print: "ti-printer", download: "ti-download", edit: "ti-edit",
 };
 function TablerIcon({ id, size = 16, color = "currentColor", style }) {
   return <i className={`ti ${TABLER_ICON_MAP[id] || "ti-circle"}`} style={{ fontSize: size, color, lineHeight: 1, ...style }} aria-hidden="true" />;
@@ -5060,6 +5088,58 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
     ghost: { background: "transparent", color: "inherit", border: "1px solid #e2e8f033" },
   };
   return <button style={{ minHeight: variant === "primary" ? (minimal ? 38 : 48) : (minimal ? 34 : 44), padding: minimal ? "8px 16px" : "12px 20px", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: minimal ? 13 : 15, fontWeight: minimal ? 500 : 600, ...styles[variant], ...style }} {...props}>{children}</button>;
+}
+
+// A small round icon-only button for a row of secondary utility actions (Tutor/History/Print/
+// Download/Edit and the like) — the same visual language the Tutor composer's attach/dictate
+// buttons already use, just smaller (34px, not 48px) since these sit in a header row rather
+// than being the primary thing on screen. `label` is required and becomes both the tooltip and
+// the accessible name — nothing here is icon-only to a screen reader, only visually.
+// Shared by every place that lets a student study some ad-hoc slice of cards (Progress's
+// Needs Work/Scheduled Review/single-card practice, and the flashcard completion screen's
+// "review what you missed") — one "Study as…" choice instead of assuming Flashcards (or a
+// Test) is what they want. `picker` is a synthetic, not-actually-saved "set" shape:
+// { id, title, subject, folder, color, cards }.
+const STUDY_MODE_CHOICES = [
+  { id: "flashcards", label: "Flashcards", desc: "Flip through cards and rate how well you know each one." },
+  { id: "test",       label: "Test", desc: "A multiple-choice test — questions and answers are shuffled every attempt." },
+  { id: "match",      label: "Match", desc: "Race the clock to pair every term with its definition." },
+  { id: "learn",      label: "Learn", desc: "Type each definition from memory to lock it in." },
+];
+function StudyModePickerModal({ picker, onClose, onPick, T }) {
+  if (!picker) return null;
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(420px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
+          <div style={{ fontWeight: 700, fontSize: 17, color: T.text }}>Study as…</div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
+        </div>
+        <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 16 }}>{picker.title} — {picker.cards.length} card{picker.cards.length === 1 ? "" : "s"}</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {STUDY_MODE_CHOICES.map(m => (
+            <button key={m.id} onClick={() => onPick(m.id)} className="lift" style={{ display: "block", textAlign: "left", width: "100%", padding: "10px 14px", borderRadius: 12, border: `1px solid ${T.border}`, background: "none", cursor: "pointer" }}>
+              <div style={{ fontWeight: 700, fontSize: 13.5, color: T.text }}>{m.label}</div>
+              <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 1 }}>{m.desc}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+function IconActionBtn({ id, label, onClick, col, isDark, active, style }) {
+  return (
+    <button onClick={onClick} title={label} aria-label={label} style={{
+      width: 34, height: 34, borderRadius: "50%", flexShrink: 0, padding: 0,
+      background: active ? col.primary : (isDark ? col.primary + "1e" : col.light),
+      color: active ? "#fff" : col.primary, border: "none", cursor: "pointer",
+      display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.15s, color 0.15s",
+      ...style,
+    }}>
+      <TablerIcon id={id} size={16} />
+    </button>
+  );
 }
 
 // A dropdown you can type into to filter a long list of options, instead of scrolling one giant <select>.
@@ -6461,7 +6541,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
 // ============================================================
 // STUDY PAGE
 // ============================================================
-function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, setSets, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange, flipCardSignal }) {
+function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, setSets, setActiveSet, setStudyMode, addXP, earnBadge, soundOn, addNotification, onSessionStart, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange, flipCardSignal }) {
   const backLabel = returnTo === "notes" ? "Back to Notes" : "Back to Sets";
   // Fires once per study session (not per card/question): records the set as studied — for
   // Bookworm — and checks Night Owl, which only makes sense to test right as a session opens.
@@ -6485,7 +6565,7 @@ function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, 
           regenerating a test with a new question count — actually resets local session state
           (built questions, index, score...) instead of an already-mounted component silently
           keeping its stale state while only the underlying set data changed. */}
-      {mode === "flashcards" && <FlashcardMode key={set.id} set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} flipCardSignal={flipCardSignal} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
+      {mode === "flashcards" && <FlashcardMode key={set.id} set={set} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} navigate={navigate} addXP={addXP} earnBadge={earnBadge} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} flipCardSignal={flipCardSignal} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "test"       && <QuizMode key={set.id} set={set} setSets={setSets} addXP={addXP} earnBadge={earnBadge} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutor} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "match"      && <MatchMode key={set.id} set={set} addXP={addXP} earnBadge={earnBadge} setSessionsCompleted={setSessionsCompleted} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
       {mode === "learn"      && <LearnMode key={set.id} set={set} setSets={setSets} addXP={addXP} onCardContextChange={onCardContextChange} col={col} isDark={isDark} T={T} soundOn={soundOn} addNotification={addNotification} />}
@@ -6493,13 +6573,14 @@ function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, 
   );
 }
 
-function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardContextChange, flipCardSignal, col, isDark, T, soundOn, addNotification }) {
+function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, addXP, earnBadge, sendToTutor, onCardContextChange, flipCardSignal, col, isDark, T, soundOn, addNotification }) {
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [shuffled, setShuffled] = useState([...set.cards]);
   const [frontSide, setFrontSide] = useState("term"); // "term" | "def" — which side shows first (def/term cards only)
   const [sessionMarks, setSessionMarks] = useState({}); // cardId -> last confidence marked this session
   const [done, setDone] = useState(false);
+  const [modePicker, setModePicker] = useState(null); // { id, title, subject, folder, color, cards } | null — see STUDY_MODE_CHOICES
   const [barPct, setBarPct] = useState(0); // animates in on the completion screen — see the effect below
   const [feedback, setFeedback] = useState(null); // { id, text, color } — the brief pop-up after marking a card
   const feedbackSeq = useRef(0);
@@ -6587,12 +6668,18 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
     setSessionMarks({}); setIdx(0); setFlipped(false); setDone(false);
     earnBadge("b17"); // Shuffler
   };
+  // Opens the same "Study as…" choice the rest of the app uses instead of assuming another
+  // round of flashcards is what's wanted — picking a mode jumps to a fresh study session on
+  // just these cards (a synthetic, not-actually-saved "set"), same as Progress's Needs Work.
   const studyHardOnes = () => {
     const hardIds = new Set(Object.entries(sessionMarks).filter(([, c]) => c < 2).map(([id]) => id));
-    const hardCards = set.cards.filter(c => hardIds.has(c.id)).sort(() => Math.random() - 0.5);
+    const hardCards = set.cards.filter(c => hardIds.has(c.id));
     if (!hardCards.length) { addNotification("Nothing marked as hard — nice work!"); return; }
-    setShuffled(hardCards);
-    setSessionMarks({}); setIdx(0); setFlipped(false); setDone(false);
+    setModePicker({ id: "hard" + Date.now(), title: `${set.title} — Missed Cards`, subject: set.subject || "Mixed", folder: "", color: "#ef4444", cards: hardCards.map(c => ({ ...c })) });
+  };
+  const startHardOnesPicked = (mode) => {
+    if (!modePicker) return;
+    setActiveSet(modePicker); setStudyMode(mode); navigate("study"); setModePicker(null);
   };
 
   const sessionMarksArr = Object.values(sessionMarks);
@@ -6670,10 +6757,11 @@ function FlashcardMode({ set, setSets, addXP, earnBadge, sendToTutor, onCardCont
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 340, margin: "0 auto" }}>
           {hardCount > 0 && (
-            <Btn col={col} onClick={studyHardOnes}>Study the {hardCount} hard one{hardCount === 1 ? "" : "s"}</Btn>
+            <Btn col={col} onClick={studyHardOnes}>Review the {hardCount} you missed</Btn>
           )}
           <Btn col={col} variant="secondary" onClick={restartAll}>Redo the whole deck</Btn>
         </div>
+        <StudyModePickerModal picker={modePicker} onClose={() => setModePicker(null)} onPick={startHardOnesPicked} T={T} />
       </div>
     );
   }
@@ -7737,6 +7825,9 @@ function NotePopover({ mark, onUpdate, onDelete, onClose, onAskAI, style, T, col
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
         <button onClick={() => onUpdate(mark.id, { starred: !mark.starred })} title="Star this" style={{ background: "none", border: "none", cursor: "pointer", padding: 0, color: mark.starred ? "#f59e0b" : T.textMuted, display: "flex" }}>
           <StarIcon filled={mark.starred} color={mark.starred ? "#f59e0b" : T.textMuted} />
+        </button>
+        <button onClick={() => { try { navigator.clipboard.writeText(mark.text || mark.selectedText || ""); } catch {} }} title="Copy the annotated text" style={{ background: "none", border: "none", cursor: "pointer", padding: 0, color: T.textMuted, display: "flex" }}>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5" /><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" /></svg>
         </button>
         <button onClick={() => { onDelete(mark.id); onClose(); }} title="Delete" style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 15, lineHeight: 1 }}>×</button>
       </div>
@@ -10369,7 +10460,13 @@ function detectNavigateIntent(text) {
 // resolves both the mode (flashcards/test/match/learn) and which set, so the app can jump
 // straight there instead of making the student click through one more time. When no set is
 // named, defaults to the most recently created one rather than asking, per "make it autonomous."
-const STUDY_ACTION_VERBS = /\b(open|start|do|play|begin|study|take|quiz me|test me|go(?:\s+back)?\s+to|take me to|show me|switch to|navigate to|pull up|flip to)\b/;
+const STUDY_ACTION_VERBS = /\b(open|start|do|play|begin|study|review|take|quiz me|test me|go(?:\s+back)?\s+to|take me to|show me|switch to|navigate to|pull up|flip to)\b/;
+// "Quiz me on what I don't know" (or "review the ones I got wrong," "study my weak cards"...)
+// names no real set at all — it's asking to be scoped to WHICH cards, not which deck. Without
+// this, detectStudyIntent's own fallback below ("no named set matched -> use the most recent
+// one") used to silently start a session on some unrelated, unfiltered set instead, which is
+// exactly why this used to look like the Tutor "not knowing how" to quiz just the weak ones.
+const WEAK_CARDS_PHRASE = /\b(don'?t know|dont know|didn'?t know|what i('m| am)? (missing|struggling|weak)|weak (cards|ones|spots)|hard ones|cards i (missed|got wrong)|(ones|things|stuff|cards) i (got wrong|missed|don'?t know)|struggl(e|ing) with|having trouble with|need(s)? work)\b/;
 function detectStudyIntent(text, sets) {
   const t = String(text || "").toLowerCase();
   let mode = null;
@@ -10378,6 +10475,7 @@ function detectStudyIntent(text, sets) {
   else if (/\bmatch(?:ing)?\b/.test(t)) mode = "match";
   else if (/\blearn(?:ing)?\s+mode\b/.test(t)) mode = "learn";
   if (!mode || !STUDY_ACTION_VERBS.test(t) || !sets || !sets.length) return null;
+  if (WEAK_CARDS_PHRASE.test(t)) return { setId: "__weak_cards__", mode };
   // Match on individual significant words ("biology" in "quiz me on biology"), not the whole
   // title — requiring the full title as a substring missed almost every real phrasing.
   const hasWord = (haystack, phrase) => String(phrase || "").toLowerCase().split(/\W+/).filter(w => w.length > 3).some(w => new RegExp(`\\b${w}\\b`).test(haystack));
@@ -10514,6 +10612,10 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // Chat list sidebar — persistent in the full page (like Claude's), a toggleable overlay
   // in the narrow quick-access panel where there isn't room for a permanent side-by-side column.
   const [chatSidebarOpen, setChatSidebarOpen] = useState(false);
+  // Without this, closing (mouse-leave, backdrop click, or picking a chat) just unmounted the
+  // drawer instantly — there was no closing animation at all, only an opening one, which is
+  // half of why the whole thing read as abrupt no matter how the opening side was tuned.
+  const { rendered: chatSidebarRendered, closing: chatSidebarClosing } = useExitAnimation(chatSidebarOpen, 260);
   const [fileDragOver, setFileDragOver] = useState(false); // dragging a real OS file over the chat
   // The note the tutor is currently "looking at" (live — edits show up immediately)
   const anote = attachedNoteId ? (notes || []).find(n => n.id === attachedNoteId) : null;
@@ -10780,6 +10882,7 @@ Opening a folder: when the student asks you to open, show, go to, or take them t
 Navigating the app: when the student asks you to go to, open, show, or take them to a page or tab of the app, reply with ONE short confirming sentence and end with this exact tag, where pageId is EXACTLY one of: home, library, bin, calendar, explore, notes, progress, badges, settings — <navigate>pageId</navigate>. Match what they say to the closest page: "sets"/"flashcards"/"my sets" → library, "resource bin"/"files"/"bin" → bin, "calendar"/"schedule" → calendar, "explore"/"premade sets" → explore, "notes" → notes, "progress"/"stats"/"analytics" → progress, "badges"/"achievements" → badges, "settings" → settings. Do this immediately when they ask — don't ask for confirmation first. EXCEPTION: if what they're asking for is really "start studying" (see the next rule below), use that instead — don't just navigate to the Library and stop there.
 
 Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. Resolve the set using the Study sets list above (match by title if they named one or mentioned a subject; if they didn't name one, use whichever set seems most relevant to the conversation, or their most recent set if nothing else fits — don't just ask which one unless it's genuinely unclear from context) and reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn". Do this immediately, don't ask for confirmation first.
+When they instead ask to be quizzed/studied/reviewed on just what they don't know — "quiz me on what I don't know," "study my weak cards," "review the ones I got wrong," "test me on my hard ones," anything scoped to WEAKNESS rather than a named set/subject — do NOT pick a real set at all (that's the wrong scope, even if a set seems related). Use <start_study>{"weakCards":true,"mode":"flashcards"}</start_study> instead — this pools every card across every one of their sets sitting below mastery (see "Weak cards" below) into one session, same mode rule as above.
 
 Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
@@ -11005,6 +11108,9 @@ Formatting rules (important):
       }
       // Deterministic reads, straight from what the student typed — these win when present.
       let studyToStart = detectStudyIntent(raw, sets);
+      if (!studyToStart && modelStudy && modelStudy.weakCards && ["flashcards", "test", "match", "learn"].includes(modelStudy.mode)) {
+        studyToStart = { setId: "__weak_cards__", mode: modelStudy.mode };
+      }
       if (!studyToStart && modelStudy && modelStudy.setTitle && ["flashcards", "test", "match", "learn"].includes(modelStudy.mode)) {
         const match = sets.find(s => s.title.toLowerCase() === String(modelStudy.setTitle).toLowerCase())
           || sets.find(s => s.title.toLowerCase().includes(String(modelStudy.setTitle).toLowerCase()));
@@ -11412,7 +11518,11 @@ Formatting rules (important):
       <input ref={tutorPhotoInputRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => { Array.from(e.target.files).forEach(attachFile); e.target.value = ""; }} />
       <input ref={tutorDocInputRef} type="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.csv,.md" multiple style={{ display: "none" }} onChange={e => { Array.from(e.target.files).forEach(attachFile); e.target.value = ""; }} />
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) attachFile(f); }} />
-      <button type="button" onClick={() => setShowAttachMenu(true)} title="Attach a photo or document" style={{ width: 48, height: 48, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+      {/* 52px, matching INPUT_MIN_H exactly (not the 48px these used to be) — this row is
+          bottom-aligned so the textarea can grow upward as you type multiple lines, but at
+          the textarea's own resting single-line height that left a 4px gap floating above
+          these buttons instead of lining up flush with the box next to them. */}
+      <button type="button" onClick={() => setShowAttachMenu(true)} title="Attach a photo or document" style={{ width: 52, height: 52, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
       </button>
       {/* Same tiny iOS-style action sheet as the Calendar's "File" button — a grouped card of
@@ -11433,7 +11543,7 @@ Formatting rules (important):
       )}
       <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); attachFile(file); }} />
       {dictationSupported && (
-        <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: 48, height: 48, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
+        <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: 52, height: 52, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="23" /><line x1="8" y1="23" x2="16" y2="23" /></svg>
         </button>
       )}
@@ -11451,7 +11561,7 @@ Formatting rules (important):
           background: T.inputBg, color: T.inputColor, lineHeight: 1.4,
         }}
       />
-      <button onClick={() => send()} disabled={!input.trim() || loading || streaming} style={{ width: 48, height: 48, borderRadius: "50%", background: input.trim() && !loading && !streaming ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() && !loading && !streaming ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
+      <button onClick={() => send()} disabled={!input.trim() || loading || streaming} style={{ width: 52, height: 52, borderRadius: "50%", background: input.trim() && !loading && !streaming ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() && !loading && !streaming ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
         <svg width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><polyline points="4,12 8,4 12,12"/><polyline points="6,9 10,9"/></svg>
       </button>
     </>
@@ -11593,15 +11703,15 @@ Formatting rules (important):
       )}
       {/* Quick-access panel (or mobile full page): same side menu, but as a slide-in overlay —
           there isn't room for a permanent 260px column inside a narrow width. */}
-      {(inPanel || mobile) && chatSidebarOpen && (
+      {(inPanel || mobile) && chatSidebarRendered && (
         <div style={{ position: "absolute", inset: 0, zIndex: 40 }}>
-          <div onClick={() => setChatSidebarOpen(false)} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.35)", animation: "backdropIn 0.15s ease both" }} />
+          <div onClick={() => setChatSidebarOpen(false)} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.35)", animation: chatSidebarClosing ? "backdropOut 0.26s ease both" : "backdropIn 0.2s ease both" }} />
           <div
             // In the floating panel specifically (not mobile — there's no hover on touch),
             // the moment the cursor actually leaves this list it slides away on its own,
             // instead of needing an explicit click on a chat or the backdrop to close it.
             onMouseLeave={inPanel && !mobile ? () => setChatSidebarOpen(false) : undefined}
-            style={{ position: "relative", width: 230, height: "100%", background: T.header, borderRight: `1px solid ${T.border}`, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lg)", animation: "panelIn 0.18s ease both" }}
+            style={{ position: "relative", width: 230, height: "100%", background: T.header, borderRight: `1px solid ${T.border}`, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lg)", animation: chatSidebarClosing ? "sidebarPushOut 0.26s cubic-bezier(.32,0,.67,0) both" : "sidebarPushIn 0.28s cubic-bezier(.22,.61,.36,1) both" }}
           >
             {renderChatList()}
           </div>
@@ -14259,16 +14369,16 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               <span style={{ fontSize: 11.5, color: T.textMuted, marginRight: 2, minWidth: 40 }}>
                 {notesAutosave ? (saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : "") : ""}
               </span>
-              {activeNote.id && <Btn col={col} variant="secondary" onClick={() => setHistoryOpen(true)}>History</Btn>}
+              {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
               <Btn col={col} variant={writingMode ? "primary" : "secondary"} onClick={() => setWritingMode(w => !w)}>Writing Mode</Btn>
               <Btn col={col} onClick={save}>Save</Btn>
             </div>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-              {activeNote.id && <Btn col={col} onClick={() => openNoteInTutor(activeNote.id)}>Tutor</Btn>}
-              {activeNote.id && <Btn col={col} variant="secondary" onClick={() => setHistoryOpen(true)}>History</Btn>}
-              <Btn col={col} variant="secondary" onClick={printNote}>Print</Btn>
-              <Btn col={col} variant="secondary" onClick={downloadNoteAsText}>Download</Btn>
-              <Btn col={col} variant="secondary" onClick={() => setEditing(true)}>Edit</Btn>
+              {activeNote.id && <IconActionBtn id="tutor" label="Ask Tutor about this note" onClick={() => openNoteInTutor(activeNote.id)} col={col} isDark={isDark} />}
+              {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
+              <IconActionBtn id="print" label="Print" onClick={printNote} col={col} isDark={isDark} />
+              <IconActionBtn id="download" label="Download" onClick={downloadNoteAsText} col={col} isDark={isDark} />
+              <IconActionBtn id="edit" label="Edit" onClick={() => setEditing(true)} col={col} isDark={isDark} />
             </div>}
       </div>
       {editing ? (
@@ -14367,7 +14477,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             one a color click arms); Strikethrough, Comment, and Eraser are their own buttons. */}
         <div style={{ position: "sticky", top: 0, zIndex: 10, background: T.surface, paddingBottom: 10, marginBottom: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface2, borderRadius: 10, padding: "6px 10px", flexWrap: "wrap" }}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.03em" }}>Annotate</span>
+            <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 700, color: T.text, flexShrink: 0 }}>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11.5 2.5l2 2-7.5 7.5H4v-3.5z" /><path d="M2 14h12" /></svg>
+              Annotate
+            </span>
             <div style={{ display: "flex", borderRadius: 7, overflow: "hidden", border: `1px solid ${T.border}` }}>
               {[["highlight", "Highlight"], ["underline", "Underline"]].map(([m, label]) => (
                 <button key={m} onClick={() => setMarkMode(m)} title={label} style={{ padding: "4px 7px", fontSize: 11, fontWeight: 700, border: "none", cursor: "pointer", background: markMode === m ? col.primary : "transparent", color: markMode === m ? "#fff" : T.textMuted }}>
@@ -14404,12 +14517,18 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           </div>
           <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>
             {armedTool
-              ? armedTool.kind === "erase" ? "Select any annotated text to erase it — tap Done when you're finished." : "Select any text to annotate it — tap Done when you're finished."
-              : "Pick a tool to start annotating, or select text for Ask Tutor / diagram."}
+              ? armedTool.kind === "erase"
+                ? <>Eraser is on — <strong style={{ color: T.text }}>select</strong> any annotated text below to remove it. Tap Done when you&apos;re finished.</>
+                : <><strong style={{ color: T.text }}>{markMode === "highlight" ? "Highlight" : "Underline"}</strong> is on — <strong style={{ color: T.text }}>select</strong> any text below to mark it instantly. Tap Done when you&apos;re finished.</>
+              : <>Tap a color or tool above to start marking text as you select it — or just <strong style={{ color: T.text }}>select any text below</strong> without picking a tool first, for a one-off pick-a-color popup, Ask Tutor, or a diagram.</>}
           </div>
         </div>
         <div style={{ height: 1, background: T.border, marginBottom: 16 }} />
-        <div onMouseUp={onSelect} onTouchEnd={onSelect}>
+        {/* fm-note-select swaps the browser's own plain default selection color for a themed
+            amber tint (matching the highlighter's own default color) — you can still select
+            text completely normally, only what it visually LOOKS like while selected changes,
+            so this stays completely unrelated to (and doesn't require) any tool being armed. */}
+        <div className="fm-note-select" onMouseUp={onSelect} onTouchEnd={onSelect}>
           {content.trim()
             ? <NoteText text={content} color={T.text} headingColor={col.primary} marks={activeNote.marks || []} onMarkClick={(mark, e) => { setMarkPopoverPos({ x: e.clientX, y: e.clientY }); setOpenMarkId(mark.id); }} />
             : <div style={{ fontSize: 14, color: T.textMuted }}>This note is empty. Tap Edit to add something.</div>}
@@ -14434,6 +14553,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             </button>
             <button onClick={() => { sendToTutor(sel.text, "diagram"); setSel(null); }} title="Make a diagram" style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, display: "flex", padding: 0, flexShrink: 0 }}>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect x="8.5" y="8.5" width="6" height="6" rx="1.5" /><path d="M4.5 7.5v3a1 1 0 0 0 1 1h1M11.5 8.5v-1a1 1 0 0 0-1-1h-1" /></svg>
+            </button>
+            <div style={{ width: 1, alignSelf: "stretch", background: T.border }} />
+            <button onClick={() => { try { navigator.clipboard.writeText(sel.text); } catch {} setSel(null); }} title="Copy" style={{ background: "none", border: "none", cursor: "pointer", color: T.text, display: "flex", padding: 0, flexShrink: 0 }}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5" /><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" /></svg>
             </button>
           </div>
         )}
@@ -14830,10 +14953,31 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
 // live-updated, every earlier day frozen once it passes).
 function XPTrendChart({ history, col, isDark, T }) {
   const [hoverIdx, setHoverIdx] = useState(null);
+  // Measures the container's real pixel width so the viewBox can match it exactly, 1:1, in
+  // both directions — the actual bug behind every "stretched" report here. A fixed viewBox
+  // width (this used to be a plain constant, 600) scaled by preserveAspectRatio="none" any
+  // time the container wasn't exactly that many pixels wide (i.e. always), horizontally only
+  // — which doesn't just misplace unscaled text (already worked around below), it distorts
+  // anything round: the line's own rounded caps/joins and the hover-dot circle render as
+  // flattened ellipses instead of circles whenever the horizontal and vertical scale factors
+  // differ. Measuring the real width and using exactly that as the viewBox width makes both
+  // scale factors 1, so nothing in the drawn chart is stretched in either direction, ever.
+  const wrapRef = useRef(null);
+  const [measuredW, setMeasuredW] = useState(600);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width;
+      if (width) setMeasuredW(width);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   if (history.length < 2) {
     return <div style={{ fontSize: 12, color: T.textMuted, textAlign: "center", padding: "28px 0" }}>Keep studying — your XP trend will show up here after a couple of days.</div>;
   }
-  const w = 600, h = 220, padL = 4, padR = 4, padT = 14, padB = 22;
+  const w = measuredW, h = 220, padL = 4, padR = 4, padT = 14, padB = 22;
   const xs = history.map((_, i) => padL + (history.length === 1 ? 0 : (i / (history.length - 1)) * (w - padL - padR)));
   const minXp = Math.min(...history.map(p => p.xp));
   const maxXp = Math.max(...history.map(p => p.xp));
@@ -14853,15 +14997,14 @@ function XPTrendChart({ history, col, isDark, T }) {
   const niceDate = (d) => new Date(d + "T00:00:00").toLocaleDateString("default", { month: "short", day: "numeric" });
 
   return (
-    <div style={{ position: "relative" }}>
-      {/* preserveAspectRatio="none": without it, the default "meet" behavior keeps the 600x{h}
-          viewBox's aspect ratio and letterboxes/centers the drawn chart inside this box once
-          the container (width: 100%) is any width other than exactly 600px — which is every
-          real width. onMove and the tooltip below both do a plain linear rect.width <-> w
-          (and rect.height <-> h) mapping, which is only correct once nothing is letterboxed;
-          "none" is what makes the rendered box and the coordinate math agree, so the crosshair
-          actually tracks the mouse instead of only covering the chart's own drawn width while
-          the mouse sweeps the whole (wider) box. */}
+    <div ref={wrapRef} style={{ position: "relative" }}>
+      {/* `w` is now the container's actual measured pixel width (see the ResizeObserver above),
+          so this viewBox is always exactly as wide as it's rendered — no scale mismatch for
+          preserveAspectRatio="none" to paper over in the first place. It's kept anyway as a
+          harmless no-op once the two agree, and as the correct fallback for the one frame
+          before the very first measurement lands (defaults to 600). onMove and the tooltip
+          below both do a plain linear rect.width <-> w (and rect.height <-> h) mapping, which
+          only holds once nothing is being non-uniformly stretched. */}
       <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} preserveAspectRatio="none" onMouseMove={onMove} onMouseLeave={() => setHoverIdx(null)} style={{ display: "block", cursor: "crosshair", overflow: "visible" }}>
         <line x1={padL} y1={h - padB} x2={w - padR} y2={h - padB} stroke={T.border} strokeWidth="1" />
         <path d={areaPath} fill={col.primary} opacity={isDark ? 0.16 : 0.1} stroke="none" />
@@ -14951,12 +15094,6 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
   // now open the same kind of "Study as" choice instead of deciding it for you. `modePicker`
   // holds the quick, synthetic set waiting on that choice; null means no picker is open.
   const [modePicker, setModePicker] = useState(null); // { id, title, subject, folder, color, cards } | null
-  const STUDY_MODE_CHOICES = [
-    { id: "flashcards", label: "Flashcards", desc: "Flip through cards and rate how well you know each one." },
-    { id: "test",       label: "Test", desc: "A multiple-choice test — questions and answers are shuffled every attempt." },
-    { id: "match",      label: "Match", desc: "Race the clock to pair every term with its definition." },
-    { id: "learn",      label: "Learn", desc: "Type each definition from memory to lock it in." },
-  ];
   const startStudyingPicked = (mode) => {
     if (!modePicker) return;
     setActiveSet(modePicker); setStudyMode(mode); navigate("study"); setModePicker(null);
@@ -15165,25 +15302,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
 
       {/* "Study as" choice for Needs Work / Scheduled Review / a single card — same picker
           the normal Sets flow shows, instead of always dropping straight into a Test. */}
-      {modePicker && (
-        <div onClick={() => setModePicker(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div onClick={e => e.stopPropagation()} style={{ width: "min(420px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
-              <div style={{ fontWeight: 700, fontSize: 17, color: T.text }}>Study as…</div>
-              <button onClick={() => setModePicker(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
-            </div>
-            <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 16 }}>{modePicker.title} — {modePicker.cards.length} card{modePicker.cards.length === 1 ? "" : "s"}</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {STUDY_MODE_CHOICES.map(m => (
-                <button key={m.id} onClick={() => startStudyingPicked(m.id)} className="lift" style={{ display: "block", textAlign: "left", width: "100%", padding: "10px 14px", borderRadius: 12, border: `1px solid ${T.border}`, background: "none", cursor: "pointer" }}>
-                  <div style={{ fontWeight: 700, fontSize: 13.5, color: T.text }}>{m.label}</div>
-                  <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 1 }}>{m.desc}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <StudyModePickerModal picker={modePicker} onClose={() => setModePicker(null)} onPick={startStudyingPicked} T={T} />
     </div>
   );
 }
