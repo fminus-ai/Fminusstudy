@@ -4037,27 +4037,23 @@ export default function FMinusAI() {
           animation: tutorPanelClosing ? "panelOut 0.4s cubic-bezier(.32,0,.67,0) both" : "panelIn 0.28s cubic-bezier(.22,.61,.36,1) both",
           transition: (tutorDragging || tutorResizing) ? "none" : undefined,
         }}>
-          {/* Side handle, split into two — a left arrow to open the same conversation as the
-              full Tutor tab, and a right arrow ("push this away") that slides the panel closed.
-              Solid brand color (not a neutral surface tone), since it sits outside the panel
-              over the page background and needs to actually stand out. Lives OUTSIDE the
+          {/* Side handle — a single left arrow that opens the same conversation in the full
+              Tutor tab. Closing is the × in the card's top-right corner only now (one way to
+              close, not two) — this used to also carry a second, right-pointing "push this
+              away" button that did the exact same thing as that ×, just redundantly. Solid
+              brand color (not a neutral surface tone), since it sits outside the panel over
+              the page background and needs to actually stand out. Lives OUTSIDE the
               overflow:hidden card below (a sibling, not a child) — it was previously clipped
               and invisible because it sat outside that card's own bounds. Desktop-only: on
               mobile the panel is full-screen, so there's no page background beside it for a
-              tab to sit on — the in-card × close button below covers it. */}
+              tab to sit on. */}
           {!isMobile && (
           <div style={{ position: "absolute", top: "50%", left: -28, transform: "translateY(-50%)", zIndex: 5, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lift)", borderRadius: "14px 0 0 14px", overflow: "hidden" }}>
             <button onClick={() => navigate("tutor")} title="Open in the Tutor tab" style={{
-              width: 28, height: 34, background: col.primary, border: "none", borderBottom: "1px solid rgba(255,255,255,0.25)",
-              cursor: "pointer", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
-            }}>
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 7H2M6 3L2 7l4 4" /></svg>
-            </button>
-            <button onClick={() => setTutorOpen(false)} title="Push the panel away" style={{
               width: 28, height: 34, background: col.primary, border: "none",
               cursor: "pointer", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
             }}>
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 7H2M6 3L2 7l4 4" /></svg>
             </button>
           </div>
           )}
@@ -4088,9 +4084,13 @@ export default function FMinusAI() {
             >
               {!isMobile && <div style={{ width: 34, height: 4, borderRadius: 2, background: isDark ? "#ffffff2a" : "#00000018" }} />}
             </div>
-            <div style={{ position: "absolute", top: 12, right: 12, zIndex: 5, display: "flex", gap: 6 }}>
+            <div style={{ position: "absolute", top: 12, right: 12, zIndex: 8, display: "flex", gap: 6 }}>
               {/* The "open in the Tutor tab" action moved to the left-edge arrow handle
-                  (below) — no separate expand button here anymore, just Close. */}
+                  (below) — no separate expand button here anymore, just Close. zIndex:8 here
+                  is deliberate, not just "higher than the drag handle (4)": TutorPage's own
+                  Chat History row sits at zIndex:6 (see its comment) and, being a stretched
+                  flex child, spans the panel's full width right underneath this corner —
+                  without beating that too, this × silently stopped being clickable. */}
               <button onClick={() => setTutorOpen(false)} title="Close" style={{
                 width: 30, height: 30, borderRadius: "50%", background: isDark ? "#ffffff1a" : "#00000010", border: "none", cursor: "pointer",
                 color: T.textMuted, fontSize: 17, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center",
@@ -8915,7 +8915,7 @@ function datesInRange(startStr, endStr) {
   return out;
 }
 
-function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, focusDate, clearFocusDate }) {
+function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, focusDate, clearFocusDate, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
@@ -9005,6 +9005,11 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   // having to type each one in by hand.
   const importEventsFromFile = async (file) => {
     setImporting(true);
+    // Same App-level pill notes/cards generation already shows (see startJob's own comment) —
+    // without it, navigating away from Calendar mid-import made the "Reading…" state on the
+    // File button (this page's own local `importing`) vanish with the unmounted page, so it
+    // looked like the import had just stopped instead of still working in the background.
+    const jobId = startJob(`Reading "${file.name}"…`);
     try {
       const kind = fileKind(file);
       const schema = `You extract calendar events from a student's uploaded material (a syllabus, itinerary, schedule, planner page, screenshot, etc.). Find every item tied to a specific day — tests, assignments due, trips, appointments, deadlines, meetings, holidays, anything dated. If a photo or scanned page looks rotated or sideways, mentally reorient it and read it correctly anyway — never return no events just because of its orientation.
@@ -9022,7 +9027,7 @@ Resolving dates: today is ${todayWeekdayForImport}, ${todayStrForImport}. For a 
 For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD, resolved per "Resolving dates" above (but if a date is instead described relative to ANOTHER dated item in this same material — "test 2 days after the review session," "due the following Monday," "quiz the week after" — resolve it relative to THAT other item's actual resolved date instead, not to today), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
       let events = [];
       const tooLarge = mediaTooLargeReason(file, kind);
-      if (tooLarge) { addNotification(tooLarge); setImporting(false); return; }
+      if (tooLarge) { addNotification(tooLarge); return; }
       if (isMediaKind(kind)) {
         const { base64, mediaType } = kind.image ? await resizeImageForAI(file) : { base64: await fileToDataUrl(file).then(d => d.split(",")[1]), mediaType: file.type };
         const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 2000, system: schema,
@@ -9030,7 +9035,7 @@ For each event return an object: {"title": short label (see above), "date": the 
         events = parseAiJson(data.content?.[0]?.text || "");
       } else {
         const unsupported = unsupportedFormatReason(file);
-        if (unsupported) { addNotification(unsupported); setImporting(false); return; }
+        if (unsupported) { addNotification(unsupported); return; }
         let text = (await extractFileText(file) || "").trim();
         if (!text && (fileKind(file).label === "PDF")) {
           const images = await scannedPdfPageImages(file);
@@ -9044,7 +9049,7 @@ For each event return an object: {"title": short label (see above), "date": the 
           events = parseAiJson(await callAI(schema, `Extract every dated event from this material:\n\n${text}`, 2000));
         }
       }
-      if (!Array.isArray(events) || !events.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); setImporting(false); return; }
+      if (!Array.isArray(events) || !events.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); return; }
       // Safety net on top of the prompt above: fold multiple entries for the same subject on
       // the same date into one event instead of creating duplicates, in case the model still
       // split a subject's day (e.g. "Test" and "Homework" rows) into separate objects.
@@ -9084,7 +9089,7 @@ For each event return an object: {"title": short label (see above), "date": the 
           color: IMPORT_COLORS[i % IMPORT_COLORS.length],
           type: EVENT_TYPES.includes(e.type) ? e.type : (e.type || "other"),
         }));
-      if (!created.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); setImporting(false); return; }
+      if (!created.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); return; }
       // Re-importing an updated version of the SAME schedule (a test's date moved by a day or
       // two) should correct the existing event, not pile up a duplicate — but this must stay
       // narrow. It was originally 21 days, which turned out to actively destroy data: two
@@ -9140,8 +9145,10 @@ For each event return an object: {"title": short label (see above), "date": the 
       addNotification(`${summary.charAt(0).toUpperCase()}${summary.slice(1)} on your calendar from "${file.name}".`);
     } catch {
       addNotification(`Couldn't read "${file.name}" — try a clearer photo or a different file.`);
+    } finally {
+      setImporting(false);
+      finishJob(jobId);
     }
-    setImporting(false);
   };
   const importEventsFromFiles = async (fileList) => {
     for (const file of Array.from(fileList || [])) await importEventsFromFile(file);
@@ -10325,7 +10332,7 @@ Navigating the app: when the student asks you to go to, open, show, or take them
 
 Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. Resolve the set using the Study sets list above (match by title if they named one or mentioned a subject; if they didn't name one, use whichever set seems most relevant to the conversation, or their most recent set if nothing else fits — don't just ask which one unless it's genuinely unclear from context) and reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn". Do this immediately, don't ask for confirmation first.
 
-Creating a calendar event: when the student asks you to add, create, or schedule one or more calendar events or test dates — a single one ("add a test next Friday"), several at once ("add these to the calendar" right after you've just listed multiple dated items), or several found in an attached document/photo (a class journal, syllabus, or planner that mentions more than one distinct dated test/assignment) — resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"..."},{"title":"...","date":"YYYY-MM-DD","description":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. description is optional (omit it or use "" if there's nothing useful to add), but when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, about what it actually covers — never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
+Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming — not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"..."},{"title":"...","date":"YYYY-MM-DD","description":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
 Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
 
@@ -10387,6 +10394,13 @@ Formatting rules (important):
       .slice(-40)
       .map(m => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text }));
 
+    // Notes/cards/tests already show a persistent pill (outside this page, in the App root)
+    // the moment they start a background AI call, so leaving that tab never looks like the
+    // work stopped. The reply below never got the same treatment — the fetch and the reveal
+    // loop keep running fine after you navigate away (nothing here depends on TutorPage
+    // staying mounted), but with no App-level pill standing in for it, leaving mid-reply
+    // looked exactly like it had died. jobId is finished in every exit path below.
+    const jobId = startJob("Tutor is replying...");
     try {
       let reply;
       // A generous per-turn budget — but the real "no matter how big" guarantee comes from
@@ -10577,6 +10591,7 @@ Formatting rules (important):
       if (soundOn) playSound("receive");
       setLoading(false);
       await revealReply(reply || "I'm not sure how to answer that — try rephrasing?");
+      finishJob(jobId);
       if (folderToOpen) onOpenFolder && onOpenFolder(folderToOpen);
       // A study-session start already lands the student somewhere specific — don't also fire
       // a plain page navigation on top of it (e.g. "open the flashcards" matching both).
@@ -10595,6 +10610,7 @@ Formatting rules (important):
     } catch {
       setLoading(false);
       await revealReply("Having trouble connecting right now. Check your connection and try again.");
+      finishJob(jobId);
     }
   };
 
@@ -11131,7 +11147,13 @@ Formatting rules (important):
       {(inPanel || mobile) && chatSidebarOpen && (
         <div style={{ position: "absolute", inset: 0, zIndex: 40 }}>
           <div onClick={() => setChatSidebarOpen(false)} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.35)", animation: "backdropIn 0.15s ease both" }} />
-          <div style={{ position: "relative", width: 230, height: "100%", background: T.header, borderRight: `1px solid ${T.border}`, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lg)", animation: "panelIn 0.18s ease both" }}>
+          <div
+            // In the floating panel specifically (not mobile — there's no hover on touch),
+            // the moment the cursor actually leaves this list it slides away on its own,
+            // instead of needing an explicit click on a chat or the backdrop to close it.
+            onMouseLeave={inPanel && !mobile ? () => setChatSidebarOpen(false) : undefined}
+            style={{ position: "relative", width: 230, height: "100%", background: T.header, borderRight: `1px solid ${T.border}`, display: "flex", flexDirection: "column", boxShadow: "var(--sh-lg)", animation: "panelIn 0.18s ease both" }}
+          >
             {renderChatList()}
           </div>
         </div>
