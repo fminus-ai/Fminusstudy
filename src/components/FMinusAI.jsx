@@ -964,13 +964,16 @@ const SUBJECT_OPTIONS = Object.entries(PREMADE_LIBRARY).flatMap(([folder, subs])
 
 // Streak reward path (click the streak chip to see it) — pass a milestone once and it's
 // claimed for good, awarding XP and sometimes a Streak Freeze (auto-covers one missed day).
+// A few tiers also permanently unlock a limited-edition avatar — see AVATARS' own
+// `requireDays` field, checked against `claimedStreakMilestones` (not the live streak, which
+// can drop back to 0 later) so an unlock stays yours for good.
 const STREAK_REWARDS = [
   { days: 3,   label: "Warm Up",    xp: 15,  freeze: 0 },
-  { days: 7,   label: "One Week",   xp: 30,  freeze: 1 },
+  { days: 7,   label: "One Week",   xp: 30,  freeze: 1, avatar: "flame" },
   { days: 14,  label: "Two Weeks",  xp: 50,  freeze: 0 },
-  { days: 30,  label: "One Month",  xp: 100, freeze: 1 },
+  { days: 30,  label: "One Month",  xp: 100, freeze: 1, avatar: "crown" },
   { days: 60,  label: "Two Months", xp: 150, freeze: 1 },
-  { days: 100, label: "Century",    xp: 300, freeze: 2 },
+  { days: 100, label: "Century",    xp: 300, freeze: 2, avatar: "star" },
 ];
 
 const RARITY_COLORS = { common: "#94a3b8", rare: "#3b82f6", epic: "#a855f7", legendary: "#f59e0b", mythical: "#db2777" };
@@ -1096,6 +1099,9 @@ function timeSlotNow(d = new Date()) {
   return "night";
 }
 const THEME_SCHEDULE_DEFAULT = { enabled: false, morning: "gold", afternoon: "teal", evening: "sunset", night: "indigo" };
+// Same shape/pattern as the accent-color schedule above, one slot key per BG_OPTIONS entry
+// instead of THEMES — see activeBgKey below for how it's resolved.
+const BG_SCHEDULE_DEFAULT = { enabled: false, morning: "cream", afternoon: "sky", evening: "peach", night: "midnight" };
 
 // ============================================================
 // LANGUAGES — chrome (nav, titles, key headings) translate live.
@@ -2449,6 +2455,7 @@ export default function FMinusAI() {
   const [bgKey, setBgKey] = useState("cream");
   const [nightMode, setNightMode] = useState("off"); // "off" | "on" | "auto" — see isNightHoursNow
   const [themeSchedule, setThemeSchedule] = useState(THEME_SCHEDULE_DEFAULT); // per-time-of-day accent, see timeSlotNow
+  const [bgSchedule, setBgSchedule] = useState(BG_SCHEDULE_DEFAULT); // per-time-of-day background, same pattern as themeSchedule
   const [minimalMode, setMinimalMode] = useState(false); // Notion-style flat mode — reversible, see MINIMAL_T
   const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
   const [notesAutosave, setNotesAutosave] = useState(true); // Notes editor: silently persist edits as you type, vs. only on an explicit Save — see the switch next to Save
@@ -2656,17 +2663,22 @@ export default function FMinusAI() {
   // below to run again. Only runs while one of those two features is actually turned on.
   const [, setClockTick] = useState(0);
   useEffect(() => {
-    if (nightMode !== "auto" && !themeSchedule.enabled) return;
+    if (nightMode !== "auto" && !themeSchedule.enabled && !bgSchedule.enabled) return;
     const id = setInterval(() => setClockTick(t => t + 1), 60000);
     return () => clearInterval(id);
-  }, [nightMode, themeSchedule.enabled]);
+  }, [nightMode, themeSchedule.enabled, bgSchedule.enabled]);
 
   const activeThemeName = themeSchedule.enabled ? (themeSchedule[timeSlotNow()] || theme) : theme;
   const col = THEMES[activeThemeName];
   const nightActive = nightMode === "on" || (nightMode === "auto" && isNightHoursNow());
+  // The background schedule (when on) picks the slot's own background outright — it already
+  // lets you choose a dark one for "night", so the older night-mode forced-midnight-swap below
+  // only still applies while this newer, more flexible feature is off, to stay exactly how it
+  // already behaved for anyone who's never touched this.
+  const activeBgKey = bgSchedule.enabled ? (bgSchedule[timeSlotNow()] || bgKey) : bgKey;
   // Night mode only ever swaps a LIGHT background choice to a dark one — if the student already
   // picked a dark background, or night mode isn't active, their own bgKey is used as-is.
-  const bgOpt = (nightActive && !BG_OPTIONS[bgKey].dark) ? BG_OPTIONS.midnight : BG_OPTIONS[bgKey];
+  const bgOpt = (!bgSchedule.enabled && nightActive && !BG_OPTIONS[activeBgKey].dark) ? BG_OPTIONS.midnight : BG_OPTIONS[activeBgKey];
   const isDark = bgOpt.dark;
   const T = th(isDark, minimalMode);
 
@@ -2912,11 +2924,18 @@ export default function FMinusAI() {
         title: String(evt?.title || "").trim(),
         date: String(evt?.date || "").trim(),
         description: String(evt?.description || "").trim(),
+        // Whatever the model sent has to actually be one of our real types to count — a stray
+        // invented label falls back to "other" exactly like a file import already does,
+        // instead of silently keeping something outside the list.
+        type: EVENT_TYPES.includes(evt?.type) ? evt.type : "other",
       }))
       .filter(e => e.title && /^\d{4}-\d{2}-\d{2}$/.test(e.date));
     if (!valid.length) return;
     const stamp = Date.now();
-    const created = valid.map((e, i) => ({ id: `e${stamp}${i}`, ...e, color: "#60a5fa" }));
+    // Color now follows the event's own type (a plain reminder reads differently from an
+    // actual test at a glance) instead of every Tutor-made event getting the same fixed blue
+    // regardless of what it actually was.
+    const created = valid.map((e, i) => ({ id: `e${stamp}${i}`, ...e, color: colorForEventType(e.type) }));
     setTestEvents(prev => [...prev, ...created]);
     if (testEvents.length + created.length >= 5) earnBadge("b11"); // Planner — 5 events total
     addNotification(created.length === 1 ? `${created[0].title} added to calendar!` : `${created.length} events added to calendar!`);
@@ -2936,7 +2955,7 @@ export default function FMinusAI() {
     if (evt.title !== undefined && String(evt.title).trim()) patch.title = String(evt.title).trim();
     if (evt.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(evt.date)) patch.date = evt.date;
     if (evt.description !== undefined) patch.description = String(evt.description).trim();
-    if (evt.type !== undefined && String(evt.type).trim()) patch.type = String(evt.type).trim();
+    if (evt.type !== undefined && EVENT_TYPES.includes(evt.type)) { patch.type = evt.type; patch.color = colorForEventType(evt.type); }
     if (!Object.keys(patch).length) return;
     setTestEvents(prev => prev.map(e => e.id === id ? { ...e, ...patch } : e));
     addNotification(`Updated "${existing.title}" on your calendar.`);
@@ -3238,7 +3257,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], folders: [], folderColors: {}, folderTabs: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [],
-    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, notesAutosave: true,
+    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
     colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
@@ -3277,6 +3296,7 @@ export default function FMinusAI() {
     setBgKey(d.bgKey || "cream");
     setNightMode(d.nightMode === "on" || d.nightMode === "auto" ? d.nightMode : "off");
     setThemeSchedule(d.themeSchedule && typeof d.themeSchedule === "object" ? { ...THEME_SCHEDULE_DEFAULT, ...d.themeSchedule } : THEME_SCHEDULE_DEFAULT);
+    setBgSchedule(d.bgSchedule && typeof d.bgSchedule === "object" ? { ...BG_SCHEDULE_DEFAULT, ...d.bgSchedule } : BG_SCHEDULE_DEFAULT);
     setLanguage(d.language || "English");
     setMinimalMode(!!d.minimalMode);
     setNotesAutosave(d.notesAutosave !== false); // missing = an account from before this switch existed → keep the safe default (on)
@@ -3336,7 +3356,12 @@ export default function FMinusAI() {
       const bonusFreezes = newlyClaimed.reduce((sum, r) => sum + r.freeze, 0);
       if (bonusFreezes) setStreakFreezes(f => f + bonusFreezes);
       if (bonusXp) setTimeout(() => addXP(bonusXp), 300);
-      setTimeout(() => addNotification(`Streak milestone reached: ${newlyClaimed[newlyClaimed.length - 1].label}! +${bonusXp} XP${bonusFreezes ? ` and +${bonusFreezes} Streak Freeze` : ""}`), 350);
+      // Nothing extra to unlock here — a milestone's avatar (if it has one) is just derived
+      // from AVATARS' own requireDays against claimedStreakMilestones, already updated above.
+      // This only needs to actually say so.
+      const newAvatars = newlyClaimed.map(r => r.avatar).filter(Boolean);
+      const avatarNote = newAvatars.length ? ` You've also unlocked ${newAvatars.length === 1 ? "a new avatar" : "new avatars"} in Settings!` : "";
+      setTimeout(() => addNotification(`Streak milestone reached: ${newlyClaimed[newlyClaimed.length - 1].label}! +${bonusXp} XP${bonusFreezes ? ` and +${bonusFreezes} Streak Freeze` : ""}${avatarNote}`), 350);
     } else {
       setClaimedStreakMilestones(claimed);
     }
@@ -3376,7 +3401,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, language, minimalMode, markColorLabels, notesAutosave,
+      name: userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -3385,7 +3410,7 @@ export default function FMinusAI() {
     lastBlobRef.current = blob;
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -3395,7 +3420,7 @@ export default function FMinusAI() {
     const todayStr = localDateStr();
     setXpHistory(prev => {
       const idx = prev.findIndex(e => e.date === todayStr);
-      if (idx === -1) return [...prev, { date: todayStr, xp }].slice(-90);
+      if (idx === -1) return [...prev, { date: todayStr, xp }].slice(-365); // a full year, to back the XP chart's own Year toggle
       if (prev[idx].xp === xp) return prev;
       const next = [...prev]; next[idx] = { date: todayStr, xp }; return next;
     });
@@ -3577,7 +3602,7 @@ export default function FMinusAI() {
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} {...sharedProps} />,
+    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -4695,6 +4720,12 @@ const AVATARS = [
   { id: "bun",      color: "#8b5cf6" },
   { id: "bot",      color: "#0ea5e9" },
   { id: "specs",    color: "#14b8a6" },
+  // Limited-edition — locked until you actually reach that streak milestone (see
+  // STREAK_REWARDS' `avatar` field and the claim effect that checks this `requireDays`
+  // against `claimedStreakMilestones`), unlike the 8 above which are free from day one.
+  { id: "flame", color: "#f97316", requireDays: 7 },
+  { id: "crown", color: "#eab308", requireDays: 30 },
+  { id: "star",  color: "#a855f7", requireDays: 100 },
 ];
 function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
   const p = { width: size, height: size, viewBox: "0 0 48 48", fill: "none", stroke: color, strokeWidth: 2.3, strokeLinecap: "round", strokeLinejoin: "round" };
@@ -4751,6 +4782,23 @@ function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
       <path d="M23.5 26h2M12.5 25l-3-1"/>
       {dot(18, 27, 1.6)}{dot(31, 27, 1.6)}
       <path d="M20 36q4 2 8 0"/>
+    </svg>,
+    // Limited-edition (streak-unlocked) — same minimal "accessory + eyes + mouth" style as
+    // cap/bun above, no separate head outline (none of the other 8 draw one either).
+    flame: <svg {...p}>
+      <path d="M24 5c5 5 8 9 8 13a8 8 0 1 1-16 0c0-2 1-4 2-5 1 3 3 4 4 4-1-4-1-8 2-12z" fill={color} stroke="none"/>
+      {dot(18, 29)}{dot(30, 29)}
+      <path d="M19 34q5 3 10 0"/>
+    </svg>,
+    crown: <svg {...p}>
+      <path d="M9 19l6 9 5-11 4 7 4-7 5 11 6-9v10H9z" fill={color} stroke="none"/>
+      {dot(18, 31)}{dot(30, 31)}
+      <path d="M19 36q5 3 10 0"/>
+    </svg>,
+    star: <svg {...p}>
+      <path d="M24 4l3.5 8 8.5 1-6.5 6 1.5 8.5-7-4-7 4 1.5-8.5-6.5-6 8.5-1z" fill={color} stroke="none"/>
+      {dot(18, 30)}{dot(30, 30)}
+      <path d="M19 35q5 3 10 0"/>
     </svg>,
   };
   return g[id] || g.smiley;
@@ -8914,6 +8962,23 @@ function datesInRange(startStr, endStr) {
   while (d <= end) { out.push(localDateStr(d)); d.setDate(d.getDate() + 1); }
   return out;
 }
+// Module-level (not just local to CalendarPage) so the Tutor's own <create_event> prompt can
+// classify against the exact same list a file import does, instead of the two silently
+// drifting apart. "reminder" is the one addition to what was here before — a plain task/
+// errand ("bring your book", "pack your bag") never fit any existing entry, so it always
+// landed on "test"-adjacent guesses or a bare "other" with no way to tell it apart from a
+// real academic deadline.
+const EVENT_TYPES = ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "reminder", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"];
+// A visible way to tell a plain reminder/errand apart from an actual academic deadline or a
+// personal/social event on the calendar grid, since every Tutor-made event used to hardcode
+// the exact same blue regardless of what it actually was.
+function colorForEventType(type) {
+  const t = String(type || "").toLowerCase();
+  if (t === "reminder" || t === "task" || t === "errand") return "#f59e0b"; // amber
+  if (["trip", "vacation", "holiday", "birthday", "sick day", "out"].includes(t)) return "#22c55e"; // green
+  if (["appointment", "meeting", "interview"].includes(t)) return "#a855f7"; // purple
+  return "#60a5fa"; // blue — academic default (test/quiz/exam/assignment/deadline/etc.), unchanged from before
+}
 
 function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, focusDate, clearFocusDate, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
@@ -8963,8 +9028,8 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const startEditEvent = (event) => {
     setNewEvent({
       id: event.id, title: event.title, date: event.date, endDate: event.endDate || "", description: event.description || "", color: event.color,
-      type: ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"].includes(event.type) ? event.type : "other",
-      customType: ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"].includes(event.type) ? "" : event.type,
+      type: EVENT_TYPES.includes(event.type) ? event.type : "other",
+      customType: EVENT_TYPES.includes(event.type) ? "" : event.type,
     });
     setShowAdd(true);
   };
@@ -8985,7 +9050,6 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     setShowAdd(false); setNewEvent(blankEvent);
   };
 
-  const EVENT_TYPES = ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"];
   const IMPORT_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"];
   const todayStrForImport = localDateStr();
   const todayWeekdayForImport = new Date().toLocaleDateString("en-US", { weekday: "long" });
@@ -9024,7 +9088,7 @@ The DUE date always wins over the page/section it's written on. A planner page, 
 
 Resolving dates: today is ${todayWeekdayForImport}, ${todayStrForImport}. For a bare weekday NAME with no date number attached ("due Friday," a page just headed "Monday," "the following Tuesday") — do NOT calculate the date yourself; look it up in this table of the next two weeks instead, which already has today marked: ${upcomingWeekdaysForImport}. Match the exact weekday name to its date in that list — the nearest/soonest occurrence, unless the material is clearly about a past week (then use the most recent one instead). For a date with an actual month/day like "March 5" and no year given, use ${new Date().getFullYear()} — or ${new Date().getFullYear() + 1} if that month/day has already passed this year — never an earlier year than that; a school schedule is never referring to some past year like ${new Date().getFullYear() - 3}.
 
-For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD, resolved per "Resolving dates" above (but if a date is instead described relative to ANOTHER dated item in this same material — "test 2 days after the review session," "due the following Monday," "quiz the week after" — resolve it relative to THAT other item's actual resolved date instead, not to today), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}], or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
+For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD, resolved per "Resolving dates" above (but if a date is instead described relative to ANOTHER dated item in this same material — "test 2 days after the review session," "due the following Monday," "quiz the week after" — resolve it relative to THAT other item's actual resolved date instead, not to today), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}] — a plain task, errand, or thing to remember/bring/prepare (e.g. "bring your calculator," "sign the field trip form," "pack your uniform") is "reminder", never "test"/"assignment"/"deadline"; those are only for something actually being assessed, graded, or formally due, or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
       let events = [];
       const tooLarge = mediaTooLargeReason(file, kind);
       if (tooLarge) { addNotification(tooLarge); return; }
@@ -9408,7 +9472,7 @@ For each event return an object: {"title": short label (see above), "date": the 
               <input type="date" value={newEvent.endDate} min={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, endDate: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} title="Last day of the event" />
             )}
             <select value={newEvent.type} onChange={e => setNewEvent(p => ({ ...p, type: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: newEvent.type === "other" ? 8 : 10 }}>
-              {["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out", "other"].map(t => <option key={t}>{t}</option>)}
+              {[...EVENT_TYPES, "other"].map(t => <option key={t}>{t}</option>)}
             </select>
             {newEvent.type === "other" && (
               <Input T={T} autoFocus value={newEvent.customType} onChange={e => setNewEvent(p => ({ ...p, customType: e.target.value }))} placeholder="What kind of event is it?" style={{ width: "100%", marginBottom: 10 }} />
@@ -10250,7 +10314,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     const namedEditNote = !anote ? detectNoteEditTarget(raw, notes) : null;
     const editTargetNote = anote || namedEditNote;
 
-    const weakCards = sets.flatMap(s => s.cards.filter(c => c.confidence === 0));
+    const weakCards = sets.flatMap(s => s.cards.filter(c => (c.confidence || 0) < 2)); // "Almost" counts as weak too, not just "Didn't know"
     const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
     // Every set or note already carries its own folder name — group here just to describe it,
     // same logic the Library and Notes pages themselves use to show folders (including empty
@@ -10332,7 +10396,7 @@ Navigating the app: when the student asks you to go to, open, show, or take them
 
 Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. Resolve the set using the Study sets list above (match by title if they named one or mentioned a subject; if they didn't name one, use whichever set seems most relevant to the conversation, or their most recent set if nothing else fits — don't just ask which one unless it's genuinely unclear from context) and reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn". Do this immediately, don't ask for confirmation first.
 
-Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming — not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"..."},{"title":"...","date":"YYYY-MM-DD","description":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
+Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
 Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
 
@@ -14364,9 +14428,16 @@ function XPTrendChart({ history, col, isDark, T }) {
             <circle cx={xs[hoverIdx]} cy={ys[hoverIdx]} r="4" fill={col.primary} stroke={T.surface} strokeWidth="2" />
           </>
         )}
-        <text x={padL} y={h - 6} fontSize="10" fill={T.textMuted}>{niceDate(history[0].date)}</text>
-        <text x={w - padR} y={h - 6} fontSize="10" fill={T.textMuted} textAnchor="end">{niceDate(history[history.length - 1].date)}</text>
       </svg>
+      {/* The two date labels used to be plain SVG <text> nodes inside the chart above — same
+          fontSize="10" everywhere else on screen, but that "10" is in the viewBox's own user
+          units, which preserveAspectRatio="none" (see the comment on the <svg>) stretches
+          horizontally by a different factor than vertically the moment the container isn't
+          exactly 600px wide (i.e. always) — the actual rendered letters came out visibly
+          squashed sideways. Plain unscaled HTML, positioned to the same two corners, next to
+          (not inside) the SVG's own scaled coordinate space, instead. */}
+      <div style={{ position: "absolute", left: 0, bottom: 2, fontSize: 10, color: T.textMuted }}>{niceDate(history[0].date)}</div>
+      <div style={{ position: "absolute", right: 0, bottom: 2, fontSize: 10, color: T.textMuted }}>{niceDate(history[history.length - 1].date)}</div>
       {hover && (
         <div style={{
           position: "absolute", left: `${(xs[hoverIdx] / w) * 100}%`, top: `${(ys[hoverIdx] / h) * 100}%`,
@@ -14407,6 +14478,9 @@ function SubjectMasteryChart({ rows, col, T }) {
 }
 function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T, learningItems, setLearningItems }) {
   const minimal = useContext(MinimalModeContext);
+  const [xpRange, setXpRange] = useState("month"); // "week" | "month" | "year" — how far back XPTrendChart plots
+  const XP_RANGE_DAYS = { week: 7, month: 30, year: 365 };
+  const xpHistoryInRange = xpHistory.slice(-XP_RANGE_DAYS[xpRange]);
   const stats = [
     { label: "Level", value: level },
     { label: "Total XP", value: xp },
@@ -14419,26 +14493,34 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
   const totalCards = allCards.length;
   const masteredCount = allCards.filter(c => (c.confidence || 0) >= 2).length;
   const masteryPct = totalCards ? Math.round((masteredCount / totalCards) * 100) : 0;
-  const needsWork = allCards.filter(c => (c.confidence || 0) === 0).slice(0, 8);
+  // "Almost" (confidence 1) counts as needing work too, same as "Didn't know" (0) — you're
+  // still not sure on it either way. No cap here anymore either: if there are 6 to practice,
+  // "Practice these" should actually cover all 6, not silently drop to whichever 8 came first.
+  const needsWork = allCards.filter(c => (c.confidence || 0) < 2);
   const improved = allCards.filter(c => (c.confidence || 0) >= 2).slice(-8).reverse();
   // Spaced-repetition due list — separate from "Needs Work" (which is about confidence, not
   // timing): a card can be confidently known and still due for its next scheduled review.
   const dueCards = allCards.filter(isCardDue);
 
-  // Practice just the flagged cards as a one-off test set, or ask the tutor about one directly.
-  const practiceNeedsWork = () => {
-    const quick = { id: "needswork" + Date.now(), title: "Needs Work Practice", subject: "Mixed", folder: "", color: "#ef4444", cards: needsWork.map(c => ({ ...c })) };
-    setActiveSet(quick); setStudyMode("test"); navigate("study");
+  // These all used to jump straight into a hardcoded mode (Test, or Flashcards for a single
+  // card) — picking a mode is exactly what the normal Sets flow always asks first, so these
+  // now open the same kind of "Study as" choice instead of deciding it for you. `modePicker`
+  // holds the quick, synthetic set waiting on that choice; null means no picker is open.
+  const [modePicker, setModePicker] = useState(null); // { id, title, subject, folder, color, cards } | null
+  const STUDY_MODE_CHOICES = [
+    { id: "flashcards", label: "Flashcards", desc: "Flip through cards and rate how well you know each one." },
+    { id: "test",       label: "Test", desc: "A multiple-choice test — questions and answers are shuffled every attempt." },
+    { id: "match",      label: "Match", desc: "Race the clock to pair every term with its definition." },
+    { id: "learn",      label: "Learn", desc: "Type each definition from memory to lock it in." },
+  ];
+  const startStudyingPicked = (mode) => {
+    if (!modePicker) return;
+    setActiveSet(modePicker); setStudyMode(mode); navigate("study"); setModePicker(null);
   };
-  const reviewDue = () => {
-    const quick = { id: "review" + Date.now(), title: "Scheduled Review", subject: "Mixed", folder: "", color: col.primary, cards: dueCards.slice(0, 20).map(c => ({ ...c })) };
-    setActiveSet(quick); setStudyMode("test"); navigate("study");
-  };
+  const practiceNeedsWork = () => setModePicker({ id: "needswork" + Date.now(), title: "Needs Work Practice", subject: "Mixed", folder: "", color: "#ef4444", cards: needsWork.map(c => ({ ...c })) });
+  const reviewDue = () => setModePicker({ id: "review" + Date.now(), title: "Scheduled Review", subject: "Mixed", folder: "", color: col.primary, cards: dueCards.slice(0, 20).map(c => ({ ...c })) });
   const askTutorAboutCard = (c) => sendToTutor(`Help me understand "${c.term}": ${c.def}`, "explain");
-  const practiceOneCard = (c) => {
-    const quick = { id: "onecard" + c.id, title: c.term, subject: c.subject || "Mixed", folder: "", color: "#ef4444", cards: [{ ...c }] };
-    setActiveSet(quick); setStudyMode("flashcards"); navigate("study");
-  };
+  const practiceOneCard = (c) => setModePicker({ id: "onecard" + c.id, title: c.term, subject: c.subject || "Mixed", folder: "", color: "#ef4444", cards: [{ ...c }] });
 
   // Things to Learn — a running checklist of specific topics/skills, separate from flashcard
   // mastery above: the Tutor adds to this on its own (see log_learning in TutorPage) whenever a
@@ -14580,8 +14662,15 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
 
       {/* XP over time */}
       <div className="card rise" style={panel}>
-        <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>XP Over Time</div>
-        <XPTrendChart history={xpHistory} col={col} isDark={isDark} T={T} />
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>XP Over Time</div>
+          <div style={{ display: "flex", borderRadius: 8, overflow: "hidden", border: `1px solid ${T.border}`, flexShrink: 0 }}>
+            {[["week", "Week"], ["month", "Month"], ["year", "Year"]].map(([id, label]) => (
+              <button key={id} onClick={() => setXpRange(id)} style={{ padding: "4px 10px", fontSize: 11, fontWeight: 700, border: "none", cursor: "pointer", background: xpRange === id ? col.primary : "transparent", color: xpRange === id ? "#fff" : T.textMuted }}>{label}</button>
+            ))}
+          </div>
+        </div>
+        <XPTrendChart history={xpHistoryInRange} col={col} isDark={isDark} T={T} />
       </div>
 
       {/* Mastery by subject */}
@@ -14600,7 +14689,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
             )}
           </div>
           {needsWork.length ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflowY: "auto" }}>
               {needsWork.map(c => (
                 <div key={c.id} onClick={() => practiceOneCard(c)} title="Click to practice this card" className="lift" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: isDark ? "#ef444414" : "#fef2f2", borderRadius: 10, cursor: "pointer" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -14629,6 +14718,28 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
           ) : <div style={{ fontSize: 12, color: T.textMuted }}>Study a set and mark cards &quot;Got it&quot; to build this list.</div>}
         </div>
       </div>
+
+      {/* "Study as" choice for Needs Work / Scheduled Review / a single card — same picker
+          the normal Sets flow shows, instead of always dropping straight into a Test. */}
+      {modePicker && (
+        <div onClick={() => setModePicker(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: "min(420px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
+              <div style={{ fontWeight: 700, fontSize: 17, color: T.text }}>Study as…</div>
+              <button onClick={() => setModePicker(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
+            </div>
+            <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 16 }}>{modePicker.title} — {modePicker.cards.length} card{modePicker.cards.length === 1 ? "" : "s"}</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {STUDY_MODE_CHOICES.map(m => (
+                <button key={m.id} onClick={() => startStudyingPicked(m.id)} className="lift" style={{ display: "block", textAlign: "left", width: "100%", padding: "10px 14px", borderRadius: 12, border: `1px solid ${T.border}`, background: "none", cursor: "pointer" }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5, color: T.text }}>{m.label}</div>
+                  <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 1 }}>{m.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -14990,7 +15101,7 @@ function TourIntro({ onYes, onNo, col, isDark }) {
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager }) {
+function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -15062,18 +15173,36 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
         </div>
         <div style={{ marginTop: 16, fontSize: 12, fontWeight: 600, color: T.textMuted, marginBottom: 8 }}>Choose your character</div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {AVATARS.map(a => (
-            <button key={a.id} onClick={() => { setAvatar(a.id); earnBadge("b19"); }} title={a.id} style={{
-              width: 50, height: 50, borderRadius: "50%", background: "#fff", cursor: "pointer", padding: 0, overflow: "hidden",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              border: `${avatar === a.id ? 3 : 2}px solid ${a.color}`,
-              boxShadow: avatar === a.id ? `0 0 0 3px ${a.color}55, var(--sh-md)` : "var(--sh-sm)",
-              transform: avatar === a.id ? "translateY(-2px)" : "none", transition: "all 0.18s ease",
-            }}>
-              <AvatarGlyph id={a.id} size={38} color="#15212e" />
-            </button>
-          ))}
+          {AVATARS.map(a => {
+            // A limited-edition avatar checks against claimedStreakMilestones (a milestone
+            // ever reached, permanent) rather than the live streak, which can drop back to 0
+            // later without taking the unlock away with it.
+            const locked = a.requireDays && !(claimedStreakMilestones || []).includes(a.requireDays);
+            return (
+              <button
+                key={a.id}
+                onClick={() => { if (locked) return; setAvatar(a.id); earnBadge("b19"); }}
+                title={locked ? `Reach a ${a.requireDays}-day streak to unlock` : a.id}
+                style={{
+                  position: "relative", width: 50, height: 50, borderRadius: "50%", background: "#fff", cursor: locked ? "default" : "pointer", padding: 0, overflow: "hidden",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  border: `${avatar === a.id ? 3 : 2}px solid ${locked ? (isDark ? "#ffffff33" : "#00000022") : a.color}`,
+                  boxShadow: avatar === a.id ? `0 0 0 3px ${a.color}55, var(--sh-md)` : "var(--sh-sm)",
+                  transform: avatar === a.id ? "translateY(-2px)" : "none", transition: "all 0.18s ease",
+                  opacity: locked ? 0.45 : 1, filter: locked ? "grayscale(1)" : "none",
+                }}
+              >
+                <AvatarGlyph id={a.id} size={38} color="#15212e" />
+                {locked && (
+                  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.25)" }}>
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
+                  </div>
+                )}
+              </button>
+            );
+          })}
         </div>
+        <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Locked ones are limited-edition — keep your streak going to unlock them for good.</div>
       </div>
       </>}
 
@@ -15178,6 +15307,35 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
               </div>
             ))}
             <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>Right now: <strong style={{ color: T.text }}>{timeSlotNow()}</strong> — showing the {timeSlotNow()} theme.</div>
+          </div>
+        )}
+      </div>
+
+      <div className="card rise" style={panel}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Background by Time of Day</div>
+            <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>Let your background change through the day too — pick which one plays for mornings, afternoons, evenings, and nights.</div>
+          </div>
+          <button onClick={() => { const next = !bgSchedule.enabled; setBgSchedule(s => ({ ...s, enabled: next })); trackEvent("bg_schedule_toggled", { enabled: next }); }} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: bgSchedule.enabled ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
+            <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: bgSchedule.enabled ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
+          </button>
+        </div>
+        {bgSchedule.enabled && (
+          <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+            {[["morning", "Morning (5am–11am)"], ["afternoon", "Afternoon (11am–5pm)"], ["evening", "Evening (5pm–9pm)"], ["night", "Night (9pm–5am)"]].map(([slot, label]) => (
+              <div key={slot} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: T.text, minWidth: 150 }}>{label}</span>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {Object.entries(BG_OPTIONS).map(([key, opt]) => (
+                    <button key={key} onClick={() => setBgSchedule(s => ({ ...s, [slot]: key }))} title={opt.label} style={{ width: 24, height: 24, borderRadius: 7, background: opt.hex, cursor: "pointer", border: bgSchedule[slot] === key ? "2px solid #fff" : `1px solid ${opt.dark ? "#ffffff33" : "#e2e8f0"}`, boxShadow: bgSchedule[slot] === key ? `0 0 0 2px ${col.primary}` : "none", flexShrink: 0, position: "relative" }}>
+                      {opt.dark && <div style={{ position: "absolute", bottom: 1, right: 1, width: 6, height: 6, borderRadius: "50%", background: "#fff", opacity: 0.4 }} />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>Right now: <strong style={{ color: T.text }}>{timeSlotNow()}</strong> — showing the {timeSlotNow()} background.</div>
           </div>
         )}
       </div>
