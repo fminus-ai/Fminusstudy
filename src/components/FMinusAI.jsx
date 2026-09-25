@@ -1301,13 +1301,81 @@ function useExitAnimation(open, duration = 180) {
 // element — a toast, a badge, a sub-pixel gap between rows, or anything else briefly stacked on
 // top at that coordinate makes it silently return the wrong thing, which reads as "the drop just
 // didn't work." Checking every zone's actual rect directly doesn't have that failure mode.
-function hitTestDropFolder(x, y) {
-  const zones = document.querySelectorAll("[data-drop-folder]");
+function hitTestZones(x, y, attr) {
+  const zones = document.querySelectorAll(`[${attr}]`);
   for (const zone of zones) {
     const r = zone.getBoundingClientRect();
-    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return zone.getAttribute("data-drop-folder");
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return zone.getAttribute(attr);
   }
-  return null; // distinct from "" (a real drop zone: the Unfiled bar)
+  return null;
+}
+function hitTestDropFolder(x, y) {
+  return hitTestZones(x, y, "data-drop-folder"); // distinct from "" (a real drop zone: the Unfiled bar)
+}
+
+// ------------------------------------------------------------------
+// Folder nesting/ordering helpers. A folder is still just a plain string (see `folders`
+// state's own comment) — nesting piggybacks on that by letting the string itself be a path,
+// e.g. "School/Math" is the "Math" subfolder of "School". No new folder object, no id, no
+// parent field: every existing consumer that treats folder names as opaque strings (sets'/
+// notes'/binFiles' own `folder` field, folderColors, folderTabs) keeps working unchanged.
+// `folderOrder` (see its own useState) is the only new piece of state: a manually-dragged
+// order for folders sharing a parent, since before this there was no ordering concept at all
+// (everything rendered alphabetically, sorted fresh every render).
+// ------------------------------------------------------------------
+function folderParentPath(name) {
+  const i = name.lastIndexOf("/");
+  return i === -1 ? "" : name.slice(0, i);
+}
+function folderLeafName(name) {
+  const i = name.lastIndexOf("/");
+  return i === -1 ? name : name.slice(i + 1);
+}
+function isFolderDescendant(name, ancestor) {
+  return name === ancestor || name.startsWith(ancestor + "/");
+}
+// Every path from the root down to (and including) `name` itself — "A/B/C" -> ["A", "A/B",
+// "A/B/C"]. Expanding all of these is what makes a deeply-nested folder actually visible.
+function folderAncestorChain(name) {
+  const parts = name.split("/");
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+}
+// Orders `names` by where they sit in `orderArr`; anything missing from it (an account's
+// existing folders the very first time this feature runs, or a stray edge case) falls back to
+// alphabetical, appended after every explicitly-ordered one rather than breaking the sort.
+function sortByFolderOrder(names, orderArr) {
+  const known = names.filter(n => orderArr.includes(n)).sort((a, b) => orderArr.indexOf(a) - orderArr.indexOf(b));
+  const unknown = names.filter(n => !orderArr.includes(n)).sort((a, b) => a.localeCompare(b));
+  return [...known, ...unknown];
+}
+// Moves `id` to sit immediately before `beforeId` in the order array (or to the very end if
+// `beforeId` isn't a real, currently-known entry — e.g. the "__end__" drop-zone sentinel).
+function moveBeforeInOrder(orderArr, id, beforeId) {
+  const without = orderArr.filter(x => x !== id);
+  const idx = beforeId ? without.indexOf(beforeId) : -1;
+  if (idx === -1) return [...without, id];
+  return [...without.slice(0, idx), id, ...without.slice(idx)];
+}
+// Turns the flat list of folder-path strings into a depth-first walk — each folder immediately
+// followed by its own children — so a page can render one single flat list (with each entry's
+// `depth` driving its indent) instead of needing real recursive JSX. A folder's children are
+// only included if `isOpen(name)` says that folder is currently expanded, so a collapsed
+// folder's subfolders disappear along with everything else inside it (pass `() => true` for a
+// page like the Bin, where nothing ever collapses). Siblings at each level are ordered
+// independently via `orderArr`, so dragging to reorder only ever compares folders that actually
+// share a parent.
+function flattenFolderTree(names, orderArr, isOpen) {
+  const byParent = {};
+  names.forEach(f => { const p = folderParentPath(f); (byParent[p] = byParent[p] || []).push(f); });
+  const out = [];
+  const walk = (parent, depth) => {
+    sortByFolderOrder(byParent[parent] || [], orderArr).forEach(f => {
+      out.push({ name: f, depth });
+      if (isOpen(f)) walk(f, depth + 1);
+    });
+  };
+  walk("", 0);
+  return out;
 }
 
 // Pointer-events-based drag-and-drop, shared by the Library (sets) and Notes pages for dragging
@@ -1320,12 +1388,21 @@ function hitTestDropFolder(x, y) {
 // data-drop-tutor (the floating Tutor panel) attaches the dragged item instead of filing
 // it into a folder. Checked with elementFromPoint since there's only ever one such target,
 // unlike the many possible data-drop-folder zones hitTestDropFolder searches.
+// `onDrop(id, meta)` now gets a `meta` object instead of a bare folder-name string:
+// `{ kind, dropFolder, dropBefore }`. `kind` is "item" (a set/file/note — the original,
+// pre-existing behavior) or "folder" (a folder header being dragged — new). `dropFolder` is
+// unchanged from before (the folder name landed on, or "" for "landed outside every folder").
+// `dropBefore` is new: the raw `data-drop-before` attribute string off a thin reorder gap, if
+// the pointer released on one — callers parse their own `"item:<id>"` / `"folder:<name>"` /
+// `"...:__end__:<parent>"` convention out of it. null when no gap was hit.
 function useFolderDrag(onDrop, onAttachToTutor) {
   const [draggedId, setDraggedId] = useState(null);
   const [draggedLabel, setDraggedLabel] = useState("");
+  const [draggedKind, setDraggedKind] = useState("item");
   const [dragOverFolder, setDragOverFolder] = useState(null);
+  const [dragOverBefore, setDragOverBefore] = useState(null);
   const [ghostPos, setGhostPos] = useState(null); // { x, y } once the drag has actually started
-  const stateRef = useRef({ id: null, label: "", startX: 0, startY: 0, active: false });
+  const stateRef = useRef({ id: null, label: "", kind: "item", startX: 0, startY: 0, active: false });
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
   const onAttachRef = useRef(onAttachToTutor);
@@ -1345,8 +1422,13 @@ function useFolderDrag(onDrop, onAttachToTutor) {
         s.active = true;
         setDraggedId(s.id);
         setDraggedLabel(s.label);
+        setDraggedKind(s.kind);
       }
       setGhostPos({ x: e.clientX, y: e.clientY });
+      // Checked in this order, but priority when releasing is decided in onUp below — a thin
+      // reorder gap wins over the folder box it happens to sit inside, since landing squarely
+      // on one of those was clearly deliberate (they're small on purpose).
+      setDragOverBefore(hitTestZones(e.clientX, e.clientY, "data-drop-before"));
       setDragOverFolder(hitTestDropFolder(e.clientX, e.clientY));
     };
     const onUp = (e) => {
@@ -1357,17 +1439,18 @@ function useFolderDrag(onDrop, onAttachToTutor) {
         if (tutorTarget) {
           onAttachRef.current(s.id);
         } else {
+          const before = hitTestZones(e.clientX, e.clientY, "data-drop-before");
           const folder = hitTestDropFolder(e.clientX, e.clientY);
           // Landing on a recognized zone (a folder's box, or the explicit Unfiled bar) files it
           // there. Landing anywhere else — outside every folder box entirely — pulls it out of
           // whatever folder it's currently in, the same as dropping on the Unfiled bar, so you
           // don't have to hunt down that bar (which may be scrolled off-screen) just to get a
           // file out of a folder.
-          onDropRef.current(s.id, folder !== null ? folder : "");
+          onDropRef.current(s.id, { kind: s.kind, dropFolder: folder !== null ? folder : "", dropBefore: before });
         }
       }
-      stateRef.current = { id: null, label: "", startX: 0, startY: 0, active: false };
-      setDraggedId(null); setDraggedLabel(""); setDragOverFolder(null); setGhostPos(null);
+      stateRef.current = { id: null, label: "", kind: "item", startX: 0, startY: 0, active: false };
+      setDraggedId(null); setDraggedLabel(""); setDraggedKind("item"); setDragOverFolder(null); setDragOverBefore(null); setGhostPos(null);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -1379,7 +1462,7 @@ function useFolderDrag(onDrop, onAttachToTutor) {
     };
   }, []);
 
-  const start = (id, label) => (e) => {
+  const start = (id, label, kind = "item") => (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     // A pointerdown on a button/menu nested inside the draggable row/card (the "⋯" actions
     // menu, "Start Flashcards", a folder-color swatch...) bubbles up here too, since pointerdown
@@ -1388,7 +1471,7 @@ function useFolderDrag(onDrop, onAttachToTutor) {
     // own onClick calling stopPropagation() doesn't help; that only stops the click, and by then
     // this has already run.
     if (e.target.closest("button, a, input, textarea, select, [data-no-drag]")) return;
-    stateRef.current = { id, label, startX: e.clientX, startY: e.clientY, active: false };
+    stateRef.current = { id, label, kind, startX: e.clientX, startY: e.clientY, active: false };
     // Locks the gesture to this element for the rest of the drag — without it, a fast or
     // slightly-off-element finger movement on mobile can let the browser reclaim the gesture
     // for its own scrolling mid-drag, which is exactly what "sometimes doesn't work" looks like.
@@ -1401,7 +1484,20 @@ function useFolderDrag(onDrop, onAttachToTutor) {
     fn(...args);
   };
 
-  return { draggedId, draggedLabel, dragOverFolder, ghostPos, start, guardClick };
+  return { draggedId, draggedLabel, draggedKind, dragOverFolder, dragOverBefore, ghostPos, start, guardClick };
+}
+
+// A thin, mostly-invisible strip rendered between rows (folders, or items inside one) purely as
+// a drop target for reordering — separate from the row/folder-box drop zones themselves (which
+// mean "file into" or "nest into"), so "put this right here in the list" has its own unambiguous
+// gesture instead of overloading the same drop with two different meanings. Lights up as a thin
+// insertion line only while something is actually being dragged over it.
+function DropGap({ id, isOver, col }) {
+  return (
+    <div data-drop-before={id} style={{ height: 8, margin: "-4px 0", position: "relative", zIndex: 3 }}>
+      {isOver && <div style={{ position: "absolute", left: 6, right: 6, top: "50%", height: 3, borderRadius: 2, background: col.primary, transform: "translateY(-50%)" }} />}
+    </div>
+  );
 }
 
 // Lets a file be dropped anywhere on a page (not just its small dedicated drop-zone box) —
@@ -2367,6 +2463,12 @@ export default function FMinusAI() {
   // kept as their own list so a folder can exist (and be renamed) even with zero sets in it.
   const [folders, setFolders] = useState([]);
   const [folderColors, setFolderColors] = useState({}); // { folderName: "#hex" } — absent = default neutral
+  // Manual drag order for folders sharing a parent — see folderParentPath/sortByFolderOrder.
+  // Before this, folders always rendered alphabetically (there was no ordering concept at all);
+  // this is a flat list of every folder's full path string, in whatever order it's been dragged
+  // into, consulted only for sorting siblings — it doesn't itself encode the tree (the folder
+  // names' own "/" paths do that).
+  const [folderOrder, setFolderOrder] = useState([]);
   // Saveable color palettes — every "pick a color" swatch row in the app (a set's color, a
   // folder's color) draws from whichever palette is active here, instead of one hardcoded
   // list. Lets a student build their own combos ("pastels", "bold ones") and switch between
@@ -2636,6 +2738,7 @@ export default function FMinusAI() {
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
   const [saveError, setSaveError] = useState(false); // last cloud save failed, but we have a good baseline — safe to retry
   const [saveErrorDetail, setSaveErrorDetail] = useState(""); // the actual error, for diagnosing a save that keeps failing "no matter what"
+  const [retryingSave, setRetryingSave] = useState(false); // true only while a manually-triggered Retry is actually in flight
   const trimmedForCloudRef = useRef(false); // fires the "your biggest files stayed local-only" notice once, not on every save
   const [loadFailed, setLoadFailed] = useState(false); // couldn't read cloud AND no local mirror — must reload, never overwrite
   // Blocks autosave when we couldn't establish a trustworthy baseline (cloud unreachable AND no
@@ -2773,11 +2876,16 @@ export default function FMinusAI() {
   // visibility, not anything already in use.
   const [folderTabs, setFolderTabs] = useState({}); // { folderName: ["library"|"bin"|"notes", ...] }
   const createFolder = (name, opts = {}) => {
-    const trimmed = name.trim();
+    // "/" is reserved for encoding nesting (see the folder-path helpers above) — stripped here
+    // so it can only ever get into a folder's name through an actual drag-to-nest, never by
+    // someone just typing one, which would otherwise fake a parent/child relationship that
+    // doesn't really exist (no real parent folder, nothing to expand/collapse into).
+    const trimmed = name.trim().replace(/\//g, "");
     if (!trimmed) return;
     const exists = folders.some(f => f.toLowerCase() === trimmed.toLowerCase());
     if (exists) return;
     setFolders(prev => [...prev, trimmed]);
+    setFolderOrder(prev => [...prev, trimmed]);
     if (opts.tab) setFolderTabs(prev => ({ ...prev, [trimmed]: [opts.tab] }));
     if (!opts.silent) addNotification(`Folder "${trimmed}" created`);
   };
@@ -2792,27 +2900,131 @@ export default function FMinusAI() {
     });
     addNotification(`"${name}" is now available here too`);
   };
-  const renameFolder = (oldName, newName) => {
-    const trimmed = newName.trim();
-    if (!trimmed || trimmed === oldName) return;
+  // The raw rename: swaps `oldFull` for `newFull` everywhere it's referenced — the folder list
+  // itself, folderOrder, colors, tabs, every set/note/file filed in it — AND cascades the same
+  // prefix swap to every descendant folder (anything nested under it), since a folder's path IS
+  // its identity here. Shared by the user-facing rename box below and by nesting/un-nesting/
+  // reordering-across-parents, which are all really just "rename to a different full path" too.
+  const renameFolderFull = (oldFull, newFull) => {
+    if (oldFull === newFull) return;
+    const descendants = folders.filter(f => isFolderDescendant(f, oldFull) && f !== oldFull);
+    const rename1 = (f) => f === oldFull ? newFull : (isFolderDescendant(f, oldFull) ? newFull + f.slice(oldFull.length) : f);
     setFolders(prev => {
-      const without = prev.filter(f => f !== oldName);
-      return without.some(f => f.toLowerCase() === trimmed.toLowerCase()) ? without : [...without, trimmed];
+      const renamed = prev.map(rename1);
+      // A collision (some other folder already sits at the new path) silently merges into it —
+      // same "no duplicate names" rule createFolder already enforces — rather than ending up
+      // with two folders claiming the same path.
+      return [...new Set(renamed)];
     });
-    setSets(prev => prev.map(s => (s.folder || "").trim() === oldName ? { ...s, folder: trimmed } : s));
-    setNotes(prev => prev.map(n => (n.folder || "").trim() === oldName ? { ...n, folder: trimmed } : n));
-    setBinFiles(prev => prev.map(f => (f.folder || "").trim() === oldName ? { ...f, folder: trimmed } : f));
+    setFolderOrder(prev => [...new Set(prev.map(rename1))]);
+    setSets(prev => prev.map(s => isFolderDescendant((s.folder || "").trim(), oldFull) ? { ...s, folder: rename1((s.folder || "").trim()) } : s));
+    setNotes(prev => prev.map(n => isFolderDescendant((n.folder || "").trim(), oldFull) ? { ...n, folder: rename1((n.folder || "").trim()) } : n));
+    setBinFiles(prev => prev.map(f => isFolderDescendant((f.folder || "").trim(), oldFull) ? { ...f, folder: rename1((f.folder || "").trim()) } : f));
     setFolderColors(prev => {
-      if (!(oldName in prev)) return prev;
-      const { [oldName]: color, ...rest } = prev;
-      return { ...rest, [trimmed]: color };
+      const next = { ...prev };
+      [oldFull, ...descendants].forEach(f => { if (f in next) { next[rename1(f)] = next[f]; delete next[f]; } });
+      return next;
     });
     setFolderTabs(prev => {
-      if (!(oldName in prev)) return prev;
-      const { [oldName]: tabs, ...rest } = prev;
-      return { ...rest, [trimmed]: tabs };
+      const next = { ...prev };
+      [oldFull, ...descendants].forEach(f => { if (f in next) { next[rename1(f)] = next[f]; delete next[f]; } });
+      return next;
     });
-    addNotification(`Folder renamed to "${trimmed}"`);
+  };
+  const renameFolder = (oldName, newName) => {
+    const typed = newName.trim().replace(/\//g, "");
+    if (!typed) return;
+    // Preserves whatever parent the folder already had — the rename box only ever shows/edits
+    // the leaf name, so "Math" (nested under "School") renaming to "Chem" means "School/Chem",
+    // not a bare top-level "Chem".
+    const parent = folderParentPath(oldName);
+    const newFull = parent ? `${parent}/${typed}` : typed;
+    if (newFull === oldName) return;
+    renameFolderFull(oldName, newFull);
+    addNotification(`Folder renamed to "${typed}"`);
+  };
+  // Drag folder A onto folder B → A becomes a subfolder of B (same rename-cascade as above,
+  // just computing the new full path from B instead of from a typed name). Refuses a folder
+  // dropped onto itself or one of its own descendants — nesting a folder inside its own child
+  // would be a cycle, not a tree.
+  const nestFolderInto = (childFull, parentFull) => {
+    if (childFull === parentFull || isFolderDescendant(parentFull, childFull)) return;
+    const newFull = `${parentFull}/${folderLeafName(childFull)}`;
+    if (newFull === childFull) return;
+    if (folders.some(f => f.toLowerCase() === newFull.toLowerCase())) {
+      addNotification(`"${parentFull}" already has a folder named "${folderLeafName(childFull)}"`);
+      return;
+    }
+    renameFolderFull(childFull, newFull);
+    setFolderOrder(prev => [...prev.filter(x => x !== newFull), newFull]);
+    addNotification(`"${folderLeafName(childFull)}" moved into "${parentFull}"`);
+  };
+  // Drag a folder out to the root/Unfiled zone → strips every leading path segment, same
+  // rename-cascade again, just computing the new full path as its own bare leaf name.
+  const unnestFolder = (full) => {
+    const newFull = folderLeafName(full);
+    if (newFull === full) return; // already at the root
+    if (folders.some(f => f.toLowerCase() === newFull.toLowerCase())) {
+      addNotification(`A top-level folder named "${newFull}" already exists`);
+      return;
+    }
+    renameFolderFull(full, newFull);
+    setFolderOrder(prev => [...prev.filter(x => x !== newFull), newFull]);
+    addNotification(`"${newFull}" moved to the top level`);
+  };
+  // Drag folder A and drop it on the thin reorder gap just above/below folder B → A becomes B's
+  // sibling, positioned right there. If B has a different parent than A currently does, this
+  // also reparents A (a plain renameFolderFull, computed from B's own parent) — dragging a
+  // folder to sit next to another folder at a different nesting level is a perfectly natural way
+  // to ask for both "move" and "reorder" in one gesture, not two separate ones.
+  const reorderFolder = (id, beforeId) => {
+    if (id === beforeId || isFolderDescendant(beforeId, id)) return;
+    const targetParent = folderParentPath(beforeId);
+    const idParent = folderParentPath(id);
+    if (idParent === targetParent) { setFolderOrder(prev => moveBeforeInOrder(prev, id, beforeId)); return; }
+    const newFull = targetParent ? `${targetParent}/${folderLeafName(id)}` : folderLeafName(id);
+    if (folders.some(f => f.toLowerCase() === newFull.toLowerCase())) {
+      addNotification(`A folder named "${folderLeafName(id)}" already exists there`);
+      return;
+    }
+    renameFolderFull(id, newFull);
+    setFolderOrder(prev => moveBeforeInOrder(prev, newFull, beforeId));
+  };
+  // Moves a folder to the end of its siblings under `parentPath` (used by each level's trailing
+  // "__end__" reorder gap — see DropGap's call sites) without changing its nesting level.
+  const moveFolderToEndOfParent = (id, parentPath) => {
+    const idParent = folderParentPath(id);
+    const finish = (fullId) => setFolderOrder(prev => {
+      const without = prev.filter(x => x !== fullId);
+      const siblingIdxs = folders.filter(f => folderParentPath(f) === parentPath && f !== fullId).map(f => without.indexOf(f)).filter(i => i !== -1);
+      const lastIdx = siblingIdxs.length ? Math.max(...siblingIdxs) : -1;
+      return lastIdx === -1 ? [...without, fullId] : [...without.slice(0, lastIdx + 1), fullId, ...without.slice(lastIdx + 1)];
+    });
+    if (idParent === parentPath) { finish(id); return; }
+    const newFull = parentPath ? `${parentPath}/${folderLeafName(id)}` : folderLeafName(id);
+    if (folders.some(f => f.toLowerCase() === newFull.toLowerCase())) {
+      addNotification(`A folder named "${folderLeafName(id)}" already exists there`);
+      return;
+    }
+    renameFolderFull(id, newFull);
+    finish(newFull);
+  };
+  // The one place all three pages' folder-drag drops land — see each page's own item-level
+  // onDrop for the "kind === 'item'" half of this; folders behave identically everywhere they
+  // can be dragged, so this lives once, up here, instead of being copy-pasted three times.
+  const handleFolderDrop = (id, meta) => {
+    const { dropFolder, dropBefore } = meta;
+    if (dropBefore) {
+      // "folder:<name>" or "folder:__end__:<parentPath>" — see the DropGap call sites below.
+      if (!dropBefore.startsWith("folder:")) return;
+      const rest = dropBefore.slice(7);
+      if (rest.startsWith("__end__:")) { moveFolderToEndOfParent(id, rest.slice(8)); return; }
+      reorderFolder(id, rest);
+      return;
+    }
+    if (dropFolder === id) return;
+    if (dropFolder === "") { unnestFolder(id); return; }
+    if (dropFolder) nestFolderInto(id, dropFolder);
   };
   // A shared confirmation step for anything destructive and permanent — see ConfirmModal's own
   // comment. Piped down to every page via sharedProps so any delete action anywhere can use it
@@ -2842,41 +3054,54 @@ export default function FMinusAI() {
   // in the app (a bare "×" button gave zero warning it would do that), so this asks first
   // whenever there's actually something at stake — an empty folder still deletes immediately,
   // since there's nothing to lose and a confirm there would just be friction for no reason.
+  // Deleting a folder that has subfolders takes all of them with it too — same "everything
+  // inside is gone" semantics as sets/notes/files, just extended to nested folders. `inScope`
+  // is the folder itself plus every descendant, computed once and reused for every count/filter
+  // below so a nested folder's own contents aren't left behind as orphaned "unfiled" items.
   const deleteFolderNow = (name) => {
-    const setCount = sets.filter(s => (s.folder || "").trim() === name).length;
-    const noteCount = notes.filter(n => (n.folder || "").trim() === name).length;
-    const fileCount = binFiles.filter(f => (f.folder || "").trim() === name).length;
-    setFolders(prev => prev.filter(f => f !== name));
-    setSets(prev => prev.filter(s => (s.folder || "").trim() !== name));
-    setNotes(prev => prev.filter(n => (n.folder || "").trim() !== name));
-    setBinFiles(prev => prev.filter(f => (f.folder || "").trim() !== name));
+    const inScope = folders.filter(f => isFolderDescendant(f, name));
+    const inFolderScope = (f) => inScope.includes((f || "").trim());
+    const setCount = sets.filter(s => inFolderScope(s.folder)).length;
+    const noteCount = notes.filter(n => inFolderScope(n.folder)).length;
+    const fileCount = binFiles.filter(f => inFolderScope(f.folder)).length;
+    setFolders(prev => prev.filter(f => !inScope.includes(f)));
+    setFolderOrder(prev => prev.filter(f => !inScope.includes(f)));
+    setSets(prev => prev.filter(s => !inFolderScope(s.folder)));
+    setNotes(prev => prev.filter(n => !inFolderScope(n.folder)));
+    setBinFiles(prev => prev.filter(f => !inFolderScope(f.folder)));
     setFolderColors(prev => {
-      if (!(name in prev)) return prev;
-      const { [name]: _, ...rest } = prev;
-      return rest;
+      const next = { ...prev };
+      inScope.forEach(f => delete next[f]);
+      return next;
     });
     setFolderTabs(prev => {
-      if (!(name in prev)) return prev;
-      const { [name]: _, ...rest } = prev;
-      return rest;
+      const next = { ...prev };
+      inScope.forEach(f => delete next[f]);
+      return next;
     });
     const parts = [];
     if (setCount) parts.push(`${setCount} set${setCount === 1 ? "" : "s"}`);
     if (noteCount) parts.push(`${noteCount} note${noteCount === 1 ? "" : "s"}`);
     if (fileCount) parts.push(`${fileCount} file${fileCount === 1 ? "" : "s"}`);
-    addNotification(parts.length ? `Folder "${name}" and ${parts.join(", ")} inside it deleted` : `Folder "${name}" deleted`);
+    const subCount = inScope.length - 1;
+    if (subCount) parts.push(`${subCount} subfolder${subCount === 1 ? "" : "s"}`);
+    addNotification(parts.length ? `Folder "${folderLeafName(name)}" and ${parts.join(", ")} inside it deleted` : `Folder "${folderLeafName(name)}" deleted`);
   };
   const deleteFolder = (name) => {
-    const setCount = sets.filter(s => (s.folder || "").trim() === name).length;
-    const noteCount = notes.filter(n => (n.folder || "").trim() === name).length;
-    const fileCount = binFiles.filter(f => (f.folder || "").trim() === name).length;
+    const inScope = folders.filter(f => isFolderDescendant(f, name));
+    const inFolderScope = (f) => inScope.includes((f || "").trim());
+    const setCount = sets.filter(s => inFolderScope(s.folder)).length;
+    const noteCount = notes.filter(n => inFolderScope(n.folder)).length;
+    const fileCount = binFiles.filter(f => inFolderScope(f.folder)).length;
+    const subCount = inScope.length - 1;
     const parts = [];
     if (setCount) parts.push(`${setCount} set${setCount === 1 ? "" : "s"}`);
     if (noteCount) parts.push(`${noteCount} note${noteCount === 1 ? "" : "s"}`);
     if (fileCount) parts.push(`${fileCount} file${fileCount === 1 ? "" : "s"}`);
+    if (subCount) parts.push(`${subCount} subfolder${subCount === 1 ? "" : "s"}`);
     if (!parts.length) { deleteFolderNow(name); return; }
     requestConfirm({
-      title: `Delete "${name}"?`,
+      title: `Delete "${folderLeafName(name)}"?`,
       message: `This also permanently deletes everything filed in it — ${parts.join(", ")}. This can't be undone.`,
       confirmLabel: "Delete Folder",
       kind: "delete-folder",
@@ -3256,7 +3481,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [],
+    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [],
     avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
@@ -3268,6 +3493,7 @@ export default function FMinusAI() {
   const applyData = (d) => {
     setSets(Array.isArray(d.sets) ? d.sets : INITIAL_SETS);
     setFolders(Array.isArray(d.folders) ? d.folders : []);
+    setFolderOrder(Array.isArray(d.folderOrder) ? d.folderOrder : (Array.isArray(d.folders) ? d.folders : []));
     setFolderColors(d.folderColors && typeof d.folderColors === "object" ? d.folderColors : {});
     // Missing on any account saved before per-tab folder visibility existed — {} is the right
     // fallback there too, since every existing folder already has real content (that's the only
@@ -3401,7 +3627,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -3410,7 +3636,7 @@ export default function FMinusAI() {
     lastBlobRef.current = blob;
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -3505,7 +3731,7 @@ export default function FMinusAI() {
   const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
-  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob };
+  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -4244,7 +4470,19 @@ export default function FMinusAI() {
                     keeps happening, there's an actual cause to point at instead of a guess. */}
                 {saveErrorDetail && <span style={{ display: "block", fontWeight: 400, opacity: 0.85, marginTop: 3, fontSize: 11.5 }}>{saveErrorDetail}</span>}
               </span>
-              <button onClick={() => { if (account && lastBlobRef.current) saveUserData(account.id, lastBlobRef.current); }} style={{ flexShrink: 0, background: isDark ? "#7f1d1d" : "#b91c1c", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
+              <button
+                disabled={retryingSave}
+                onClick={async () => {
+                  if (!account || !lastBlobRef.current || retryingSave) return;
+                  setRetryingSave(true);
+                  try { await saveUserData(account.id, lastBlobRef.current); }
+                  finally { setRetryingSave(false); }
+                }}
+                style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 6, background: isDark ? "#7f1d1d" : "#b91c1c", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: retryingSave ? "default" : "pointer", opacity: retryingSave ? 0.75 : 1 }}
+              >
+                {retryingSave && <span style={{ width: 11, height: 11, borderRadius: "50%", border: "2px solid #ffffff55", borderTopColor: "#fff", flexShrink: 0, animation: "fm-spin 0.7s linear infinite" }} />}
+                {retryingSave ? "Retrying…" : "Retry"}
+              </button>
             </>
           )}
         </div>
@@ -5091,16 +5329,23 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 // Lets the Library search box double as a color filter — typing "green" surfaces every
 // folder you've colored green, not just ones whose name/subject literally says "green".
 const FOLDER_COLOR_NAMES = { "#60a5fa": "blue", "#4ade80": "green", "#f97316": "orange", "#c084fc": "purple", "#fb7185": "pink", "#34d399": "teal", "#94a3b8": "gray" };
-function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager, folderTabs, importFolderToTab }) {
+function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager, folderTabs, importFolderToTab }) {
   const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
   const [openMenu, setOpenMenu] = useState(null); // set id whose "..." menu is open
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0 }); // portaled position (card view only — .rise's transform traps a fixed z-index to its own row)
-  const [expandedFolder, setExpandedFolder] = useState(null);
+  // A Set, not a single value — nesting means a subfolder's own contents only show once BOTH
+  // it and every one of its ancestors are open, so more than one folder can be expanded at once.
+  const [expandedFolders, setExpandedFolders] = useState(() => new Set());
+  const toggleFolderOpen = (f) => setExpandedFolders(prev => {
+    const next = new Set(prev);
+    if (next.has(f)) next.delete(f); else next.add(f);
+    return next;
+  });
   const [renamingFolder, setRenamingFolder] = useState(null); // folder name currently being renamed, or null
   const [folderRenameDraft, setFolderRenameDraft] = useState("");
-  const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(f); };
+  const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(folderLeafName(f)); };
   const commitRenameFolder = (f) => { renameFolder(f, folderRenameDraft); setRenamingFolder(null); };
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -5143,13 +5388,47 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   };
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
+  // Dropping set A directly onto set B's own reorder gap repositions A right there, in the
+  // array itself (nothing else sorts sets within a folder, so this "just works") — and refiles
+  // it into B's folder in the same motion, so dragging across folders and reordering are really
+  // the same one gesture.
+  const reorderSetBefore = (id, beforeId) => {
+    setSets(prev => {
+      const dragged = prev.find(x => x.id === id);
+      const target = prev.find(x => x.id === beforeId);
+      if (!dragged || !target || dragged.id === target.id) return prev;
+      const without = prev.filter(x => x.id !== id);
+      const idx = without.findIndex(x => x.id === beforeId);
+      const moved = { ...dragged, folder: target.folder };
+      return [...without.slice(0, idx), moved, ...without.slice(idx)];
+    });
+  };
+  const reorderSetToEnd = (id, folderKey) => {
+    setSets(prev => {
+      const dragged = prev.find(x => x.id === id);
+      if (!dragged) return prev;
+      const without = prev.filter(x => x.id !== id);
+      let lastIdx = -1;
+      without.forEach((x, i) => { if ((x.folder || "").trim() === folderKey) lastIdx = i; });
+      const moved = { ...dragged, folder: folderKey };
+      return lastIdx === -1 ? [...without, moved] : [...without.slice(0, lastIdx + 1), moved, ...without.slice(lastIdx + 1)];
+    });
+  };
   // Dragging a set that's part of the current selection moves the WHOLE selection, not just
   // the one grabbed — same as dragging one selected icon among several in Finder/Explorer.
-  const handleSetDrop = (id, folderName) => {
-    if (selectMode && selectedSetIds.has(id) && selectedSetIds.size > 1) bulkMoveSetsToFolder(folderName);
-    else moveSetToFolder(id, folderName);
+  const handleSetDrop = (id, meta) => {
+    const { kind, dropFolder, dropBefore } = meta;
+    if (kind === "folder") { onFolderDrop(id, meta); return; }
+    if (dropBefore && dropBefore.startsWith("item:")) {
+      const rest = dropBefore.slice(5);
+      if (rest.startsWith("__end__:")) reorderSetToEnd(id, rest.slice(8));
+      else reorderSetBefore(id, rest);
+      return;
+    }
+    if (selectMode && selectedSetIds.has(id) && selectedSetIds.size > 1) bulkMoveSetsToFolder(dropFolder);
+    else moveSetToFolder(id, dropFolder);
   };
-  const { draggedId: draggedSetId, dragOverFolder, ghostPos, draggedLabel, start: startDrag, guardClick } = useFolderDrag(handleSetDrop);
+  const { draggedId: draggedSetId, draggedKind: draggedSetKind, dragOverFolder, dragOverBefore, ghostPos, draggedLabel, start: startDrag, guardClick } = useFolderDrag(handleSetDrop);
   // Clears every card's confidence + spaced-repetition state back to "never studied" — the
   // manual escape hatch for a set whose mastery looks wrong (e.g. cards that got marked "known"
   // by something other than actually rating them), since there's no way to tell after the fact
@@ -5183,7 +5462,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   // request once by expanding it and clearing any search that would otherwise hide it.
   useEffect(() => {
     if (!openFolderRequest) return;
-    setExpandedFolder(openFolderRequest);
+    setExpandedFolders(prev => new Set([...prev, ...folderAncestorChain(openFolderRequest)]));
     setSearch("");
     clearOpenFolderRequest && clearOpenFolderRequest();
   }, [openFolderRequest, clearOpenFolderRequest]);
@@ -5218,12 +5497,13 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
   const folderNames = [...new Set([
     ...(searching ? visibleFolders.filter(f => folderColorName(f).includes(searchLower)) : visibleFolders),
     ...filtered.map(s => (s.folder || "").trim()).filter(Boolean),
-  ])].sort((a, b) => a.localeCompare(b));
+  ])];
   // What "Import a folder" (below) offers: everywhere else a folder exists that doesn't
   // already show here.
   const importableFolders = folders.filter(f => !folderNames.includes(f));
   const unfiled = filtered.filter(s => !(s.folder || "").trim());
-  const isFolderOpen = (f) => (search.trim() ? true : expandedFolder === f);
+  const isFolderOpen = (f) => (search.trim() ? true : expandedFolders.has(f));
+  const orderedFolders = flattenFolderTree(folderNames, folderOrder, isFolderOpen);
 
   const startStudy = (set) => { setActiveSet(set); setStudyMode(section); navigate("study"); };
 
@@ -5349,7 +5629,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         };
         return (
           <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: 10, position: "relative" }}>
-            {folderNames.map(f => {
+            {orderedFolders.map(({ name: f, depth }) => {
               const items = filtered.filter(s => (s.folder || "").trim() === f);
               const open = isFolderOpen(f);
               const isRenaming = renamingFolder === f;
@@ -5365,7 +5645,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                 return next;
               });
               return (
-                <div key={f} style={{ border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }}>
+                <Fragment key={f}>
+                  <DropGap id={`folder:${f}`} isOver={dragOverBefore === `folder:${f}`} col={col} />
+                  <div style={{ marginLeft: depth * 18, border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden", opacity: draggedSetId === f && draggedSetKind === "folder" ? 0.4 : 1 }}>
                   <div
                     data-drop-folder={f}
                     data-select-group={selectMode ? JSON.stringify(items.map(s => s.id)) : undefined}
@@ -5384,7 +5666,10 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                         {folderSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
                       </button>
                     )}
-                    <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
+                    {!isRenaming && (
+                      <span onPointerDown={startDrag(f, folderLeafName(f), "folder")} title="Drag to reorder or nest into another folder" style={{ cursor: "grab", touchAction: "none", color: T.textMuted, flexShrink: 0, padding: "0 2px", fontSize: 13, lineHeight: 1, userSelect: "none" }}>⠿</span>
+                    )}
+                    <button onClick={() => !isRenaming && toggleFolderOpen(f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
                       <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                       {isRenaming ? (
                         <input
@@ -5395,7 +5680,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                           style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none" }}
                         />
                       ) : (
-                        <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folderLeafName(f)}</span>
                       )}
                       {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted }}>{items.length}</span>}
                       {!isRenaming && <span style={{ fontSize: 10, color: T.textMuted }}>{open ? "▲" : "▼"}</span>}
@@ -5425,18 +5710,36 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   )}
                   {/* Also a drop target — not just the title bar above — so dropping a dragged
                       set anywhere in the expanded box files it here, no need to hit the title. */}
-                  {open && <div data-drop-folder={f} style={{ borderTop: `1px solid ${T.border}`, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>{items.map((s, i) => row(s, i, i > 0))}</div>}
-                </div>
+                  {open && (
+                    <div data-drop-folder={f} style={{ borderTop: `1px solid ${T.border}`, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>
+                      {items.map((s, i) => (
+                        <Fragment key={s.id}>
+                          <DropGap id={`item:${s.id}`} isOver={dragOverBefore === `item:${s.id}`} col={col} />
+                          {row(s, i, i > 0)}
+                        </Fragment>
+                      ))}
+                      {items.length > 0 && <DropGap id={`item:__end__:${f}`} isOver={dragOverBefore === `item:__end__:${f}`} col={col} />}
+                    </div>
+                  )}
+                  </div>
+                </Fragment>
               );
             })}
+            <DropGap id="folder:__end__:" isOver={dragOverBefore === "folder:__end__:"} col={col} />
             {(unfiled.length > 0 || draggedSetId) && (
               <div
                 data-drop-folder=""
                 style={{ border: `1px solid ${dragOverFolder === "" ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }}
               >
-                {unfiled.length > 0 ? unfiled.map((s, i) => row(s, i, i > 0)) : (
+                {unfiled.length > 0 ? unfiled.map((s, i) => (
+                  <Fragment key={s.id}>
+                    <DropGap id={`item:${s.id}`} isOver={dragOverBefore === `item:${s.id}`} col={col} />
+                    {row(s, i, i > 0)}
+                  </Fragment>
+                )) : (
                   <div style={{ padding: "10px 14px", fontSize: 12, color: T.textMuted, background: dragOverFolder === "" ? (isDark ? col.primary + "14" : col.light) : "transparent" }}>Drop here to unfile</div>
                 )}
+                {unfiled.length > 0 && <DropGap id="item:__end__:" isOver={dragOverBefore === "item:__end__:"} col={col} />}
               </div>
             )}
             {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
@@ -5524,7 +5827,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
         };
         return (
           <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: 12, position: "relative" }}>
-            {folderNames.map(f => {
+            {orderedFolders.map(({ name: f, depth }) => {
               const items = filtered.filter(s => (s.folder || "").trim() === f);
               const open = isFolderOpen(f);
               const isRenaming = renamingFolder === f;
@@ -5537,7 +5840,9 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                 return next;
               });
               return (
-                <div key={f} className="card" style={{ borderRadius: 16, overflow: "hidden", outline: dragOverFolder === f ? `2px solid ${col.primary}` : "none" }}>
+                <Fragment key={f}>
+                  <DropGap id={`folder:${f}`} isOver={dragOverBefore === `folder:${f}`} col={col} />
+                  <div className="card" style={{ marginLeft: depth * 18, borderRadius: 16, overflow: "hidden", outline: dragOverFolder === f ? `2px solid ${col.primary}` : "none", opacity: draggedSetId === f && draggedSetKind === "folder" ? 0.4 : 1 }}>
                   <div
                     data-drop-folder={f}
                     data-select-group={selectMode ? JSON.stringify(items.map(s => s.id)) : undefined}
@@ -5556,7 +5861,10 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                         {folderSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
                       </button>
                     )}
-                    <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
+                    {!isRenaming && (
+                      <span onPointerDown={startDrag(f, folderLeafName(f), "folder")} title="Drag to reorder or nest into another folder" style={{ cursor: "grab", touchAction: "none", color: T.textMuted, flexShrink: 0, padding: "0 2px", fontSize: 15, lineHeight: 1, userSelect: "none" }}>⠿</span>
+                    )}
+                    <button onClick={() => !isRenaming && toggleFolderOpen(f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
                       <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: folderColors[f] ? folderColors[f] + "22" : col.light, color: folderColors[f] || col.primary }}>
                         <TablerIcon id="bin" size={16} color={folderColors[f] || col.primary} />
                       </div>
@@ -5569,7 +5877,7 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                           style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "4px 8px", outline: "none" }}
                         />
                       ) : (
-                        <span style={{ fontWeight: 700, fontSize: 15, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+                        <span style={{ fontWeight: 700, fontSize: 15, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folderLeafName(f)}</span>
                       )}
                       {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted, flexShrink: 0 }}>{items.length} set{items.length !== 1 ? "s" : ""}</span>}
                       {!isRenaming && <span style={{ fontSize: 11, color: T.textMuted, flexShrink: 0 }}>{open ? "▲" : "▼"}</span>}
@@ -5599,18 +5907,36 @@ function LibraryPage({ sets, setSets, folders, createFolder, renameFolder, delet
                   )}
                   {/* Also a drop target — not just the title bar above — so dropping a dragged
                       set anywhere in the expanded box files it here, no need to hit the title. */}
-                  {open && <div data-drop-folder={f} style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>{items.map((s, i) => card(s, i))}</div>}
-                </div>
+                  {open && (
+                    <div data-drop-folder={f} style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>
+                      {items.map((s, i) => (
+                        <Fragment key={s.id}>
+                          <DropGap id={`item:${s.id}`} isOver={dragOverBefore === `item:${s.id}`} col={col} />
+                          {card(s, i)}
+                        </Fragment>
+                      ))}
+                      {items.length > 0 && <DropGap id={`item:__end__:${f}`} isOver={dragOverBefore === `item:__end__:${f}`} col={col} />}
+                    </div>
+                  )}
+                  </div>
+                </Fragment>
               );
             })}
+            <DropGap id="folder:__end__:" isOver={dragOverBefore === "folder:__end__:"} col={col} />
             {(unfiled.length > 0 || draggedSetId) && (
               <div
                 data-drop-folder=""
                 style={{ display: "flex", flexDirection: "column", gap: 12, borderRadius: 16, outline: dragOverFolder === "" ? `2px dashed ${col.primary}` : "none", padding: dragOverFolder === "" ? 4 : 0 }}
               >
-                {unfiled.length > 0 ? unfiled.map((s, i) => card(s, i)) : (
+                {unfiled.length > 0 ? unfiled.map((s, i) => (
+                  <Fragment key={s.id}>
+                    <DropGap id={`item:${s.id}`} isOver={dragOverBefore === `item:${s.id}`} col={col} />
+                    {card(s, i)}
+                  </Fragment>
+                )) : (
                   <div style={{ padding: 16, textAlign: "center", fontSize: 12, color: T.textMuted, background: T.surface, borderRadius: 16 }}>Drop here to unfile</div>
                 )}
+                {unfiled.length > 0 && <DropGap id="item:__end__:" isOver={dragOverBefore === "item:__end__:"} col={col} />}
               </div>
             )}
             {filtered.length === 0 && <EmptyState T={T} col={col} title="No sets here yet" hint="Create one, or build a deck from the Resource Bin or your notes." />}
@@ -7830,7 +8156,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [dragging, setDragging] = useState(false);
@@ -7876,7 +8202,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // its files, nothing ever collapses out of view.
   const [renamingFolder, setRenamingFolder] = useState(null);
   const [folderRenameDraft, setFolderRenameDraft] = useState("");
-  const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(f); };
+  const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(folderLeafName(f)); };
   const commitRenameFolder = (f) => { renameFolder(f, folderRenameDraft); setRenamingFolder(null); };
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -7914,13 +8240,47 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       },
     });
   };
+  // Dropping file A directly onto file B's own reorder gap repositions A right there (nothing
+  // else sorts binFiles, so this "just works"), refiling it into B's folder in the same motion.
+  const reorderFileBefore = (id, beforeId) => {
+    setBinFiles(prev => {
+      const dragged = prev.find(x => x.id === id);
+      const target = prev.find(x => x.id === beforeId);
+      if (!dragged || !target || dragged.id === target.id) return prev;
+      const without = prev.filter(x => x.id !== id);
+      const idx = without.findIndex(x => x.id === beforeId);
+      const moved = { ...dragged, folder: target.folder };
+      return [...without.slice(0, idx), moved, ...without.slice(idx)];
+    });
+  };
+  const reorderFileToEnd = (id, folderKey) => {
+    setBinFiles(prev => {
+      const dragged = prev.find(x => x.id === id);
+      if (!dragged) return prev;
+      const without = prev.filter(x => x.id !== id);
+      let lastIdx = -1;
+      without.forEach((x, i) => { if ((x.folder || "").trim() === folderKey) lastIdx = i; });
+      const moved = { ...dragged, folder: folderKey };
+      return lastIdx === -1 ? [...without, moved] : [...without.slice(0, lastIdx + 1), moved, ...without.slice(lastIdx + 1)];
+    });
+  };
   // Drag a file onto a folder header (or the Unfiled bar) to file it there — same
   // pointer-events-based hook Library and Notes already use for sets/notes. Dragging a file
   // that's part of the current multi-selection moves the WHOLE selection, not just the one
-  // grabbed — same as dragging one selected icon among several in Finder/Explorer.
-  const handleFileDrop = (id, folderName) => {
-    if (selectMode && selectedFileIds.has(id) && selectedFileIds.size > 1) bulkMoveToFolder(folderName);
-    else moveFileToFolder(id, folderName);
+  // grabbed — same as dragging one selected icon among several in Finder/Explorer. A folder
+  // being dragged (see the grip handle on each folder header below) is a completely different
+  // kind of drop — delegated whole to the shared, App-level onFolderDrop.
+  const handleFileDrop = (id, meta) => {
+    const { kind, dropFolder, dropBefore } = meta;
+    if (kind === "folder") { onFolderDrop(id, meta); return; }
+    if (dropBefore && dropBefore.startsWith("item:")) {
+      const rest = dropBefore.slice(5);
+      if (rest.startsWith("__end__:")) reorderFileToEnd(id, rest.slice(8));
+      else reorderFileBefore(id, rest);
+      return;
+    }
+    if (selectMode && selectedFileIds.has(id) && selectedFileIds.size > 1) bulkMoveToFolder(dropFolder);
+    else moveFileToFolder(id, dropFolder);
   };
   // Dropping a file (or the current multi-selection) onto the floating Tutor panel attaches
   // it there instead — only the first is actually attachable (the tutor holds one document
@@ -7933,7 +8293,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     onAttachFileToTutor(first.id);
     addNotification(group.size > 1 ? `Attached "${first.name}" to the Tutor (only one file at a time — the rest weren't attached).` : `Attached "${first.name}" to the Tutor`);
   };
-  const { draggedId: draggedFileId, dragOverFolder, ghostPos: fileGhostPos, draggedLabel: fileDraggedLabel, start: startFileDrag } = useFolderDrag(handleFileDrop, onAttachFileToTutor && attachDraggedFileToTutor);
+  const { draggedId: draggedFileId, draggedKind: draggedFileKind, dragOverFolder, dragOverBefore, ghostPos: fileGhostPos, draggedLabel: fileDraggedLabel, start: startFileDrag } = useFolderDrag(handleFileDrop, onAttachFileToTutor && attachDraggedFileToTutor);
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
   useEffect(() => {
@@ -8281,9 +8641,13 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
   // Bin (or explicitly imported in) — see createFolder/importFolderToTab. Any folder that
   // already has a real file in it always shows regardless, via the union below.
   const visibleFolders = folders.filter(f => (folderTabs[f] || []).includes("bin"));
-  const folderNames = [...new Set([...visibleFolders, ...binFiles.map(f => (f.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+  const folderNames = [...new Set([...visibleFolders, ...binFiles.map(f => (f.folder || "").trim()).filter(Boolean)])];
   const importableFolders = folders.filter(f => !folderNames.includes(f));
   const unfiledFiles = binFiles.filter(f => !(f.folder || "").trim());
+  // The Bin never collapses a folder (see its box's own comment below) — so unlike Library/
+  // Notes there's no "only show children while open" gating; every nested folder just always
+  // shows, indented under its parent.
+  const orderedFolders = flattenFolderTree(folderNames, folderOrder, () => true);
 
   const fileRow = (file, i) => {
     const kind = fileKind(file);
@@ -8513,7 +8877,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       )}
 
       <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: 10, position: "relative", touchAction: selectMode ? "none" : undefined }}>
-        {folderNames.map(f => {
+        {orderedFolders.map(({ name: f, depth }) => {
           const items = binFiles.filter(file => (file.folder || "").trim() === f);
           const isRenaming = renamingFolder === f;
           const folderSelected = selectMode && items.length > 0 && items.every(file => selectedFileIds.has(file.id));
@@ -8525,7 +8889,9 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
             return next;
           });
           return (
-            <div key={f} style={{ border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 10, overflow: "hidden" }}>
+            <Fragment key={f}>
+              <DropGap id={`folder:${f}`} isOver={dragOverBefore === `folder:${f}`} col={col} />
+              <div style={{ marginLeft: depth * 18, border: `1px solid ${dragOverFolder === f ? col.primary : T.border}`, borderRadius: 10, overflow: "hidden", opacity: draggedFileId === f && draggedFileKind === "folder" ? 0.4 : 1 }}>
               {/* Unlike Library/Notes, a Bin folder is never collapsed — every file always
                   stays visible here, so nothing in the Bin can go missing behind a click. */}
               <div data-drop-folder={f} data-select-group={selectMode ? JSON.stringify(items.map(file => file.id)) : undefined} style={{ display: "flex", alignItems: "center", gap: 4, height: 42, padding: "0 8px 0 14px", background: dragOverFolder === f ? (isDark ? col.primary + "14" : col.light) : "transparent" }}>
@@ -8542,6 +8908,9 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                     {folderSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
                   </button>
                 )}
+                {!isRenaming && (
+                  <span onPointerDown={startFileDrag(f, folderLeafName(f), "folder")} title="Drag to reorder or nest into another folder" style={{ cursor: "grab", touchAction: "none", color: T.textMuted, flexShrink: 0, padding: "0 2px", fontSize: 13, lineHeight: 1, userSelect: "none" }}>⠿</span>
+                )}
                 <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: "100%" }}>
                   <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                   {isRenaming ? (
@@ -8552,7 +8921,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                       style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none" }}
                     />
                   ) : (
-                    <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folderLeafName(f)}</span>
                   )}
                   {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted }}>{items.length}</span>}
                 </div>
@@ -8582,20 +8951,36 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
               {/* Also a drop target — not just the title bar above — so dropping a dragged
                   file anywhere in the box files it here, no need to hit the title. */}
               <div data-drop-folder={f} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 10, borderTop: `1px solid ${T.border}`, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>
-                {items.length ? items.map((file, i) => fileRow(file, i)) : (
+                {items.length ? items.map((file, i) => (
+                  <Fragment key={file.id}>
+                    <DropGap id={`item:${file.id}`} isOver={dragOverBefore === `item:${file.id}`} col={col} />
+                    {fileRow(file, i)}
+                  </Fragment>
+                )) : (
                   <div style={{ padding: "6px 4px", fontSize: 12, color: T.textMuted }}>No files in this folder yet — drop one here, or use the folder icon on a file to move it.</div>
                 )}
+                {items.length > 0 && <DropGap id={`item:__end__:${f}`} isOver={dragOverBefore === `item:__end__:${f}`} col={col} />}
               </div>
-            </div>
+              </div>
+            </Fragment>
           );
         })}
+        <DropGap id="folder:__end__:" isOver={dragOverBefore === "folder:__end__:"} col={col} />
         {(unfiledFiles.length > 0 || draggedFileId) && (
           <div
             data-drop-folder=""
             style={{ border: `1px solid ${dragOverFolder === "" ? col.primary : "transparent"}`, borderRadius: 10, padding: dragOverFolder === "" && !unfiledFiles.length ? 10 : 0 }}
           >
             {unfiledFiles.length > 0 ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{unfiledFiles.map((file, i) => fileRow(file, i))}</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {unfiledFiles.map((file, i) => (
+                  <Fragment key={file.id}>
+                    <DropGap id={`item:${file.id}`} isOver={dragOverBefore === `item:${file.id}`} col={col} />
+                    {fileRow(file, i)}
+                  </Fragment>
+                ))}
+                <DropGap id="item:__end__:" isOver={dragOverBefore === "item:__end__:"} col={col} />
+              </div>
             ) : (
               <div style={{ padding: "10px 4px", fontSize: 12, color: T.textMuted, textAlign: "center" }}>Drop here to unfile</div>
             )}
@@ -12638,7 +13023,7 @@ function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
     </button>
   );
 }
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -12762,7 +13147,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const [renameDraft, setRenameDraft] = useState("");
   const startRenameNote = (n) => { setRenamingNoteId(n.id); setRenameDraft(n.title); };
   // Folders — same shared list as the Library's, so a folder can hold both sets and notes.
-  const [expandedFolder, setExpandedFolder] = useState(null);
+  // A Set, not a single value — nesting means a subfolder's own contents only show once BOTH
+  // it and every one of its ancestors are open.
+  const [expandedFolders, setExpandedFolders] = useState(() => new Set());
+  const toggleFolderOpen = (f) => setExpandedFolders(prev => {
+    const next = new Set(prev);
+    if (next.has(f)) next.delete(f); else next.add(f);
+    return next;
+  });
   // A brand-new empty folder only counts as "visible here" if it was actually made from Notes
   // (or explicitly imported in) — see createFolder/importFolderToTab. Any folder that already
   // has a real note in it always shows regardless, via the union where folderNames is built.
@@ -12773,12 +13165,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // openFolderRequest, consumed once then cleared.
   useEffect(() => {
     if (!openFolderRequest) return;
-    setExpandedFolder(openFolderRequest);
+    setExpandedFolders(prev => new Set([...prev, ...folderAncestorChain(openFolderRequest)]));
     clearOpenFolderRequest && clearOpenFolderRequest();
   }, [openFolderRequest, clearOpenFolderRequest]);
   const [renamingFolder, setRenamingFolder] = useState(null);
   const [folderRenameDraft, setFolderRenameDraft] = useState("");
-  const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(f); };
+  const startRenameFolder = (f) => { setRenamingFolder(f); setFolderRenameDraft(folderLeafName(f)); };
   const commitRenameFolder = (f) => { renameFolder(f, folderRenameDraft); setRenamingFolder(null); };
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -12817,13 +13209,45 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   };
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkMovePos, setBulkMovePos] = useState({ top: 0, left: 0 });
+  // Dropping note A directly onto note B's own reorder gap repositions A right there (nothing
+  // else sorts notes, so this "just works"), refiling it into B's folder in the same motion.
+  const reorderNoteBefore = (id, beforeId) => {
+    setNotes(prev => {
+      const dragged = prev.find(x => x.id === id);
+      const target = prev.find(x => x.id === beforeId);
+      if (!dragged || !target || dragged.id === target.id) return prev;
+      const without = prev.filter(x => x.id !== id);
+      const idx = without.findIndex(x => x.id === beforeId);
+      const moved = { ...dragged, folder: target.folder };
+      return [...without.slice(0, idx), moved, ...without.slice(idx)];
+    });
+  };
+  const reorderNoteToEnd = (id, folderKey) => {
+    setNotes(prev => {
+      const dragged = prev.find(x => x.id === id);
+      if (!dragged) return prev;
+      const without = prev.filter(x => x.id !== id);
+      let lastIdx = -1;
+      without.forEach((x, i) => { if ((x.folder || "").trim() === folderKey) lastIdx = i; });
+      const moved = { ...dragged, folder: folderKey };
+      return lastIdx === -1 ? [...without, moved] : [...without.slice(0, lastIdx + 1), moved, ...without.slice(lastIdx + 1)];
+    });
+  };
   // Dragging a note that's part of the current selection moves the WHOLE selection, not just
   // the one grabbed — same as dragging one selected icon among several in Finder/Explorer.
-  const handleNoteDrop = (id, folderName) => {
-    if (selectMode && selectedNoteIds.has(id) && selectedNoteIds.size > 1) bulkMoveNotesToFolder(folderName);
-    else moveNoteToFolder(id, folderName);
+  const handleNoteDrop = (id, meta) => {
+    const { kind, dropFolder, dropBefore } = meta;
+    if (kind === "folder") { onFolderDrop(id, meta); return; }
+    if (dropBefore && dropBefore.startsWith("item:")) {
+      const rest = dropBefore.slice(5);
+      if (rest.startsWith("__end__:")) reorderNoteToEnd(id, rest.slice(8));
+      else reorderNoteBefore(id, rest);
+      return;
+    }
+    if (selectMode && selectedNoteIds.has(id) && selectedNoteIds.size > 1) bulkMoveNotesToFolder(dropFolder);
+    else moveNoteToFolder(id, dropFolder);
   };
-  const { draggedId: draggedNoteId, dragOverFolder, ghostPos: noteGhostPos, draggedLabel: noteDraggedLabel, start: startNoteDrag, guardClick: guardNoteClick } = useFolderDrag(handleNoteDrop);
+  const { draggedId: draggedNoteId, draggedKind: draggedNoteKind, dragOverFolder, dragOverBefore, ghostPos: noteGhostPos, draggedLabel: noteDraggedLabel, start: startNoteDrag, guardClick: guardNoteClick } = useFolderDrag(handleNoteDrop);
   useEffect(() => {
     const h = (e) => { if (!e.target.closest("[data-menu-root]")) setBulkMoveOpen(false); };
     document.addEventListener("mousedown", h);
@@ -14257,13 +14681,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           );
         };
 
-        const folderNames = [...new Set([...visibleFolders, ...notes.map(n => (n.folder || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+        const folderNames = [...new Set([...visibleFolders, ...notes.map(n => (n.folder || "").trim()).filter(Boolean)])];
         const unfiled = notes.filter(n => !(n.folder || "").trim());
-        const isFolderOpen = (f) => expandedFolder === f;
+        const isFolderOpen = (f) => expandedFolders.has(f);
+        const orderedFolders = flattenFolderTree(folderNames, folderOrder, isFolderOpen);
 
         return (
           <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: minimal ? 10 : 12, position: "relative" }}>
-            {folderNames.map(f => {
+            {orderedFolders.map(({ name: f, depth }) => {
               const items = notes.filter(n => (n.folder || "").trim() === f);
               const open = isFolderOpen(f);
               const isRenaming = renamingFolder === f;
@@ -14276,7 +14701,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 return next;
               });
               return (
-                <div key={f} className={minimal ? "" : "card"} style={{ border: minimal ? `1px solid ${dragOverFolder === f ? col.primary : T.border}` : "none", borderRadius: minimal ? 8 : 16, overflow: "hidden", outline: !minimal && dragOverFolder === f ? `2px solid ${col.primary}` : "none" }}>
+                <Fragment key={f}>
+                  <DropGap id={`folder:${f}`} isOver={dragOverBefore === `folder:${f}`} col={col} />
+                  <div className={minimal ? "" : "card"} style={{ marginLeft: depth * 18, border: minimal ? `1px solid ${dragOverFolder === f ? col.primary : T.border}` : "none", borderRadius: minimal ? 8 : 16, overflow: "hidden", outline: !minimal && dragOverFolder === f ? `2px solid ${col.primary}` : "none", opacity: draggedNoteId === f && draggedNoteKind === "folder" ? 0.4 : 1 }}>
                   <div
                     data-drop-folder={f}
                     data-select-group={selectMode ? JSON.stringify(items.map(n => n.id)) : undefined}
@@ -14295,7 +14722,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                         {folderSelected && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
                       </button>
                     )}
-                    <button onClick={() => !isRenaming && setExpandedFolder(o => o === f ? null : f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: minimal ? "100%" : "auto", padding: minimal ? 0 : "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
+                    {!isRenaming && (
+                      <span onPointerDown={startNoteDrag(f, folderLeafName(f), "folder")} title="Drag to reorder or nest into another folder" style={{ cursor: "grab", touchAction: "none", color: T.textMuted, flexShrink: 0, padding: "0 2px", fontSize: minimal ? 13 : 15, lineHeight: 1, userSelect: "none" }}>⠿</span>
+                    )}
+                    <button onClick={() => !isRenaming && toggleFolderOpen(f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: minimal ? "100%" : "auto", padding: minimal ? 0 : "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
                       {minimal ? (
                         <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                       ) : (
@@ -14312,7 +14742,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                           style={{ flex: 1, minWidth: 0, fontSize: minimal ? 13 : 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none" }}
                         />
                       ) : (
-                        <span style={{ fontSize: minimal ? 13 : 15, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+                        <span style={{ fontSize: minimal ? 13 : 15, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folderLeafName(f)}</span>
                       )}
                       {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted, flexShrink: 0 }}>{items.length} note{items.length !== 1 ? "s" : ""}</span>}
                       {!isRenaming && <span style={{ fontSize: minimal ? 10 : 11, color: T.textMuted, flexShrink: 0 }}>{open ? "▲" : "▼"}</span>}
@@ -14346,12 +14776,20 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                     <div data-drop-folder={f} style={minimal
                       ? { borderTop: `1px solid ${T.border}`, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }
                       : { padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12, background: dragOverFolder === f ? (isDark ? col.primary + "0c" : col.light) : "transparent" }}>
-                      {items.map((n, i) => noteCard(n, i, minimal && i > 0))}
+                      {items.map((n, i) => (
+                        <Fragment key={n.id}>
+                          <DropGap id={`item:${n.id}`} isOver={dragOverBefore === `item:${n.id}`} col={col} />
+                          {noteCard(n, i, minimal && i > 0)}
+                        </Fragment>
+                      ))}
+                      {items.length > 0 && <DropGap id={`item:__end__:${f}`} isOver={dragOverBefore === `item:__end__:${f}`} col={col} />}
                     </div>
                   )}
-                </div>
+                  </div>
+                </Fragment>
               );
             })}
+            <DropGap id="folder:__end__:" isOver={dragOverBefore === "folder:__end__:"} col={col} />
             {(unfiled.length > 0 || draggedNoteId) && (
               <div
                 data-drop-folder=""
@@ -14359,9 +14797,15 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                   ? { border: `1px solid ${dragOverFolder === "" ? col.primary : T.border}`, borderRadius: 8, overflow: "hidden" }
                   : { display: "flex", flexDirection: "column", gap: 12, borderRadius: 16, outline: dragOverFolder === "" ? `2px dashed ${col.primary}` : "none", padding: dragOverFolder === "" ? 4 : 0 }}
               >
-                {unfiled.length > 0 ? unfiled.map((n, i) => noteCard(n, i, minimal && i > 0)) : (
+                {unfiled.length > 0 ? unfiled.map((n, i) => (
+                  <Fragment key={n.id}>
+                    <DropGap id={`item:${n.id}`} isOver={dragOverBefore === `item:${n.id}`} col={col} />
+                    {noteCard(n, i, minimal && i > 0)}
+                  </Fragment>
+                )) : (
                   <div style={{ padding: minimal ? "10px 12px" : 16, textAlign: minimal ? "left" : "center", fontSize: 12, color: T.textMuted, background: minimal ? "transparent" : T.surface, borderRadius: minimal ? 0 : 16 }}>Drop here to unfile</div>
                 )}
+                {unfiled.length > 0 && <DropGap id="item:__end__:" isOver={dragOverBefore === "item:__end__:"} col={col} />}
               </div>
             )}
             {notes.length === 0 && <EmptyState T={T} col={col} title="No notes yet" hint="Write one, or drop a photo of your paper notes above to transcribe them here." />}
