@@ -15961,6 +15961,9 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
       )}
 
       {tab === "thematics" && <>
+      {/* Color Theme + Background Color used to each get their own full card just for one row
+          of swatches — merged into one, since they're both "pick a color, done" and don't need
+          a whole card's worth of padding/border/shadow each to make that point. */}
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Color Theme</div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -15968,9 +15971,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
             <button key={name} onClick={() => { setTheme(name); trackEvent("theme_changed", { theme: name }); }} title={name} style={{ width: 36, height: 36, borderRadius: "50%", background: t.primary, cursor: "pointer", border: theme === name ? "3px solid #fff" : "2px solid transparent", boxShadow: theme === name ? `0 0 0 3px ${t.primary}, var(--sh-md)` : "var(--sh-sm)", transition: "all 0.15s" }} />
           ))}
         </div>
-      </div>
-
-      <div className="card rise" style={panel}>
+        <div style={{ height: 1, background: T.border, margin: "18px 0" }} />
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Background Color</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {Object.entries(BG_OPTIONS).map(([key, opt]) => (
@@ -16069,6 +16070,9 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
       </>}
 
       {tab === "thematics" && <>
+      {/* These three were each a whole card just for a single toggle row — merged into one,
+          with a hairline divider standing in for the border/shadow/padding each used to carry
+          on its own. */}
       <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
@@ -16079,21 +16083,19 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: minimalMode ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
         </div>
-      </div>
 
-      <div className="card rise" style={panel}>
+        <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Interactive Sounds</div>
             <div style={{ fontSize: 12, color: T.textMuted }}>Sound effects for actions and achievements</div>
           </div>
-          <button onClick={() => { const next = !soundOn; setSoundOn(next); if (next) playSound("toggle"); }} style={{ width: 48, height: 26, borderRadius: 13, background: soundOn ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
+          <button onClick={() => { const next = !soundOn; setSoundOn(next); if (next) playSound("toggle"); }} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: soundOn ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: soundOn ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
         </div>
-      </div>
 
-      <div className="card rise" style={panel}>
+        <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Math (LaTeX)</div>
