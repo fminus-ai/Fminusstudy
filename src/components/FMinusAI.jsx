@@ -16123,8 +16123,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
       </div>
 
       <div className="card rise" style={panel}>
-        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Night Mode</div>
-        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12, maxWidth: 380 }}>Switch to a dark background at night. &quot;Auto&quot; follows your device&apos;s clock (dark from 7pm to 7am) — your chosen Background Color still applies the rest of the day.</div>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Night Mode</div>
         <div style={{ display: "flex", gap: 8 }}>
           {[["off", "Off"], ["on", "On"], ["auto", "Auto"]].map(([key, label]) => (
             <button key={key} onClick={() => { setNightMode(key); trackEvent("night_mode_changed", { nightMode: key }); }} style={{
@@ -16144,10 +16143,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
 
       <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Theme by Time of Day</div>
-            <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>Let your accent color change through the day instead of staying fixed — pick which theme plays for mornings, afternoons, evenings, and nights.</div>
-          </div>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Theme by Time of Day</div>
           <button onClick={() => { const next = !themeSchedule.enabled; setThemeSchedule(s => ({ ...s, enabled: next })); trackEvent("theme_schedule_toggled", { enabled: next }); }} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: themeSchedule.enabled ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: themeSchedule.enabled ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
@@ -16167,14 +16163,10 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
             <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>Right now: <strong style={{ color: T.text }}>{timeSlotNow()}</strong> — showing the {timeSlotNow()} theme.</div>
           </div>
         )}
-      </div>
 
-      <div className="card rise" style={panel}>
+        <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Background by Time of Day</div>
-            <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>Let your background change through the day too — pick which one plays for mornings, afternoons, evenings, and nights.</div>
-          </div>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Background by Time of Day</div>
           <button onClick={() => { const next = !bgSchedule.enabled; setBgSchedule(s => ({ ...s, enabled: next })); trackEvent("bg_schedule_toggled", { enabled: next }); }} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: bgSchedule.enabled ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: bgSchedule.enabled ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
@@ -16205,10 +16197,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
           on its own. */}
       <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Minimal Mode</div>
-            <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>A flatter, quieter look — hairline borders instead of shadows, list rows instead of cards, one accent color. Fully reversible, flip it off anytime.</div>
-          </div>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Minimal Mode</div>
           <button onClick={() => setMinimalMode(!minimalMode)} style={{ width: 48, height: 26, borderRadius: 13, background: minimalMode ? (isDark ? "#e6e6e4" : "#191919") : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: minimalMode ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
@@ -16228,7 +16217,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
         <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Math (LaTeX)</div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Math Symbols</div>
             <div style={{ fontSize: 12, color: T.textMuted }}>Show math as real typeset symbols everywhere in the app — the Tutor, notes, and flashcards — instead of plain-text approximations like <span style={{ fontFamily: "ui-monospace, monospace" }}>x^2</span> or <span style={{ fontFamily: "ui-monospace, monospace" }}>1/2</span>.</div>
           </div>
           <button onClick={() => { const next = !latexMath; setLatexMath(next); if (soundOn) playSound("toggle"); }} title={latexMath ? "Turn off LaTeX math" : "Turn on LaTeX math"} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: latexMath ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
