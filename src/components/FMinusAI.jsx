@@ -7620,7 +7620,13 @@ function dataUrlToFile(dataUrl, name, type) {
   } catch { return null; }
 }
 
+// A Bin item is either a real uploaded file or a saved link (see BinPage's addLink) — a link
+// has no bytes, so it's a plain { id, name, linkUrl, folder, added, annotation, marks } object
+// with no .file/.dataUrl/.type/.size, distinguished purely by having a linkUrl. Checked first
+// since a link's name (whatever the student typed, or the bare domain) carries no meaningful
+// extension for the checks below to key off of.
 function fileKind(file) {
+  if (file.linkUrl) return { label: "LINK", color: "#0ea5e9", link: true };
   const ext = (file.name.split(".").pop() || "").toLowerCase();
   const t = file.type || "";
   if (t.startsWith("image") || ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp"].includes(ext)) return { label: "IMG", color: "#60a5fa", image: true };
@@ -7632,6 +7638,11 @@ function fileKind(file) {
   if (["mp3", "wav", "m4a", "aac", "ogg"].includes(ext) || t.startsWith("audio")) return { label: "AUD", color: "#8b5cf6", audio: true };
   if (["mp4", "mov", "webm", "mkv", "avi", "m4v", "ogv"].includes(ext) || t.startsWith("video")) return { label: "VID", color: "#ec4899", video: true };
   return { label: "FILE", color: "#94a3b8" };
+}
+
+// Bare, readable domain for a link item's card ("wikipedia.org", not the full URL with path/query).
+function linkDomain(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
 }
 
 // Audio and video are sent to the AI the same way a photo is — raw bytes (inlineData), not text
@@ -8321,6 +8332,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [marks, setMarks] = useState([]);
   const [markTool, setMarkTool] = useState("select");
   const openFile = (file) => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); setViewFullscreen(false); };
+  // A link has no content for the annotate/preview viewer to show — clicking one just opens
+  // it, same as any other bookmark, instead of routing into openFile's file-viewer modal.
+  const openFileOrLink = (file) => file.linkUrl ? window.open(file.linkUrl, "_blank", "noopener,noreferrer") : openFile(file);
   const [markColor, setMarkColor] = useState(MARK_COLORS[0]);
   const [highlightWidth, setHighlightWidth] = useState(14);
   const [drawWidth, setDrawWidth] = useState(2.4);
@@ -8350,6 +8364,25 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [newFolderName, setNewFolderName] = useState("");
   const commitNewFolder = () => { createFolder(newFolderName, { tab: "bin" }); setNewFolderName(""); setAddingFolder(false); };
   const [colorPickerFolder, setColorPickerFolder] = useState(null);
+  // A link resource — a webpage, video, or slide deck the student wants sitting right next to
+  // their real files, same as a Nearpod lesson can mix uploads and links in one resource list.
+  // It's a plain object with no bytes: no .file/.dataUrl/.type/.size, just a linkUrl — see
+  // fileKind's comment for how the rest of the Bin tells the two apart.
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkUrlDraft, setLinkUrlDraft] = useState("");
+  const [linkNameDraft, setLinkNameDraft] = useState("");
+  const addLink = () => {
+    const typed = linkUrlDraft.trim();
+    if (!typed) return;
+    const url = /^https?:\/\//i.test(typed) ? typed : `https://${typed}`;
+    let domain;
+    try { domain = linkDomain(url); if (!domain.includes(".")) throw new Error("bad url"); }
+    catch { addNotification("That doesn't look like a valid link."); return; }
+    const newLink = { id: "f" + Date.now(), name: linkNameDraft.trim() || domain, linkUrl: url, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() };
+    setBinFiles(prev => [newLink, ...prev]);
+    earnBadge("b8"); if (soundOn) playSound("add"); addNotification("Link added"); addXP(5);
+    setLinkUrlDraft(""); setLinkNameDraft(""); setAddingLink(false);
+  };
   const moveFileToFolder = (id, folderName) => {
     const target = binFiles.find(f => f.id === id);
     if (!target || (target.folder || "") === folderName) return;
@@ -8430,8 +8463,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const attachDraggedFileToTutor = (id) => {
     if (!onAttachFileToTutor) return;
     const group = (selectMode && selectedFileIds.has(id) && selectedFileIds.size > 1) ? selectedFileIds : new Set([id]);
-    const first = binFiles.find(f => group.has(f.id));
-    if (!first) return;
+    // A link has no content the Tutor can actually read — skip it rather than handing over
+    // an id it doesn't know what to do with.
+    const first = binFiles.find(f => group.has(f.id) && !f.linkUrl);
+    if (!first) { addNotification("Links can't be attached to the Tutor — open them instead."); return; }
     onAttachFileToTutor(first.id);
     addNotification(group.size > 1 ? `Attached "${first.name}" to the Tutor (only one file at a time — the rest weren't attached).` : `Attached "${first.name}" to the Tutor`);
   };
@@ -8528,6 +8563,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     let n = 0;
     for (const file of files) {
       const kind = fileKind(file);
+      // A link has no bytes to read — it can ride along in a multi-select generation, but
+      // there's nothing to extract from it, so it's reported as skipped like any other
+      // unreadable file rather than passed into the size/extraction checks below.
+      if (kind.link) { skippedNames.push(file.name); continue; }
       const tooLarge = mediaTooLargeReason(file, kind);
       if (tooLarge) { addNotification(tooLarge); skippedNames.push(file.name); continue; }
       if (isMediaKind(kind) && file.file) {
@@ -8807,9 +8846,9 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         // threshold, which made "click anywhere to select" feel broken. Nothing else competes
         // for a click on this row while in Select mode, so there's nothing left to guard.
         onClick={selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) toggleFileSelected(file.id); }) : undefined}
-        // Double-click opens the same preview the "View" button does — skipped in Select mode,
-        // where a click already means something else (toggling the checkmark).
-        onDoubleClick={!selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) openFile(file); }) : undefined}
+        // Double-click opens the same preview the "View"/"Open" button does — skipped in Select
+        // mode, where a click already means something else (toggling the checkmark).
+        onDoubleClick={!selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) openFileOrLink(file); }) : undefined}
         style={{
           background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms`,
           opacity: (draggedFileId === file.id || (draggedFileId && selectMode && selectedFileIds.has(draggedFileId) && selectedFileIds.has(file.id))) ? 0.4 : 1,
@@ -8854,10 +8893,10 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 </button>
               </div>
             )}
-            <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
+            <div style={{ fontSize: 11, color: T.textMuted }}>{kind.link ? linkDomain(file.linkUrl) : `${(file.size / 1024).toFixed(1)} KB`} — {file.added}</div>
           </div>
           <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
-            <button onClick={() => openFile(file)} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
+            <button onClick={() => openFileOrLink(file)} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>{kind.link ? "Open ↗" : "View"}</button>
 
             {/* Generate — the three "turn this file into study material" actions grouped
                 under one menu instead of three separate buttons competing for attention.
@@ -8865,7 +8904,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 transform, which permanently pins the row to its own stacking context —
                 without a portal, this dropdown's z-index only wins against elements
                 inside that same row, so it'd render behind any later row. */}
-            {!kind.video && <div style={{ position: "relative" }}>
+            {!kind.video && !kind.link && <div style={{ position: "relative" }}>
               <button onClick={(e) => {
                 if (openGenMenu === file.id) { setOpenGenMenu(null); return; }
                 const r = e.currentTarget.getBoundingClientRect();
@@ -8951,7 +8990,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         </div>
       </div>
       {/* The explainer paragraph is helpful on desktop but just eats a phone screen — hide it there. */}
-      {!mobile && <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files (or a whole folder) or snap a photo of your notes. We will turn them into flashcards, a quiz, or ready-made study notes.</p>}
+      {!mobile && <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files (or a whole folder), snap a photo of your notes, or save a link. We will turn your files into flashcards, a quiz, or ready-made study notes.</p>}
 
       <div data-tour="bin" style={{ display: "flex", gap: mobile ? 8 : 12, marginBottom: mobile ? 12 : 18, marginTop: mobile ? 12 : 0, flexWrap: "wrap" }}>
         <div onDrop={e => { e.preventDefault(); setDragging(false); filesFromDataTransfer(e.dataTransfer).then(addFiles); }}
@@ -8968,6 +9007,17 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
           <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: mobile ? 0 : 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Snap a photo</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Notes, textbook, whiteboard</div>}
+        </div>
+        {/* A link sits in the same list as an uploaded file — a video, an article, a slide
+            deck — same "mix files and links in one resource list" idea as Nearpod. */}
+        <div onClick={() => setAddingLink(true)}
+          style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
+          <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: mobile ? 0 : 6 }}>
+            <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
+            <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
+          </svg>
+          <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Add a link</div>
+          {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>A video, article, or slide deck</div>}
         </div>
         <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
         {/* webkitdirectory/directory turn this second hidden input into a folder-only picker —
@@ -8989,6 +9039,25 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
           />
           <Btn col={col} onClick={commitNewFolder}>Add</Btn>
           <Btn col={col} variant="ghost" onClick={() => { setAddingFolder(false); setNewFolderName(""); }}>Cancel</Btn>
+        </div>
+      )}
+
+      {addingLink && (
+        <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+          <Input
+            T={T} autoFocus value={linkUrlDraft} onChange={e => setLinkUrlDraft(e.target.value)}
+            placeholder="Paste a link — an article, video, or slide deck"
+            onKeyDown={e => { if (e.key === "Enter") addLink(); if (e.key === "Escape") { setAddingLink(false); setLinkUrlDraft(""); setLinkNameDraft(""); } }}
+            style={{ flex: "2 1 220px" }}
+          />
+          <Input
+            T={T} value={linkNameDraft} onChange={e => setLinkNameDraft(e.target.value)}
+            placeholder="Name (optional)"
+            onKeyDown={e => { if (e.key === "Enter") addLink(); if (e.key === "Escape") { setAddingLink(false); setLinkUrlDraft(""); setLinkNameDraft(""); } }}
+            style={{ flex: "1 1 140px" }}
+          />
+          <Btn col={col} onClick={addLink}>Add</Btn>
+          <Btn col={col} variant="ghost" onClick={() => { setAddingLink(false); setLinkUrlDraft(""); setLinkNameDraft(""); }}>Cancel</Btn>
         </div>
       )}
 
@@ -9128,7 +9197,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
             )}
           </div>
         )}
-        {binFiles.length === 0 && <EmptyState T={T} col={col} title="Your bin is empty" hint="Drop a file or snap a photo above to get started." />}
+        {binFiles.length === 0 && <EmptyState T={T} col={col} title="Your bin is empty" hint="Drop a file, snap a photo, or add a link above to get started." />}
       </div>
       <DragGhost ghostPos={fileGhostPos} label={fileDraggedLabel} col={col} T={T} />
       <MarqueeOverlay box={marqueeBox} col={col} isDark={isDark} />
