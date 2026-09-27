@@ -372,6 +372,16 @@ async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = [])
   return data.content?.[0]?.text || "";
 }
 
+// Reads a saved link's actual page content, server-side — a plain browser fetch() to an
+// arbitrary cross-origin URL is blocked by CORS, and even if it weren't, generating from just
+// the URL/title (or making the student open the tab themselves) is the exact "completely
+// useless" complaint this exists to fix. See /api/ai's fetchUrl branch for the real fetch +
+// HTML-to-text extraction; this just calls it and unwraps the result.
+async function fetchLinkText(url) {
+  const data = await postAI({ fetchUrl: true, url });
+  return { text: data.text || "", title: data.title || "" };
+}
+
 // Pulls the plain text out of a userContent value, which is either a raw string or an array of
 // Anthropic-shaped content blocks (text + image/media) — used below to read what the student
 // actually asked for regardless of which shape this particular call sent.
@@ -8552,7 +8562,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // Turn a file into flashcards OR a quiz, using the file's real content when we can read it.
   // A title for whatever got generated — one file keeps its own name; several use a count, same
   // convention the drag ghost already uses for a multi-selection ("3 files").
-  const materialTitle = (files) => files.length > 1 ? `${files.length} files` : files[0].name.replace(/\.[^/.]+$/, "");
+  // A link's name is a title (or a bare domain like "newsela.com") — stripping a ".xyz"-looking
+  // suffix off it the way a real file's extension gets stripped would mangle it into "newsela".
+  const materialTitle = (files) => files.length > 1 ? `${files.length} files` : (fileKind(files[0]).link ? files[0].name : files[0].name.replace(/\.[^/.]+$/, ""));
 
   // Turns a list of files into one ordered set of Anthropic-style content blocks — a labeled text
   // block per readable text file, or a labeled text block plus an image/media block per photo,
@@ -8564,10 +8576,24 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     let n = 0;
     for (const file of files) {
       const kind = fileKind(file);
-      // A link has no bytes to read — it can ride along in a multi-select generation, but
-      // there's nothing to extract from it, so it's reported as skipped like any other
-      // unreadable file rather than passed into the size/extraction checks below.
-      if (kind.link) { skippedNames.push(file.name); continue; }
+      // A link has no bytes of its own, but it does have a real page behind it — read that
+      // server-side (see fetchLinkText) instead of generating from just the URL/title, which
+      // is exactly the "completely useless" behavior this replaces.
+      if (kind.link) {
+        try {
+          const { text, title } = await fetchLinkText(file.linkUrl);
+          if (text && text.trim().length > 40) {
+            n++;
+            blocks.push({ type: "text", text: `Material ${n}: "${file.name}" (a web page${title ? ` — "${title}"` : ""}, from ${linkDomain(file.linkUrl)})\n\n${text}` });
+            readableNames.push(file.name);
+          } else {
+            skippedNames.push(file.name);
+          }
+        } catch {
+          skippedNames.push(file.name);
+        }
+        continue;
+      }
       const tooLarge = mediaTooLargeReason(file, kind);
       if (tooLarge) { addNotification(tooLarge); skippedNames.push(file.name); continue; }
       if (isMediaKind(kind) && file.file) {
@@ -8905,7 +8931,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 transform, which permanently pins the row to its own stacking context —
                 without a portal, this dropdown's z-index only wins against elements
                 inside that same row, so it'd render behind any later row. */}
-            {!kind.video && !kind.link && <div style={{ position: "relative" }}>
+            {!kind.video && <div style={{ position: "relative" }}>
               <button onClick={(e) => {
                 if (openGenMenu === file.id) { setOpenGenMenu(null); return; }
                 const r = e.currentTarget.getBoundingClientRect();
