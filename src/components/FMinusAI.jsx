@@ -4592,6 +4592,7 @@ const TABLER_ICON_MAP = {
   progress: "ti-chart-line", settings: "ti-settings", search: "ti-search", bell: "ti-bell",
   flame: "ti-flame", flashcards: "ti-cards", plus: "ti-plus", star: "ti-star", chevron: "ti-chevron-right",
   history: "ti-history", print: "ti-printer", download: "ti-download", edit: "ti-edit",
+  writing: "ti-feather",
 };
 function TablerIcon({ id, size = 16, color = "currentColor", style }) {
   return <i className={`ti ${TABLER_ICON_MAP[id] || "ti-circle"}`} style={{ fontSize: size, color, lineHeight: 1, ...style }} aria-hidden="true" />;
@@ -14587,12 +14588,77 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     { id: "learn",      label: "Learn", desc: "Type each definition from memory to lock it in." },
   ];
 
+  // The AI Writer chat — pulled out so it can render two different ways: docked to the real
+  // right edge of the screen on desktop (portaled straight to <body>, so it can't get trapped
+  // inside some ancestor's stacking context and end up "right-middle" instead of "right-edge"),
+  // or inline, stacked below the page, on mobile where there's no room for a side panel at all.
+  const writerPanel = (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>AI Writer</div>
+        {!mobile && <button type="button" onClick={() => setWritingMode(false)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 18, lineHeight: 1, padding: 2 }}>×</button>}
+      </div>
+      <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 }}>Highlight text in your note, then ask a question about it or tell the AI Writer to change it — or just keep chatting about what you are writing.</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+        <button type="button" onClick={() => sendWriterMessage("Brainstorm a few different angles or ideas I could take this piece in, based on the title and draft so far.")} style={writerQuickBtn}>Brainstorm ideas</button>
+        <button type="button" onClick={() => sendWriterMessage("Write a clear outline for this piece based on what I have so far (or just the title, if the draft is still empty).")} style={writerQuickBtn}>Outline this</button>
+        <button type="button" onClick={writeIntro} disabled={writerBusy} style={writerQuickBtn}>Write an intro</button>
+        <button type="button" onClick={() => sendWriterMessage("Proofread the whole draft so far and list the grammar, spelling, and style issues you find, with fixes for each.")} style={writerQuickBtn}>Proofread whole note</button>
+      </div>
+      {selection && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8, padding: "6px 8px", borderRadius: 8, background: isDark ? col.primary + "14" : T.surface2, fontSize: 11, color: T.textMuted }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Selected: &quot;{selection.text}&quot;</span>
+          <button type="button" onClick={() => setSelection(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 14, lineHeight: 1, flexShrink: 0 }}>&times;</button>
+        </div>
+      )}
+      <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, marginBottom: 10, minHeight: 80 }}>
+        {writerMessages.length === 0 && <div style={{ fontSize: 12, color: T.textMuted, fontStyle: "italic" }}>No messages yet — ask something below, or try a quick action above.</div>}
+        {writerMessages.map((m, i) => (
+          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", background: m.role === "user" ? col.primary : (isDark ? col.primary + "14" : T.surface2), color: m.role === "user" ? "#fff" : T.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.5 }}>
+            {m.role === "user" ? <span style={{ whiteSpace: "pre-wrap" }}>{m.text}</span> : <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>}
+            {m.role === "assistant" && !m.streaming && m.text && (
+              <div style={{ marginTop: 6 }}>
+                <button type="button" onClick={() => insertWriterReply(m.text)} style={{ background: "none", border: "none", padding: 0, color: isDark ? "#fff" : col.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>Insert into note</button>
+              </div>
+            )}
+          </div>
+        ))}
+        {writerThinking && <span style={{ display: "flex", gap: 4, alignItems: "center", padding: "2px 0" }}>{thinkingDots(6)}</span>}
+      </div>
+      <textarea
+        value={writerInput}
+        onChange={e => setWriterInput(e.target.value)}
+        placeholder="Ask the AI Writer anything..."
+        rows={2}
+        onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendWriterMessage(); } }}
+        style={{ width: "100%", boxSizing: "border-box", resize: "none", padding: 8, borderRadius: 8, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 12.5, marginBottom: 6, fontFamily: "inherit" }}
+      />
+      <div style={{ display: "flex", gap: 6 }}>
+        <button type="button" onClick={enhancePrompt} disabled={enhancing || !writerInput.trim()} title="Rewrite your instruction into a clearer, more detailed prompt first" style={{ flex: 1, padding: "7px 8px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: col.primary, fontSize: 11.5, fontWeight: 700, cursor: "pointer", opacity: enhancing || !writerInput.trim() ? 0.5 : 1 }}>{enhancing ? "Enhancing…" : "Enhance prompt"}</button>
+        <Btn col={col} onClick={() => sendWriterMessage()} disabled={writerBusy || !writerInput.trim()} style={{ padding: "7px 14px", fontSize: 12.5, minHeight: 0 }}>Send</Btn>
+      </div>
+    </div>
+  );
+
   if (activeNote !== null) return (
-    <div style={{ padding: 24, paddingBottom: mobile && editing ? "45vh" : 24, maxWidth: writingMode && editing ? 1120 : 720, margin: "0 auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
-        <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
+    <div style={{ minHeight: "100%", paddingBottom: mobile && editing ? "45vh" : 0 }}>
+      {/* Google-Docs-style header: Back + title hug the left edge; every control (autosave,
+          history, writing mode, save) is a compact cluster pinned to the top-right corner —
+          instead of everything crammed into one narrow, centered column. */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: mobile ? "16px 16px 0" : "18px 28px 0" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: "1 1 auto" }}>
+          <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13, flexShrink: 0 }}>Back</button>
+          {editing ? (
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Untitled document" style={{ flex: "1 1 auto", minWidth: 0, maxWidth: 480, padding: "4px 0", fontSize: 19, fontWeight: 700, border: "none", outline: "none", background: "transparent", color: T.text }} />
+          ) : (
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 19, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title || "Untitled"}</div>
+              {activeNote.updated && <div style={{ fontSize: 11.5, color: T.textMuted }}>{activeNote.updated}</div>}
+            </div>
+          )}
+        </div>
         {editing
-          ? <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          ? <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }} title={notesAutosave ? "Autosave is on — Save also checkpoints a restorable version" : "Autosave is off — nothing persists until you tap Save"}>
                 <span style={{ fontSize: 11.5, color: T.textMuted }}>Autosave</span>
                 <button onClick={() => setNotesAutosave(!notesAutosave)} style={{ width: 32, height: 18, borderRadius: 9, flexShrink: 0, background: notesAutosave ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
@@ -14603,10 +14669,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 {notesAutosave ? (saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : "") : ""}
               </span>
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
-              <Btn col={col} variant={writingMode ? "primary" : "secondary"} onClick={() => setWritingMode(w => !w)}>Writing Mode</Btn>
+              <IconActionBtn id="writing" label="Writing Mode" active={writingMode} onClick={() => setWritingMode(w => !w)} col={col} isDark={isDark} />
               <Btn col={col} onClick={save}>Save</Btn>
             </div>
-          : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
               {activeNote.id && <IconActionBtn id="tutor" label="Ask Tutor about this note" onClick={() => openNoteInTutor(activeNote.id)} col={col} isDark={isDark} />}
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
               <IconActionBtn id="print" label="Print" onClick={printNote} col={col} isDark={isDark} />
@@ -14614,20 +14680,31 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               <IconActionBtn id="edit" label="Edit" onClick={() => setEditing(true)} col={col} isDark={isDark} />
             </div>}
       </div>
+
+      {editing && (
+        <div style={{ padding: mobile ? "10px 16px 0" : "14px 28px 0" }}>
+          {toolbar}
+          {writingMode && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 8 }}>
+              <button type="button" onClick={continueWriting} disabled={writerBusy} style={{ ...writingBtn, background: col.primary, color: "#fff", opacity: writerBusy ? 0.6 : 1 }}>Continue writing</button>
+              <button type="button" onClick={writeSentence} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a sentence</button>
+              <button type="button" onClick={writeParagraph} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a paragraph</button>
+              {writerBusy && <span style={{ display: "flex", gap: 4, alignItems: "center" }}>{thinkingDots(5)}</span>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* The page itself — a paper-like card centered on the surrounding canvas, instead of
+          the editor just blending straight into the app's background. */}
+      <div style={{ padding: mobile ? "16px" : "28px", display: "flex", justifyContent: "center" }}>
+        <div style={{
+          width: "100%", maxWidth: 840, boxSizing: "border-box",
+          background: T.surface, border: `1px solid ${T.border}`, borderRadius: 6,
+          boxShadow: isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)",
+          padding: mobile ? "24px 20px" : "64px 72px",
+        }}>
       {editing ? (
-        <div style={{ display: "flex", gap: 20, alignItems: "flex-start", flexWrap: "wrap" }}>
-        <div style={{ flex: "10 1 380px", minWidth: 0 }}>
-        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Note title..." style={{ width: "100%", padding: "12px 0", fontSize: 22, fontWeight: 800, border: "none", outline: "none", background: "transparent", marginBottom: 8, color: T.text }} />
-        <div style={{ height: 1, background: T.border, marginBottom: 12 }} />
-        {toolbar}
-        {writingMode && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 10 }}>
-            <button type="button" onClick={continueWriting} disabled={writerBusy} style={{ ...writingBtn, background: col.primary, color: "#fff", opacity: writerBusy ? 0.6 : 1 }}>Continue writing</button>
-            <button type="button" onClick={writeSentence} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a sentence</button>
-            <button type="button" onClick={writeParagraph} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a paragraph</button>
-            {writerBusy && <span style={{ display: "flex", gap: 4, alignItems: "center" }}>{thinkingDots(5)}</span>}
-          </div>
-        )}
         <div style={{ position: "relative" }}>
           {!content.trim() && (
             <div style={{ position: "absolute", top: 0, left: 0, fontSize: 14, lineHeight: 1.8, color: T.textMuted, pointerEvents: "none" }}>Start writing, or type / for commands, or paste an image...</div>
@@ -14644,65 +14721,17 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             onSelect={onEditorSelect}
             onMouseUp={onEditorSelect}
             onKeyUp={onEditorSelect}
-            style={{ width: "100%", minHeight: mobile ? "30vh" : "60vh", padding: 0, fontSize: 14, lineHeight: 1.8, outline: "none", background: "transparent", color: T.text }}
+            style={{ width: "100%", minHeight: mobile ? "40vh" : "70vh", padding: 0, fontSize: 14, lineHeight: 1.8, outline: "none", background: "transparent", color: T.text }}
+          />
+          {slash && (
+            <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
+          )}
+          <input
+            ref={imageInputRef} type="file" accept="image/*" style={{ display: "none" }}
+            onChange={e => { onImagePicked(e.target.files[0]); e.target.value = ""; }}
           />
         </div>
-        {slash && (
-          <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
-        )}
-        <input
-          ref={imageInputRef} type="file" accept="image/*" style={{ display: "none" }}
-          onChange={e => { onImagePicked(e.target.files[0]); e.target.value = ""; }}
-        />
-        </div>
-        {writingMode && (
-          <div style={{ flex: mobile ? "1 1 100%" : "6 1 280px", minWidth: mobile ? "100%" : 260, maxWidth: mobile ? "100%" : 340, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 14, display: "flex", flexDirection: "column", ...(mobile ? {} : { position: "sticky", top: 20, maxHeight: "80vh" }) }}>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 6 }}>AI Writer</div>
-            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 }}>Highlight text in your note, then ask a question about it or tell the AI Writer to change it — or just keep chatting about what you are writing.</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-              <button type="button" onClick={() => sendWriterMessage("Brainstorm a few different angles or ideas I could take this piece in, based on the title and draft so far.")} style={writerQuickBtn}>Brainstorm ideas</button>
-              <button type="button" onClick={() => sendWriterMessage("Write a clear outline for this piece based on what I have so far (or just the title, if the draft is still empty).")} style={writerQuickBtn}>Outline this</button>
-              <button type="button" onClick={writeIntro} disabled={writerBusy} style={writerQuickBtn}>Write an intro</button>
-              <button type="button" onClick={() => sendWriterMessage("Proofread the whole draft so far and list the grammar, spelling, and style issues you find, with fixes for each.")} style={writerQuickBtn}>Proofread whole note</button>
-            </div>
-            {selection && (
-              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8, padding: "6px 8px", borderRadius: 8, background: isDark ? col.primary + "14" : T.surface2, fontSize: 11, color: T.textMuted }}>
-                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Selected: &quot;{selection.text}&quot;</span>
-                <button type="button" onClick={() => setSelection(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 14, lineHeight: 1, flexShrink: 0 }}>&times;</button>
-              </div>
-            )}
-            <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, marginBottom: 10, minHeight: 80 }}>
-              {writerMessages.length === 0 && <div style={{ fontSize: 12, color: T.textMuted, fontStyle: "italic" }}>No messages yet — ask something below, or try a quick action above.</div>}
-              {writerMessages.map((m, i) => (
-                <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", background: m.role === "user" ? col.primary : (isDark ? col.primary + "14" : T.surface2), color: m.role === "user" ? "#fff" : T.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.5 }}>
-                  {m.role === "user" ? <span style={{ whiteSpace: "pre-wrap" }}>{m.text}</span> : <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>}
-                  {m.role === "assistant" && !m.streaming && m.text && (
-                    <div style={{ marginTop: 6 }}>
-                      <button type="button" onClick={() => insertWriterReply(m.text)} style={{ background: "none", border: "none", padding: 0, color: isDark ? "#fff" : col.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>Insert into note</button>
-                    </div>
-                  )}
-                </div>
-              ))}
-              {writerThinking && <span style={{ display: "flex", gap: 4, alignItems: "center", padding: "2px 0" }}>{thinkingDots(6)}</span>}
-            </div>
-            <textarea
-              value={writerInput}
-              onChange={e => setWriterInput(e.target.value)}
-              placeholder="Ask the AI Writer anything..."
-              rows={2}
-              onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendWriterMessage(); } }}
-              style={{ width: "100%", boxSizing: "border-box", resize: "none", padding: 8, borderRadius: 8, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 12.5, marginBottom: 6, fontFamily: "inherit" }}
-            />
-            <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" onClick={enhancePrompt} disabled={enhancing || !writerInput.trim()} title="Rewrite your instruction into a clearer, more detailed prompt first" style={{ flex: 1, padding: "7px 8px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: col.primary, fontSize: 11.5, fontWeight: 700, cursor: "pointer", opacity: enhancing || !writerInput.trim() ? 0.5 : 1 }}>{enhancing ? "Enhancing…" : "Enhance prompt"}</button>
-              <Btn col={col} onClick={() => sendWriterMessage()} disabled={writerBusy || !writerInput.trim()} style={{ padding: "7px 14px", fontSize: 12.5, minHeight: 0 }}>Send</Btn>
-            </div>
-          </div>
-        )}
-        </div>
       ) : (<>
-        <div style={{ fontSize: 26, fontWeight: 800, color: T.text, marginBottom: 4 }}>{title || "Untitled"}</div>
-        {activeNote.updated && <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>{activeNote.updated}</div>}
         {/* The annotating toolbar — always here while viewing a note, same as the Bin's file
             annotator, not something that only flashes up after you already select text. Arm a
             tool and every selection is annotated with it instantly, until you tap it again to
@@ -14809,6 +14838,25 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           );
         })()}
       </>)}
+        </div>
+      </div>
+
+      {/* AI Writer — docked to the actual right edge of the screen on desktop (a portal
+          escapes any ancestor stacking context, so "the right of the screen" is guaranteed
+          rather than just "the right of whatever box happens to contain this"). On mobile,
+          where there's no spare width for a side panel, it renders inline below the page instead. */}
+      {writingMode && editing && (mobile ? (
+        <div style={{ padding: "0 16px 16px" }}>
+          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 14, maxHeight: "60vh", display: "flex" }}>
+            {writerPanel}
+          </div>
+        </div>
+      ) : typeof document !== "undefined" && createPortal(
+        <div style={{ position: "fixed", top: 56, right: 0, bottom: 0, width: 340, zIndex: 90, background: T.surface, borderLeft: `1px solid ${T.border}`, boxShadow: isDark ? "-8px 0 30px rgba(0,0,0,0.4)" : "-8px 0 30px rgba(15,23,42,0.10)", padding: 14, display: "flex" }}>
+          {writerPanel}
+        </div>,
+        document.body
+      ))}
 
       {renderShareMenu()}
       {renderHistoryModal()}
