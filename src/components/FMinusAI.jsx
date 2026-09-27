@@ -13361,9 +13361,11 @@ function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
       onMouseEnter={e => { e.currentTarget.style.background = hoverBg; }}
       onMouseLeave={e => { e.currentTarget.style.background = active ? hoverBg : "transparent"; }}
       title={title}
-      style={{ width: 30, height: 30, borderRadius: 4, border: "none", cursor: "pointer", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontFamily: "Arial, sans-serif", background: active ? hoverBg : "transparent" }}
+      style={{ width: 36, height: 36, borderRadius: 4, border: "none", cursor: "pointer", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 17, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontFamily: "Arial, sans-serif", background: active ? hoverBg : "transparent" }}
     >
-      {children}
+      {/* Icons/glyphs were sized for the old 30px button — scaling this wrapper (rather than
+          every individual SVG's hardcoded width/height) grows every toolbar icon ~20% at once. */}
+      <span style={{ display: "flex", alignItems: "center", justifyContent: "center", transform: "scale(1.2)" }}>{children}</span>
     </button>
   );
 }
@@ -13468,6 +13470,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // Sticky across notes (it's a mode you turn on, like dark mode), but the sidebar chat itself
   // is per-note — reset in openNote/newNote/closeNote below.
   const [writingMode, setWritingMode] = useState(false);
+  // Page zoom — like a real document editor's zoom control, this scales the whole page (text,
+  // images, spacing together) via CSS zoom rather than just bumping a font size. Resets to
+  // 100% on remount rather than persisting — a quick on-the-fly adjustment, not a saved setting.
+  const [pageZoom, setPageZoom] = useState(100);
+  const ZOOM_LEVELS = [50, 75, 90, 100, 125, 150, 175, 200];
   const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text, streaming? }]
   const [writerInput, setWriterInput] = useState("");
   const [writerBusy, setWriterBusy] = useState(false);
@@ -13912,7 +13919,34 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     syncContentFromDom();
   };
   const setFontSize = (px) => px ? wrapSelectionInSpan("size", `font-size:${px}px`) : clearCategoryInSelection("size");
-  const setFontFamily = (css) => css ? wrapSelectionInSpan("font", `font-family:${css}`) : clearCategoryInSelection("font");
+  // Unlike size/color/highlight, a font doesn't need a highlight to make sense of — picking one
+  // with nothing selected arms it for whatever gets typed next, the same way clicking Bold with
+  // an empty cursor already works natively. Done by planting a zero-width space inside a styled
+  // span and parking the caret just after it, so the browser's own typing continues inside that
+  // span (inheriting its font) instead of needing a real selection to wrap.
+  const setFontFamily = (css) => {
+    if (!css) { clearCategoryInSelection("font"); return; }
+    const el = contentRef.current;
+    const r = savedRangeRef.current;
+    if (!el || !r || !el.contains(r.startContainer) || !el.contains(r.endContainer)) {
+      addNotification("Click into your note first, then pick a font.");
+      return;
+    }
+    if (!r.collapsed) { wrapSelectionInSpan("font", `font-family:${css}`); return; }
+    restoreSavedRange();
+    const sel = window.getSelection();
+    const range = sel.getRangeAt(0);
+    const span = document.createElement("span");
+    span.setAttribute("data-cat", "font");
+    span.style.cssText = `font-family:${css}`;
+    span.appendChild(document.createTextNode("​"));
+    range.insertNode(span);
+    const newRange = document.createRange();
+    newRange.setStart(span.firstChild, 1);
+    newRange.collapse(true);
+    sel.removeAllRanges(); sel.addRange(newRange);
+    savedRangeRef.current = newRange.cloneRange();
+  };
   const setTextColor = (c) => c ? wrapSelectionInSpan("color", `color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("color");
   const setHighlight = (c) => c ? wrapSelectionInSpan("bg", `background-color:${NOTE_STYLE_MAP[c].background};color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("bg");
   const insertLink = () => {
@@ -13979,13 +14013,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // formatting) — drawn as our own simple stroke icons rather than Google's actual (proprietary)
   // artwork, since we can't embed that directly, but built to read the same at a glance.
   const annotateToolBtn = { width: 24, height: 24, borderRadius: 6, border: "none", cursor: "pointer", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
-  const toolbarSelect = { height: 30, borderRadius: 4, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 13, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
-  const toolbarDivider = <div style={{ width: 1, height: 22, background: T.border, margin: "0 4px" }} />;
+  const toolbarSelect = { height: 36, borderRadius: 4, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 16, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
+  const toolbarDivider = <div style={{ width: 1, height: 26, background: T.border, margin: "0 4px" }} />;
   const writerQuickBtn = { padding: "5px 9px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, fontSize: 11, fontWeight: 600, cursor: "pointer" };
   const writingBtn = { padding: "6px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" };
   const thinkingDots = (size = 5) => [0, 1, 2].map(d => <span key={d} style={{ width: size, height: size, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />);
   const toolbar = (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${T.border}` }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 2, alignItems: "center", paddingBottom: 12, marginBottom: 12, borderBottom: `1px solid ${T.border}` }}>
       <ToolbarIconBtn isDark={isDark} title="Undo (Ctrl/Cmd+Z)" onClick={() => { if (restoreSavedRange()) { document.execCommand("undo"); syncContentFromDom(); } }}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h7a4 4 0 1 1 0 8H8" /><path d="M4 9l3.2-3.2M4 9l3.2 3.2" /></svg>
       </ToolbarIconBtn>
@@ -13993,7 +14027,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 9H7a4 4 0 1 0 0 8h3" /><path d="M14 9l-3.2-3.2M14 9l-3.2 3.2" /></svg>
       </ToolbarIconBtn>
       {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 108 }} title="Paragraph style">
+      <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} style={{ ...toolbarSelect, width: 76 }} title="Zoom">
+        {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
+      </select>
+      {toolbarDivider}
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 130 }} title="Paragraph style">
         <option value="ph" disabled>Normal text</option>
         <option value="0">Normal text</option>
         <option value="1">Heading 1</option>
@@ -14001,13 +14039,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <option value="3">Heading 3</option>
       </select>
       {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "ph" ? null : e.target.value)} style={{ ...toolbarSelect, width: 96 }} title="Font">
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "ph" ? null : e.target.value)} style={{ ...toolbarSelect, width: 115 }} title="Font">
         <option value="ph" disabled>Arial</option>
         <option value="">Default</option>
         {NOTE_FONTS.map(f => <option key={f.name} value={f.css} style={{ fontFamily: f.css }}>{f.name}</option>)}
       </select>
       {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "ph" ? null : Number(e.target.value))} style={{ ...toolbarSelect, width: 52 }} title="Font size">
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "ph" ? null : Number(e.target.value))} style={{ ...toolbarSelect, width: 62 }} title="Font size">
         <option value="ph" disabled>11</option>
         <option value="">Default</option>
         {NOTE_FONT_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
@@ -14647,7 +14685,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           instead of everything crammed into one narrow, centered column. */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: mobile ? "16px 16px 0" : "18px 28px 0" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: "1 1 auto" }}>
-          <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13, flexShrink: 0 }}>Back</button>
           {editing ? (
             <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Untitled document" style={{ flex: "1 1 auto", minWidth: 0, maxWidth: 480, padding: "4px 0", fontSize: 19, fontWeight: 700, border: "none", outline: "none", background: "transparent", color: T.text }} />
           ) : (
@@ -14670,6 +14707,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               </span>
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
               <IconActionBtn id="writing" label="Writing Mode" active={writingMode} onClick={() => setWritingMode(w => !w)} col={col} isDark={isDark} />
+              <Btn col={col} variant="secondary" onClick={closeNote}>Exit</Btn>
               <Btn col={col} onClick={save}>Save</Btn>
             </div>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
@@ -14678,6 +14716,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               <IconActionBtn id="print" label="Print" onClick={printNote} col={col} isDark={isDark} />
               <IconActionBtn id="download" label="Download" onClick={downloadNoteAsText} col={col} isDark={isDark} />
               <IconActionBtn id="edit" label="Edit" onClick={() => setEditing(true)} col={col} isDark={isDark} />
+              <Btn col={col} variant="secondary" onClick={closeNote}>Exit</Btn>
             </div>}
       </div>
 
@@ -14696,13 +14735,17 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       )}
 
       {/* The page itself — a paper-like card centered on the surrounding canvas, instead of
-          the editor just blending straight into the app's background. */}
+          the editor just blending straight into the app's background. Always given a full
+          page's worth of height (not just whatever its content needs) so a short note still
+          reads as a real, complete page instead of a half-empty scrap floating on the canvas. */}
       <div style={{ padding: mobile ? "16px" : "28px", display: "flex", justifyContent: "center" }}>
         <div style={{
           width: "100%", maxWidth: 840, boxSizing: "border-box",
           background: T.surface, border: `1px solid ${T.border}`, borderRadius: 6,
           boxShadow: isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)",
           padding: mobile ? "24px 20px" : "64px 72px",
+          minHeight: mobile ? "60vh" : "calc(100vh - 210px)",
+          zoom: `${pageZoom}%`,
         }}>
       {editing ? (
         <div style={{ position: "relative" }}>
