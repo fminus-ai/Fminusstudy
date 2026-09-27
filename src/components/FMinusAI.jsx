@@ -3891,7 +3891,7 @@ export default function FMinusAI() {
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
+    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -4592,6 +4592,7 @@ const TABLER_ICON_MAP = {
   progress: "ti-chart-line", settings: "ti-settings", search: "ti-search", bell: "ti-bell",
   flame: "ti-flame", flashcards: "ti-cards", plus: "ti-plus", star: "ti-star", chevron: "ti-chevron-right",
   history: "ti-history", print: "ti-printer", download: "ti-download", edit: "ti-edit",
+  writing: "ti-feather",
 };
 function TablerIcon({ id, size = 16, color = "currentColor", style }) {
   return <i className={`ti ${TABLER_ICON_MAP[id] || "ti-circle"}`} style={{ fontSize: size, color, lineHeight: 1, ...style }} aria-hidden="true" />;
@@ -7620,7 +7621,13 @@ function dataUrlToFile(dataUrl, name, type) {
   } catch { return null; }
 }
 
+// A Bin item is either a real uploaded file or a saved link (see BinPage's addLink) — a link
+// has no bytes, so it's a plain { id, name, linkUrl, folder, added, annotation, marks } object
+// with no .file/.dataUrl/.type/.size, distinguished purely by having a linkUrl. Checked first
+// since a link's name (whatever the student typed, or the bare domain) carries no meaningful
+// extension for the checks below to key off of.
 function fileKind(file) {
+  if (file.linkUrl) return { label: "LINK", color: "#0ea5e9", link: true };
   const ext = (file.name.split(".").pop() || "").toLowerCase();
   const t = file.type || "";
   if (t.startsWith("image") || ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp"].includes(ext)) return { label: "IMG", color: "#60a5fa", image: true };
@@ -7632,6 +7639,11 @@ function fileKind(file) {
   if (["mp3", "wav", "m4a", "aac", "ogg"].includes(ext) || t.startsWith("audio")) return { label: "AUD", color: "#8b5cf6", audio: true };
   if (["mp4", "mov", "webm", "mkv", "avi", "m4v", "ogv"].includes(ext) || t.startsWith("video")) return { label: "VID", color: "#ec4899", video: true };
   return { label: "FILE", color: "#94a3b8" };
+}
+
+// Bare, readable domain for a link item's card ("wikipedia.org", not the full URL with path/query).
+function linkDomain(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
 }
 
 // Audio and video are sent to the AI the same way a photo is — raw bytes (inlineData), not text
@@ -8321,6 +8333,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [marks, setMarks] = useState([]);
   const [markTool, setMarkTool] = useState("select");
   const openFile = (file) => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); setViewFullscreen(false); };
+  // A link has no content for the annotate/preview viewer to show — clicking one just opens
+  // it, same as any other bookmark, instead of routing into openFile's file-viewer modal.
+  const openFileOrLink = (file) => file.linkUrl ? window.open(file.linkUrl, "_blank", "noopener,noreferrer") : openFile(file);
   const [markColor, setMarkColor] = useState(MARK_COLORS[0]);
   const [highlightWidth, setHighlightWidth] = useState(14);
   const [drawWidth, setDrawWidth] = useState(2.4);
@@ -8350,6 +8365,25 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [newFolderName, setNewFolderName] = useState("");
   const commitNewFolder = () => { createFolder(newFolderName, { tab: "bin" }); setNewFolderName(""); setAddingFolder(false); };
   const [colorPickerFolder, setColorPickerFolder] = useState(null);
+  // A link resource — a webpage, video, or slide deck the student wants sitting right next to
+  // their real files, same as a Nearpod lesson can mix uploads and links in one resource list.
+  // It's a plain object with no bytes: no .file/.dataUrl/.type/.size, just a linkUrl — see
+  // fileKind's comment for how the rest of the Bin tells the two apart.
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkUrlDraft, setLinkUrlDraft] = useState("");
+  const [linkNameDraft, setLinkNameDraft] = useState("");
+  const addLink = () => {
+    const typed = linkUrlDraft.trim();
+    if (!typed) return;
+    const url = /^https?:\/\//i.test(typed) ? typed : `https://${typed}`;
+    let domain;
+    try { domain = linkDomain(url); if (!domain.includes(".")) throw new Error("bad url"); }
+    catch { addNotification("That doesn't look like a valid link."); return; }
+    const newLink = { id: "f" + Date.now(), name: linkNameDraft.trim() || domain, linkUrl: url, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() };
+    setBinFiles(prev => [newLink, ...prev]);
+    earnBadge("b8"); if (soundOn) playSound("add"); addNotification("Link added"); addXP(5);
+    setLinkUrlDraft(""); setLinkNameDraft(""); setAddingLink(false);
+  };
   const moveFileToFolder = (id, folderName) => {
     const target = binFiles.find(f => f.id === id);
     if (!target || (target.folder || "") === folderName) return;
@@ -8430,8 +8464,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const attachDraggedFileToTutor = (id) => {
     if (!onAttachFileToTutor) return;
     const group = (selectMode && selectedFileIds.has(id) && selectedFileIds.size > 1) ? selectedFileIds : new Set([id]);
-    const first = binFiles.find(f => group.has(f.id));
-    if (!first) return;
+    // A link has no content the Tutor can actually read — skip it rather than handing over
+    // an id it doesn't know what to do with.
+    const first = binFiles.find(f => group.has(f.id) && !f.linkUrl);
+    if (!first) { addNotification("Links can't be attached to the Tutor — open them instead."); return; }
     onAttachFileToTutor(first.id);
     addNotification(group.size > 1 ? `Attached "${first.name}" to the Tutor (only one file at a time — the rest weren't attached).` : `Attached "${first.name}" to the Tutor`);
   };
@@ -8528,6 +8564,10 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     let n = 0;
     for (const file of files) {
       const kind = fileKind(file);
+      // A link has no bytes to read — it can ride along in a multi-select generation, but
+      // there's nothing to extract from it, so it's reported as skipped like any other
+      // unreadable file rather than passed into the size/extraction checks below.
+      if (kind.link) { skippedNames.push(file.name); continue; }
       const tooLarge = mediaTooLargeReason(file, kind);
       if (tooLarge) { addNotification(tooLarge); skippedNames.push(file.name); continue; }
       if (isMediaKind(kind) && file.file) {
@@ -8807,9 +8847,9 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         // threshold, which made "click anywhere to select" feel broken. Nothing else competes
         // for a click on this row while in Select mode, so there's nothing left to guard.
         onClick={selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) toggleFileSelected(file.id); }) : undefined}
-        // Double-click opens the same preview the "View" button does — skipped in Select mode,
-        // where a click already means something else (toggling the checkmark).
-        onDoubleClick={!selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) openFile(file); }) : undefined}
+        // Double-click opens the same preview the "View"/"Open" button does — skipped in Select
+        // mode, where a click already means something else (toggling the checkmark).
+        onDoubleClick={!selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) openFileOrLink(file); }) : undefined}
         style={{
           background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms`,
           opacity: (draggedFileId === file.id || (draggedFileId && selectMode && selectedFileIds.has(draggedFileId) && selectedFileIds.has(file.id))) ? 0.4 : 1,
@@ -8854,10 +8894,10 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 </button>
               </div>
             )}
-            <div style={{ fontSize: 11, color: T.textMuted }}>{(file.size / 1024).toFixed(1)} KB — {file.added}</div>
+            <div style={{ fontSize: 11, color: T.textMuted }}>{kind.link ? linkDomain(file.linkUrl) : `${(file.size / 1024).toFixed(1)} KB`} — {file.added}</div>
           </div>
           <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
-            <button onClick={() => openFile(file)} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>View</button>
+            <button onClick={() => openFileOrLink(file)} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>{kind.link ? "Open ↗" : "View"}</button>
 
             {/* Generate — the three "turn this file into study material" actions grouped
                 under one menu instead of three separate buttons competing for attention.
@@ -8865,7 +8905,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 transform, which permanently pins the row to its own stacking context —
                 without a portal, this dropdown's z-index only wins against elements
                 inside that same row, so it'd render behind any later row. */}
-            {!kind.video && <div style={{ position: "relative" }}>
+            {!kind.video && !kind.link && <div style={{ position: "relative" }}>
               <button onClick={(e) => {
                 if (openGenMenu === file.id) { setOpenGenMenu(null); return; }
                 const r = e.currentTarget.getBoundingClientRect();
@@ -8951,7 +8991,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         </div>
       </div>
       {/* The explainer paragraph is helpful on desktop but just eats a phone screen — hide it there. */}
-      {!mobile && <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files (or a whole folder) or snap a photo of your notes. We will turn them into flashcards, a quiz, or ready-made study notes.</p>}
+      {!mobile && <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files (or a whole folder), snap a photo of your notes, or save a link. We will turn your files into flashcards, a quiz, or ready-made study notes.</p>}
 
       <div data-tour="bin" style={{ display: "flex", gap: mobile ? 8 : 12, marginBottom: mobile ? 12 : 18, marginTop: mobile ? 12 : 0, flexWrap: "wrap" }}>
         <div onDrop={e => { e.preventDefault(); setDragging(false); filesFromDataTransfer(e.dataTransfer).then(addFiles); }}
@@ -8968,6 +9008,17 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
           <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: mobile ? 0 : 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Snap a photo</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>Notes, textbook, whiteboard</div>}
+        </div>
+        {/* A link sits in the same list as an uploaded file — a video, an article, a slide
+            deck — same "mix files and links in one resource list" idea as Nearpod. */}
+        <div onClick={() => setAddingLink(true)}
+          style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
+          <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: mobile ? 0 : 6 }}>
+            <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
+            <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
+          </svg>
+          <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Add a link</div>
+          {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>A video, article, or slide deck</div>}
         </div>
         <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
         {/* webkitdirectory/directory turn this second hidden input into a folder-only picker —
@@ -8989,6 +9040,25 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
           />
           <Btn col={col} onClick={commitNewFolder}>Add</Btn>
           <Btn col={col} variant="ghost" onClick={() => { setAddingFolder(false); setNewFolderName(""); }}>Cancel</Btn>
+        </div>
+      )}
+
+      {addingLink && (
+        <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+          <Input
+            T={T} autoFocus value={linkUrlDraft} onChange={e => setLinkUrlDraft(e.target.value)}
+            placeholder="Paste a link — an article, video, or slide deck"
+            onKeyDown={e => { if (e.key === "Enter") addLink(); if (e.key === "Escape") { setAddingLink(false); setLinkUrlDraft(""); setLinkNameDraft(""); } }}
+            style={{ flex: "2 1 220px" }}
+          />
+          <Input
+            T={T} value={linkNameDraft} onChange={e => setLinkNameDraft(e.target.value)}
+            placeholder="Name (optional)"
+            onKeyDown={e => { if (e.key === "Enter") addLink(); if (e.key === "Escape") { setAddingLink(false); setLinkUrlDraft(""); setLinkNameDraft(""); } }}
+            style={{ flex: "1 1 140px" }}
+          />
+          <Btn col={col} onClick={addLink}>Add</Btn>
+          <Btn col={col} variant="ghost" onClick={() => { setAddingLink(false); setLinkUrlDraft(""); setLinkNameDraft(""); }}>Cancel</Btn>
         </div>
       )}
 
@@ -9128,7 +9198,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
             )}
           </div>
         )}
-        {binFiles.length === 0 && <EmptyState T={T} col={col} title="Your bin is empty" hint="Drop a file or snap a photo above to get started." />}
+        {binFiles.length === 0 && <EmptyState T={T} col={col} title="Your bin is empty" hint="Drop a file, snap a photo, or add a link above to get started." />}
       </div>
       <DragGhost ghostPos={fileGhostPos} label={fileDraggedLabel} col={col} T={T} />
       <MarqueeOverlay box={marqueeBox} col={col} isDark={isDark} />
@@ -13292,9 +13362,11 @@ function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
       onMouseEnter={e => { e.currentTarget.style.background = hoverBg; }}
       onMouseLeave={e => { e.currentTarget.style.background = active ? hoverBg : "transparent"; }}
       title={title}
-      style={{ width: 30, height: 30, borderRadius: 4, border: "none", cursor: "pointer", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontFamily: "Arial, sans-serif", background: active ? hoverBg : "transparent" }}
+      style={{ width: 36, height: 36, borderRadius: 4, border: "none", cursor: "pointer", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 17, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontFamily: "Arial, sans-serif", background: active ? hoverBg : "transparent" }}
     >
-      {children}
+      {/* Icons/glyphs were sized for the old 30px button — scaling this wrapper (rather than
+          every individual SVG's hardcoded width/height) grows every toolbar icon ~20% at once. */}
+      <span style={{ display: "flex", alignItems: "center", justifyContent: "center", transform: "scale(1.2)" }}>{children}</span>
     </button>
   );
 }
@@ -13399,6 +13471,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // Sticky across notes (it's a mode you turn on, like dark mode), but the sidebar chat itself
   // is per-note — reset in openNote/newNote/closeNote below.
   const [writingMode, setWritingMode] = useState(false);
+  // Page zoom — like a real document editor's zoom control, this scales the whole page (text,
+  // images, spacing together) via CSS zoom rather than just bumping a font size. Resets to
+  // 100% on remount rather than persisting — a quick on-the-fly adjustment, not a saved setting.
+  const [pageZoom, setPageZoom] = useState(100);
+  const ZOOM_LEVELS = [50, 75, 90, 100, 125, 150, 175, 200];
   const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text, streaming? }]
   const [writerInput, setWriterInput] = useState("");
   const [writerBusy, setWriterBusy] = useState(false);
@@ -13843,7 +13920,34 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     syncContentFromDom();
   };
   const setFontSize = (px) => px ? wrapSelectionInSpan("size", `font-size:${px}px`) : clearCategoryInSelection("size");
-  const setFontFamily = (css) => css ? wrapSelectionInSpan("font", `font-family:${css}`) : clearCategoryInSelection("font");
+  // Unlike size/color/highlight, a font doesn't need a highlight to make sense of — picking one
+  // with nothing selected arms it for whatever gets typed next, the same way clicking Bold with
+  // an empty cursor already works natively. Done by planting a zero-width space inside a styled
+  // span and parking the caret just after it, so the browser's own typing continues inside that
+  // span (inheriting its font) instead of needing a real selection to wrap.
+  const setFontFamily = (css) => {
+    if (!css) { clearCategoryInSelection("font"); return; }
+    const el = contentRef.current;
+    const r = savedRangeRef.current;
+    if (!el || !r || !el.contains(r.startContainer) || !el.contains(r.endContainer)) {
+      addNotification("Click into your note first, then pick a font.");
+      return;
+    }
+    if (!r.collapsed) { wrapSelectionInSpan("font", `font-family:${css}`); return; }
+    restoreSavedRange();
+    const sel = window.getSelection();
+    const range = sel.getRangeAt(0);
+    const span = document.createElement("span");
+    span.setAttribute("data-cat", "font");
+    span.style.cssText = `font-family:${css}`;
+    span.appendChild(document.createTextNode("​"));
+    range.insertNode(span);
+    const newRange = document.createRange();
+    newRange.setStart(span.firstChild, 1);
+    newRange.collapse(true);
+    sel.removeAllRanges(); sel.addRange(newRange);
+    savedRangeRef.current = newRange.cloneRange();
+  };
   const setTextColor = (c) => c ? wrapSelectionInSpan("color", `color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("color");
   const setHighlight = (c) => c ? wrapSelectionInSpan("bg", `background-color:${NOTE_STYLE_MAP[c].background};color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("bg");
   const insertLink = () => {
@@ -13910,13 +14014,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // formatting) — drawn as our own simple stroke icons rather than Google's actual (proprietary)
   // artwork, since we can't embed that directly, but built to read the same at a glance.
   const annotateToolBtn = { width: 24, height: 24, borderRadius: 6, border: "none", cursor: "pointer", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
-  const toolbarSelect = { height: 30, borderRadius: 4, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 13, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
-  const toolbarDivider = <div style={{ width: 1, height: 22, background: T.border, margin: "0 4px" }} />;
+  const toolbarSelect = { height: 36, borderRadius: 4, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 16, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
+  const toolbarDivider = <div style={{ width: 1, height: 26, background: T.border, margin: "0 4px" }} />;
   const writerQuickBtn = { padding: "5px 9px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, fontSize: 11, fontWeight: 600, cursor: "pointer" };
   const writingBtn = { padding: "6px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" };
   const thinkingDots = (size = 5) => [0, 1, 2].map(d => <span key={d} style={{ width: size, height: size, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />);
   const toolbar = (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${T.border}` }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 2, alignItems: "center", paddingBottom: 12, marginBottom: 12, borderBottom: `1px solid ${T.border}` }}>
       <ToolbarIconBtn isDark={isDark} title="Undo (Ctrl/Cmd+Z)" onClick={() => { if (restoreSavedRange()) { document.execCommand("undo"); syncContentFromDom(); } }}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h7a4 4 0 1 1 0 8H8" /><path d="M4 9l3.2-3.2M4 9l3.2 3.2" /></svg>
       </ToolbarIconBtn>
@@ -13924,7 +14028,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 9H7a4 4 0 1 0 0 8h3" /><path d="M14 9l-3.2-3.2M14 9l-3.2 3.2" /></svg>
       </ToolbarIconBtn>
       {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 108 }} title="Paragraph style">
+      <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} style={{ ...toolbarSelect, width: 76 }} title="Zoom">
+        {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
+      </select>
+      {toolbarDivider}
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 130 }} title="Paragraph style">
         <option value="ph" disabled>Normal text</option>
         <option value="0">Normal text</option>
         <option value="1">Heading 1</option>
@@ -13932,13 +14040,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <option value="3">Heading 3</option>
       </select>
       {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "ph" ? null : e.target.value)} style={{ ...toolbarSelect, width: 96 }} title="Font">
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "ph" ? null : e.target.value)} style={{ ...toolbarSelect, width: 115 }} title="Font">
         <option value="ph" disabled>Arial</option>
         <option value="">Default</option>
         {NOTE_FONTS.map(f => <option key={f.name} value={f.css} style={{ fontFamily: f.css }}>{f.name}</option>)}
       </select>
       {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "ph" ? null : Number(e.target.value))} style={{ ...toolbarSelect, width: 52 }} title="Font size">
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "ph" ? null : Number(e.target.value))} style={{ ...toolbarSelect, width: 62 }} title="Font size">
         <option value="ph" disabled>11</option>
         <option value="">Default</option>
         {NOTE_FONT_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
@@ -14519,12 +14627,76 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     { id: "learn",      label: "Learn", desc: "Type each definition from memory to lock it in." },
   ];
 
+  // The AI Writer chat — pulled out so it can render two different ways: docked to the real
+  // right edge of the screen on desktop (portaled straight to <body>, so it can't get trapped
+  // inside some ancestor's stacking context and end up "right-middle" instead of "right-edge"),
+  // or inline, stacked below the page, on mobile where there's no room for a side panel at all.
+  const writerPanel = (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>AI Writer</div>
+        {!mobile && <button type="button" onClick={() => setWritingMode(false)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 18, lineHeight: 1, padding: 2 }}>×</button>}
+      </div>
+      <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 }}>Highlight text in your note, then ask a question about it or tell the AI Writer to change it — or just keep chatting about what you are writing.</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+        <button type="button" onClick={() => sendWriterMessage("Brainstorm a few different angles or ideas I could take this piece in, based on the title and draft so far.")} style={writerQuickBtn}>Brainstorm ideas</button>
+        <button type="button" onClick={() => sendWriterMessage("Write a clear outline for this piece based on what I have so far (or just the title, if the draft is still empty).")} style={writerQuickBtn}>Outline this</button>
+        <button type="button" onClick={writeIntro} disabled={writerBusy} style={writerQuickBtn}>Write an intro</button>
+        <button type="button" onClick={() => sendWriterMessage("Proofread the whole draft so far and list the grammar, spelling, and style issues you find, with fixes for each.")} style={writerQuickBtn}>Proofread whole note</button>
+      </div>
+      {selection && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8, padding: "6px 8px", borderRadius: 8, background: isDark ? col.primary + "14" : T.surface2, fontSize: 11, color: T.textMuted }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Selected: &quot;{selection.text}&quot;</span>
+          <button type="button" onClick={() => setSelection(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 14, lineHeight: 1, flexShrink: 0 }}>&times;</button>
+        </div>
+      )}
+      <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, marginBottom: 10, minHeight: 80 }}>
+        {writerMessages.length === 0 && <div style={{ fontSize: 12, color: T.textMuted, fontStyle: "italic" }}>No messages yet — ask something below, or try a quick action above.</div>}
+        {writerMessages.map((m, i) => (
+          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", background: m.role === "user" ? col.primary : (isDark ? col.primary + "14" : T.surface2), color: m.role === "user" ? "#fff" : T.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.5 }}>
+            {m.role === "user" ? <span style={{ whiteSpace: "pre-wrap" }}>{m.text}</span> : <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>}
+            {m.role === "assistant" && !m.streaming && m.text && (
+              <div style={{ marginTop: 6 }}>
+                <button type="button" onClick={() => insertWriterReply(m.text)} style={{ background: "none", border: "none", padding: 0, color: isDark ? "#fff" : col.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>Insert into note</button>
+              </div>
+            )}
+          </div>
+        ))}
+        {writerThinking && <span style={{ display: "flex", gap: 4, alignItems: "center", padding: "2px 0" }}>{thinkingDots(6)}</span>}
+      </div>
+      <textarea
+        value={writerInput}
+        onChange={e => setWriterInput(e.target.value)}
+        placeholder="Ask the AI Writer anything..."
+        rows={2}
+        onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendWriterMessage(); } }}
+        style={{ width: "100%", boxSizing: "border-box", resize: "none", padding: 8, borderRadius: 8, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 12.5, marginBottom: 6, fontFamily: "inherit" }}
+      />
+      <div style={{ display: "flex", gap: 6 }}>
+        <button type="button" onClick={enhancePrompt} disabled={enhancing || !writerInput.trim()} title="Rewrite your instruction into a clearer, more detailed prompt first" style={{ flex: 1, padding: "7px 8px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: col.primary, fontSize: 11.5, fontWeight: 700, cursor: "pointer", opacity: enhancing || !writerInput.trim() ? 0.5 : 1 }}>{enhancing ? "Enhancing…" : "Enhance prompt"}</button>
+        <Btn col={col} onClick={() => sendWriterMessage()} disabled={writerBusy || !writerInput.trim()} style={{ padding: "7px 14px", fontSize: 12.5, minHeight: 0 }}>Send</Btn>
+      </div>
+    </div>
+  );
+
   if (activeNote !== null) return (
-    <div style={{ padding: 24, paddingBottom: mobile && editing ? "45vh" : 24, maxWidth: writingMode && editing ? 1120 : 720, margin: "0 auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
-        <button onClick={closeNote} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontWeight: 600, fontSize: 13 }}>Back</button>
+    <div style={{ minHeight: "100%", paddingBottom: mobile && editing ? "45vh" : 0 }}>
+      {/* Google-Docs-style header: Back + title hug the left edge; every control (autosave,
+          history, writing mode, save) is a compact cluster pinned to the top-right corner —
+          instead of everything crammed into one narrow, centered column. */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: mobile ? "16px 16px 0" : "18px 28px 0" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: "1 1 auto" }}>
+          {editing ? (
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Untitled document" style={{ flex: "1 1 auto", minWidth: 0, maxWidth: 480, padding: "4px 0", fontSize: 19, fontWeight: 700, border: "none", outline: "none", background: "transparent", color: T.text }} />
+          ) : (
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 19, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title || "Untitled"}</div>
+              {activeNote.updated && <div style={{ fontSize: 11.5, color: T.textMuted }}>{activeNote.updated}</div>}
+            </div>
+          )}
+        </div>
         {editing
-          ? <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          ? <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }} title={notesAutosave ? "Autosave is on — Save also checkpoints a restorable version" : "Autosave is off — nothing persists until you tap Save"}>
                 <span style={{ fontSize: 11.5, color: T.textMuted }}>Autosave</span>
                 <button onClick={() => setNotesAutosave(!notesAutosave)} style={{ width: 32, height: 18, borderRadius: 9, flexShrink: 0, background: notesAutosave ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
@@ -14535,31 +14707,48 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                 {notesAutosave ? (saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : "") : ""}
               </span>
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
-              <Btn col={col} variant={writingMode ? "primary" : "secondary"} onClick={() => setWritingMode(w => !w)}>Writing Mode</Btn>
+              <IconActionBtn id="writing" label="Writing Mode" active={writingMode} onClick={() => setWritingMode(w => !w)} col={col} isDark={isDark} />
+              <Btn col={col} variant="secondary" onClick={closeNote}>Exit</Btn>
               <Btn col={col} onClick={save}>Save</Btn>
             </div>
-          : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
               {activeNote.id && <IconActionBtn id="tutor" label="Ask Tutor about this note" onClick={() => openNoteInTutor(activeNote.id)} col={col} isDark={isDark} />}
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
               <IconActionBtn id="print" label="Print" onClick={printNote} col={col} isDark={isDark} />
               <IconActionBtn id="download" label="Download" onClick={downloadNoteAsText} col={col} isDark={isDark} />
               <IconActionBtn id="edit" label="Edit" onClick={() => setEditing(true)} col={col} isDark={isDark} />
+              <Btn col={col} variant="secondary" onClick={closeNote}>Exit</Btn>
             </div>}
       </div>
+
+      {editing && (
+        <div style={{ padding: mobile ? "10px 16px 0" : "14px 28px 0" }}>
+          {toolbar}
+          {writingMode && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 8 }}>
+              <button type="button" onClick={continueWriting} disabled={writerBusy} style={{ ...writingBtn, background: col.primary, color: "#fff", opacity: writerBusy ? 0.6 : 1 }}>Continue writing</button>
+              <button type="button" onClick={writeSentence} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a sentence</button>
+              <button type="button" onClick={writeParagraph} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a paragraph</button>
+              {writerBusy && <span style={{ display: "flex", gap: 4, alignItems: "center" }}>{thinkingDots(5)}</span>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* The page itself — a paper-like card centered on the surrounding canvas, instead of
+          the editor just blending straight into the app's background. Always given a full
+          page's worth of height (not just whatever its content needs) so a short note still
+          reads as a real, complete page instead of a half-empty scrap floating on the canvas. */}
+      <div style={{ padding: mobile ? "16px" : "28px", display: "flex", justifyContent: "center" }}>
+        <div style={{
+          width: "100%", maxWidth: 840, boxSizing: "border-box",
+          background: T.surface, border: `1px solid ${T.border}`, borderRadius: 6,
+          boxShadow: isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)",
+          padding: mobile ? "24px 20px" : "64px 72px",
+          minHeight: mobile ? "60vh" : "calc(100vh - 210px)",
+          zoom: `${pageZoom}%`,
+        }}>
       {editing ? (
-        <div style={{ display: "flex", gap: 20, alignItems: "flex-start", flexWrap: "wrap" }}>
-        <div style={{ flex: "10 1 380px", minWidth: 0 }}>
-        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Note title..." style={{ width: "100%", padding: "12px 0", fontSize: 22, fontWeight: 800, border: "none", outline: "none", background: "transparent", marginBottom: 8, color: T.text }} />
-        <div style={{ height: 1, background: T.border, marginBottom: 12 }} />
-        {toolbar}
-        {writingMode && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 10 }}>
-            <button type="button" onClick={continueWriting} disabled={writerBusy} style={{ ...writingBtn, background: col.primary, color: "#fff", opacity: writerBusy ? 0.6 : 1 }}>Continue writing</button>
-            <button type="button" onClick={writeSentence} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a sentence</button>
-            <button type="button" onClick={writeParagraph} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a paragraph</button>
-            {writerBusy && <span style={{ display: "flex", gap: 4, alignItems: "center" }}>{thinkingDots(5)}</span>}
-          </div>
-        )}
         <div style={{ position: "relative" }}>
           {!content.trim() && (
             <div style={{ position: "absolute", top: 0, left: 0, fontSize: 14, lineHeight: 1.8, color: T.textMuted, pointerEvents: "none" }}>Start writing, or type / for commands, or paste an image...</div>
@@ -14576,65 +14765,17 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             onSelect={onEditorSelect}
             onMouseUp={onEditorSelect}
             onKeyUp={onEditorSelect}
-            style={{ width: "100%", minHeight: mobile ? "30vh" : "60vh", padding: 0, fontSize: 14, lineHeight: 1.8, outline: "none", background: "transparent", color: T.text }}
+            style={{ width: "100%", minHeight: mobile ? "40vh" : "70vh", padding: 0, fontSize: 14, lineHeight: 1.8, outline: "none", background: "transparent", color: T.text }}
+          />
+          {slash && (
+            <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
+          )}
+          <input
+            ref={imageInputRef} type="file" accept="image/*" style={{ display: "none" }}
+            onChange={e => { onImagePicked(e.target.files[0]); e.target.value = ""; }}
           />
         </div>
-        {slash && (
-          <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
-        )}
-        <input
-          ref={imageInputRef} type="file" accept="image/*" style={{ display: "none" }}
-          onChange={e => { onImagePicked(e.target.files[0]); e.target.value = ""; }}
-        />
-        </div>
-        {writingMode && (
-          <div style={{ flex: mobile ? "1 1 100%" : "6 1 280px", minWidth: mobile ? "100%" : 260, maxWidth: mobile ? "100%" : 340, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 14, display: "flex", flexDirection: "column", ...(mobile ? {} : { position: "sticky", top: 20, maxHeight: "80vh" }) }}>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 6 }}>AI Writer</div>
-            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 }}>Highlight text in your note, then ask a question about it or tell the AI Writer to change it — or just keep chatting about what you are writing.</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-              <button type="button" onClick={() => sendWriterMessage("Brainstorm a few different angles or ideas I could take this piece in, based on the title and draft so far.")} style={writerQuickBtn}>Brainstorm ideas</button>
-              <button type="button" onClick={() => sendWriterMessage("Write a clear outline for this piece based on what I have so far (or just the title, if the draft is still empty).")} style={writerQuickBtn}>Outline this</button>
-              <button type="button" onClick={writeIntro} disabled={writerBusy} style={writerQuickBtn}>Write an intro</button>
-              <button type="button" onClick={() => sendWriterMessage("Proofread the whole draft so far and list the grammar, spelling, and style issues you find, with fixes for each.")} style={writerQuickBtn}>Proofread whole note</button>
-            </div>
-            {selection && (
-              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8, padding: "6px 8px", borderRadius: 8, background: isDark ? col.primary + "14" : T.surface2, fontSize: 11, color: T.textMuted }}>
-                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Selected: &quot;{selection.text}&quot;</span>
-                <button type="button" onClick={() => setSelection(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 14, lineHeight: 1, flexShrink: 0 }}>&times;</button>
-              </div>
-            )}
-            <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, marginBottom: 10, minHeight: 80 }}>
-              {writerMessages.length === 0 && <div style={{ fontSize: 12, color: T.textMuted, fontStyle: "italic" }}>No messages yet — ask something below, or try a quick action above.</div>}
-              {writerMessages.map((m, i) => (
-                <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", background: m.role === "user" ? col.primary : (isDark ? col.primary + "14" : T.surface2), color: m.role === "user" ? "#fff" : T.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.5 }}>
-                  {m.role === "user" ? <span style={{ whiteSpace: "pre-wrap" }}>{m.text}</span> : <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>}
-                  {m.role === "assistant" && !m.streaming && m.text && (
-                    <div style={{ marginTop: 6 }}>
-                      <button type="button" onClick={() => insertWriterReply(m.text)} style={{ background: "none", border: "none", padding: 0, color: isDark ? "#fff" : col.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>Insert into note</button>
-                    </div>
-                  )}
-                </div>
-              ))}
-              {writerThinking && <span style={{ display: "flex", gap: 4, alignItems: "center", padding: "2px 0" }}>{thinkingDots(6)}</span>}
-            </div>
-            <textarea
-              value={writerInput}
-              onChange={e => setWriterInput(e.target.value)}
-              placeholder="Ask the AI Writer anything..."
-              rows={2}
-              onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendWriterMessage(); } }}
-              style={{ width: "100%", boxSizing: "border-box", resize: "none", padding: 8, borderRadius: 8, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 12.5, marginBottom: 6, fontFamily: "inherit" }}
-            />
-            <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" onClick={enhancePrompt} disabled={enhancing || !writerInput.trim()} title="Rewrite your instruction into a clearer, more detailed prompt first" style={{ flex: 1, padding: "7px 8px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: col.primary, fontSize: 11.5, fontWeight: 700, cursor: "pointer", opacity: enhancing || !writerInput.trim() ? 0.5 : 1 }}>{enhancing ? "Enhancing…" : "Enhance prompt"}</button>
-              <Btn col={col} onClick={() => sendWriterMessage()} disabled={writerBusy || !writerInput.trim()} style={{ padding: "7px 14px", fontSize: 12.5, minHeight: 0 }}>Send</Btn>
-            </div>
-          </div>
-        )}
-        </div>
       ) : (<>
-        <div style={{ fontSize: 26, fontWeight: 800, color: T.text, marginBottom: 4 }}>{title || "Untitled"}</div>
-        {activeNote.updated && <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>{activeNote.updated}</div>}
         {/* The annotating toolbar — always here while viewing a note, same as the Bin's file
             annotator, not something that only flashes up after you already select text. Arm a
             tool and every selection is annotated with it instantly, until you tap it again to
@@ -14741,6 +14882,25 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           );
         })()}
       </>)}
+        </div>
+      </div>
+
+      {/* AI Writer — docked to the actual right edge of the screen on desktop (a portal
+          escapes any ancestor stacking context, so "the right of the screen" is guaranteed
+          rather than just "the right of whatever box happens to contain this"). On mobile,
+          where there's no spare width for a side panel, it renders inline below the page instead. */}
+      {writingMode && editing && (mobile ? (
+        <div style={{ padding: "0 16px 16px" }}>
+          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 14, maxHeight: "60vh", display: "flex" }}>
+            {writerPanel}
+          </div>
+        </div>
+      ) : typeof document !== "undefined" && createPortal(
+        <div style={{ position: "fixed", top: 56, right: 0, bottom: 0, width: 340, zIndex: 90, background: T.surface, borderLeft: `1px solid ${T.border}`, boxShadow: isDark ? "-8px 0 30px rgba(0,0,0,0.4)" : "-8px 0 30px rgba(15,23,42,0.10)", padding: 14, display: "flex" }}>
+          {writerPanel}
+        </div>,
+        document.body
+      ))}
 
       {renderShareMenu()}
       {renderHistoryModal()}
@@ -15826,10 +15986,28 @@ function TourIntro({ onYes, onNo, col, isDark }) {
   );
 }
 
+// Turns a raw IANA zone ("America/Los_Angeles") into "Los Angeles, America (PST)" — city
+// first (its last, most specific segment, underscores swapped for spaces), then the broader
+// region, then its current abbreviation in parens (correct for DST automatically, since it's
+// asked for relative to right now). Falls back to the bare zone name if either step fails —
+// e.g. "UTC", which has no "/" to split at all.
+function formatTimeZoneLabel(tz) {
+  let abbrev = tz;
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date()).find(p => p.type === "timeZoneName");
+    if (part?.value) abbrev = part.value;
+  } catch { /* keep the raw zone name as the "abbreviation" */ }
+  const segments = tz.split("/");
+  if (segments.length < 2) return `${tz} (${abbrev})`;
+  const region = segments[0];
+  const city = segments[segments.length - 1].replace(/_/g, " ");
+  return `${city}, ${region} (${abbrev})`;
+}
+
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones }) {
+function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -15871,12 +16049,6 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
       )}
 
       <div className="card rise" style={panel}>
-        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8, color: T.text }}>Time Zone</div>
-        <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{Intl.DateTimeFormat().resolvedOptions().timeZone}</div>
-        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 8, lineHeight: 1.5 }}>Detected automatically from this device — every date on your Calendar (&quot;today,&quot; due dates, &quot;in 3 days&quot;) is worked out for this time zone, so there&apos;s nothing to pick here. If this ever looks wrong, it&apos;s because your device&apos;s own clock/region is set to somewhere else — fixing that fixes it here too.</div>
-      </div>
-
-      <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Profile</div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#fff", border: `3px solid ${avObj.color}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-md)", overflow: "hidden", transition: "border-color 0.25s ease" }}>
@@ -15893,10 +16065,6 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
                 fontSize: 15, padding: "2px 0", width: "100%", maxWidth: 220, fontFamily: "inherit",
               }}
             />
-            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>Level {level} — {xp} XP total</div>
-            <div style={{ marginTop: 5, background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 4, height: 4, width: 120 }}>
-              <div style={{ width: `${xpInLevel}%`, background: col.primary, height: 4, borderRadius: 4 }} />
-            </div>
           </div>
         </div>
         <div style={{ marginTop: 16, fontSize: 12, fontWeight: 600, color: T.textMuted, marginBottom: 8 }}>Choose your character</div>
@@ -15931,6 +16099,11 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
           })}
         </div>
         <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Locked ones are limited-edition — keep your streak going to unlock them for good.</div>
+      </div>
+
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Time Zone</div>
+        <div style={{ fontSize: 14, fontWeight: 600, color: T.text, marginTop: 8 }}>{formatTimeZoneLabel(Intl.DateTimeFormat().resolvedOptions().timeZone)}</div>
       </div>
       </>}
 
@@ -15994,8 +16167,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
       </div>
 
       <div className="card rise" style={panel}>
-        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Night Mode</div>
-        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12, maxWidth: 380 }}>Switch to a dark background at night. &quot;Auto&quot; follows your device&apos;s clock (dark from 7pm to 7am) — your chosen Background Color still applies the rest of the day.</div>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Night Mode</div>
         <div style={{ display: "flex", gap: 8 }}>
           {[["off", "Off"], ["on", "On"], ["auto", "Auto"]].map(([key, label]) => (
             <button key={key} onClick={() => { setNightMode(key); trackEvent("night_mode_changed", { nightMode: key }); }} style={{
@@ -16015,10 +16187,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
 
       <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Theme by Time of Day</div>
-            <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>Let your accent color change through the day instead of staying fixed — pick which theme plays for mornings, afternoons, evenings, and nights.</div>
-          </div>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Theme by Time of Day</div>
           <button onClick={() => { const next = !themeSchedule.enabled; setThemeSchedule(s => ({ ...s, enabled: next })); trackEvent("theme_schedule_toggled", { enabled: next }); }} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: themeSchedule.enabled ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: themeSchedule.enabled ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
@@ -16038,14 +16207,10 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
             <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>Right now: <strong style={{ color: T.text }}>{timeSlotNow()}</strong> — showing the {timeSlotNow()} theme.</div>
           </div>
         )}
-      </div>
 
-      <div className="card rise" style={panel}>
+        <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Background by Time of Day</div>
-            <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>Let your background change through the day too — pick which one plays for mornings, afternoons, evenings, and nights.</div>
-          </div>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Background by Time of Day</div>
           <button onClick={() => { const next = !bgSchedule.enabled; setBgSchedule(s => ({ ...s, enabled: next })); trackEvent("bg_schedule_toggled", { enabled: next }); }} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: bgSchedule.enabled ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: bgSchedule.enabled ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
@@ -16076,10 +16241,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
           on its own. */}
       <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Minimal Mode</div>
-            <div style={{ fontSize: 12, color: T.textMuted, maxWidth: 380 }}>A flatter, quieter look — hairline borders instead of shadows, list rows instead of cards, one accent color. Fully reversible, flip it off anytime.</div>
-          </div>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Minimal Mode</div>
           <button onClick={() => setMinimalMode(!minimalMode)} style={{ width: 48, height: 26, borderRadius: 13, background: minimalMode ? (isDark ? "#e6e6e4" : "#191919") : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: minimalMode ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
@@ -16099,7 +16261,7 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
         <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Math (LaTeX)</div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Math Symbols</div>
             <div style={{ fontSize: 12, color: T.textMuted }}>Show math as real typeset symbols everywhere in the app — the Tutor, notes, and flashcards — instead of plain-text approximations like <span style={{ fontFamily: "ui-monospace, monospace" }}>x^2</span> or <span style={{ fontFamily: "ui-monospace, monospace" }}>1/2</span>.</div>
           </div>
           <button onClick={() => { const next = !latexMath; setLatexMath(next); if (soundOn) playSound("toggle"); }} title={latexMath ? "Turn off LaTeX math" : "Turn on LaTeX math"} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: latexMath ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
