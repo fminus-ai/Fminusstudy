@@ -3891,7 +3891,7 @@ export default function FMinusAI() {
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} level={level} xp={xp} xpInLevel={xpInLevel} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
+    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -15942,10 +15942,28 @@ function TourIntro({ onYes, onNo, col, isDark }) {
   );
 }
 
+// Turns a raw IANA zone ("America/Los_Angeles") into "Los Angeles, America (PST)" — city
+// first (its last, most specific segment, underscores swapped for spaces), then the broader
+// region, then its current abbreviation in parens (correct for DST automatically, since it's
+// asked for relative to right now). Falls back to the bare zone name if either step fails —
+// e.g. "UTC", which has no "/" to split at all.
+function formatTimeZoneLabel(tz) {
+  let abbrev = tz;
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date()).find(p => p.type === "timeZoneName");
+    if (part?.value) abbrev = part.value;
+  } catch { /* keep the raw zone name as the "abbreviation" */ }
+  const segments = tz.split("/");
+  if (segments.length < 2) return `${tz} (${abbrev})`;
+  const region = segments[0];
+  const city = segments[segments.length - 1].replace(/_/g, " ");
+  return `${city}, ${region} (${abbrev})`;
+}
+
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, level, xp, xpInLevel, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones }) {
+function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -15987,12 +16005,6 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
       )}
 
       <div className="card rise" style={panel}>
-        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8, color: T.text }}>Time Zone</div>
-        <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{Intl.DateTimeFormat().resolvedOptions().timeZone}</div>
-        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 8, lineHeight: 1.5 }}>Detected automatically from this device — every date on your Calendar (&quot;today,&quot; due dates, &quot;in 3 days&quot;) is worked out for this time zone, so there&apos;s nothing to pick here. If this ever looks wrong, it&apos;s because your device&apos;s own clock/region is set to somewhere else — fixing that fixes it here too.</div>
-      </div>
-
-      <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Profile</div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#fff", border: `3px solid ${avObj.color}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-md)", overflow: "hidden", transition: "border-color 0.25s ease" }}>
@@ -16009,10 +16021,6 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
                 fontSize: 15, padding: "2px 0", width: "100%", maxWidth: 220, fontFamily: "inherit",
               }}
             />
-            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>Level {level} — {xp} XP total</div>
-            <div style={{ marginTop: 5, background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 4, height: 4, width: 120 }}>
-              <div style={{ width: `${xpInLevel}%`, background: col.primary, height: 4, borderRadius: 4 }} />
-            </div>
           </div>
         </div>
         <div style={{ marginTop: 16, fontSize: 12, fontWeight: 600, color: T.textMuted, marginBottom: 8 }}>Choose your character</div>
@@ -16047,6 +16055,11 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
           })}
         </div>
         <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Locked ones are limited-edition — keep your streak going to unlock them for good.</div>
+      </div>
+
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Time Zone</div>
+        <div style={{ fontSize: 14, fontWeight: 600, color: T.text, marginTop: 8 }}>{formatTimeZoneLabel(Intl.DateTimeFormat().resolvedOptions().timeZone)}</div>
       </div>
       </>}
 
