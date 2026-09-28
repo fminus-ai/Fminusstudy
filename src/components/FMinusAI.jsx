@@ -11456,6 +11456,16 @@ Formatting rules (important):
     } catch { addNotification("Couldn't attach that file."); }
   };
 
+  // Pasting a screenshot (a Snip/Cmd+Shift+4 capture, or any image copied to the clipboard)
+  // attaches it the same way the Photos/Files picker does — no save-to-disk-then-pick-the-file
+  // round trip. Falls through to a normal text paste when the clipboard holds no image.
+  const onInputPaste = (e) => {
+    const imageItems = Array.from(e.clipboardData?.items || []).filter(it => it.kind === "file" && it.type.startsWith("image/"));
+    if (!imageItems.length) return;
+    e.preventDefault();
+    imageItems.forEach(it => { const file = it.getAsFile(); if (file) attachFile(file); });
+  };
+
   // A file sent over from the Bin ("Ask Tutor") — read its content (and any annotation
   // the student wrote on it in the Bin) into the same attached-docs list the tutor already reads.
   const afile = attachedFileId ? (binFiles || []).find(f => f.id === attachedFileId) : null;
@@ -11832,7 +11842,8 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         value={input}
         onChange={e => setInput(e.target.value)}
         onKeyDown={e => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())}
-        placeholder={mobile ? "Ask anything…" : "Ask anything, or attach a PDF/screenshot..."}
+        onPaste={onInputPaste}
+        placeholder={mobile ? "Ask anything…" : "Ask anything, paste a screenshot, or attach a file..."}
         rows={1}
         style={{
           flex: 1, padding: "14px 16px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 14.5,
