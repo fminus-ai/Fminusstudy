@@ -247,6 +247,60 @@ async function findOpenverseImage(query: string, timeoutMs: number): Promise<Fou
   };
 }
 
+// ---- Read a saved link's actual page content (Resource Bin) --------------------------------
+// A link resource has no bytes of its own — generating flashcards/notes from one used to mean
+// generating from just its URL/title, or the student had to open the tab and paste the text in
+// themselves. This reads the real page server-side (a plain browser fetch() to an arbitrary
+// cross-origin URL is blocked by CORS anyway) and turns its HTML into plain readable text.
+const URL_FETCH_TIMEOUT_MS = Number(process.env.AI_URLFETCH_TIMEOUT_MS) || 20000;
+const MAX_URL_TEXT_CHARS = 20000; // plenty for a news article/blog post; keeps the token budget sane
+
+// Only a plain "paste a public article link" fetch, not a hardened general-purpose proxy: this
+// rejects a URL that spells out an obviously-internal address directly, but does NOT resolve
+// DNS to catch a hostname that merely resolves to one — a fuller SSRF defense would need that
+// lookup. Good enough for what this feature actually does; not a substitute for a real egress
+// allowlist if this endpoint's scope ever grows beyond "fetch one article a student pasted."
+function isFetchableUrl(raw: string): boolean {
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  const host = u.hostname.toLowerCase();
+  if (host === "localhost" || host === "0.0.0.0" || host === "::1" || host.endsWith(".local")) return false;
+  const ip = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ip) {
+    const [a, b] = ip.slice(1, 3).map(Number);
+    if (a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return false;
+  }
+  return true;
+}
+
+// Regex-based HTML-to-text — no DOM/parser dependency, matching how this app already extracts
+// text elsewhere (see extractPptxText's comment in FMinusAI.jsx). Prefers a semantic <article>/
+// <main> container when the page has one (cuts most nav/header/footer boilerplate at the root
+// for a well-marked-up page like a news article); strips nav/header/footer explicitly either way
+// as a second pass for pages that don't use those containers.
+function htmlToReadableText(html: string): string {
+  const container = html.match(/<article[\s\S]*?>[\s\S]*?<\/article>/i)?.[0]
+    || html.match(/<main[\s\S]*?>[\s\S]*?<\/main>/i)?.[0]
+    || html;
+  return container
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<nav[\s\S]*?<\/nav>/gi, " ")
+    .replace(/<header[\s\S]*?<\/header>/gi, " ")
+    .replace(/<footer[\s\S]*?<\/footer>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|h[1-6]|tr|blockquote)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#0?39;/gi, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]*/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function upstreamFailure(e: unknown): NextResponse {
   if (e instanceof Error && e.name === "AbortError") {
     return NextResponse.json(
@@ -338,6 +392,47 @@ export async function POST(req: NextRequest) {
       { error: { message: "Couldn't find a real photo for that — try describing the subject differently." } },
       { status: 404 }
     );
+  }
+
+  // Read a saved link's real page content — see the comment above isFetchableUrl.
+  if (body?.fetchUrl === true) {
+    const rawUrl = String(body?.url || "").slice(0, 2000);
+    if (!rawUrl || !isFetchableUrl(rawUrl)) {
+      return NextResponse.json({ error: { message: "That link can't be read." } }, { status: 400 });
+    }
+    let resp: Response;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), URL_FETCH_TIMEOUT_MS);
+      try {
+        resp = await fetch(rawUrl, {
+          signal: ctrl.signal,
+          redirect: "follow",
+          // Plenty of sites (Newsela included) serve a bare/blocked response to a request with
+          // no User-Agent at all — a plain, real-browser-looking one avoids that without
+          // pretending to be any specific browser/version.
+          headers: { "User-Agent": "Mozilla/5.0 (compatible; FMinusAI/1.0)" },
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (e) {
+      return upstreamFailure(e);
+    }
+    if (!resp.ok) {
+      return NextResponse.json({ error: { message: `Couldn't load that page (status ${resp.status}).` } }, { status: 502 });
+    }
+    const contentType = resp.headers.get("content-type") || "";
+    if (!contentType.includes("html") && !contentType.includes("text/plain")) {
+      return NextResponse.json({ error: { message: "That link isn't a readable web page." } }, { status: 415 });
+    }
+    const html = (await resp.text()).slice(0, 2_000_000);
+    const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/\s+/g, " ").trim();
+    const text = htmlToReadableText(html).slice(0, MAX_URL_TEXT_CHARS);
+    if (text.length < 40) {
+      return NextResponse.json({ error: { message: "Couldn't find readable text on that page." } }, { status: 422 });
+    }
+    return NextResponse.json({ title, text });
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
