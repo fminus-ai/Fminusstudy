@@ -415,6 +415,14 @@ function countAnsweredItems(text) {
 // reply finishes in one turn either way, and this is high enough to cover any realistically
 // large ask (e.g. 50+ questions) rather than capping out on a real one.
 const MAX_CONTINUATIONS = 25;
+// Gemini's own content-safety stops (route.ts passes `finishReason` straight through) — most
+// commonly RECITATION, which fires on "quote this article/book/lyrics back to me verbatim,"
+// not on anything actually unsafe. An empty reply with one of these used to look EXACTLY like
+// the model just not understanding the question, and got the same generic "I'm not sure how to
+// answer that" every other empty reply gets — which is actively wrong here: there's a real,
+// specific, nameable reason, and a real alternative (paraphrase instead of quoting) to offer.
+const CONTENT_BLOCK_REASONS = new Set(["RECITATION", "SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "OTHER"]);
+class ContentBlockedError extends Error {}
 async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = []) {
   let combined = "";
   let turnHistory = history;
@@ -428,6 +436,9 @@ async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = [
       messages: [...turnHistory, { role: "user", content: turnContent }],
     });
     const text = data.content?.[0]?.text || "";
+    // Only on the very first turn with genuinely nothing gathered yet — a block partway through
+    // a long multi-part answer still keeps whatever was already written instead of discarding it.
+    if (!text && !combined && CONTENT_BLOCK_REASONS.has(data.finishReason)) throw new ContentBlockedError(data.finishReason);
     combined += text;
     if (!text) break;
     const hitTokenCap = data.finishReason === "MAX_TOKENS";
@@ -3886,7 +3897,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} setBinFiles={setBinFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -4429,7 +4440,7 @@ export default function FMinusAI() {
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat}
               sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
-              binFiles={binFiles} setBinFiles={setBinFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
+              binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
               notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)}
@@ -7746,6 +7757,18 @@ async function extractPdfText(file) {
       else line += " ";
     }
     if (line.trim()) pageText += line + "\n";
+    // A FILLABLE PDF form's typed answers live in its form fields' own values (AcroForm widget
+    // annotations) — a student typing "42" into a text box, or checking a box, never touches
+    // the page's content-stream text above at all, which is exactly why a filled-out fillable
+    // worksheet used to come back looking completely blank: getTextContent() only ever sees the
+    // static template (the questions/labels/empty boxes), never anything actually typed into it.
+    try {
+      const annotations = await page.getAnnotations();
+      const fieldLines = annotations
+        .filter(a => a.fieldType && a.fieldValue != null && String(a.fieldValue).trim())
+        .map(a => `${a.fieldName ? a.fieldName + ": " : ""}${a.fieldValue}`);
+      if (fieldLines.length) pageText += "\n[Filled-in form fields]\n" + fieldLines.join("\n") + "\n";
+    } catch {}
     // Only append this page (and its "[Page N]" marker) if it actually had text. Without this
     // check, a page with zero selectable text — a scan, a photo saved as PDF — still got its
     // marker appended unconditionally, so a completely textless PDF came back as "[Page 1]"
@@ -10723,7 +10746,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, setBinFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -10784,6 +10807,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // lecture recording, `image` for a photo/screenshot. addDoc appends (multiple files build up
   // rather than replacing each other); removeDoc drops one by its index.
   const [docs, setDocs] = useState([]);
+  const [viewingImage, setViewingImage] = useState(null); // { url, name } — an attachment thumbnail clicked open full-size, or null
   const addDoc = (d) => setDocs(prev => [...prev, d]);
   const removeDoc = (i) => setDocs(prev => prev.filter((_, idx) => idx !== i));
   // A tutor-generated worksheet the student is filling in / getting graded — see WorksheetModal.
@@ -11305,6 +11329,8 @@ Formatting rules (important):
         if (notesToMake) said.push(`Writing notes${notesToMake.topic ? ` on "${notesToMake.topic}"` : ""} now.`);
         if (worksheetToMake) said.push("Made your worksheet — it's open now.");
         if (imagePrompt) said.push("Generating that image now.");
+        if (findImageQuery) said.push("Finding a real photo of that now.");
+        if (interactiveHtml) said.push("Here you go.");
         if (shouldFlipCard) said.push("Flipped it!");
         if (said.length) reply = said.join(" ");
       }
@@ -11331,9 +11357,11 @@ Formatting rules (important):
       if (interactiveHtml) setMessages(prev => [...prev, { role: "ai", text: "", interactiveHtml }]);
       if (shouldFlipCard) onFlipCard && onFlipCard();
       if (learningToLog) onLogLearning && onLogLearning(learningToLog);
-    } catch {
+    } catch (e) {
       setLoading(false);
-      await revealReply("Having trouble connecting right now. Check your connection and try again.");
+      await revealReply(e instanceof ContentBlockedError
+        ? "I can't repeat that back word-for-word — sounds like a copyright/safety guard on quoting text exactly. I can summarize it in my own words instead, or answer specific questions about it — want me to do that?"
+        : "Having trouble connecting right now. Check your connection and try again.");
       finishJob(jobId);
     }
   };
@@ -11362,25 +11390,15 @@ Formatting rules (important):
 
   const toB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
 
-  // Whatever gets attached in chat also lands in the Resource Bin — same as uploading a file
-  // while making a set, so there's a real, direct way to get a file INTO the Bin from a Tutor
-  // conversation instead of it only ever existing as this chat's temporary attachment.
-  const addToBinToo = (file) => {
-    if (!setBinFiles) return;
-    const id = "f" + Date.now();
-    setBinFiles(prev => [{ id, name: file.name, size: file.size, type: file.type, url: URL.createObjectURL(file), file, dataUrl: null, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }, ...prev]);
-    fileToDataUrl(file).then(dataUrl => {
-      setBinFiles(prev => prev.map(x => x.id === id ? { ...x, dataUrl } : x));
-    }).catch(() => {});
-  };
-
   // Attach a document/screenshot/recording so the tutor can read (or listen to) it and cite it.
+  // Deliberately does NOT also save it to the Resource Bin — attaching something to ask the
+  // Tutor about it and actually wanting it kept as a Bin file are two different intents, and
+  // this used to conflate them (every chat attachment silently left a permanent copy behind).
   const attachFile = async (file) => {
     if (!file) return;
     const kind = fileKind(file);
     const tooLarge = mediaTooLargeReason(file, kind);
     if (tooLarge) { addNotification(tooLarge); return; }
-    addToBinToo(file);
     try {
       if (kind.image) {
         const { base64: image, mediaType } = await resizeImageForAI(file);
@@ -11395,20 +11413,20 @@ Formatting rules (important):
         if (text) {
           addDoc({ name: file.name, text });
         } else if (fileKind(file).label === "PDF") {
-          // No text layer — a scan/photo saved as PDF. Attach its first page as an image instead
-          // of giving up; the Tutor can then read it the same way it reads a plain photo. Only
-          // page 1 — covers the very common single-page worksheet/note case even if a longer
-          // scan loses its later pages.
-          const [firstPage] = await scannedPdfPageImages(file);
-          if (!firstPage) { addNotification(`Couldn't read "${file.name}".`); return; }
-          addDoc({ name: file.name, image: firstPage, mediaType: "image/png" });
+          // No text layer — a scan/photo saved as PDF. Attach EVERY page scannedPdfPageImages
+          // rendered (up to its own MAX_SCANNED_PDF_PAGES cap), not just the first — a scanned
+          // multi-page worksheet/packet used to silently lose every page after the first, with
+          // no sign anything was missing.
+          const pages = await scannedPdfPageImages(file);
+          if (!pages.length) { addNotification(`Couldn't read "${file.name}".`); return; }
+          pages.forEach((image, i) => addDoc({ name: pages.length > 1 ? `${file.name} (page ${i + 1})` : file.name, image, mediaType: "image/png" }));
         } else {
           addNotification(`Couldn't read text from "${file.name}".`);
           return;
         }
       }
       if (soundOn) playSound("add");
-      addNotification(`Attached "${file.name}" — also saved to your Resource Bin.`);
+      addNotification(`Attached "${file.name}".`);
     } catch { addNotification("Couldn't attach that file."); }
   };
 
@@ -11443,12 +11461,12 @@ Formatting rules (important):
           if (text) {
             addDoc({ name: afile.name, text, annotation: combinedNote });
           } else if (kind.label === "PDF") {
-            // No text layer — a scan/photo saved as PDF; see scannedPdfPageImages. Only its
-            // first page (same single-image limit as attachFile's own PDF fallback above).
-            const [firstPage] = await scannedPdfPageImages(afile.file || afile);
-            addDoc(firstPage
-              ? { name: afile.name, image: firstPage, mediaType: "image/png", annotation: combinedNote }
-              : { name: afile.name, text: "", annotation: combinedNote });
+            // No text layer — a scan/photo saved as PDF; see scannedPdfPageImages. Every page it
+            // rendered gets attached, same as attachFile's own PDF fallback above — not just
+            // the first, which used to silently drop the rest of a multi-page scan.
+            const pages = await scannedPdfPageImages(afile.file || afile);
+            if (pages.length) pages.forEach((image, i) => addDoc({ name: pages.length > 1 ? `${afile.name} (page ${i + 1})` : afile.name, image, mediaType: "image/png", annotation: combinedNote }));
+            else addDoc({ name: afile.name, text: "", annotation: combinedNote });
           } else {
             addDoc({ name: afile.name, text: "", annotation: combinedNote });
           }
@@ -12164,7 +12182,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                   // input. Could be several now, not just one.
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" }}>
                     {m.attachments.map((a, i) => a.kind === "image" && a.thumbnail ? (
-                      <img key={i} src={a.thumbnail} alt={a.name} style={{ maxWidth: 140, maxHeight: 140, borderRadius: 10, display: "block", objectFit: "cover" }} />
+                      <img key={i} src={a.thumbnail} alt={a.name} onClick={() => setViewingImage({ url: a.thumbnail, name: a.name })} title="Click to view full-size" style={{ maxWidth: 140, maxHeight: 140, borderRadius: 10, display: "block", objectFit: "cover", cursor: "pointer" }} />
                     ) : (
                       <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, background: isDark ? col.primary + "22" : col.light, color: col.primary, fontSize: 11.5, fontWeight: 600, minWidth: 0 }}>
                         <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
@@ -12217,6 +12235,15 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         onClose={() => setWorksheet(null)}
         col={col} isDark={isDark} T={T}
       />
+      {/* An attached image's thumbnail, opened full-size — the same image data the Tutor
+          actually reads, just too small in the chat bubble to make out anything detailed
+          (a busy worksheet's fine print, small handwriting). */}
+      {viewingImage && (
+        <div onClick={() => setViewingImage(null)} style={{ position: "fixed", inset: 0, zIndex: 500, background: "rgba(0,0,0,0.85)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, cursor: "zoom-out" }}>
+          <img src={viewingImage.url} alt={viewingImage.name} style={{ maxWidth: "100%", maxHeight: "100%", borderRadius: 8, objectFit: "contain" }} />
+          <button onClick={() => setViewingImage(null)} style={{ position: "absolute", top: 16, right: 16, width: 36, height: 36, borderRadius: "50%", background: "rgba(255,255,255,0.15)", border: "none", color: "#fff", fontSize: 20, lineHeight: 1, cursor: "pointer" }}>×</button>
+        </div>
+      )}
     </div>
   );
 }

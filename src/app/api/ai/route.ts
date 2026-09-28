@@ -430,7 +430,14 @@ export async function POST(req: NextRequest) {
   // done — the client uses this to know when a reply was cut off mid-task (e.g. only 5 of 30
   // questions answered) and needs a follow-up call to finish the rest, rather than silently
   // showing a truncated answer as if it were complete.
-  const finishReason = candidate?.finishReason || null;
+  // A content-safety stop can happen two different ways: `candidate.finishReason` (most common —
+  // RECITATION on "quote this back to me verbatim" is the one students actually hit) when
+  // generation started and then got cut off, or `promptFeedback.blockReason` when the PROMPT
+  // itself was rejected before generating anything at all, in which case there's no candidate
+  // and finishReason would otherwise come back null — indistinguishable, to the client, from any
+  // other empty reply. Folding blockReason into the same field the client already checks means
+  // one check on the client covers both.
+  const finishReason = candidate?.finishReason || data?.promptFeedback?.blockReason || null;
 
   return NextResponse.json({ content: [{ type: "text", text }], finishReason });
 }
