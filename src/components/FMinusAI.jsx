@@ -10054,7 +10054,7 @@ For each event return an object: {"title": short label (see above), "date": the 
         // Grouped by start date into a "June 29" subsection per day — only days that actually
         // have an event get a subsection, since these groups come straight from real event
         // dates rather than being generated for every day on the calendar.
-        const sorted = [...testEvents].sort((a, b) => new Date(a.date) - new Date(b.date));
+        const sorted = [...testEvents].sort((a, b) => new Date(b.date) - new Date(a.date));
         const groups = [];
         sorted.forEach(e => {
           const g = groups[groups.length - 1];
