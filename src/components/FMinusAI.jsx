@@ -4099,10 +4099,12 @@ export default function FMinusAI() {
            of right-anchored like the floating panel. */
         @keyframes sidebarPushIn { from { opacity: 0; transform: translateX(-100%); } to { opacity: 1; transform: translateX(0); } }
         @keyframes sidebarPushOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-100%); } }
-        /* A note's read-mode body — selecting text there is how you pick what to annotate, so
-           it still works exactly the same; this only swaps the browser's own plain default
-           selection color for a themed one (the highlighter's own default amber), so a plain
-           drag-select doesn't look identical to picking something to annotate. */
+        /* A note's read-mode body — selecting text there is how you pick what to annotate.
+           onSelect (NotesPage) clears the native selection the instant it reads it and draws
+           the app's own highlight instead, so this rule almost never actually paints — it's
+           just a themed fallback color for the one unavoidable instant between mouseup/
+           touchend firing and that handler actually running, instead of the browser's plain
+           default blue flashing for a frame first. */
         .fm-note-select ::selection { background: rgba(251, 191, 36, 0.4); }
         .fm-note-select ::-moz-selection { background: rgba(251, 191, 36, 0.4); }
         @keyframes bubbleIn { from { opacity: 0; transform: translateY(50px) scale(0.4); } to { opacity: 1; transform: translateY(0) scale(1); } }
@@ -13467,23 +13469,29 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     const s = window.getSelection && window.getSelection();
     const text = s ? String(s).toString().trim() : "";
     if (!text || text.length < 2) { setSel(null); return; }
+    let range, r, rects;
+    try {
+      range = s.getRangeAt(0);
+      r = range.getBoundingClientRect();
+      rects = Array.from(range.getClientRects()).map(rect => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }));
+    } catch { setSel(null); return; }
+    const lineIndex = selectionLineIndex(range.commonAncestorContainer);
+    // Clearing the native selection immediately — in BOTH branches below, not just the armed
+    // one like before — is what actually stops the browser's own selection UI (iOS's Copy/
+    // Look Up callout bubble, Android's floating Copy toolbar, a selection-triggered context
+    // menu) from showing at all: that UI is tied to a live native selection existing, and once
+    // it's gone there's nothing left for the OS to anchor it to. The app draws its own
+    // highlight instead (the `rects` captured above, rendered below) so visually nothing
+    // changes for the student — selecting text still works exactly the same, it just never
+    // hands control to the browser's own chrome to do it.
+    s.removeAllRanges();
     if (armedTool) {
-      try {
-        const range = s.getRangeAt(0);
-        const r = range.getBoundingClientRect();
-        const lineIndex = selectionLineIndex(range.commonAncestorContainer);
-        if (armedTool.kind === "erase") eraseMarksOverlapping(text, lineIndex);
-        else addMark(text, r.left + r.width / 2, r.top + 40, armedTool.color, lineIndex, armedTool.kind);
-      } catch {}
-      s.removeAllRanges();
+      if (armedTool.kind === "erase") eraseMarksOverlapping(text, lineIndex);
+      else addMark(text, r.left + r.width / 2, r.top + 40, armedTool.color, lineIndex, armedTool.kind);
       setSel(null);
       return;
     }
-    try {
-      const range = s.getRangeAt(0);
-      const r = range.getBoundingClientRect();
-      setSel({ text, x: r.left + r.width / 2, y: r.top, lineIndex: selectionLineIndex(range.commonAncestorContainer) });
-    } catch { setSel(null); }
+    setSel({ text, x: r.left + r.width / 2, y: r.top, lineIndex, rects });
   };
   const [activeNote, setActiveNote] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -14077,7 +14085,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // bold/italic/underline/strike, color/highlight, align, lists, indent, link/image, clear
   // formatting) — drawn as our own simple stroke icons rather than Google's actual (proprietary)
   // artwork, since we can't embed that directly, but built to read the same at a glance.
-  const annotateToolBtn = { width: 24, height: 24, borderRadius: 6, border: "none", cursor: "pointer", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
+  const annotateToolBtn = { width: 32, height: 32, borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.15s, color 0.15s" };
   const toolbarSelect = { height: 36, borderRadius: 4, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 16, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
   const toolbarDivider = <div style={{ width: 1, height: 26, background: T.border, margin: "0 4px" }} />;
   const writerQuickBtn = { padding: "5px 9px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, fontSize: 11, fontWeight: 600, cursor: "pointer" };
@@ -14843,49 +14851,60 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         {/* The annotating toolbar — always here while viewing a note, same as the Bin's file
             annotator, not something that only flashes up after you already select text. Arm a
             tool and every selection is annotated with it instantly, until you tap it again to
-            put it away. Highlight/Underline share the color row (a mode switch decides which
-            one a color click arms); Strikethrough, Comment, and Eraser are their own buttons. */}
-        <div style={{ position: "sticky", top: 0, zIndex: 10, background: T.surface, paddingBottom: 10, marginBottom: 6 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface2, borderRadius: 10, padding: "6px 10px", flexWrap: "wrap" }}>
-            <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 700, color: T.text, flexShrink: 0 }}>
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11.5 2.5l2 2-7.5 7.5H4v-3.5z" /><path d="M2 14h12" /></svg>
+            put it away. A plain, non-sticky card instead of a `position: sticky` bar — that
+            used to ride up to the very top of the scroll container (not just the note itself),
+            landing flush against the app's own header on a long note instead of staying with
+            the content it belongs to. Every tool (H/U/S/comment/eraser) is now the exact same
+            32px button, so the row reads as one consistent toolbar instead of a mix of bare
+            text letters and differently-sized icons. */}
+        <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 14, padding: "12px 14px", marginBottom: 20 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: T.text, flexShrink: 0 }}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11.5 2.5l2 2-7.5 7.5H4v-3.5z" /><path d="M2 14h12" /></svg>
               Annotate
             </span>
-            <div style={{ display: "flex", borderRadius: 7, overflow: "hidden", border: `1px solid ${T.border}` }}>
-              {[["highlight", "Highlight"], ["underline", "Underline"]].map(([m, label]) => (
-                <button key={m} onClick={() => setMarkMode(m)} title={label} style={{ padding: "4px 7px", fontSize: 11, fontWeight: 700, border: "none", cursor: "pointer", background: markMode === m ? col.primary : "transparent", color: markMode === m ? "#fff" : T.textMuted }}>
-                  {m === "highlight" ? "H" : <span style={{ textDecoration: "underline" }}>U</span>}
-                </button>
+            <div style={{ width: 1, height: 24, background: T.border, flexShrink: 0 }} />
+            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+              <div style={{ display: "flex", borderRadius: 9, overflow: "hidden" }}>
+                {[["highlight", "Highlight"], ["underline", "Underline"]].map(([m, label]) => (
+                  <button key={m} onClick={() => setMarkMode(m)} title={label} style={{ ...annotateToolBtn, borderRadius: 0, background: markMode === m ? col.primary : T.surface, color: markMode === m ? "#fff" : T.text }}>
+                    {m === "highlight" ? "H" : <span style={{ textDecoration: "underline" }}>U</span>}
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => setArmedTool(prev => prev && prev.kind === "strike" ? null : { kind: "strike", color: "#ef4444" })} title="Strikethrough" style={{ ...annotateToolBtn, background: armedTool?.kind === "strike" ? col.primary : T.surface, color: armedTool?.kind === "strike" ? "#fff" : T.text }}>
+                <span style={{ textDecoration: "line-through", fontWeight: 700 }}>S</span>
+              </button>
+              <button onClick={() => setArmedTool(prev => prev && prev.kind === "comment" ? null : { kind: "comment", color: col.primary })} title="Comment (no color change, just a note)" style={{ ...annotateToolBtn, background: armedTool?.kind === "comment" ? col.primary : T.surface, color: armedTool?.kind === "comment" ? "#fff" : T.text }}>
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M2 3h12v7.5H6.5L3 13.5v-3H2z" /></svg>
+              </button>
+              <button onClick={() => setArmedTool(prev => prev && prev.kind === "erase" ? null : { kind: "erase" })} title="Eraser — select an existing annotation to remove it" style={{ ...annotateToolBtn, background: armedTool?.kind === "erase" ? "#ef4444" : T.surface, color: armedTool?.kind === "erase" ? "#fff" : T.text }}>
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><rect x="3.2" y="6.3" width="8.5" height="5.2" rx="1" transform="rotate(-30 7.5 9)" /><path d="M2 13.5h12" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <div style={{ width: 1, height: 24, background: T.border, flexShrink: 0 }} />
+            <div style={{ display: "flex", gap: 7, flexShrink: 0, alignItems: "center" }}>
+              {MARK_COLORS.map(c => (
+                <button key={c} onClick={() => setArmedTool(prev => (prev && prev.kind === markMode && prev.color === c) ? null : { kind: markMode, color: c })}
+                  title={armedTool && armedTool.color === c && armedTool.kind === markMode ? "Put the tool away" : `${markMode === "highlight" ? "Highlight" : "Underline"} in this color`}
+                  style={{ width: 24, height: 24, borderRadius: "50%", background: c, cursor: "pointer", flexShrink: 0, padding: 0, border: armedTool && armedTool.color === c && armedTool.kind === markMode ? `2px solid ${T.text}` : "2px solid transparent", boxShadow: armedTool && armedTool.color === c && armedTool.kind === markMode ? "var(--sh-sm)" : "none" }}
+                />
               ))}
             </div>
-            {MARK_COLORS.map(c => (
-              <button key={c} onClick={() => setArmedTool(prev => (prev && prev.kind === markMode && prev.color === c) ? null : { kind: markMode, color: c })}
-                title={armedTool && armedTool.color === c && armedTool.kind === markMode ? "Put the tool away" : `${markMode === "highlight" ? "Highlight" : "Underline"} in this color`}
-                style={{ width: 22, height: 22, borderRadius: "50%", background: c, cursor: "pointer", flexShrink: 0, padding: 0, border: armedTool && armedTool.color === c && armedTool.kind === markMode ? `2px solid ${T.text}` : "2px solid transparent", boxShadow: armedTool && armedTool.color === c && armedTool.kind === markMode ? "var(--sh-sm)" : "none" }}
-              />
-            ))}
-            <div style={{ width: 1, alignSelf: "stretch", background: T.border, margin: "0 2px" }} />
-            <button onClick={() => setArmedTool(prev => prev && prev.kind === "strike" ? null : { kind: "strike", color: "#ef4444" })} title="Strikethrough" style={{ ...annotateToolBtn, background: armedTool?.kind === "strike" ? col.primary + "22" : "transparent", color: armedTool?.kind === "strike" ? col.primary : T.text }}>
-              <span style={{ textDecoration: "line-through", fontWeight: 700 }}>S</span>
-            </button>
-            <button onClick={() => setArmedTool(prev => prev && prev.kind === "comment" ? null : { kind: "comment", color: col.primary })} title="Comment (no color change, just a note)" style={{ ...annotateToolBtn, background: armedTool?.kind === "comment" ? col.primary + "22" : "transparent", color: armedTool?.kind === "comment" ? col.primary : T.text }}>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M2 3h12v7.5H6.5L3 13.5v-3H2z" /></svg>
-            </button>
-            <button onClick={() => setArmedTool(prev => prev && prev.kind === "erase" ? null : { kind: "erase" })} title="Eraser — select an existing annotation to remove it" style={{ ...annotateToolBtn, background: armedTool?.kind === "erase" ? "#ef444422" : "transparent", color: armedTool?.kind === "erase" ? "#ef4444" : T.text }}>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><rect x="3.2" y="6.3" width="8.5" height="5.2" rx="1" transform="rotate(-30 7.5 9)" /><path d="M2 13.5h12" strokeLinecap="round" /></svg>
-            </button>
             {armedTool && (
-              <button onClick={() => setArmedTool(null)} style={{ marginLeft: 2, background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 11, fontWeight: 600 }}>Done</button>
+              <button onClick={() => setArmedTool(null)} style={{ padding: "6px 12px", borderRadius: 8, background: col.primary + "1f", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 700, flexShrink: 0 }}>Done</button>
             )}
-            <div style={{ width: 1, alignSelf: "stretch", background: T.border, margin: "0 2px" }} />
-            <button onClick={() => { if (sel) { sendToTutor(sel.text, "explain"); setSel(null); } }} disabled={!sel} title={sel ? "Ask Tutor about the selected text" : "Select text first"} style={{ background: "none", border: "none", cursor: sel ? "pointer" : "default", color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, display: "flex", padding: 0, flexShrink: 0 }}>
-              <svg width="16" height="16" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
-            </button>
-            <button onClick={() => { if (sel) { sendToTutor(sel.text, "diagram"); setSel(null); } }} disabled={!sel} title={sel ? "Turn the selected text into a diagram" : "Select text first"} style={{ background: "none", border: "none", cursor: sel ? "pointer" : "default", color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, display: "flex", padding: 0, flexShrink: 0 }}>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect x="8.5" y="8.5" width="6" height="6" rx="1.5" /><path d="M4.5 7.5v3a1 1 0 0 0 1 1h1M11.5 8.5v-1a1 1 0 0 0-1-1h-1" /></svg>
-            </button>
+            <div style={{ flex: 1 }} />
+            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+              <button onClick={() => { if (sel) { sendToTutor(sel.text, "explain"); setSel(null); } }} disabled={!sel} title={sel ? "Ask Tutor about the selected text" : "Select text first"} style={{ ...annotateToolBtn, background: T.surface, color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, cursor: sel ? "pointer" : "default" }}>
+                <svg width="16" height="16" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
+              </button>
+              <button onClick={() => { if (sel) { sendToTutor(sel.text, "diagram"); setSel(null); } }} disabled={!sel} title={sel ? "Turn the selected text into a diagram" : "Select text first"} style={{ ...annotateToolBtn, background: T.surface, color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, cursor: sel ? "pointer" : "default" }}>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect x="8.5" y="8.5" width="6" height="6" rx="1.5" /><path d="M4.5 7.5v3a1 1 0 0 0 1 1h1M11.5 8.5v-1a1 1 0 0 0-1-1h-1" /></svg>
+              </button>
+            </div>
           </div>
-          <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>
+          <div style={{ fontSize: 11, color: T.textMuted, marginTop: 10 }}>
             {armedTool
               ? armedTool.kind === "erase"
                 ? <>Eraser is on — <strong style={{ color: T.text }}>select</strong> any annotated text below to remove it. Tap Done when you&apos;re finished.</>
@@ -14894,15 +14913,24 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           </div>
         </div>
         <div style={{ height: 1, background: T.border, marginBottom: 16 }} />
-        {/* fm-note-select swaps the browser's own plain default selection color for a themed
-            amber tint (matching the highlighter's own default color) — you can still select
-            text completely normally, only what it visually LOOKS like while selected changes,
-            so this stays completely unrelated to (and doesn't require) any tool being armed. */}
-        <div className="fm-note-select" onMouseUp={onSelect} onTouchEnd={onSelect}>
+        {/* onContextMenu/WebkitTouchCallout: the other half of onSelect's native-selection-
+            clearing above — this blocks a desktop right-click (or an Android long-press) from
+            ever opening the browser's own Copy/Search/Share menu over this text at all, and
+            WebkitTouchCallout stops iOS Safari's native selection bubble (Copy/Look Up/Share)
+            specifically, which the OS can show independent of anything the Selection object
+            does. Together with onSelect, the browser's own selection UI never appears — only
+            the app's. Plain select-and-drag still works completely normally. */}
+        <div className="fm-note-select" onMouseUp={onSelect} onTouchEnd={onSelect} onContextMenu={e => e.preventDefault()} style={{ WebkitTouchCallout: "none" }}>
           {content.trim()
             ? <NoteText text={content} color={T.text} headingColor={col.primary} marks={activeNote.marks || []} onMarkClick={(mark, e) => { setMarkPopoverPos({ x: e.clientX, y: e.clientY }); setOpenMarkId(mark.id); }} />
             : <div style={{ fontSize: 14, color: T.textMuted }}>This note is empty. Tap Edit to add something.</div>}
         </div>
+        {/* The app's own stand-in for the native selection highlight onSelect just cleared —
+            one rect per visual line the selection spans (a multi-line selection is never just
+            one rectangle), drawn in the same amber the highlighter itself defaults to. */}
+        {sel && sel.rects && sel.rects.map((rect, i) => (
+          <div key={i} style={{ position: "fixed", left: rect.left, top: rect.top, width: rect.width, height: rect.height, background: "rgba(251, 191, 36, 0.4)", pointerEvents: "none", zIndex: 54 }} />
+        ))}
         {sel && (
           // Every annotation tool right here in one bar the moment you select text — pick a
           // color and it's highlighted immediately, no separate "click Highlight, then wait
