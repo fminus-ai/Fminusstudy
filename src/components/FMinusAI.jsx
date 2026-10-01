@@ -12120,7 +12120,15 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                   // image lands below, it pops in over this same spot via imgPopIn.
                   // Minimal mode swaps the continuous liquid rise for a static half-full bubble
                   // with a plain opacity blink — same signal, far cheaper to composite.
-                  <div style={{ width: "100%", maxWidth: 220, aspectRatio: "1 / 1", borderRadius: 14, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, background: isDark ? "#00000030" : "#00000010" }}>
+                  // width: "100%" with NO maxWidth cap — this used to be capped at 220px while
+                  // the real image that replaces it (below) has no such cap and renders up to
+                  // the full 90%-wide message column, so the box visibly jumped from a small
+                  // square to several times wider the instant the image actually landed,
+                  // shoving everything below it down (and whatever you were about to click out
+                  // from under the pointer) in one abrupt reflow instead of a smooth swap.
+                  // Matching the real image's own width here means the box's footprint stays
+                  // the same the whole time — only its contents pop in.
+                  <div style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: 14, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, background: isDark ? "#00000030" : "#00000010" }}>
                     <svg width="72" height="72" viewBox="0 0 72 72" style={{ animation: minimal ? "blink 1.4s steps(1) infinite" : undefined }}>
                       <defs>
                         <clipPath id={`bubbleClip-${m.id}`}><circle cx="36" cy="36" r="34" /></clipPath>
