@@ -7380,8 +7380,11 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
     return { card, kind: "recall", prompt: card.term, answer: def, label: card.type === "q" ? "Answer the question" : "Define this in your own words" };
   };
   const [questions] = useState(() => {
-    const weak = set.cards.filter(c => (c.confidence || 0) < 2);
-    const pool = (weak.length ? weak : set.cards).slice();
+    // Every card in the set gets a question — cards you've already mastered just sort to the
+    // end, behind the ones you're still weak on. This used to narrow the whole session down to
+    // ONLY the weak cards (falling back to the full set only when zero were weak), which meant
+    // a set with just one not-yet-mastered card silently turned into a one-question session.
+    const pool = set.cards.slice();
     pool.sort(() => Math.random() - 0.5).sort((a, b) => (a.confidence || 0) - (b.confidence || 0)); // weak first
     return pool.map((card, idx) => buildQuestion(card, idx));
   });
@@ -7481,10 +7484,15 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
     if (!ans || checking) return;
     setChecking(true);
     try {
+      // A short, hard cap on both the asked-for and allowed length — the grading call sits
+      // directly in the student's path (they're staring at a spinner between typing and
+      // seeing the verdict), and a fast model's reply time is dominated by how much it
+      // generates, not which model it is. One short sentence instead of "one to two" cuts
+      // real output tokens, which is the actual lever here.
       const raw = await callAI(
-        "You grade a student's study answer fairly, accepting paraphrases, synonyms, and minor typos. Respond with ONLY a JSON object: {\"verdict\":\"correct\"|\"close\"|\"incorrect\",\"feedback\":\"one to two encouraging sentences that explain why\"}. Use \"close\" for mostly-right-but-incomplete answers.",
+        "You grade a student's study answer fairly, accepting paraphrases, synonyms, and minor typos. Respond with ONLY a JSON object, nothing else: {\"verdict\":\"correct\"|\"close\"|\"incorrect\",\"feedback\":\"ONE short encouraging sentence explaining why\"}. Use \"close\" for mostly-right-but-incomplete answers. Keep feedback brief — a single short sentence, never more.",
         `Question: ${q.prompt}\nExpected answer: ${q.answer}\nStudent's answer: ${ans}`,
-        200
+        100
       );
       const parsed = parseAiJson(raw);
       const v = ["correct", "close", "incorrect"].includes(parsed.verdict) ? parsed.verdict : "close";
