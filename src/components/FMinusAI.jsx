@@ -4555,14 +4555,14 @@ export default function FMinusAI() {
       {tutorBubbleRendered && !isMobile && (
         <button onClick={() => { if (soundOn) playSound("nav"); viewingBinFileId ? askTutorInPanel(viewingBinFileId) : setTutorOpen(true); }} title={viewingBinFileId ? "Ask the Tutor about this file" : "Tutor — quick access"} style={{
           position: "fixed", bottom: 24, right: 24, height: 60, padding: "0 22px 0 18px", borderRadius: 30,
-          background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, color: "#fff", border: "none",
+          background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, color: readableTextOn(col.primary), border: "none",
           cursor: "pointer", display: "flex", alignItems: "center", gap: 10,
           boxShadow: "var(--sh-lift)", zIndex: 310,
           animation: `${tutorBubbleClosing ? "bubbleOut" : "bubbleIn"} 0.18s cubic-bezier(.34,1.56,.64,1) both`,
         }}>
           {/* viewBox centers the glyph in the button — without it, the raw path coordinates
               render flush to the top-left of the svg's box instead of centered within it. */}
-          <svg width="26" height="26" viewBox="0 0 18 19" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
+          <svg width="26" height="26" viewBox="0 0 18 19" fill="none" stroke={readableTextOn(col.primary)} strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
           <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap" }}>{viewingBinFileId ? "Ask about this file" : "Ask Tutor"}</span>
         </button>
       )}
@@ -11074,6 +11074,11 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     // and the Tutor has no idea editing is even possible.
     const viewingNote = (!anote && !namedEditNote && ambientNoteId) ? (notes || []).find(n => n.id === ambientNoteId) : null;
     const editTargetNote = anote || namedEditNote || viewingNote;
+    // When this is set, the "Writing notes" (<make_notes>) instructions below are omitted
+    // from the prompt entirely rather than just told "don't use this instead" — pasting the
+    // open note's own content back into the chat kept getting read as fresh source material
+    // for a brand-new note even after that sentence was added, so the model never even being
+    // told the create-a-new-note tool exists this turn is the more reliable fix.
 
     const weakCards = sets.flatMap(s => s.cards.filter(c => (c.confidence || 0) < 2)); // "Almost" counts as weak too, not just "Didn't know"
     const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
@@ -11175,7 +11180,7 @@ Changing settings: when the student asks to change how the app looks or sounds �
 If more than one event could match what the student described, or none do, for either of the two rules above: ask which one instead of guessing — don't emit the tag and don't claim you made a change.
 
 Making a test/quiz (or a brand-new set to study, see above): when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE","studyMode":""}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source, or use whatever the conversation above already established the subject to be); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. studyMode is "" for a plain "make me a test" request (they just land in Sets with it) — but set it to "flashcards"|"test"|"match"|"learn" (matching whatever they actually asked to do) whenever they asked to be dropped straight into studying a topic that has no existing set for it — see "Starting a study session" above. Do this immediately, don't ask for confirmation first.
-Writing notes: when the student asks you to write, make, create, or organize NOTES (not flashcards/a test) on a topic, on a document/note that's attached, or on something the conversation above already covers in enough depth to write up — NEVER write the actual notes out in the chat; the app builds a real, saved Notes entry. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_notes>{"topic":"TOPIC_HERE","folder":"FOLDER_HERE"}</make_notes> — topic is the subject in a few words (leave it "" if a document/note is attached and that's obviously the source, or use whatever the conversation above already established); folder follows the exact same rule as make_test's folder above. Do this immediately, don't ask for confirmation first. This is the tool that means "create its own notes" — a student saying something like "can you write that up as notes" or "make notes on what we just talked about" after a real discussion is exactly this, not something to just answer inline in chat and leave unsaved. This is NEVER the right tool, though, if a note is already open/attached (see the block below) — editing THAT one takes priority, full stop, even if the student's message is the note's own content pasted back into the chat (whether that's because they're pointing at what to change, or just restating it) — that is still the same existing note and still means edit it in place, never spin up a brand-new second note with a similar title next to it.
+${editTargetNote ? "" : `Writing notes: when the student asks you to write, make, create, or organize NOTES (not flashcards/a test) on a topic, on a document/note that's attached, or on something the conversation above already covers in enough depth to write up — NEVER write the actual notes out in the chat; the app builds a real, saved Notes entry. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_notes>{"topic":"TOPIC_HERE","folder":"FOLDER_HERE"}</make_notes> — topic is the subject in a few words (leave it "" if a document/note is attached and that's obviously the source, or use whatever the conversation above already established); folder follows the exact same rule as make_test's folder above. Do this immediately, don't ask for confirmation first. This is the tool that means "create its own notes" — a student saying something like "can you write that up as notes" or "make notes on what we just talked about" after a real discussion is exactly this, not something to just answer inline in chat and leave unsaved.`}
 
 Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
 
@@ -11368,7 +11373,11 @@ Formatting rules (important):
       if (reply && reply.includes("<make_notes>")) {
         const nm = reply.match(/<make_notes>\s*([\s\S]*?)\s*<\/make_notes>/);
         if (nm && nm[1].trim()) {
-          try { notesToMake = JSON.parse(nm[1].trim()); } catch { notesToMake = null; }
+          // Belt-and-suspenders: the prompt omits this tool entirely whenever editTargetNote
+          // is set (see its own comment), but if the model still emits it anyway, don't let it
+          // spin up a duplicate second note next to the one actually being edited — just drop
+          // the tag silently, the same as if it had never appeared.
+          if (!editTargetNote) { try { notesToMake = JSON.parse(nm[1].trim()); } catch { notesToMake = null; } }
           reply = reply.replace(nm[0], "").trim();
         }
       }
@@ -12320,7 +12329,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                     // User prompts stay as compact right-aligned bubbles — clearly "input".
                     minWidth: 0, padding: "10px 14px",
                     borderRadius: minimal ? 8 : "18px 18px 4px 18px",
-                    background: col.primary, color: "#fff",
+                    background: col.primary, color: readableTextOn(col.primary),
                     fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap",
                     boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
                   }}>
@@ -13062,6 +13071,18 @@ function hexToRgb(hex) {
   const n = h.length === 3 ? h.split("").map(c => c + c).join("") : h;
   const v = parseInt(n, 16);
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+// Picks black or white text for legible contrast against an arbitrary background color —
+// for a "bubble" surface colored by the user's own chosen accent (col.primary), which isn't
+// always dark enough for hardcoded white text to read against (e.g. the "gold" theme's
+// accent, #D9B45C, or "sage"'s #9CAF88, are both light enough that white-on-them nearly
+// disappears — exactly the "can't see any of the words" report this fixes).
+function readableTextOn(hexBg) {
+  const [r, g, b] = hexToRgb(hexBg);
+  // Perceived brightness (ITU-R BT.601) — a simpler stand-in for full relative luminance,
+  // plenty accurate for picking a binary black/white.
+  const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+  return brightness > 150 ? "#191919" : "#ffffff";
 }
 function nearestNoteColorName(hex, kind) {
   if (!hex) return null;
@@ -14860,7 +14881,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, marginBottom: 10, minHeight: 80 }}>
         {writerMessages.length === 0 && <div style={{ fontSize: 12, color: T.textMuted, fontStyle: "italic" }}>No messages yet — ask something below, or try a quick action above.</div>}
         {writerMessages.map((m, i) => (
-          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", background: m.role === "user" ? col.primary : (isDark ? col.primary + "14" : T.surface2), color: m.role === "user" ? "#fff" : T.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.5 }}>
+          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", background: m.role === "user" ? col.primary : (isDark ? col.primary + "14" : T.surface2), color: m.role === "user" ? readableTextOn(col.primary) : T.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.5 }}>
             {m.role === "user" ? <span style={{ whiteSpace: "pre-wrap" }}>{m.text}</span> : <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>}
             {m.role === "assistant" && !m.streaming && m.text && (
               <div style={{ marginTop: 6 }}>
