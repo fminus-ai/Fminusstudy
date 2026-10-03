@@ -3929,6 +3929,8 @@ export default function FMinusAI() {
   // "explain this" in the panel already has something real to point at.
   const tutorContext = page === "study" && activeSet
     ? `Studying "${activeSet.title}"${studyMode ? ` (${studyMode} mode)` : ""}${currentCardContext ? ` — currently showing: ${currentCardContext}` : ""}`
+    : page === "notes" && viewingNoteId
+    ? `Viewing their note "${((notes || []).find(n => n.id === viewingNoteId) || {}).title || "Untitled"}"`
     : (PAGE_TITLES[page] || "Home");
   const tutorPanelOpen = tutorOpen && page !== "tutor";
   const { rendered: tutorPanelRendered, closing: tutorPanelClosing } = useExitAnimation(tutorPanelOpen, 420);
@@ -14306,7 +14308,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const writingBtn = { padding: "6px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" };
   const thinkingDots = (size = 5) => [0, 1, 2].map(d => <span key={d} style={{ width: size, height: size, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />);
   const toolbar = (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 2, alignItems: "center", paddingBottom: 12, marginBottom: 12, borderBottom: `1px solid ${T.border}` }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingBottom: 12, marginBottom: 12, borderBottom: `1px solid ${T.border}` }}>
       <ToolbarIconBtn isDark={isDark} title="Undo (Ctrl/Cmd+Z)" onClick={() => { if (restoreSavedRange()) { document.execCommand("undo"); syncContentFromDom(); } }}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h7a4 4 0 1 1 0 8H8" /><path d="M4 9l3.2-3.2M4 9l3.2 3.2" /></svg>
       </ToolbarIconBtn>
