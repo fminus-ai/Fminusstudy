@@ -4116,6 +4116,13 @@ export default function FMinusAI() {
         @keyframes suggMarquee { from { transform: translate3d(0,0,0); } to { transform: translate3d(-50%,0,0); } }
         @media (prefers-reduced-motion: reduce) { .sugg-track { animation: none !important; } }
         .caret { display: inline-block; width: 7px; height: 1.05em; transform: translateY(2px); margin-left: 1px; border-radius: 2px; background: currentColor; animation: blink 1s steps(1) infinite; }
+        /* The Tutor composer's placeholder ("Ask anything, paste a screenshot...") is long
+           enough that in the narrower centered empty-state layout it wraps to a 2nd line —
+           but the box's height is fixed to fit one line, so that 2nd line got clipped half-
+           visible instead of wrapping cleanly. Placeholders can be styled independently of the
+           real typed value (which still wraps/grows normally), so just keep it one line and
+           ellipsis it instead, whatever width the box ends up at. */
+        .fm-tutor-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         /* The Tutor's per-message edit (pencil) button — hidden until you hover the row it
            belongs to, like ChatGPT's. Touch devices have no hover, so it stays visible there
            instead of being permanently unreachable. */
@@ -11850,6 +11857,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       )}
       <textarea
         ref={inputRef}
+        className="fm-tutor-input"
         data-tour="tutor"
         value={input}
         onChange={e => setInput(e.target.value)}
