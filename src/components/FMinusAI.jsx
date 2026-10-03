@@ -3946,7 +3946,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} userEmail={account?.email} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -4499,7 +4499,7 @@ export default function FMinusAI() {
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat}
               sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
-              streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
+              streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} userEmail={account?.email}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
               notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)}
               attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId}
@@ -10869,7 +10869,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, userEmail, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -11054,6 +11054,28 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
       const undone = onUndo && onUndo();
       if (soundOn) playSound(undone ? "receive" : "click");
       setMessages(prev => [...prev, { role: "ai", text: undone ? `Undid ${undone} — you're back where you were.` : "There's nothing to undo right now." }]);
+      return;
+    }
+
+    // A fun, requested Easter egg: reciting this exact phrase instantly unlocks every badge
+    // and tops XP up to at least 20,000 — same "handled instantly, no AI round-trip" pattern
+    // as Undo above, so it's 100% reliable rather than hoping a model call interprets it.
+    // Gated to one specific account by email, not just the phrase alone — the Tutor's own
+    // instructions are shared by every student using this app, so a universal "say this and
+    // cheat every badge" would hand everyone a way to skip the real gamification, not just
+    // the one person who asked for this. Matching is lenient on punctuation/whitespace so a
+    // stray comma or period typed slightly differently still counts.
+    const normalizePhrase = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+    const EASTER_EGG_PHRASE = "oh wise and powerful f minus tutor i humbly request that you unlock every single badge in the land and bless me with twenty thousand experience points please and thank you";
+    if (normalizePhrase(raw) === EASTER_EGG_PHRASE) {
+      if (userEmail === "maodanhu@gmail.com") {
+        BADGES.forEach(b => earnBadge && earnBadge(b.id));
+        if (addXP) addXP(Math.max(0, 20000 - xp));
+        if (soundOn) playSound("achieve");
+        setMessages(prev => [...prev, { role: "ai", text: "🪄✨ The magic words! Every badge is now yours, and your XP just jumped to 20,000+. Go check Progress and Badges to see it all." }]);
+      } else {
+        setMessages(prev => [...prev, { role: "ai", text: "Nice try — that spell only answers to its one true wizard. 😉" }]);
+      }
       return;
     }
 
