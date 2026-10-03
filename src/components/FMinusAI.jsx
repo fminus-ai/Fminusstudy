@@ -13592,13 +13592,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     () => notesFolderInputRef.current?.click(),
   );
   const [sel, setSel] = useState(null); // { text, x, y, lineIndex } current highlight in read view
-  // A persistent annotate toolbar (see the read-mode render below), matching the Bin's
-  // file-annotator: arm a tool and every selection is annotated with it instantly, no per-
-  // selection popup — a real highlighter, not a one-shot button. null = not armed, falls
-  // back to the old "select text, pick from a small popup" flow below.
-  // { kind: "highlight"|"underline", color } | { kind: "strike"|"comment"|"erase" } | null
-  const [armedTool, setArmedTool] = useState(null);
-  const [markMode, setMarkMode] = useState("highlight"); // which tool a color swatch click arms: "highlight" | "underline"
   // Which block a selection actually lives in — see splitByMarks/NoteText's data-mline — so a
   // mark only ever matches the exact line it was made on, not any other line that happens to
   // repeat the same word or phrase (that mismatch was the root cause of highlights that seemed
@@ -13619,21 +13612,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       rects = Array.from(range.getClientRects()).map(rect => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }));
     } catch { setSel(null); return; }
     const lineIndex = selectionLineIndex(range.commonAncestorContainer);
-    // Clearing the native selection immediately — in BOTH branches below, not just the armed
-    // one like before — is what actually stops the browser's own selection UI (iOS's Copy/
-    // Look Up callout bubble, Android's floating Copy toolbar, a selection-triggered context
-    // menu) from showing at all: that UI is tied to a live native selection existing, and once
-    // it's gone there's nothing left for the OS to anchor it to. The app draws its own
-    // highlight instead (the `rects` captured above, rendered below) so visually nothing
-    // changes for the student — selecting text still works exactly the same, it just never
-    // hands control to the browser's own chrome to do it.
+    // Clearing the native selection immediately is what actually stops the browser's own
+    // selection UI (iOS's Copy/Look Up callout bubble, Android's floating Copy toolbar, a
+    // selection-triggered context menu) from showing at all: that UI is tied to a live native
+    // selection existing, and once it's gone there's nothing left for the OS to anchor it to.
+    // The app draws its own highlight instead (the `rects` captured above, rendered below) so
+    // visually nothing changes for the student — selecting text still works exactly the same,
+    // it just never hands control to the browser's own chrome to do it.
     s.removeAllRanges();
-    if (armedTool) {
-      if (armedTool.kind === "erase") eraseMarksOverlapping(text, lineIndex);
-      else addMark(text, r.left + r.width / 2, r.top + 40, armedTool.color, lineIndex, armedTool.kind);
-      setSel(null);
-      return;
-    }
     setSel({ text, x: r.left + r.width / 2, y: r.top, lineIndex, rects });
   };
   const [activeNote, setActiveNote] = useState(null);
@@ -14261,9 +14247,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // bold/italic/underline/strike, color/highlight, align, lists, indent, link/image, clear
   // formatting) — drawn as our own simple stroke icons rather than Google's actual (proprietary)
   // artwork, since we can't embed that directly, but built to read the same at a glance.
-  const annotateToolBtn = { width: 32, height: 32, borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.15s, color 0.15s" };
-  // A frosted "glass" panel — the annotate toolbar, the one-off selection popup, and the mark
-  // popover all float directly over the paper, which is now always solid white (see its own
+  // A frosted "glass" panel — the one-off selection popup and the mark popover both float
+  // directly over the paper, which is now always solid white (see its own
   // comment). They used T.surface/T.surface2 — a translucent tint meant to sit atop the app's
   // own (sometimes dark) canvas, so in dark mode it read as a faint white-on-dark wash; against
   // a now-opaque-white paper that same tint is white-on-white and all but disappears. This is a
@@ -15089,71 +15074,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           />
         </div>
       ) : (<>
-        {/* The annotating toolbar — always here while viewing a note, same as the Bin's file
-            annotator, not something that only flashes up after you already select text. Arm a
-            tool and every selection is annotated with it instantly, until you tap it again to
-            put it away. A plain, non-sticky card instead of a `position: sticky` bar — that
-            used to ride up to the very top of the scroll container (not just the note itself),
-            landing flush against the app's own header on a long note instead of staying with
-            the content it belongs to. Every tool (H/U/S/comment/eraser) is now the exact same
-            32px button, so the row reads as one consistent toolbar instead of a mix of bare
-            text letters and differently-sized icons. */}
-        <div style={{ ...glassPanel, borderRadius: 14, padding: "12px 14px", marginBottom: 20 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: T.text, flexShrink: 0 }}>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11.5 2.5l2 2-7.5 7.5H4v-3.5z" /><path d="M2 14h12" /></svg>
-              Annotate
-            </span>
-            <div style={{ width: 1, height: 24, background: T.border, flexShrink: 0 }} />
-            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-              <div style={{ display: "flex", borderRadius: 9, overflow: "hidden" }}>
-                {[["highlight", "Highlight"], ["underline", "Underline"]].map(([m, label]) => (
-                  <button key={m} onClick={() => setMarkMode(m)} title={label} style={{ ...annotateToolBtn, borderRadius: 0, background: markMode === m ? col.primary : "transparent", color: markMode === m ? "#fff" : T.text }}>
-                    {m === "highlight" ? "H" : <span style={{ textDecoration: "underline" }}>U</span>}
-                  </button>
-                ))}
-              </div>
-              <button onClick={() => setArmedTool(prev => prev && prev.kind === "strike" ? null : { kind: "strike", color: "#ef4444" })} title="Strikethrough" style={{ ...annotateToolBtn, background: armedTool?.kind === "strike" ? col.primary : "transparent", color: armedTool?.kind === "strike" ? "#fff" : T.text }}>
-                <span style={{ textDecoration: "line-through", fontWeight: 700 }}>S</span>
-              </button>
-              <button onClick={() => setArmedTool(prev => prev && prev.kind === "comment" ? null : { kind: "comment", color: col.primary })} title="Comment (no color change, just a note)" style={{ ...annotateToolBtn, background: armedTool?.kind === "comment" ? col.primary : "transparent", color: armedTool?.kind === "comment" ? "#fff" : T.text }}>
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M2 3h12v7.5H6.5L3 13.5v-3H2z" /></svg>
-              </button>
-              <button onClick={() => setArmedTool(prev => prev && prev.kind === "erase" ? null : { kind: "erase" })} title="Eraser — select an existing annotation to remove it" style={{ ...annotateToolBtn, background: armedTool?.kind === "erase" ? "#ef4444" : "transparent", color: armedTool?.kind === "erase" ? "#fff" : T.text }}>
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><rect x="3.2" y="6.3" width="8.5" height="5.2" rx="1" transform="rotate(-30 7.5 9)" /><path d="M2 13.5h12" strokeLinecap="round" /></svg>
-              </button>
-            </div>
-            <div style={{ width: 1, height: 24, background: T.border, flexShrink: 0 }} />
-            <div style={{ display: "flex", gap: 7, flexShrink: 0, alignItems: "center" }}>
-              {MARK_COLORS.map(c => (
-                <button key={c} onClick={() => setArmedTool(prev => (prev && prev.kind === markMode && prev.color === c) ? null : { kind: markMode, color: c })}
-                  title={armedTool && armedTool.color === c && armedTool.kind === markMode ? "Put the tool away" : `${markMode === "highlight" ? "Highlight" : "Underline"} in this color`}
-                  style={{ width: 24, height: 24, borderRadius: "50%", background: c, cursor: "pointer", flexShrink: 0, padding: 0, border: armedTool && armedTool.color === c && armedTool.kind === markMode ? `2px solid ${T.text}` : "2px solid transparent", boxShadow: armedTool && armedTool.color === c && armedTool.kind === markMode ? "var(--sh-sm)" : "none" }}
-                />
-              ))}
-            </div>
-            {armedTool && (
-              <button onClick={() => setArmedTool(null)} style={{ padding: "6px 12px", borderRadius: 8, background: col.primary + "1f", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 700, flexShrink: 0 }}>Done</button>
-            )}
-            <div style={{ flex: 1 }} />
-            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-              <button onClick={() => { if (sel) { sendToTutor(sel.text, "explain"); setSel(null); } }} disabled={!sel} title={sel ? "Ask Tutor about the selected text" : "Select text first"} style={{ ...annotateToolBtn, background: "transparent", color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, cursor: sel ? "pointer" : "default" }}>
-                <svg width="16" height="16" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
-              </button>
-              <button onClick={() => { if (sel) { sendToTutor(sel.text, "diagram"); setSel(null); } }} disabled={!sel} title={sel ? "Turn the selected text into a diagram" : "Select text first"} style={{ ...annotateToolBtn, background: "transparent", color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, cursor: sel ? "pointer" : "default" }}>
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect x="8.5" y="8.5" width="6" height="6" rx="1.5" /><path d="M4.5 7.5v3a1 1 0 0 0 1 1h1M11.5 8.5v-1a1 1 0 0 0-1-1h-1" /></svg>
-              </button>
-            </div>
-          </div>
-          <div style={{ fontSize: 11, color: T.textMuted, marginTop: 10 }}>
-            {armedTool
-              ? armedTool.kind === "erase"
-                ? <>Eraser is on — <strong style={{ color: T.text }}>select</strong> any annotated text below to remove it. Tap Done when you&apos;re finished.</>
-                : <><strong style={{ color: T.text }}>{markMode === "highlight" ? "Highlight" : "Underline"}</strong> is on — <strong style={{ color: T.text }}>select</strong> any text below to mark it instantly. Tap Done when you&apos;re finished.</>
-              : <>Tap a color or tool above to start marking text as you select it — or just <strong style={{ color: T.text }}>select any text below</strong> without picking a tool first, for a one-off pick-a-color popup, Ask Tutor, or a diagram.</>}
-          </div>
-        </div>
-        <div style={{ height: 1, background: T.border, marginBottom: 16 }} />
         {/* onContextMenu/WebkitTouchCallout: the other half of onSelect's native-selection-
             clearing above — this blocks a desktop right-click (or an Android long-press) from
             ever opening the browser's own Copy/Search/Share menu over this text at all, and
