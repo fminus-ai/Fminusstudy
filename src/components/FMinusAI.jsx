@@ -11068,7 +11068,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     const normalizePhrase = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
     const EASTER_EGG_PHRASE = "oh wise and powerful f minus tutor i humbly request that you unlock every single badge in the land and bless me with twenty thousand experience points please and thank you";
     if (normalizePhrase(raw) === EASTER_EGG_PHRASE) {
-      if (userEmail === "maodanhu@gmail.com") {
+      if (String(userEmail || "").trim().toLowerCase() === "maodanhu@gmail.com") {
         BADGES.forEach(b => earnBadge && earnBadge(b.id));
         if (addXP) addXP(Math.max(0, 20000 - xp));
         if (soundOn) playSound("achieve");
