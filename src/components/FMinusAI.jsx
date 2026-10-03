@@ -4074,6 +4074,14 @@ export default function FMinusAI() {
         @keyframes fm-spin { to { transform: rotate(360deg); } }
         @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
         @keyframes bounceDot { 0%, 80%, 100% { transform: translateY(0); opacity: .45; } 40% { transform: translateY(-6px); opacity: 1; } }
+        /* Nothing pasted in (or already sitting in an older note from before paste sanitization
+           dropped "style") should ever be wider than the page it's on — !important wins over
+           any inline width/white-space a source page's own markup carried, which is exactly
+           what forced the page wider instead of wrapping. */
+        .fm-note-editor, .fm-note-editor * { max-width: 100% !important; box-sizing: border-box; }
+        .fm-note-editor *:not(pre):not(code) { white-space: normal !important; }
+        .fm-note-editor { overflow-wrap: break-word; word-break: break-word; }
+        .fm-note-editor table { table-layout: fixed !important; }
         .fm-note-editor h1, .fm-note-editor h2, .fm-note-editor h3 { margin: 0.6em 0 0.3em; line-height: 1.3; }
         .fm-note-editor h1 { font-size: 1.6em; font-weight: 800; }
         .fm-note-editor h2 { font-size: 1.35em; font-weight: 800; }
@@ -13222,15 +13230,25 @@ function domPositionAtOffset(root, offset) {
   if (last) return { node: last, offset: last.textContent.length };
   return { node: root, offset: 0 };
 }
-// Pasting from Word/Docs/Sheets carries real HTML on the clipboard — this is what actually
-// keeps bold/italic/headings/lists/links/colors/tables instead of the plain-text-only paste a
-// <textarea> was stuck with. DOMPurify strips anything unsafe; the explicit tag/attr allowlist
-// also keeps the result to exactly what editableHtmlToTokens above knows how to read back, so
-// nothing pasted in silently vanishes the next time the note is opened.
+// Pasting from Word/Docs/Sheets (or any webpage) carries real HTML on the clipboard — this is
+// what actually keeps bold/italic/headings/lists/links/tables instead of the plain-text-only
+// paste a <textarea> was stuck with. DOMPurify strips anything unsafe; the explicit tag/attr
+// allowlist also keeps the result to exactly what editableHtmlToTokens above knows how to read
+// back, so nothing pasted in silently vanishes the next time the note is opened.
+//
+// Deliberately NOT allowing "style": a pasted page's own inline styles used to come straight
+// through — a source site's fixed-pixel width on a div/table forced the whole note wider than
+// its page instead of wrapping, and a source's background-color (common from Google Docs/Word
+// exports, or a site's own "highlight" styling) painted a full-width beige/colored band behind
+// plain text with no way to remove it. Every formatting option this app actually offers
+// (bold/italic/underline/strike/headings/lists/links/tables, plus its own color/highlight/font
+// tools) survives through real tags or this app's own controlled tokens, never a raw style
+// attribute — so dropping "style" entirely loses nothing we actually support, only whatever
+// arbitrary styling the source page happened to carry.
 function sanitizePastedHtml(html) {
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ["b", "strong", "i", "em", "u", "s", "strike", "del", "a", "p", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "span", "table", "thead", "tbody", "tr", "td", "th", "img", "hr", "pre", "code"],
-    ALLOWED_ATTR: ["href", "src", "alt", "style"],
+    ALLOWED_ATTR: ["href", "src", "alt"],
     ALLOWED_URI_REGEXP: /^(?:https?:|data:image\/|mailto:)/i,
     ALLOW_DATA_ATTR: false,
   });
