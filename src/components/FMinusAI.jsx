@@ -14908,9 +14908,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           page's worth of height (not just whatever its content needs) so a short note still
           reads as a real, complete page instead of a half-empty scrap floating on the canvas. */}
       <div style={{ padding: mobile ? "16px" : "28px", display: "flex", justifyContent: "center" }}>
+        {/* Deliberately NOT T.surface/T.border — those are translucent tints in dark mode
+            (e.g. 6% white over the app's own dark canvas), so the "paper" read as a hazy,
+            half-see-through layer with the dark canvas bleeding through behind it instead of
+            a real solid page. A sheet of paper is white regardless of the app's theme — fixed,
+            opaque light-mode colors here, same as the rest of this card's content below. */}
         <div style={{
           width: "100%", maxWidth: 840, boxSizing: "border-box",
-          background: T.surface, border: `1px solid ${T.border}`, borderRadius: 6,
+          background: "#ffffff", border: "1px solid #e9e9e7", borderRadius: 6,
           boxShadow: isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)",
           padding: mobile ? "24px 20px" : "64px 72px",
           minHeight: mobile ? "60vh" : "calc(100vh - 210px)",
@@ -14919,7 +14924,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       {editing ? (
         <div style={{ position: "relative" }}>
           {!content.trim() && (
-            <div style={{ position: "absolute", top: 0, left: 0, fontSize: 14, lineHeight: 1.8, color: T.textMuted, pointerEvents: "none" }}>Start writing, or type / for commands, or paste an image...</div>
+            <div style={{ position: "absolute", top: 0, left: 0, fontSize: 14, lineHeight: 1.8, color: "#787774", pointerEvents: "none" }}>Start writing, or type / for commands, or paste an image...</div>
           )}
           <div
             ref={contentRef}
@@ -14933,7 +14938,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             onSelect={onEditorSelect}
             onMouseUp={onEditorSelect}
             onKeyUp={onEditorSelect}
-            style={{ width: "100%", minHeight: mobile ? "40vh" : "70vh", padding: 0, fontSize: 14, lineHeight: 1.8, outline: "none", background: "transparent", color: T.text }}
+            // Selecting text while typing still needs a real, live browser Selection (bold/
+            // italic/etc. all run through document.execCommand against it) — unlike read mode,
+            // we can't clear it. But the OS's own selection chrome (right-click menu, iOS's
+            // Copy/Look Up callout) is still just visual noise on top of that; onContextMenu +
+            // WebkitTouchCallout block only that, same as read mode's annotate selection does,
+            // while leaving Cmd/Ctrl+C/V and the formatting toolbar above fully working.
+            onContextMenu={e => e.preventDefault()}
+            style={{ width: "100%", minHeight: mobile ? "40vh" : "70vh", padding: 0, fontSize: 14, lineHeight: 1.8, outline: "none", background: "transparent", color: "#191919", WebkitTouchCallout: "none" }}
           />
           {slash && (
             <SlashMenu items={slashItems} selected={slash.selected} x={slash.x} y={slash.y} col={col} isDark={isDark} T={T} onPick={pickSlashCommand} />
@@ -15018,8 +15030,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             the app's. Plain select-and-drag still works completely normally. */}
         <div className="fm-note-select" onMouseUp={onSelect} onTouchEnd={onSelect} onContextMenu={e => e.preventDefault()} style={{ WebkitTouchCallout: "none" }}>
           {content.trim()
-            ? <NoteText text={content} color={T.text} headingColor={col.primary} marks={activeNote.marks || []} onMarkClick={(mark, e) => { setMarkPopoverPos({ x: e.clientX, y: e.clientY }); setOpenMarkId(mark.id); }} />
-            : <div style={{ fontSize: 14, color: T.textMuted }}>This note is empty. Tap Edit to add something.</div>}
+            ? <NoteText text={content} color="#191919" headingColor={col.primary} marks={activeNote.marks || []} onMarkClick={(mark, e) => { setMarkPopoverPos({ x: e.clientX, y: e.clientY }); setOpenMarkId(mark.id); }} />
+            : <div style={{ fontSize: 14, color: "#787774" }}>This note is empty. Tap Edit to add something.</div>}
         </div>
         {/* The app's own stand-in for the native selection highlight onSelect just cleared —
             one rect per visual line the selection spans (a multi-line selection is never just
