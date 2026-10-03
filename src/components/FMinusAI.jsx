@@ -9692,6 +9692,11 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const canUseNativeCamera = useCanUseNativeCamera();
   const [showCamera, setShowCamera] = useState(false);
   const [pressedDay, setPressedDay] = useState(null);
+  // Dragging an event chip from one day cell to another, native HTML5 drag-and-drop (no new
+  // library) — draggingEventId marks which event is in flight, dragOverDate the cell it's
+  // currently hovering so that one cell alone can light up as the drop target.
+  const [draggingEventId, setDraggingEventId] = useState(null);
+  const [dragOverDate, setDragOverDate] = useState(null);
   const fileOrFolderPress = useFileOrFolderPress(
     () => { setShowInsertMenu(false); fileInputRef.current?.click(); },
     () => { setShowInsertMenu(false); folderInputRef.current?.click(); },
@@ -9738,6 +9743,18 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
       addNotification(`${newEvent.title} added to calendar!`);
     }
     setShowAdd(false); setNewEvent(blankEvent);
+  };
+
+  // Dropping a dragged event chip onto a different day reschedules it there. A multi-day
+  // event (endDate set) keeps its original length — both ends shift by the same number of
+  // days, landing its start on the dropped day, rather than collapsing it to a single day.
+  const moveEventToDate = (id, newDateStr) => {
+    const event = testEvents.find(x => x.id === id);
+    if (!event || event.date === newDateStr) return;
+    const deltaDays = Math.round((new Date(newDateStr + "T00:00:00") - new Date(event.date + "T00:00:00")) / 86400000);
+    const shiftDate = (d) => localDateStr(new Date(new Date(d + "T00:00:00").getTime() + deltaDays * 86400000));
+    setTestEvents(prev => prev.map(x => x.id === id ? { ...x, date: newDateStr, endDate: x.endDate ? shiftDate(x.endDate) : x.endDate } : x));
+    addNotification(`Moved "${event.title}" to ${new Date(newDateStr + "T00:00:00").toLocaleDateString("default", { month: "long", day: "numeric" })}`);
   };
 
   const IMPORT_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"];
@@ -10045,6 +10062,11 @@ For each event return an object: {"title": short label (see above), "date": the 
                 onMouseLeave={() => setPressedDay(null)}
                 onTouchStart={() => setPressedDay(dateStr)}
                 onTouchEnd={() => setPressedDay(null)}
+                // Drop target for a dragged event chip — only lights up while something is
+                // actually being dragged, so it never looks interactive the rest of the time.
+                onDragOver={e => { if (draggingEventId) { e.preventDefault(); if (dragOverDate !== dateStr) setDragOverDate(dateStr); } }}
+                onDragLeave={() => setDragOverDate(prev => prev === dateStr ? null : prev)}
+                onDrop={e => { e.preventDefault(); if (draggingEventId) moveEventToDate(draggingEventId, dateStr); setDraggingEventId(null); setDragOverDate(null); }}
                 title={[holiday, ...ev.map(e => e.title)].filter(Boolean).join(", ") || "Click to add an event"}
                 style={{
                   // A FIXED height (not minHeight) so every cell in the grid — busy or empty,
@@ -10053,9 +10075,9 @@ For each event return an object: {"title": short label (see above), "date": the 
                   // uniformity is what keeps every row the same height instead of the row with
                   // the busiest day stretching taller than the rest.
                   padding: minimal ? "6px 4px" : "10px 6px", height: minimal ? 76 : 136, minWidth: 0, overflow: "hidden", cursor: "pointer",
-                  border: `1px solid ${T.border}`,
+                  border: dragOverDate === dateStr ? `2px dashed ${col.primary}` : `1px solid ${T.border}`,
                   marginLeft: col0 === 0 ? 0 : -1, marginTop: flatPos < 7 ? 0 : -1,
-                  background: isToday ? (minimal ? T.surface2 : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
+                  background: dragOverDate === dateStr ? (isDark ? col.primary + "22" : col.light) : isToday ? (minimal ? T.surface2 : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
                   boxShadow: isPressed ? `inset 0 0 0 999px ${isDark ? "#ffffff14" : "#00000010"}` : "none",
                   transition: "background 0.15s, box-shadow 0.08s ease",
                   // A grid item's implicit min-width is "auto" — it won't shrink below the
@@ -10076,13 +10098,34 @@ For each event return an object: {"title": short label (see above), "date": the 
                 {minimal ? (
                   ev.length > 0 && (
                     <div style={{ display: "flex", justifyContent: "center", gap: 3 }}>
-                      {ev.slice(0, 4).map(e => <span key={e.id} style={{ width: 5, height: 5, borderRadius: "50%", background: col.primary, flexShrink: 0 }} />)}
+                      {ev.slice(0, 4).map(e => (
+                        <span
+                          key={e.id} draggable
+                          // Firefox refuses to actually start a drag unless dataTransfer has
+                          // something set on it — the real payload is the draggingEventId
+                          // closure state below, this call is only to satisfy that requirement.
+                          onDragStart={ev2 => { ev2.stopPropagation(); ev2.dataTransfer.effectAllowed = "move"; ev2.dataTransfer.setData("text/plain", e.id); setDraggingEventId(e.id); }}
+                          onDragEnd={() => { setDraggingEventId(null); setDragOverDate(null); }}
+                          style={{ width: 5, height: 5, borderRadius: "50%", background: col.primary, flexShrink: 0, opacity: draggingEventId === e.id ? 0.35 : 1, cursor: "grab" }}
+                        />
+                      ))}
                     </div>
                   )
                 ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
                   {ev.slice(0, 3).map(e => (
-                    <div key={e.id} style={{ background: e.color, borderRadius: 5, fontSize: 10.5, fontWeight: 600, color: "#fff", padding: "2px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{e.title}</div>
+                    <div
+                      key={e.id} draggable
+                      // Grabbing a chip and dropping it on another day reschedules the event —
+                      // stopPropagation keeps the day cell's own onClick (open day view) from
+                      // firing off the drag gesture's mousedown/up. The setData call is only to
+                      // satisfy Firefox, which won't start a drag without it — the real payload
+                      // is the draggingEventId closure state, read back on drop.
+                      onDragStart={ev2 => { ev2.stopPropagation(); ev2.dataTransfer.effectAllowed = "move"; ev2.dataTransfer.setData("text/plain", e.id); setDraggingEventId(e.id); }}
+                      onDragEnd={() => { setDraggingEventId(null); setDragOverDate(null); }}
+                      title={`${e.title} — drag to reschedule`}
+                      style={{ background: e.color, borderRadius: 5, fontSize: 10.5, fontWeight: 600, color: "#fff", padding: "2px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, cursor: "grab", opacity: draggingEventId === e.id ? 0.35 : 1 }}
+                    >{e.title}</div>
                   ))}
                   {ev.length > 3 && <div style={{ fontSize: 10, color: T.textMuted, textAlign: "center" }}>+{ev.length - 3} more</div>}
                 </div>
@@ -11103,7 +11146,7 @@ When they instead ask to be quizzed/studied/reviewed on just what they don't kno
 
 Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
 
-Reading a schedule, planner, or syllabus for events: when what the student pasted, typed, or attached reads like a schedule of any kind — a planner page, a syllabus, a weekly agenda, a list of due dates, even a messy handwritten-style one — don't just wait for an explicit "add these" request; actively read through the WHOLE thing yourself and pull out every distinct dated item you find, the same as above. Students write these in their own shorthand, not full sentences — "hw" is homework, "q" or "quiz" is a quiz, "proj" a project, "ch" or "pg" a chapter/page reference, "due" or "@" marking when something's due, "w/" meaning "with", and plenty of other abbreviations you'll never find in a fixed list — read it the way a person skimming a classmate's planner would, using real context (what subject, what section of the page, what the surrounding items look like) to figure out what a clipped word or stray line actually means, not by only matching it against the literal full word. A test, quiz, or exam mentioned anywhere in material like this is always a real event, no matter how abbreviated the line is. Push yourself to actually infer rather than playing it safe and skipping anything that isn't spelled out in full — genuine reasoning about what's clearly implied is the goal here, you don't have to be perfect. The one line you don't cross is inventing specifics that aren't actually there: still only create an event for something with a date you can genuinely resolve (an explicit date, a weekday, "tomorrow", "in 3 days", and the like) — a line too vague to place on a calendar at all, or that's obviously just a topic heading with nothing due, gets skipped rather than guessed at.
+Reading a schedule, planner, or syllabus for events: when what the student pasted, typed, or attached reads like a schedule of any kind — a planner page, a syllabus, a weekly agenda, a list of due dates, even a messy handwritten-style one — don't just wait for an explicit "add these" request; actively read through the WHOLE thing yourself and pull out every distinct dated item you find, the same as above. Students write these in their own shorthand, not full sentences — "hw" is homework, "q" or "quiz" is a quiz, "proj" a project, "ch" or "pg" a chapter/page reference, "due" or "@" marking when something's due, "w/" meaning "with", and plenty of other abbreviations you'll never find in a fixed list — read it the way a person skimming a classmate's planner would, using real context (what subject, what section of the page, what the surrounding items look like) to figure out what a clipped word or stray line actually means, not by only matching it against the literal full word. A test, quiz, or exam mentioned anywhere in material like this is always a real event, no matter how abbreviated the line is. Push yourself to actually infer rather than playing it safe and skipping anything that isn't spelled out in full — genuine reasoning about what's clearly implied is the goal here, you don't have to be perfect. The one line you don't cross is inventing specifics that aren't actually there: still only create an event for something with a date you can genuinely resolve (an explicit date, a weekday, "tomorrow", "in 3 days", and the like) — a line too vague to place on a calendar at all, or that's obviously just a topic heading with nothing due, gets skipped rather than guessed at. A single planner line often crams several separate things together behind their own shorthand labels — "IC: group activity. HW: return PR, IC: Test 3 on Wed" is actually three distinct items (an in-class activity, a homework hand-in, and a test), not one blob — read it as those three separate pieces, each with its own meaning, instead of merging them; only the piece that's actually graded/formally due gets an event, same rule as always. And whenever the material itself gives you a real date anywhere — a header, a dated column, a date written on the page, a photo of a planner that's organized by date — that's the ground truth for what day an entry actually belongs to; use it directly rather than recalculating from a bare weekday name, which is only ever a fallback for when nothing on the page actually says what date it is. Getting the actual date right matters far more than getting the weekday label right — a mismatched weekday name next to a correct date is just a labeling slip, but a wrong date is a wrong event entirely, so when the two genuinely conflict, trust the real date. The due date always wins over the page/section it's written on, too — a planner or journal is often organized by the day something was written down, not the day it's actually due (an entry under "Monday" that itself says "test due Friday" belongs on Friday, not Monday) — whenever an item states its own date that differs from the date of the page/section/day it's filed under, use THAT item's own stated date, never the surrounding section's.
 
 Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
 
