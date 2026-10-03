@@ -11057,23 +11057,6 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
       return;
     }
 
-    // A fun, requested Easter egg, open to anyone who finds the exact phrase: reciting it
-    // instantly unlocks every badge and tops XP up to at least 20,000 — same "handled
-    // instantly, no AI round-trip" pattern as Undo above, so it's 100% reliable rather than
-    // hoping a model call interprets it. Punctuation is treated as a word break (replaced
-    // with a space, not deleted) so "F-Minus" normalizes to "f minus" matching the phrase
-    // below, rather than "fminus" — collapsing it into the next word instead of splitting it
-    // the way deleting punctuation outright did, which is why this never matched before.
-    const normalizePhrase = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    const EASTER_EGG_PHRASE = "oh wise and powerful f minus tutor i humbly request that you unlock every single badge in the land and bless me with twenty thousand experience points please and thank you";
-    if (normalizePhrase(raw) === EASTER_EGG_PHRASE) {
-      BADGES.forEach(b => earnBadge && earnBadge(b.id));
-      if (addXP) addXP(Math.max(0, 20000 - xp));
-      if (soundOn) playSound("achieve");
-      setMessages(prev => [...prev, { role: "ai", text: "🪄✨ The magic words! Every badge is now yours, and your XP just jumped to 20,000+. Go check Progress and Badges to see it all." }]);
-      return;
-    }
-
     setLoading(true);
     msgCount.current++;
     if (msgCount.current >= 10) earnBadge("b9");
