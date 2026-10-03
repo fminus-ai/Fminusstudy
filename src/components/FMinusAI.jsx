@@ -14198,6 +14198,20 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // formatting) — drawn as our own simple stroke icons rather than Google's actual (proprietary)
   // artwork, since we can't embed that directly, but built to read the same at a glance.
   const annotateToolBtn = { width: 32, height: 32, borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.15s, color 0.15s" };
+  // A frosted "glass" panel — the annotate toolbar, the one-off selection popup, and the mark
+  // popover all float directly over the paper, which is now always solid white (see its own
+  // comment). They used T.surface/T.surface2 — a translucent tint meant to sit atop the app's
+  // own (sometimes dark) canvas, so in dark mode it read as a faint white-on-dark wash; against
+  // a now-opaque-white paper that same tint is white-on-white and all but disappears. This is a
+  // real, fixed off-white fill + blur, so it stays visible no matter what's behind it — the
+  // blur is also what gives it the actual "frosted"/foggy look over whatever text it covers.
+  const glassPanel = {
+    background: "rgba(246, 246, 244, 0.72)",
+    backdropFilter: "blur(14px) saturate(160%)",
+    WebkitBackdropFilter: "blur(14px) saturate(160%)",
+    border: "1px solid rgba(0,0,0,0.08)",
+    boxShadow: "0 10px 30px rgba(15,23,42,0.14)",
+  };
   const toolbarSelect = { height: 36, borderRadius: 4, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 16, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
   const toolbarDivider = <div style={{ width: 1, height: 26, background: T.border, margin: "0 4px" }} />;
   const writerQuickBtn = { padding: "5px 9px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, fontSize: 11, fontWeight: 600, cursor: "pointer" };
@@ -14990,7 +15004,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             the content it belongs to. Every tool (H/U/S/comment/eraser) is now the exact same
             32px button, so the row reads as one consistent toolbar instead of a mix of bare
             text letters and differently-sized icons. */}
-        <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 14, padding: "12px 14px", marginBottom: 20 }}>
+        <div style={{ ...glassPanel, borderRadius: 14, padding: "12px 14px", marginBottom: 20 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: T.text, flexShrink: 0 }}>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11.5 2.5l2 2-7.5 7.5H4v-3.5z" /><path d="M2 14h12" /></svg>
@@ -15000,18 +15014,18 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
               <div style={{ display: "flex", borderRadius: 9, overflow: "hidden" }}>
                 {[["highlight", "Highlight"], ["underline", "Underline"]].map(([m, label]) => (
-                  <button key={m} onClick={() => setMarkMode(m)} title={label} style={{ ...annotateToolBtn, borderRadius: 0, background: markMode === m ? col.primary : T.surface, color: markMode === m ? "#fff" : T.text }}>
+                  <button key={m} onClick={() => setMarkMode(m)} title={label} style={{ ...annotateToolBtn, borderRadius: 0, background: markMode === m ? col.primary : "transparent", color: markMode === m ? "#fff" : T.text }}>
                     {m === "highlight" ? "H" : <span style={{ textDecoration: "underline" }}>U</span>}
                   </button>
                 ))}
               </div>
-              <button onClick={() => setArmedTool(prev => prev && prev.kind === "strike" ? null : { kind: "strike", color: "#ef4444" })} title="Strikethrough" style={{ ...annotateToolBtn, background: armedTool?.kind === "strike" ? col.primary : T.surface, color: armedTool?.kind === "strike" ? "#fff" : T.text }}>
+              <button onClick={() => setArmedTool(prev => prev && prev.kind === "strike" ? null : { kind: "strike", color: "#ef4444" })} title="Strikethrough" style={{ ...annotateToolBtn, background: armedTool?.kind === "strike" ? col.primary : "transparent", color: armedTool?.kind === "strike" ? "#fff" : T.text }}>
                 <span style={{ textDecoration: "line-through", fontWeight: 700 }}>S</span>
               </button>
-              <button onClick={() => setArmedTool(prev => prev && prev.kind === "comment" ? null : { kind: "comment", color: col.primary })} title="Comment (no color change, just a note)" style={{ ...annotateToolBtn, background: armedTool?.kind === "comment" ? col.primary : T.surface, color: armedTool?.kind === "comment" ? "#fff" : T.text }}>
+              <button onClick={() => setArmedTool(prev => prev && prev.kind === "comment" ? null : { kind: "comment", color: col.primary })} title="Comment (no color change, just a note)" style={{ ...annotateToolBtn, background: armedTool?.kind === "comment" ? col.primary : "transparent", color: armedTool?.kind === "comment" ? "#fff" : T.text }}>
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M2 3h12v7.5H6.5L3 13.5v-3H2z" /></svg>
               </button>
-              <button onClick={() => setArmedTool(prev => prev && prev.kind === "erase" ? null : { kind: "erase" })} title="Eraser — select an existing annotation to remove it" style={{ ...annotateToolBtn, background: armedTool?.kind === "erase" ? "#ef4444" : T.surface, color: armedTool?.kind === "erase" ? "#fff" : T.text }}>
+              <button onClick={() => setArmedTool(prev => prev && prev.kind === "erase" ? null : { kind: "erase" })} title="Eraser — select an existing annotation to remove it" style={{ ...annotateToolBtn, background: armedTool?.kind === "erase" ? "#ef4444" : "transparent", color: armedTool?.kind === "erase" ? "#fff" : T.text }}>
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><rect x="3.2" y="6.3" width="8.5" height="5.2" rx="1" transform="rotate(-30 7.5 9)" /><path d="M2 13.5h12" strokeLinecap="round" /></svg>
               </button>
             </div>
@@ -15029,10 +15043,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             )}
             <div style={{ flex: 1 }} />
             <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-              <button onClick={() => { if (sel) { sendToTutor(sel.text, "explain"); setSel(null); } }} disabled={!sel} title={sel ? "Ask Tutor about the selected text" : "Select text first"} style={{ ...annotateToolBtn, background: T.surface, color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, cursor: sel ? "pointer" : "default" }}>
+              <button onClick={() => { if (sel) { sendToTutor(sel.text, "explain"); setSel(null); } }} disabled={!sel} title={sel ? "Ask Tutor about the selected text" : "Select text first"} style={{ ...annotateToolBtn, background: "transparent", color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, cursor: sel ? "pointer" : "default" }}>
                 <svg width="16" height="16" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /><path d="M9 10v2M7 12h4" /></svg>
               </button>
-              <button onClick={() => { if (sel) { sendToTutor(sel.text, "diagram"); setSel(null); } }} disabled={!sel} title={sel ? "Turn the selected text into a diagram" : "Select text first"} style={{ ...annotateToolBtn, background: T.surface, color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, cursor: sel ? "pointer" : "default" }}>
+              <button onClick={() => { if (sel) { sendToTutor(sel.text, "diagram"); setSel(null); } }} disabled={!sel} title={sel ? "Turn the selected text into a diagram" : "Select text first"} style={{ ...annotateToolBtn, background: "transparent", color: sel ? col.primary : T.textMuted, opacity: sel ? 1 : 0.4, cursor: sel ? "pointer" : "default" }}>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect x="8.5" y="8.5" width="6" height="6" rx="1.5" /><path d="M4.5 7.5v3a1 1 0 0 0 1 1h1M11.5 8.5v-1a1 1 0 0 0-1-1h-1" /></svg>
               </button>
             </div>
@@ -15068,7 +15082,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           // Every annotation tool right here in one bar the moment you select text — pick a
           // color and it's highlighted immediately, no separate "click Highlight, then wait
           // for a popup, then pick a color" steps.
-          <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 160), (typeof window !== "undefined" ? window.innerWidth : 400) - 160), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", alignItems: "center", gap: 8, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "6px 10px", boxShadow: "var(--sh-md)" }}>
+          <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 160), (typeof window !== "undefined" ? window.innerWidth : 400) - 160), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", alignItems: "center", gap: 8, ...glassPanel, borderRadius: 12, padding: "6px 10px" }}>
             {MARK_COLORS.map(c => (
               <button key={c} onClick={() => { addMark(sel.text, sel.x, sel.y + 40, c, sel.lineIndex, "highlight"); setSel(null); }} title="Highlight" style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} />
             ))}
@@ -15102,7 +15116,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               onDelete={(id) => updateNoteMarks(prev => prev.filter(m => m.id !== id))}
               onClose={() => setOpenMarkId(null)}
               onAskAI={(m) => { sendToTutor(m.note ? `"${m.text}"\n\nMy note: ${m.note}` : m.text, "explain"); setOpenMarkId(null); }}
-              style={{ position: "fixed", left: Math.min(Math.max((markPopoverPos?.x || 100) - 95, 10), maxX), top: (markPopoverPos?.y || 100) + 10 }}
+              style={{ position: "fixed", left: Math.min(Math.max((markPopoverPos?.x || 100) - 95, 10), maxX), top: (markPopoverPos?.y || 100) + 10, ...glassPanel }}
             />
           );
         })()}
