@@ -14955,7 +14955,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       {/* Sticky header: title row + toolbar (font, size, color, zoom, ...) stay pinned to the
           top of the page as you scroll down a long note, instead of scrolling away with the
           content — same as Google Docs' own header staying put while the page scrolls under it. */}
-      <div style={{ position: "sticky", top: 0, zIndex: 20, background: T.header }}>
+      {/* A solid color, not T.header (a ~6% translucent tint over the canvas in dark mode) —
+          translucent let the white page bleed through crisply as it scrolled underneath,
+          instead of looking like an actual opaque bar. */}
+      <div style={{ position: "sticky", top: 0, zIndex: 20, background: isDark ? "#191919" : T.header }}>
       {/* Google-Docs-style header: Back + title hug the left edge; every control (autosave,
           history, writing mode, save) is a compact cluster pinned to the top-right corner —
           instead of everything crammed into one narrow, centered column. */}
@@ -14984,7 +14987,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
               <IconActionBtn id="writing" label="Writing Mode" active={writingMode} onClick={() => setWritingMode(w => !w)} col={col} isDark={isDark} />
               <Btn col={col} variant="secondary" onClick={closeNote} style={{ minHeight: 34, padding: "0 14px", fontSize: 12.5 }}>Exit</Btn>
-              <Btn col={col} onClick={save}>Save</Btn>
+              <Btn col={col} onClick={save} style={{ minHeight: 34, padding: "0 16px", fontSize: 12.5 }}>Save</Btn>
             </div>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
               {activeNote.id && <IconActionBtn id="tutor" label="Ask Tutor about this note" onClick={() => openNoteInTutor(activeNote.id)} col={col} isDark={isDark} />}
