@@ -14946,7 +14946,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               </span>
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
               <IconActionBtn id="writing" label="Writing Mode" active={writingMode} onClick={() => setWritingMode(w => !w)} col={col} isDark={isDark} />
-              <Btn col={col} variant="secondary" onClick={closeNote}>Exit</Btn>
+              <Btn col={col} variant="secondary" onClick={closeNote} style={{ minHeight: 34, padding: "0 14px", fontSize: 12.5 }}>Exit</Btn>
               <Btn col={col} onClick={save}>Save</Btn>
             </div>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
@@ -14955,7 +14955,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               <IconActionBtn id="print" label="Print" onClick={printNote} col={col} isDark={isDark} />
               <IconActionBtn id="download" label="Download" onClick={downloadNoteAsText} col={col} isDark={isDark} />
               <IconActionBtn id="edit" label="Edit" onClick={() => setEditing(true)} col={col} isDark={isDark} />
-              <Btn col={col} variant="secondary" onClick={closeNote}>Exit</Btn>
+              <Btn col={col} variant="secondary" onClick={closeNote} style={{ minHeight: 34, padding: "0 14px", fontSize: 12.5 }}>Exit</Btn>
             </div>}
       </div>
 
