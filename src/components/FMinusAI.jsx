@@ -13710,8 +13710,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const PAGE_GAP = 48;
   const PAGE_PADDING_V = 64; // matches the page content's own top+bottom padding below
   const pageOuterRef = useRef(null);
-  const [pageWidthPx, setPageWidthPx] = useState(840);
-  const [pageCount, setPageCount] = useState(1);
+  // Per-page heights, not one fixed height repeated — a break only ever falls between two
+  // block-level children (a paragraph, heading, list, ...), never inside one, so a heading
+  // can never end up split across a gap or sitting on top of its "PAGE N" label. A single
+  // block taller than a whole page just makes that one page taller instead.
+  const [pageHeights, setPageHeights] = useState([1087]);
   useEffect(() => {
     if (!editing || mobile) return; // mobile keeps one continuous page — see the render below
     const outerEl = pageOuterRef.current;
@@ -13719,10 +13722,26 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     if (!outerEl || !contentEl) return;
     const measure = () => {
       const width = outerEl.clientWidth || 840;
-      setPageWidthPx(width);
-      const pageHeight = width * PAGE_ASPECT;
+      const nominal = width * PAGE_ASPECT;
       const totalHeight = contentEl.scrollHeight + PAGE_PADDING_V * 2;
-      setPageCount(Math.max(1, Math.ceil(totalHeight / pageHeight)));
+      const contentTop = contentEl.getBoundingClientRect().top;
+      const boundaries = Array.from(contentEl.children)
+        .map(el => (el.getBoundingClientRect().bottom - contentTop) + PAGE_PADDING_V)
+        .filter(y => y > 0 && y <= totalHeight);
+      const heights = [];
+      let cursor = 0;
+      while (cursor < totalHeight) {
+        const target = cursor + nominal;
+        if (target >= totalHeight) { heights.push(totalHeight - cursor); break; }
+        let best = null;
+        for (const b of boundaries) { if (b > cursor && b <= target) best = b; }
+        if (!best) best = boundaries.find(b => b > cursor) || target; // one oversized block — end after it, not mid-block
+        heights.push(Math.max(best - cursor, 1));
+        cursor = best;
+      }
+      if (!heights.length) heights.push(nominal);
+      heights[heights.length - 1] = Math.max(heights[heights.length - 1], nominal); // last page still reads as a full page
+      setPageHeights(heights);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -13730,7 +13749,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     ro.observe(contentEl);
     return () => ro.disconnect();
   }, [editing, mobile]);
-  const pageHeightPx = pageWidthPx * PAGE_ASPECT;
   const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text, streaming? }]
   const [writerInput, setWriterInput] = useState("");
   const [writerBusy, setWriterBusy] = useState(false);
@@ -14995,7 +15013,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               <Btn col={col} variant="secondary" onClick={closeNote} style={{ minHeight: 34, padding: "0 14px", fontSize: 12.5 }}>Exit</Btn>
               <Btn col={col} onClick={save} style={{ minHeight: 34, padding: "0 16px", fontSize: 12.5 }}>Save</Btn>
             </div>
-          : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
+          : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", flexShrink: 0 }}>
+              {/* Zoom was only reachable from the editing toolbar before — just as useful while
+                  only reading a note (small print on a phone, projecting a note for a class). */}
+              <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} title="Zoom" style={{ height: 34, borderRadius: 8, border: `1px solid ${T.border}`, background: T.surface, color: T.text, fontSize: 12.5, padding: "0 6px", cursor: "pointer" }}>
+                {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
+              </select>
               {activeNote.id && <IconActionBtn id="tutor" label="Ask Tutor about this note" onClick={() => openNoteInTutor(activeNote.id)} col={col} isDark={isDark} />}
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
               <IconActionBtn id="print" label="Print" onClick={printNote} col={col} isDark={isDark} />
@@ -15036,7 +15059,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           // itself to THIS box via inset:0) always has enough room for every page + the gaps
           // between them — the foreground content's own natural height alone wouldn't quite
           // cover that once gaps are added in.
-          minHeight: (editing && !mobile) ? pageCount * pageHeightPx + (pageCount - 1) * PAGE_GAP : undefined,
+          minHeight: (editing && !mobile) ? pageHeights.reduce((a, b) => a + b, 0) + (pageHeights.length - 1) * PAGE_GAP : undefined,
         }}>
           {editing && !mobile && (
             // Stacked "sheet" backdrop — see PAGE_ASPECT's comment above. The one real
@@ -15045,14 +15068,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             // reads as a deliberate "end of page 1 / start of page 2" instead of looking like
             // the layout just broke.
             <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", zIndex: 0 }}>
-              {Array.from({ length: pageCount }).map((_, i) => (
+              {pageHeights.map((h, i) => (
                 <Fragment key={i}>
                   <div style={{
-                    width: "100%", height: pageHeightPx, flexShrink: 0, boxSizing: "border-box",
+                    width: "100%", height: h, flexShrink: 0, boxSizing: "border-box",
                     background: "#ffffff", border: "1px solid #e9e9e7", borderRadius: 8,
                     boxShadow: isDark ? "0 8px 24px rgba(0,0,0,0.35)" : "0 1px 3px rgba(15,23,42,0.06), 0 10px 24px rgba(15,23,42,0.08)",
                   }} />
-                  {i < pageCount - 1 && (
+                  {i < pageHeights.length - 1 && (
                     <div style={{ height: PAGE_GAP, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
                       <div style={{ width: 28, height: 1, background: isDark ? "#ffffff2a" : "#00000018" }} />
                       <div style={{ fontSize: 10.5, fontWeight: 700, color: isDark ? "#ffffff55" : "#00000045", letterSpacing: "0.04em", whiteSpace: "nowrap" }}>PAGE {i + 2}</div>
