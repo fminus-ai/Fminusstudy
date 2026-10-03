@@ -4970,7 +4970,7 @@ function ToastStack({ notifications, isDark, col }) {
   const toast = current || lastToast;
   if (!rendered || !toast) return null;
   return (
-    <div style={{ position: "fixed", bottom: 100, right: 24, zIndex: 300, display: "flex", flexDirection: "column-reverse", gap: 8, maxWidth: 320, pointerEvents: "none" }}>
+    <div style={{ position: "fixed", bottom: 100, right: 24, zIndex: 9999, display: "flex", flexDirection: "column-reverse", gap: 8, maxWidth: 320, pointerEvents: "none" }}>
       <div key={toast.id} style={{ background: isDark ? "#1e293b" : "#1e293b", color: "#fff", padding: "10px 16px", borderRadius: 10, fontSize: 13, fontWeight: 500, boxShadow: "0 4px 20px rgba(0,0,0,0.25)", animation: `${closing ? "slideOut" : "slideIn"} 0.25s ease both`, borderLeft: `3px solid ${col.primary}` }}>
         {toast.msg}
       </div>
@@ -13686,7 +13686,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // here, same as it would in any plain continuous document — this never moves text to avoid
   // that, it only draws where the breaks would fall.
   const PAGE_ASPECT = 11 / 8.5; // US Letter
-  const PAGE_GAP = 28;
+  // Wide enough that the two pages' own box-shadows (each ~45px of blur) don't overlap into a
+  // muddy smear right where they're closest together — too narrow a gap was what actually
+  // made the break read as a rendering glitch rather than a deliberate page boundary.
+  const PAGE_GAP = 48;
   const PAGE_PADDING_V = 64; // matches the page content's own top+bottom padding below
   const pageOuterRef = useRef(null);
   const [pageWidthPx, setPageWidthPx] = useState(840);
@@ -15020,13 +15023,25 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           {editing && !mobile && (
             // Stacked "sheet" backdrop — see PAGE_ASPECT's comment above. The one real
             // contentEditable sits on top of this, transparent, completely unaffected by it.
-            <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", gap: PAGE_GAP, zIndex: 0 }}>
+            // A labeled divider sits in each gap instead of bare empty space, so the break
+            // reads as a deliberate "end of page 1 / start of page 2" instead of looking like
+            // the layout just broke.
+            <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", zIndex: 0 }}>
               {Array.from({ length: pageCount }).map((_, i) => (
-                <div key={i} style={{
-                  width: "100%", height: pageHeightPx, flexShrink: 0, boxSizing: "border-box",
-                  background: "#ffffff", border: "1px solid #e9e9e7", borderRadius: 6,
-                  boxShadow: isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)",
-                }} />
+                <Fragment key={i}>
+                  <div style={{
+                    width: "100%", height: pageHeightPx, flexShrink: 0, boxSizing: "border-box",
+                    background: "#ffffff", border: "1px solid #e9e9e7", borderRadius: 8,
+                    boxShadow: isDark ? "0 8px 24px rgba(0,0,0,0.35)" : "0 1px 3px rgba(15,23,42,0.06), 0 10px 24px rgba(15,23,42,0.08)",
+                  }} />
+                  {i < pageCount - 1 && (
+                    <div style={{ height: PAGE_GAP, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                      <div style={{ width: 28, height: 1, background: isDark ? "#ffffff2a" : "#00000018" }} />
+                      <div style={{ fontSize: 10.5, fontWeight: 700, color: isDark ? "#ffffff55" : "#00000045", letterSpacing: "0.04em", whiteSpace: "nowrap" }}>PAGE {i + 2}</div>
+                      <div style={{ width: 28, height: 1, background: isDark ? "#ffffff2a" : "#00000018" }} />
+                    </div>
+                  )}
+                </Fragment>
               ))}
             </div>
           )}
