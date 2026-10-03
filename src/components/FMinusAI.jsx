@@ -1794,31 +1794,60 @@ function PaletteManagerModal({ open, onClose, palettes, setPalettes, activeId, s
 // The floating preview that follows the pointer while a drag from useFolderDrag is active —
 // styled to actually look like the card being moved (not just a text pill), centered on the
 // pointer so it reads as "this is the thing you're holding," not a separate status indicator.
-// "Import a folder" — the deliberate, opt-in way a folder made on a different tab becomes
-// available here too (see createFolder/importFolderToTab's own comments for why a brand-new
-// folder doesn't just show up on every tab on its own). Hidden entirely when there's nothing
-// to import, so it never sits around as a dead button on a fresh account.
-function ImportFolderButton({ importable, onImport, folderColors, col, isDark, T }) {
+// Combines what used to be two separate buttons — "+ Folder" (start a brand-new one) and
+// "Import Folder" (the deliberate, opt-in way a folder made on a different tab becomes
+// available here too; see createFolder/importFolderToTab's own comments for why a brand-new
+// folder doesn't just show up on every tab on its own) — into one "Folder" button with a
+// small dropdown, the same menu pattern used elsewhere in the app (e.g. "Move to folder").
+// Import stays visible but disabled when there's nothing to import yet, rather than the old
+// approach of hiding that whole button — it's now one row inside a button that always needs
+// to exist anyway for New Folder.
+function FolderMenuButton({ importable, onImport, onNewFolder, folderColors, col, isDark, T }) {
   const [open, setOpen] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const ref = useRef();
   useEffect(() => {
     if (!open) return;
-    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) { setOpen(false); setShowImport(false); } };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [open]);
-  if (!importable.length) return null;
+  const rowStyle = { display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", fontSize: 13, color: T.text };
   return (
     <div ref={ref} style={{ position: "relative" }}>
-      <Btn col={col} variant="secondary" onClick={() => setOpen(o => !o)}>Import Folder</Btn>
+      <Btn col={col} variant="secondary" onClick={() => setOpen(o => !o)}>Folder</Btn>
       {open && (
-        <div data-menu-root style={{ position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 200, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 180, maxHeight: 260, overflowY: "auto" }}>
-          {importable.map(f => (
-            <button key={f} onClick={() => { onImport(f); setOpen(false); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>
-              <span style={{ width: 10, height: 10, borderRadius: "50%", background: folderColors[f] || T.textMuted, flexShrink: 0 }} />
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
-            </button>
-          ))}
+        <div data-menu-root style={{ position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 200, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 190, maxHeight: 280, overflowY: "auto" }}>
+          {!showImport ? (
+            <>
+              <button onClick={() => { setOpen(false); onNewFolder(); }} style={{ ...rowStyle, cursor: "pointer" }}>
+                <span style={{ fontSize: 14, fontWeight: 700, color: col.primary, width: 14, textAlign: "center", flexShrink: 0 }}>+</span>
+                New Folder
+              </button>
+              <div style={{ height: 1, background: T.border }} />
+              <button
+                onClick={() => importable.length && setShowImport(true)}
+                disabled={!importable.length}
+                title={importable.length ? "Bring in a folder made on another tab" : "No folders on other tabs to import"}
+                style={{ ...rowStyle, cursor: importable.length ? "pointer" : "default", opacity: importable.length ? 1 : 0.45 }}
+              >
+                <span style={{ fontSize: 13, width: 14, textAlign: "center", flexShrink: 0 }}>↓</span>
+                <span style={{ flex: 1 }}>Import Folder</span>
+                {importable.length > 0 && <span style={{ color: T.textMuted }}>›</span>}
+              </button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => setShowImport(false)} style={{ ...rowStyle, cursor: "pointer", color: T.textMuted, fontWeight: 600 }}>‹ Back</button>
+              <div style={{ height: 1, background: T.border }} />
+              {importable.map(f => (
+                <button key={f} onClick={() => { onImport(f); setOpen(false); setShowImport(false); }} style={{ ...rowStyle, cursor: "pointer" }}>
+                  <span style={{ width: 10, height: 10, borderRadius: "50%", background: folderColors[f] || T.textMuted, flexShrink: 0 }} />
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f}</span>
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>
@@ -5675,8 +5704,7 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ flex: 1 }} />
         <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSetSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
         {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedSetIds(new Set(filtered.map(s => s.id)))}>Select All</Btn>}
-        <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
-        <ImportFolderButton importable={importableFolders} onImport={f => importFolderToTab(f, "library")} folderColors={folderColors} col={col} isDark={isDark} T={T} />
+        <FolderMenuButton importable={importableFolders} onImport={f => importFolderToTab(f, "library")} onNewFolder={() => setAddingFolder(true)} folderColors={folderColors} col={col} isDark={isDark} T={T} />
         <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
       </div>
 
@@ -9052,8 +9080,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         <div style={{ display: "flex", gap: 8 }}>
           <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
           {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedFileIds(new Set(binFiles.map(f => f.id)))}>Select All</Btn>}
-          <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
-          <ImportFolderButton importable={importableFolders} onImport={f => importFolderToTab(f, "bin")} folderColors={folderColors} col={col} isDark={isDark} T={T} />
+          <FolderMenuButton importable={importableFolders} onImport={f => importFolderToTab(f, "bin")} onNewFolder={() => setAddingFolder(true)} folderColors={folderColors} col={col} isDark={isDark} T={T} />
         </div>
       </div>
       {/* The explainer paragraph is helpful on desktop but just eats a phone screen — hide it there. */}
@@ -15039,8 +15066,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <div style={{ display: "flex", gap: 8 }}>
           <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitNoteSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
           {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedNoteIds(new Set(notes.map(n => n.id)))}>Select All</Btn>}
-          <Btn col={col} variant="secondary" onClick={() => setAddingFolder(true)}>+ Folder</Btn>
-          <ImportFolderButton importable={importableFolders} onImport={f => importFolderToTab(f, "notes")} folderColors={folderColors} col={col} isDark={isDark} T={T} />
+          <FolderMenuButton importable={importableFolders} onImport={f => importFolderToTab(f, "notes")} onNewFolder={() => setAddingFolder(true)} folderColors={folderColors} col={col} isDark={isDark} T={T} />
           <Btn col={col} onClick={newNote}>+ New Note</Btn>
         </div>
       </div>
