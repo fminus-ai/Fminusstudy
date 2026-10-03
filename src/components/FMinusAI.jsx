@@ -5076,7 +5076,11 @@ function BadgeIcon({ id, color = "currentColor", size = 22 }) {
     b10:<svg {...p}><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg>,
     b11:<svg {...p}><rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M9 14l2 2 4-4"/></svg>,
     b12:<svg {...p}><path d="M12 5.5c2 3 5 4 5 8a5 5 0 0 1-10 0c0-1.5.6-2.5 1.4-3.3C8.6 10.5 9 12.5 12 12.5c0-2-1-4 0-7z"/></svg>,
-    b13:<svg {...p}><path d="M3 8l4 3 5-7 5 7 4-3-2 12H5z"/><path d="M5 20h14"/></svg>,
+    // Polymath (3 subjects mastered at once) — three overlapping checked circles, one per
+    // mastered subject. Was reusing Legend's crown before, which read as "another level
+    // badge" instead of what this one actually is; now shares a visual family with Dual
+    // Mastery/Perfect Storm below (2/3/4 check-circles) instead of a borrowed, unrelated glyph.
+    b13:<svg {...p}><circle cx="7" cy="8" r="4.3"/><circle cx="17" cy="8" r="4.3"/><circle cx="12" cy="16" r="4.3"/><path d="M5.2 8l1.3 1.3L9.2 6.5"/><path d="M15.2 8l1.3 1.3L19.2 6.5"/><path d="M10.2 16l1.3 1.3L14.2 14.5"/></svg>,
     b14:<svg {...p}><path d="M12 2c1.5 3 4.5 4 4.5 8a4.5 4.5 0 0 1-9 0c0-2 1-3 2-4 .5 2 1 3 2.5 3 0-2-1-4 0-7z"/><path d="M12 22v-3"/></svg>,
     b15:<svg {...p}><path d="M4 20V7l8-4 8 4v13"/><path d="M9 20v-6h6v6"/><path d="M12 3v4"/></svg>,
     b16:<svg {...p}><path d="M5 3h11l3 3v15H5z"/><path d="M9 9h7M9 13h7M9 17h4"/></svg>,
@@ -5092,6 +5096,12 @@ function BadgeIcon({ id, color = "currentColor", size = 22 }) {
     b26:<svg {...p}><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>,
     b27:<svg {...p}><path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"/></svg>,
     b28:<svg {...p}><path d="M4 18l5-5 3 3 8-8"/><path d="M16 8h4v4"/></svg>,
+    // Mastery-breadth chain (2 -> 3 -> 4 subjects at once) — b43 Dual Mastery, b13 Polymath
+    // (above), b35 Perfect Storm. b43/b35 had no glyph at all before (silently falling back
+    // to the plain default circle below), which is what actually looked broken in the badge
+    // grid — not a sizing/overflow issue, just a missing icon.
+    b43:<svg {...p}><circle cx="8" cy="9" r="6"/><circle cx="16" cy="15" r="6"/><path d="M5.5 9l1.8 1.8L10.5 7"/><path d="M13.5 15l1.8 1.8L18.5 12"/></svg>,
+    b35:<svg {...p}><circle cx="7" cy="7" r="4"/><circle cx="17" cy="7" r="4"/><circle cx="7" cy="17" r="4"/><circle cx="17" cy="17" r="4"/><path d="M5.3 7l1.2 1.2L9.3 5.8"/><path d="M15.3 7l1.2 1.2L19.3 5.8"/><path d="M5.3 17l1.2 1.2L9.3 15.8"/><path d="M15.3 17l1.2 1.2L19.3 15.8"/></svg>,
     mystery:<svg {...p}><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.5 1.5c0 1.6-2 2-2 3.2"/><path d="M12 17.5h.01"/></svg>,
   };
   return glyphs[id] || <svg {...p}><circle cx="12" cy="12" r="8"/></svg>;
