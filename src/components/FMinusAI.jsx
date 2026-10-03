@@ -13712,15 +13712,24 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const PAGE_GAP = 48;
   const PAGE_PADDING_V = 64; // matches the page content's own top+bottom padding below
   const pageOuterRef = useRef(null);
+  // The read-mode content wrapper — NoteText renders a Fragment, so this ref's own .children
+  // are the actual rendered block elements (one per heading/paragraph/bullet/...), exactly
+  // the same shape contentRef's children are in edit mode. That's what lets the SAME page-
+  // break measurement below work against either one, just by picking the right ref.
+  const noteSelectRef = useRef(null);
   // Per-page heights, not one fixed height repeated — a break only ever falls between two
   // block-level children (a paragraph, heading, list, ...), never inside one, so a heading
   // can never end up split across a gap or sitting on top of its "PAGE N" label. A single
   // block taller than a whole page just makes that one page taller instead.
   const [pageHeights, setPageHeights] = useState([1087]);
   useEffect(() => {
-    if (!editing || mobile) return; // mobile keeps one continuous page — see the render below
+    if (mobile) return; // mobile keeps one continuous page — see the render below
     const outerEl = pageOuterRef.current;
-    const contentEl = contentRef.current;
+    // Same page breaks whether you're editing or just reading — the whole point was for the
+    // note to look like the same document either way, not a paginated one while writing and
+    // a single infinite scroll while reading. NoteText (read mode) renders a Fragment into
+    // noteSelectRef, so its .children are the same shape contentRef's are in edit mode.
+    const contentEl = editing ? contentRef.current : noteSelectRef.current;
     if (!outerEl || !contentEl) return;
     const measure = () => {
       const width = outerEl.clientWidth || 840;
@@ -13750,7 +13759,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     ro.observe(outerEl);
     ro.observe(contentEl);
     return () => ro.disconnect();
-  }, [editing, mobile]);
+  }, [editing, mobile, content, activeNote?.id]);
   const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text, streaming? }]
   const [writerInput, setWriterInput] = useState("");
   const [writerBusy, setWriterBusy] = useState(false);
@@ -15061,11 +15070,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           // itself to THIS box via inset:0) always has enough room for every page + the gaps
           // between them — the foreground content's own natural height alone wouldn't quite
           // cover that once gaps are added in.
-          minHeight: (editing && !mobile) ? pageHeights.reduce((a, b) => a + b, 0) + (pageHeights.length - 1) * PAGE_GAP : undefined,
+          minHeight: !mobile ? pageHeights.reduce((a, b) => a + b, 0) + (pageHeights.length - 1) * PAGE_GAP : undefined,
         }}>
-          {editing && !mobile && (
+          {!mobile && (
             // Stacked "sheet" backdrop — see PAGE_ASPECT's comment above. The one real
-            // contentEditable sits on top of this, transparent, completely unaffected by it.
+            // contentEditable (or, in read mode, NoteText) sits on top of this, transparent,
+            // completely unaffected by it — same page breaks either way, so the note doesn't
+            // paginate while writing and go back to one infinite scroll while just reading it.
             // A labeled divider sits in each gap instead of bare empty space, so the break
             // reads as a deliberate "end of page 1 / start of page 2" instead of looking like
             // the layout just broke.
@@ -15090,12 +15101,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           )}
         <div style={{
           position: "relative", zIndex: 1, boxSizing: "border-box",
-          background: (editing && !mobile) ? "transparent" : "#ffffff",
-          border: (editing && !mobile) ? "none" : "1px solid #e9e9e7",
+          background: !mobile ? "transparent" : "#ffffff",
+          border: !mobile ? "none" : "1px solid #e9e9e7",
           borderRadius: 6,
-          boxShadow: (editing && !mobile) ? "none" : (isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)"),
+          boxShadow: !mobile ? "none" : (isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)"),
           padding: mobile ? "24px 20px" : "64px 72px",
-          minHeight: mobile ? "60vh" : (editing ? undefined : "calc(100vh - 210px)"),
+          minHeight: mobile ? "60vh" : undefined,
         }}>
       {editing ? (
         <div style={{ position: "relative" }}>
@@ -15139,7 +15150,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             specifically, which the OS can show independent of anything the Selection object
             does. Together with onSelect, the browser's own selection UI never appears — only
             the app's. Plain select-and-drag still works completely normally. */}
-        <div className="fm-note-select" onMouseUp={onSelect} onTouchEnd={onSelect} onContextMenu={e => e.preventDefault()} style={{ WebkitTouchCallout: "none" }}>
+        <div ref={noteSelectRef} className="fm-note-select" onMouseUp={onSelect} onTouchEnd={onSelect} onContextMenu={e => e.preventDefault()} style={{ WebkitTouchCallout: "none" }}>
           {content.trim()
             ? <NoteText text={content} color="#191919" headingColor={col.primary} marks={activeNote.marks || []} onMarkClick={(mark, e) => { setMarkPopoverPos({ x: e.clientX, y: e.clientY }); setOpenMarkId(mark.id); }} />
             : <div style={{ fontSize: 14, color: "#787774" }}>This note is empty. Tap Edit to add something.</div>}
