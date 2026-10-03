@@ -2723,6 +2723,16 @@ export default function FMinusAI() {
   const [tutorPrompt, setTutorPrompt] = useState(null); // {text, mode} sent from Notes highlight → Tutor
   const [tutorNoteId, setTutorNoteId] = useState(null); // note the tutor is currently "looking at"
   const [tutorFileId, setTutorFileId] = useState(null); // bin file the tutor is currently "looking at"
+  // Whichever note is simply open on screen in Notes right now — set/cleared by NotesPage
+  // itself as the student opens/closes one, completely separate from tutorNoteId above (the
+  // EXPLICIT "Ask Tutor about this note" attachment, which also announces itself in chat and
+  // shows an attached-note chip). This one is silent/ambient: the student never asked the
+  // Tutor to look at it, they just have it open — so it's only a quiet fallback edit target
+  // ("this note", "my note") inside TutorPage's send(), never its own chip or announcement;
+  // attaching one explicitly still always wins. Without this, asking the Tutor to e.g. bold a
+  // subsection "in this note" while just reading it (never having clicked that button) landed
+  // on no note at all, and the Tutor correctly but unhelpfully said it couldn't edit anything.
+  const [viewingNoteId, setViewingNoteId] = useState(null);
   const [tutorOpen, setTutorOpen] = useState(false); // quick-access panel; the full Tutor page is separate
   // Position + size of the floating tutor panel — null means "docked to the default" (the
   // `top/right/bottom: 16, width: min(400px, ...)` placement below); once the user drags or
@@ -3936,9 +3946,9 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
+    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
@@ -4492,7 +4502,7 @@ export default function FMinusAI() {
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
               notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)}
-              attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)}
+              attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId}
               inPanel currentContext={tutorContext}
               {...sharedProps}
             />
@@ -10859,7 +10869,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
+function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
@@ -11057,7 +11067,13 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     // when nothing's already attached, so it can't hijack an edit meant for the note actually
     // open on screen just because both happen to get mentioned.
     const namedEditNote = !anote ? detectNoteEditTarget(raw, notes) : null;
-    const editTargetNote = anote || namedEditNote;
+    // Falls back to whichever note the student simply has open on screen right now (silent —
+    // no chip, no announcement, see ambientNoteId's own comment) when they refer to it vaguely
+    // ("this note", "my note") without ever clicking "Ask Tutor about this note" first and
+    // without naming its title either — otherwise neither anote nor namedEditNote catches it,
+    // and the Tutor has no idea editing is even possible.
+    const viewingNote = (!anote && !namedEditNote && ambientNoteId) ? (notes || []).find(n => n.id === ambientNoteId) : null;
+    const editTargetNote = anote || namedEditNote || viewingNote;
 
     const weakCards = sets.flatMap(s => s.cards.filter(c => (c.confidence || 0) < 2)); // "Almost" counts as weak too, not just "Didn't know"
     const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
@@ -11175,7 +11191,7 @@ Study plans: when the student asks you to build a study plan (in chat, not the C
 
 ${docsPromptSection}${latestDocNote}
 
-${editTargetNote ? `The student has ${anote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them.
+${editTargetNote ? `The student has ${anote || viewingNote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote || viewingNote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them.
 Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out.
 Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
 For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
@@ -13532,7 +13548,7 @@ function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
     </button>
   );
 }
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -14546,9 +14562,18 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
 
   // Clicking a note drops you straight into edit mode (Save + Share sit top-right there);
   // the card's "View" button passes edit=false to open the read-only view instead.
-  const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); };
-  const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); };
-  const closeNote = () => { flushAutosave(); setActiveNote(null); setShareTarget(null); setWriterMessages([]); setWriterInput(""); setSelection(null); };
+  // setViewingNoteId keeps the Tutor silently aware of whichever note is simply open on
+  // screen (see its own declaration's comment) — a completely separate, quiet channel from
+  // the explicit "Ask Tutor about this note" attachment, so just opening/closing a note here
+  // never fires that button's chip or chat announcement.
+  const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); setViewingNoteId && setViewingNoteId(n.id || null); };
+  const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); setViewingNoteId && setViewingNoteId(null); };
+  const closeNote = () => { flushAutosave(); setActiveNote(null); setShareTarget(null); setWriterMessages([]); setWriterInput(""); setSelection(null); setViewingNoteId && setViewingNoteId(null); };
+  // Navigating to a different top-level page (sidebar click, etc.) while a note is open
+  // unmounts this component without ever calling closeNote — clear the ambient id on the way
+  // out so the Tutor doesn't keep "seeing" a note the student can no longer even see.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => () => { setViewingNoteId && setViewingNoteId(null); }, []);
 
   // Writes the current draft into `notes` — the app's existing cloud-sync effect (see the
   // profiles-blob autosave near the top of the file) picks up any change to `notes` on its own
