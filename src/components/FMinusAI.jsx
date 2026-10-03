@@ -14919,6 +14919,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
 
   if (activeNote !== null) return (
     <div style={{ minHeight: "100%", paddingBottom: mobile && editing ? "45vh" : 0 }}>
+      {/* Sticky header: title row + toolbar (font, size, color, zoom, ...) stay pinned to the
+          top of the page as you scroll down a long note, instead of scrolling away with the
+          content — same as Google Docs' own header staying put while the page scrolls under it. */}
+      <div style={{ position: "sticky", top: 0, zIndex: 20, background: T.header }}>
       {/* Google-Docs-style header: Back + title hug the left edge; every control (autosave,
           history, writing mode, save) is a compact cluster pinned to the top-right corner —
           instead of everything crammed into one narrow, centered column. */}
@@ -14972,6 +14976,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           )}
         </div>
       )}
+      </div>
 
       {/* The page itself — a paper-like card centered on the surrounding canvas, instead of
           the editor just blending straight into the app's background. Always given a full
