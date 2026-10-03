@@ -12716,9 +12716,9 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
   const lines = String(text || "").split("\n");
   const titleCase = (s) => s.toLowerCase().replace(/\b([a-z])/g, (m, c) => c.toUpperCase());
   const isKey = (s) => /\bkey\s+(takeaway|understanding|point|idea|concept)s?\b/i.test(s);
-  const heading = (t, level, key, k, align) => {
+  const heading = (t, level, key, k, align, spacing) => {
     const size = level === 1 ? 22 : level === 2 ? 18 : 15;
-    return <div key={k} data-mline={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4, textAlign: align || "left" }}>{mathify(t)}</div>;
+    return <div key={k} data-mline={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: spacing || 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4, textAlign: align || "left" }}>{mathify(t)}</div>;
   };
 
   const blocks = [];
@@ -12727,10 +12727,14 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
     const raw = lines[i];
     let line = raw.replace(/\s+$/, "");
     // A bare, unclosed {{align:X}} prefix — see blockNodeToTokenLines' comment where it's
-    // written. Only headings and plain paragraphs (below) actually re-apply it.
+    // written. Only headings and plain paragraphs (below) actually re-apply it. {{spacing:X}}
+    // (line spacing) rides the same way, always written after align when both are present.
     let lineAlign = null;
     const alignMatch = line.match(/^\{\{align:(center|right|justify)\}\}/);
     if (alignMatch) { lineAlign = alignMatch[1]; line = line.slice(alignMatch[0].length); }
+    let lineSpacing = null;
+    const spacingMatch = line.match(/^\{\{spacing:([\d.]+)\}\}/);
+    if (spacingMatch) { lineSpacing = spacingMatch[1]; line = line.slice(spacingMatch[0].length); }
 
     // Code block: ```...```
     if (/^```/.test(line.trim())) {
@@ -12816,15 +12820,15 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
     if (/^#{1,3}\s+/.test(line)) {
       const level = line.match(/^(#{1,3})/)[1].length;
       const t = line.replace(/^#{1,3}\s+/, "").trim();
-      blocks.push(heading(t, level, isKey(t), i, lineAlign)); i++; continue;
+      blocks.push(heading(t, level, isKey(t), i, lineAlign, lineSpacing)); i++; continue;
     }
     if (/^#{4,6}\s+/.test(line)) { // legacy deep headings collapse to H3
       const t = line.replace(/^#{1,6}\s+/, "").trim();
-      blocks.push(heading(t, 3, isKey(t), i, lineAlign)); i++; continue;
+      blocks.push(heading(t, 3, isKey(t), i, lineAlign, lineSpacing)); i++; continue;
     }
     // legacy ALL-CAPS heading -> show as Title Case, bigger + bold
     if (line.length <= 60 && /[A-Z]/.test(line) && line === line.toUpperCase() && /^[A-Z0-9 ,'&()/:.-]+$/.test(line) && !/^•/.test(line)) {
-      blocks.push(heading(titleCase(line.trim()), 2, isKey(line), i, lineAlign)); i++; continue;
+      blocks.push(heading(titleCase(line.trim()), 2, isKey(line), i, lineAlign, lineSpacing)); i++; continue;
     }
 
     if (/^!!!\s+/.test(line)) {
@@ -12871,7 +12875,7 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
       i++; continue;
     }
 
-    blocks.push(<div key={i} data-mline={i} style={{ fontSize: 14, lineHeight: 1.7, color, margin: "3px 0", textAlign: lineAlign || "left" }}>{renderInline(line, marks, onMarkClick, i)}</div>);
+    blocks.push(<div key={i} data-mline={i} style={{ fontSize: 14, lineHeight: lineSpacing || 1.7, color, margin: "3px 0", textAlign: lineAlign || "left" }}>{renderInline(line, marks, onMarkClick, i)}</div>);
     i++;
   }
   return <>{blocks}</>;
@@ -12937,7 +12941,12 @@ function noteContentToPrintHtml(text, latexOn = true) {
     let lineAlign = null;
     const alignMatch = line.match(/^\{\{align:(center|right|justify)\}\}/);
     if (alignMatch) { lineAlign = alignMatch[1]; line = line.slice(alignMatch[0].length); }
-    const alignAttr = lineAlign ? ` style="text-align:${lineAlign}"` : "";
+    let lineSpacing = null;
+    const spacingMatch = line.match(/^\{\{spacing:([\d.]+)\}\}/);
+    if (spacingMatch) { lineSpacing = spacingMatch[1]; line = line.slice(spacingMatch[0].length); }
+    const alignAttr = (lineAlign || lineSpacing)
+      ? ` style="${[lineAlign && `text-align:${lineAlign}`, lineSpacing && `line-height:${lineSpacing}`].filter(Boolean).join(";")}"`
+      : "";
     let m;
     if (line.trim() === "") { closeList(); html += `<div style="height:10px"></div>`; }
     else if (/^-{3,}\s*$/.test(line.trim())) { closeList(); html += "<hr>"; }
@@ -12998,10 +13007,17 @@ function tokensToEditableHtml(text) {
     let line = raw.replace(/\s+$/, "");
     // A bare, unclosed {{align:X}} prefix — see blockNodeToTokenLines' comment. Stripped here
     // regardless of block type so it never shows up as literal text; only heading/plain-
-    // paragraph lines actually re-apply it below.
+    // paragraph lines actually re-apply it below. {{spacing:X}} (line spacing) rides the same
+    // way, written after align when both are present.
     let lineAlign = null;
     const alignMatch = line.match(/^\{\{align:(center|right|justify)\}\}/);
     if (alignMatch) { lineAlign = alignMatch[1]; line = line.slice(alignMatch[0].length); }
+    let lineSpacing = null;
+    const spacingMatch = line.match(/^\{\{spacing:([\d.]+)\}\}/);
+    if (spacingMatch) { lineSpacing = spacingMatch[1]; line = line.slice(spacingMatch[0].length); }
+    const styleAttr = (lineAlign || lineSpacing)
+      ? ` style="${[lineAlign && `text-align:${lineAlign}`, lineSpacing && `line-height:${lineSpacing}`].filter(Boolean).join(";")}"`
+      : "";
     if (/^```/.test(line.trim())) {
       const codeLines = []; i++;
       while (i < lines.length && !/^```/.test(lines[i].trim())) { codeLines.push(lines[i]); i++; }
@@ -13047,10 +13063,10 @@ function tokensToEditableHtml(text) {
     if (/^-{3,}\s*$/.test(line.trim())) { html += "<hr>"; i++; continue; }
     if (/^#{1,3}\s+/.test(line)) {
       const level = line.match(/^(#{1,3})/)[1].length;
-      html += `<h${level}${lineAlign ? ` style="text-align:${lineAlign}"` : ""}>${inl(line.replace(/^#{1,3}\s+/, "").trim())}</h${level}>`;
+      html += `<h${level}${styleAttr}>${inl(line.replace(/^#{1,3}\s+/, "").trim())}</h${level}>`;
       i++; continue;
     }
-    if (/^#{4,6}\s+/.test(line)) { html += `<h3${lineAlign ? ` style="text-align:${lineAlign}"` : ""}>${inl(line.replace(/^#{1,6}\s+/, "").trim())}</h3>`; i++; continue; }
+    if (/^#{4,6}\s+/.test(line)) { html += `<h3${styleAttr}>${inl(line.replace(/^#{1,6}\s+/, "").trim())}</h3>`; i++; continue; }
     if (/^!!!\s+/.test(line)) { html += `<div data-block="callout">${inl(line.replace(/^!!!\s+/, ""))}</div>`; i++; continue; }
     if (/^>\s+/.test(line)) { html += `<blockquote>${inl(line.replace(/^>\s+/, ""))}</blockquote>`; i++; continue; }
     if (/^\[( |x|X)\]\s+/.test(line)) {
@@ -13070,7 +13086,7 @@ function tokensToEditableHtml(text) {
       html += "</ul>";
       continue;
     }
-    html += `<div${lineAlign ? ` style="text-align:${lineAlign}"` : ""}>${inl(line)}</div>`;
+    html += `<div${styleAttr}>${inl(line)}</div>`;
     i++;
   }
   return html || "<div><br></div>";
@@ -13159,11 +13175,14 @@ function inlineNodeToTokens(node) {
 // the "plain paragraph" and heading cases (the common case: centering a title or justifying a
 // paragraph) — an aligned bullet/quote/checklist/table line keeps the marker out of the visible
 // text but doesn't re-apply the alignment on reload, a narrow, deliberate scope cut rather than
-// visible garbage or a crash.
+// visible garbage or a crash. {{spacing:X}} (line spacing, from the toolbar) rides the exact
+// same way, always emitted after align so every reader's fixed align-then-spacing order holds.
 function blockNodeToTokenLines(node) {
-  const lines = blockNodeToTokenLinesInner(node);
+  let lines = blockNodeToTokenLinesInner(node);
   const align = node.style && node.style.textAlign;
-  if (align && align !== "left" && align !== "start") return lines.map(l => `{{align:${align}}}${l}`);
+  if (align && align !== "left" && align !== "start") lines = lines.map(l => `{{align:${align}}}${l}`);
+  const spacing = node.style && node.style.lineHeight;
+  if (spacing) lines = lines.map(l => `{{spacing:${spacing}}}${l}`);
   return lines;
 }
 function blockNodeToTokenLinesInner(node) {
@@ -13591,7 +13610,7 @@ function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
       onMouseEnter={e => { e.currentTarget.style.background = hoverBg; }}
       onMouseLeave={e => { e.currentTarget.style.background = active ? hoverBg : "transparent"; }}
       title={title}
-      style={{ width: 36, height: 36, borderRadius: 4, border: "none", cursor: "pointer", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 17, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontFamily: "Arial, sans-serif", background: active ? hoverBg : "transparent" }}
+      style={{ width: 36, height: 36, borderRadius: 8, border: "none", cursor: "pointer", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 17, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontFamily: "Arial, sans-serif", background: active ? hoverBg : "transparent" }}
     >
       {/* Icons/glyphs were sized for the old 30px button — scaling this wrapper (rather than
           every individual SVG's hardcoded width/height) grows every toolbar icon ~20% at once. */}
@@ -13612,6 +13631,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     () => notesFolderInputRef.current?.click(),
   );
   const [sel, setSel] = useState(null); // { text, x, y, lineIndex } current highlight in read view
+  // Read mode's annotate bar — just two tools, same as the Bin's own text annotator: "Select"
+  // (the default — selecting text still brings up the one-off popup below with every option:
+  // highlight/underline/strike/comment/Ask Tutor/diagram) and "Highlight" (armed — a selection
+  // becomes a real highlight immediately, in whatever color is picked, no extra steps).
+  const [noteTool, setNoteTool] = useState("select"); // "select" | "highlight"
+  const [noteHighlightColor, setNoteHighlightColor] = useState(MARK_COLORS[0]);
   // Which block a selection actually lives in — see splitByMarks/NoteText's data-mline — so a
   // mark only ever matches the exact line it was made on, not any other line that happens to
   // repeat the same word or phrase (that mismatch was the root cause of highlights that seemed
@@ -13640,6 +13665,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     // visually nothing changes for the student — selecting text still works exactly the same,
     // it just never hands control to the browser's own chrome to do it.
     s.removeAllRanges();
+    // Highlight armed: the selection becomes a real highlight immediately, in whatever color
+    // is currently picked — no "select, then click Highlight, then pick a color" steps, the
+    // whole point of arming the tool first (same workflow as the Bin's own text annotator).
+    if (noteTool === "highlight") {
+      addMark(text, r.left + r.width / 2, r.top, noteHighlightColor, lineIndex, "highlight");
+      return;
+    }
     setSel({ text, x: r.left + r.width / 2, y: r.top, lineIndex, rects });
   };
   const [activeNote, setActiveNote] = useState(null);
@@ -14265,6 +14297,15 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     syncContentFromDom();
   };
   const setHeading = (level) => { if (!restoreSavedRange()) return; document.execCommand("formatBlock", false, level ? `H${level}` : "P"); syncContentFromDom(); };
+  // Line spacing is per-paragraph, not a character-range style — there's no execCommand for
+  // it, so apply it straight to each block the selection touches, same approach toggleQuote/
+  // toggleChecklist already use via findCurrentBlocks. Persists through save/reload as a bare
+  // {{spacing:X}} line prefix — see blockNodeToTokenLines' comment for how that works.
+  const setLineSpacing = (value) => {
+    if (!restoreSavedRange()) return;
+    findCurrentBlocks().forEach(b => { b.style.lineHeight = value; });
+    syncContentFromDom();
+  };
   const toggleBullet = () => { if (!restoreSavedRange()) return; document.execCommand("insertUnorderedList"); syncContentFromDom(); };
   const toggleNumbered = () => { if (!restoreSavedRange()) return; document.execCommand("insertOrderedList"); syncContentFromDom(); };
   const toggleChecklist = () => { if (!restoreSavedRange()) return; findCurrentBlocks().forEach(toggleChecklistOnSingleBlock); syncContentFromDom(); };
@@ -14311,7 +14352,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     border: "1px solid rgba(0,0,0,0.08)",
     boxShadow: "0 10px 30px rgba(15,23,42,0.14)",
   };
-  const toolbarSelect = { height: 36, borderRadius: 4, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 16, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
+  const toolbarSelect = { height: 36, borderRadius: 8, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 16, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
   const toolbarDivider = <div style={{ width: 1, height: 26, background: T.border, margin: "0 4px" }} />;
   const writerQuickBtn = { padding: "5px 9px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, fontSize: 11, fontWeight: 600, cursor: "pointer" };
   const writingBtn = { padding: "6px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" };
@@ -14335,6 +14376,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <option value="1">Heading 1</option>
         <option value="2">Heading 2</option>
         <option value="3">Heading 3</option>
+      </select>
+      {toolbarDivider}
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setLineSpacing(e.target.value)} style={{ ...toolbarSelect, width: 92 }} title="Line spacing">
+        <option value="ph" disabled>Spacing</option>
+        <option value="1">Single</option>
+        <option value="1.15">1.15</option>
+        <option value="1.5">1.5</option>
+        <option value="2">Double</option>
       </select>
       {toolbarDivider}
       <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "ph" ? null : e.target.value)} style={{ ...toolbarSelect, width: 115 }} title="Font">
@@ -15143,6 +15192,27 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           />
         </div>
       ) : (<>
+        {/* Annotate bar — just two tools (Select / Highlight) plus a color row, matching the
+            Bin's own text annotator exactly. Select text with Highlight armed and it's marked
+            immediately in the picked color; with Select (the default) a selection still brings
+            up the richer one-off popup below (underline/strike/comment/Ask Tutor/diagram too).
+            Clicking an existing highlight (NoteText's onMarkClick) opens the same NotePopover
+            every mark uses elsewhere, with a delete button right there — that's "erase". */}
+        <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 2, background: T.surface2, borderRadius: 8, padding: 2 }}>
+            <button onClick={() => setNoteTool("select")} title="Select — click a highlight to star/note/delete it, or select text for more options" style={{ width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 6, border: "none", cursor: "pointer", background: noteTool === "select" ? col.primary : "transparent", color: noteTool === "select" ? "#fff" : T.textMuted }}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2l10 6-4.2 1.1L11 13l-1.8 1-2.2-3.9L4 12z" /></svg>
+            </button>
+            <button onClick={() => setNoteTool("highlight")} title="Highlight — select text to mark it instantly in the color picked below" style={{ width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 6, border: "none", cursor: "pointer", background: noteTool === "highlight" ? col.primary : "transparent", color: noteTool === "highlight" ? "#fff" : T.textMuted }}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2l4 4-7 7-4.5 1.5L4 10z" /><path d="M2.5 13.5L4 12" /></svg>
+            </button>
+          </div>
+          <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+            {MARK_COLORS.map(c => (
+              <button key={c} onClick={() => { setNoteHighlightColor(c); setNoteTool("highlight"); }} title="Highlight color" style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: noteHighlightColor === c && noteTool === "highlight" ? `2px solid ${T.text}` : "1px solid transparent", cursor: "pointer", padding: 0 }} />
+            ))}
+          </div>
+        </div>
         {/* onContextMenu/WebkitTouchCallout: the other half of onSelect's native-selection-
             clearing above — this blocks a desktop right-click (or an Android long-press) from
             ever opening the browser's own Copy/Search/Share menu over this text at all, and
