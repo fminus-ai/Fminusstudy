@@ -15950,9 +15950,15 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
           onClick={toggleFlip}
           style={{ minHeight: 160, cursor: canFlip ? "pointer" : "default" }}
         >
+          {/* .flip-face's own CSS centers its content vertically (align-items: center) — fine
+              for a fixed-height card, but it means a badge with a longer description (more
+              lines) has its icon/name sit at a different height than a badge with a short
+              one-line description, instead of every card's header lining up. Overriding to
+              flex-start here pins every card's content to the top, so the header row is
+              always at the same level regardless of how long the description runs. */}
           <div className="flip-face" style={{
             background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8,
-            padding: 16, textAlign: "center", opacity: earned ? 1 : 0.45,
+            padding: 16, textAlign: "center", opacity: earned ? 1 : 0.45, alignItems: "flex-start",
           }}>
             <div>
               <div style={{
@@ -15974,7 +15980,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
             </div>
           </div>
           {canFlip && (
-            <div className="flip-face flip-back" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center" }}>
+            <div className="flip-face flip-back" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", alignItems: "flex-start" }}>
               <div>
                 <div style={{ width: 40, height: 40, borderRadius: "50%", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: col.light, color: col.primary }}>
                   <BadgeIcon id={b.id} color="currentColor" size={20} />
@@ -16002,10 +16008,15 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
         onClick={toggleFlip}
         style={{ minHeight: 172, cursor: canFlip ? "pointer" : "default" }}
       >
+        {/* Overriding .flip-face's own centered alignment to flex-start — see the comment on
+            the minimal-mode version of this card above. Without it, a badge with a longer,
+            multi-line description (Dual Mastery, Polymath, ...) has its icon/name centered
+            lower or higher than a badge with a short one-liner, instead of every card's
+            header sitting at the same level. */}
         <div className={`flip-face card${earned ? " lift" : ""}`} style={{
           background: earned ? T.surface : T.surface2,
           borderRadius: 16, padding: 18, textAlign: "center", opacity: earned ? 1 : 0.6,
-          boxShadow: earned ? `0 8px 22px ${rc}33` : "var(--sh-sm)",
+          boxShadow: earned ? `0 8px 22px ${rc}33` : "var(--sh-sm)", alignItems: "flex-start",
         }}>
           <div>
             <div style={{
@@ -16027,7 +16038,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
         </div>
         {canFlip && (
           <div className="flip-face flip-back card" style={{
-            background: `linear-gradient(135deg, ${rc}22, ${rc}0d)`, borderRadius: 16, padding: 18, textAlign: "center",
+            background: `linear-gradient(135deg, ${rc}22, ${rc}0d)`, borderRadius: 16, padding: 18, textAlign: "center", alignItems: "flex-start",
           }}>
             <div>
               <div style={{ width: 44, height: 44, borderRadius: "50%", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: rc + "22", color: rc }}>
