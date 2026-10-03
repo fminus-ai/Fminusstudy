@@ -13691,6 +13691,39 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // 100% on remount rather than persisting — a quick on-the-fly adjustment, not a saved setting.
   const [pageZoom, setPageZoom] = useState(100);
   const ZOOM_LEVELS = [50, 75, 90, 100, 125, 150, 175, 200];
+  // Visual page breaks — a purely cosmetic stack of separate US-Letter-proportioned "sheets"
+  // rendered BEHIND the one real, continuous contentEditable, instead of actually splitting
+  // the editable content itself across real page boundaries. That real-reflow version (text
+  // actually moving to dodge a page break, matching Print exactly) would mean rebuilding how
+  // typing/cursor placement/undo work near a boundary — too much risk for what this needs.
+  // The tradeoff: a line of text can still land visually inside a gap between two "pages"
+  // here, same as it would in any plain continuous document — this never moves text to avoid
+  // that, it only draws where the breaks would fall.
+  const PAGE_ASPECT = 11 / 8.5; // US Letter
+  const PAGE_GAP = 28;
+  const PAGE_PADDING_V = 64; // matches the page content's own top+bottom padding below
+  const pageOuterRef = useRef(null);
+  const [pageWidthPx, setPageWidthPx] = useState(840);
+  const [pageCount, setPageCount] = useState(1);
+  useEffect(() => {
+    if (!editing || mobile) return; // mobile keeps one continuous page — see the render below
+    const outerEl = pageOuterRef.current;
+    const contentEl = contentRef.current;
+    if (!outerEl || !contentEl) return;
+    const measure = () => {
+      const width = outerEl.clientWidth || 840;
+      setPageWidthPx(width);
+      const pageHeight = width * PAGE_ASPECT;
+      const totalHeight = contentEl.scrollHeight + PAGE_PADDING_V * 2;
+      setPageCount(Math.max(1, Math.ceil(totalHeight / pageHeight)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(outerEl);
+    ro.observe(contentEl);
+    return () => ro.disconnect();
+  }, [editing, mobile]);
+  const pageHeightPx = pageWidthPx * PAGE_ASPECT;
   const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text, streaming? }]
   const [writerInput, setWriterInput] = useState("");
   const [writerBusy, setWriterBusy] = useState(false);
@@ -14988,13 +15021,35 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             half-see-through layer with the dark canvas bleeding through behind it instead of
             a real solid page. A sheet of paper is white regardless of the app's theme — fixed,
             opaque light-mode colors here, same as the rest of this card's content below. */}
+        <div ref={pageOuterRef} style={{
+          width: "100%", maxWidth: 840, position: "relative", zoom: `${pageZoom}%`,
+          // Explicitly reserved so the absolutely-positioned page-stack backdrop (which sizes
+          // itself to THIS box via inset:0) always has enough room for every page + the gaps
+          // between them — the foreground content's own natural height alone wouldn't quite
+          // cover that once gaps are added in.
+          minHeight: (editing && !mobile) ? pageCount * pageHeightPx + (pageCount - 1) * PAGE_GAP : undefined,
+        }}>
+          {editing && !mobile && (
+            // Stacked "sheet" backdrop — see PAGE_ASPECT's comment above. The one real
+            // contentEditable sits on top of this, transparent, completely unaffected by it.
+            <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", gap: PAGE_GAP, zIndex: 0 }}>
+              {Array.from({ length: pageCount }).map((_, i) => (
+                <div key={i} style={{
+                  width: "100%", height: pageHeightPx, flexShrink: 0, boxSizing: "border-box",
+                  background: "#ffffff", border: "1px solid #e9e9e7", borderRadius: 6,
+                  boxShadow: isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)",
+                }} />
+              ))}
+            </div>
+          )}
         <div style={{
-          width: "100%", maxWidth: 840, boxSizing: "border-box",
-          background: "#ffffff", border: "1px solid #e9e9e7", borderRadius: 6,
-          boxShadow: isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)",
+          position: "relative", zIndex: 1, boxSizing: "border-box",
+          background: (editing && !mobile) ? "transparent" : "#ffffff",
+          border: (editing && !mobile) ? "none" : "1px solid #e9e9e7",
+          borderRadius: 6,
+          boxShadow: (editing && !mobile) ? "none" : (isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)"),
           padding: mobile ? "24px 20px" : "64px 72px",
-          minHeight: mobile ? "60vh" : "calc(100vh - 210px)",
-          zoom: `${pageZoom}%`,
+          minHeight: mobile ? "60vh" : (editing ? undefined : "calc(100vh - 210px)"),
         }}>
       {editing ? (
         <div style={{ position: "relative" }}>
@@ -15157,6 +15212,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           );
         })()}
       </>)}
+        </div>
         </div>
       </div>
 
