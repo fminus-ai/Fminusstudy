@@ -2758,7 +2758,9 @@ export default function FMinusAI() {
     tutorDragRef.current = { startX: e.clientX, startY: e.clientY, startLeft: rect.left, startTop: rect.top };
     setTutorPanelRect(r => r || { left: rect.left, top: rect.top, width: rect.width, height: rect.height });
     setTutorDragging(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    // Capture can silently fail to actually engage in some browsers — if it does, the window
+    // listener effect below is what keeps the drag tracking anyway, so this is never fatal.
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
   };
   const moveTutorPanelDrag = (e) => {
     if (!tutorDragging) return;
@@ -2772,8 +2774,25 @@ export default function FMinusAI() {
   };
   const endTutorPanelDrag = (e) => {
     setTutorDragging(false);
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    try { if (e.currentTarget?.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
   };
+  // Reported repeatedly as "nothing moves" when dragging by the small top bar or edge strips.
+  // Those are thin (10-40px) targets whose own onPointerMove only keeps firing reliably once
+  // setPointerCapture has actually engaged — if it silently fails (or the pointer simply
+  // outruns a strip that narrow before capture takes effect), the drag reads as completely
+  // dead instead of just imprecise. These window-level listeners track the drag/resize
+  // regardless of where the pointer actually ends up once it's started, independent of
+  // whether capture on the small element succeeded at all.
+  useEffect(() => {
+    if (!tutorDragging) return;
+    window.addEventListener("pointermove", moveTutorPanelDrag);
+    window.addEventListener("pointerup", endTutorPanelDrag);
+    return () => {
+      window.removeEventListener("pointermove", moveTutorPanelDrag);
+      window.removeEventListener("pointerup", endTutorPanelDrag);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tutorDragging]);
   // Bottom-right corner drag — resizes width/height while keeping the panel's top-left pinned.
   const startTutorPanelResize = (e) => {
     e.stopPropagation();
@@ -2783,7 +2802,7 @@ export default function FMinusAI() {
     tutorResizeRef.current = { startX: e.clientX, startY: e.clientY, startWidth: rect.width, startHeight: rect.height, startLeft: rect.left, startTop: rect.top };
     setTutorPanelRect(r => r || { left: rect.left, top: rect.top, width: rect.width, height: rect.height });
     setTutorResizing(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
   };
   const moveTutorPanelResize = (e) => {
     if (!tutorResizing) return;
@@ -2796,8 +2815,18 @@ export default function FMinusAI() {
   };
   const endTutorPanelResize = (e) => {
     setTutorResizing(false);
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    try { if (e.currentTarget?.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
   };
+  useEffect(() => {
+    if (!tutorResizing) return;
+    window.addEventListener("pointermove", moveTutorPanelResize);
+    window.addEventListener("pointerup", endTutorPanelResize);
+    return () => {
+      window.removeEventListener("pointermove", moveTutorPanelResize);
+      window.removeEventListener("pointerup", endTutorPanelResize);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tutorResizing]);
   const [viewingBinFileId, setViewingBinFileId] = useState(null); // whichever Bin file's viewer modal is currently open, if any
   const [account, setAccount] = useState(null);   // { id, name, email } once signed in
   const [bootLoaded, setBootLoaded] = useState(false); // becomes true after the session is checked
@@ -11348,7 +11377,10 @@ Formatting rules (important):
           setNotes(prev => prev.map(n => n.id === editTargetNote.id ? { ...n, content: cleanedContent, updated: new Date().toLocaleDateString() } : n));
           addNotification(`Note "${editTargetNote.title}" updated`);
           const summary = reply.replace(m[0], "").trim();
-          reply = (summary ? summary + "\n\n" : "") + `Done — I've saved the changes to your note "${editTargetNote.title}". Open it in Notes to see the new version.`;
+          // NOT "open it in Notes to see the new version" — if it's already open, it updates
+          // live right there (see the sync effect in NotesPage), so telling the student to go
+          // open something they're already looking at was actively confusing, not helpful.
+          reply = (summary ? summary + "\n\n" : "") + `Done — I've updated your note "${editTargetNote.title}".`;
         }
       }
       // Proactive actions ("open the green folder", "go to the calendar", "make an event
@@ -13817,6 +13849,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // The tradeoff: a line of text can still land visually inside a gap between two "pages"
   // here, same as it would in any plain continuous document — this never moves text to avoid
   // that, it only draws where the breaks would fall.
+  // DISABLED — this has now broken three different ways (read-mode extension overlapping
+  // real text, a heading orphaned alone at a page's bottom, and reportedly "the page thing"
+  // glitching again specifically when bolding text) and there's no way to see it render here
+  // to actually chase the remaining bug rather than guess at it blind. Falls back to one
+  // continuous page — the same thing read mode already renders correctly — until this gets a
+  // real rebuild with someone actually watching it in a browser. Flip back to re-enable.
+  const PAGINATION_ENABLED = false;
   const PAGE_ASPECT = 11 / 8.5; // US Letter
   // Wide enough that the two pages' own box-shadows (each ~45px of blur) don't overlap into a
   // muddy smear right where they're closest together — too narrow a gap was what actually
@@ -13833,11 +13872,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // block taller than a whole page just makes that one page taller instead.
   const [pageHeights, setPageHeights] = useState([1087]);
   useEffect(() => {
-    // Reverted: extending this measurement to read mode (against NoteText's rendered output,
-    // via noteSelectRef) produced visibly wrong breaks there — a "PAGE 2" label landed
-    // overlapping real text instead of in a real gap, plus a stray empty leading page. Back
-    // to editing-only until that's actually debugged with eyes on it, not guessed blind.
-    if (!editing || mobile) return; // mobile keeps one continuous page — see the render below
+    if (!PAGINATION_ENABLED || !editing || mobile) return; // mobile keeps one continuous page — see the render below
     const outerEl = pageOuterRef.current;
     const contentEl = contentRef.current;
     if (!outerEl || !contentEl) return;
@@ -15250,9 +15285,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           // itself to THIS box via inset:0) always has enough room for every page + the gaps
           // between them — the foreground content's own natural height alone wouldn't quite
           // cover that once gaps are added in.
-          minHeight: (editing && !mobile) ? pageHeights.reduce((a, b) => a + b, 0) + (pageHeights.length - 1) * PAGE_GAP : undefined,
+          minHeight: (PAGINATION_ENABLED && editing && !mobile) ? pageHeights.reduce((a, b) => a + b, 0) + (pageHeights.length - 1) * PAGE_GAP : undefined,
         }}>
-          {editing && !mobile && (
+          {PAGINATION_ENABLED && editing && !mobile && (
             // Stacked "sheet" backdrop — see PAGE_ASPECT's comment above. The one real
             // contentEditable (or, in read mode, NoteText) sits on top of this, transparent,
             // completely unaffected by it — same page breaks either way, so the note doesn't
@@ -15281,10 +15316,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           )}
         <div style={{
           position: "relative", zIndex: 1, boxSizing: "border-box",
-          background: (editing && !mobile) ? "transparent" : "#ffffff",
-          border: (editing && !mobile) ? "none" : "1px solid #e9e9e7",
+          background: (PAGINATION_ENABLED && editing && !mobile) ? "transparent" : "#ffffff",
+          border: (PAGINATION_ENABLED && editing && !mobile) ? "none" : "1px solid #e9e9e7",
           borderRadius: 6,
-          boxShadow: (editing && !mobile) ? "none" : (isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)"),
+          boxShadow: (PAGINATION_ENABLED && editing && !mobile) ? "none" : (isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)"),
           padding: mobile ? "24px 20px" : "64px 72px",
           minHeight: mobile ? "60vh" : (editing ? undefined : "calc(100vh - 210px)"),
         }}>
