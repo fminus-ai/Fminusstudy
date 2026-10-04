@@ -13680,11 +13680,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     () => notesFolderInputRef.current?.click(),
   );
   const [sel, setSel] = useState(null); // { text, x, y, lineIndex } current highlight in read view
-  // Read mode's annotate bar — just two tools, same as the Bin's own text annotator: "Select"
-  // (the default — selecting text still brings up the one-off popup below with every option:
-  // highlight/underline/strike/comment/Ask Tutor/diagram) and "Highlight" (armed — a selection
-  // becomes a real highlight immediately, in whatever color is picked, no extra steps).
-  const [noteTool, setNoteTool] = useState("select"); // "select" | "highlight"
+  // Read mode's annotate bar — three tools: "Select" (the default — selecting text still
+  // brings up the one-off popup below with every option: highlight/underline/strike/comment/
+  // Ask Tutor/diagram), "Highlight" (armed — a selection becomes a real highlight immediately,
+  // in whatever color is picked, no extra steps, and silently — no popup asking for a note),
+  // and "Eraser" (armed — selecting any existing annotation removes it outright).
+  const [noteTool, setNoteTool] = useState("select"); // "select" | "highlight" | "erase"
   const [noteHighlightColor, setNoteHighlightColor] = useState(MARK_COLORS[0]);
   // Which block a selection actually lives in — see splitByMarks/NoteText's data-mline — so a
   // mark only ever matches the exact line it was made on, not any other line that happens to
@@ -13721,6 +13722,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       addMark(text, r.left + r.width / 2, r.top, noteHighlightColor, lineIndex, "highlight");
       return;
     }
+    // Eraser armed: selecting over any existing annotation on that line removes it outright —
+    // a real eraser, not "find its exact span and click it to open a popover, then hit delete."
+    if (noteTool === "erase") {
+      eraseMarksOverlapping(text, lineIndex);
+      return;
+    }
     setSel({ text, x: r.left + r.width / 2, y: r.top, lineIndex, rects });
   };
   const [activeNote, setActiveNote] = useState(null);
@@ -13742,8 +13749,15 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     if (!activeNote || !activeNote.id) return;
     const mark = { id: "m" + Date.now(), text, lineIndex, style, color: color || MARK_COLORS[(activeNote.marks || []).length % MARK_COLORS.length], note: "", starred: false };
     updateNoteMarks(prev => [...prev, mark]);
-    setMarkPopoverPos({ x, y });
-    setOpenMarkId(mark.id);
+    // Only Comment actually needs the popover right away — there's genuinely nothing to show
+    // without it, since the whole point is writing a note. Highlighting/underlining/striking
+    // are already "done" the instant the mark exists; popping up a popover after every one of
+    // those read as nagging, not helpful — the SAME popover still opens for any of them later,
+    // just by clicking the mark itself, whenever there's actually something to do with it.
+    if (style === "comment") {
+      setMarkPopoverPos({ x, y });
+      setOpenMarkId(mark.id);
+    }
   };
   // The eraser tool: dragging over any existing mark on the same line removes it outright,
   // rather than requiring you to find and click its exact highlighted span to open the
@@ -15141,7 +15155,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       {/* Google-Docs-style header: Back + title hug the left edge; every control (autosave,
           history, writing mode, save) is a compact cluster pinned to the top-right corner —
           instead of everything crammed into one narrow, centered column. */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: mobile ? "16px 16px 0" : "18px 28px 0" }}>
+      {/* Zero bottom padding while editing is deliberate — the toolbar row right below supplies
+          its own top padding instead, so the two don't double up. In read mode there's no
+          second row, so this title bar's background was ending flush against the text with no
+          breathing room below it at all (reported: not vertically centered) — give it a
+          bottom to match the top in that case. */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: mobile ? `16px 16px ${editing ? 0 : 16}px` : `18px 28px ${editing ? 0 : 18}px` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: "1 1 auto" }}>
           {editing ? (
             <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Untitled document" style={{ flex: "1 1 auto", minWidth: 0, maxWidth: 480, padding: "4px 0", fontSize: 19, fontWeight: 700, border: "none", outline: "none", background: "transparent", color: T.text }} />
@@ -15287,26 +15306,40 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           />
         </div>
       ) : (<>
-        {/* Annotate bar — just two tools (Select / Highlight) plus a color row, matching the
-            Bin's own text annotator exactly. Select text with Highlight armed and it's marked
-            immediately in the picked color; with Select (the default) a selection still brings
-            up the richer one-off popup below (underline/strike/comment/Ask Tutor/diagram too).
-            Clicking an existing highlight (NoteText's onMarkClick) opens the same NotePopover
-            every mark uses elsewhere, with a delete button right there — that's "erase". */}
-        <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", gap: 2, background: T.surface2, borderRadius: 8, padding: 2 }}>
-            <button onClick={() => setNoteTool("select")} title="Select — click a highlight to star/note/delete it, or select text for more options" style={{ width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 6, border: "none", cursor: "pointer", background: noteTool === "select" ? col.primary : "transparent", color: noteTool === "select" ? "#fff" : T.textMuted }}>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2l10 6-4.2 1.1L11 13l-1.8 1-2.2-3.9L4 12z" /></svg>
+        {/* Annotate bar — a full-width card (not a small floating pill) for Select/Highlight/
+            Eraser plus a color row. Select text with Highlight armed and it's marked instantly
+            in the picked color, silently (no popup asking for a note — see addMark's own
+            comment); with Eraser armed, selecting over any existing mark removes it outright.
+            Select (the default) still brings up the richer one-off popup below (underline/
+            strike/comment/Ask Tutor/diagram too) on any selection. Clicking an existing mark
+            (NoteText's onMarkClick) always opens the same NotePopover every mark uses, with a
+            delete button right there too. */}
+        <div style={{ ...glassPanel, borderRadius: 14, padding: "10px 14px", marginBottom: 16, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: "#191919", flexShrink: 0 }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11.5 2.5l2 2-7.5 7.5H4v-3.5z" /><path d="M2 14h12" /></svg>
+            Annotate
+          </span>
+          <div style={{ width: 1, height: 22, background: "rgba(0,0,0,0.1)", flexShrink: 0 }} />
+          <div style={{ display: "flex", gap: 2, background: "rgba(0,0,0,0.05)", borderRadius: 8, padding: 2, flexShrink: 0 }}>
+            <button onClick={() => setNoteTool("select")} title="Select — click a highlight to star/note/delete it, or select text for more options" style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 7, border: "none", cursor: "pointer", background: noteTool === "select" ? col.primary : "transparent", color: noteTool === "select" ? "#fff" : "#191919" }}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2l10 6-4.2 1.1L11 13l-1.8 1-2.2-3.9L4 12z" /></svg>
             </button>
-            <button onClick={() => setNoteTool("highlight")} title="Highlight — select text to mark it instantly in the color picked below" style={{ width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 6, border: "none", cursor: "pointer", background: noteTool === "highlight" ? col.primary : "transparent", color: noteTool === "highlight" ? "#fff" : T.textMuted }}>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2l4 4-7 7-4.5 1.5L4 10z" /><path d="M2.5 13.5L4 12" /></svg>
+            <button onClick={() => setNoteTool("highlight")} title="Highlight — select text to mark it instantly in the color picked below" style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 7, border: "none", cursor: "pointer", background: noteTool === "highlight" ? col.primary : "transparent", color: noteTool === "highlight" ? "#fff" : "#191919" }}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2l4 4-7 7-4.5 1.5L4 10z" /><path d="M2.5 13.5L4 12" /></svg>
+            </button>
+            <button onClick={() => setNoteTool(t => t === "erase" ? "select" : "erase")} title="Eraser — select any existing highlight/underline/strike/comment to remove it" style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 7, border: "none", cursor: "pointer", background: noteTool === "erase" ? "#ef4444" : "transparent", color: noteTool === "erase" ? "#fff" : "#191919" }}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><rect x="3.2" y="6.3" width="8.5" height="5.2" rx="1" transform="rotate(-30 7.5 9)" /><path d="M2 13.5h12" strokeLinecap="round" /></svg>
             </button>
           </div>
-          <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+          <div style={{ width: 1, height: 22, background: "rgba(0,0,0,0.1)", flexShrink: 0 }} />
+          <div style={{ display: "flex", gap: 7, alignItems: "center", flexShrink: 0 }}>
             {MARK_COLORS.map(c => (
-              <button key={c} onClick={() => { setNoteHighlightColor(c); setNoteTool("highlight"); }} title="Highlight color" style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: noteHighlightColor === c && noteTool === "highlight" ? `2px solid ${T.text}` : "1px solid transparent", cursor: "pointer", padding: 0 }} />
+              <button key={c} onClick={() => { setNoteHighlightColor(c); setNoteTool("highlight"); }} title="Highlight color" style={{ width: 22, height: 22, borderRadius: "50%", background: c, border: noteHighlightColor === c && noteTool === "highlight" ? "2px solid #191919" : "2px solid transparent", cursor: "pointer", padding: 0 }} />
             ))}
           </div>
+          {noteTool !== "select" && (
+            <button onClick={() => setNoteTool("select")} style={{ padding: "6px 12px", borderRadius: 8, background: "rgba(0,0,0,0.06)", border: "none", cursor: "pointer", color: "#191919", fontSize: 12, fontWeight: 700, flexShrink: 0 }}>Done</button>
+          )}
         </div>
         {/* onContextMenu/WebkitTouchCallout: the other half of onSelect's native-selection-
             clearing above — this blocks a desktop right-click (or an Android long-press) from
