@@ -10572,6 +10572,18 @@ function stripStrayNoteTokens(t) {
     .replace(/\{\{italic\}\}([\s\S]*?)\{\{\/italic\}\}/g, "*$1*")
     .replace(/\{\{\/?[a-z]+(?::[^}]*)?\}\}/gi, "");
 }
+// The opposite direction's defensive fix — the model sometimes slips into markdown (**bold**)
+// INSIDE actual note content, despite the system prompt saying the note token language is
+// required there instead ("NOT markdown — never use ** or __"). Reported with a screenshot:
+// asking to revert a note's formatting came back with literal "**Roanoke Colony:**" sitting
+// in the saved text, since NoteText only ever understands {{bold}}, not markdown. Converts
+// what's unambiguous (a real **bold** pair) before the content is ever stored. Deliberately
+// NOT touching single-asterisk italic too — that's indistinguishable from a stray
+// multiplication sign ("3 * 4") without markdown's own surrounding context, too easy to
+// misfire on; bold is the one actually reported and the one safe to catch here.
+function convertStrayMarkdownBold(text) {
+  return String(text || "").replace(/\*\*([^*\n]+?)\*\*/g, "{{bold}}$1{{/bold}}");
+}
 function cleanTutorRich(t) {
   return stripStrayNoteTokens(t || "")
     .replace(/^\s*[-*]\s+/gm, "• ")
@@ -11332,7 +11344,8 @@ Formatting rules (important):
       if (editTargetNote && reply && reply.includes("<updated_note>")) {
         const m = reply.match(/<updated_note>\s*([\s\S]*?)\s*<\/updated_note>/);
         if (m && m[1].trim()) {
-          setNotes(prev => prev.map(n => n.id === editTargetNote.id ? { ...n, content: m[1].trim(), updated: new Date().toLocaleDateString() } : n));
+          const cleanedContent = convertStrayMarkdownBold(m[1].trim());
+          setNotes(prev => prev.map(n => n.id === editTargetNote.id ? { ...n, content: cleanedContent, updated: new Date().toLocaleDateString() } : n));
           addNotification(`Note "${editTargetNote.title}" updated`);
           const summary = reply.replace(m[0], "").trim();
           reply = (summary ? summary + "\n\n" : "") + `Done — I've saved the changes to your note "${editTargetNote.title}". Open it in Notes to see the new version.`;
@@ -11793,7 +11806,11 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       const title = String(parsed?.title || "").trim() || `Notes: ${topic || "Review"}`;
       if (!content) throw new Error("empty");
       if (source) content = await factCheckNotesAgainstSource(content, source.image ? { image: source.image, mediaType: source.mediaType } : source.media ? { media: source.media, mediaType: source.mediaType, kind: source.mediaKind } : { text: source.text });
-      content = cleanTutor(content);
+      // Convert any stray markdown **bold** to a real {{bold}} token BEFORE cleanTutor, which
+      // otherwise just strips "**" outright (correct for the plain-text contexts it's mostly
+      // used for, which have no bold concept at all — wrong here, where it silently throws
+      // the bolding away instead of actually applying it).
+      content = cleanTutor(convertStrayMarkdownBold(content));
       const noteFolder = (folder || "").trim() || "From Tutor";
       const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
       setNotes(prev => [note, ...prev]);
