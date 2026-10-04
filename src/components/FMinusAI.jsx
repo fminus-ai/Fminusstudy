@@ -2733,6 +2733,11 @@ export default function FMinusAI() {
   // subsection "in this note" while just reading it (never having clicked that button) landed
   // on no note at all, and the Tutor correctly but unhelpfully said it couldn't edit anything.
   const [viewingNoteId, setViewingNoteId] = useState(null);
+  // A plain increment-to-fire signal — NotesPage watches it and closes whatever note is open
+  // (its own local activeNote state, not reachable from here directly). Used by the "Notes"
+  // breadcrumb segment: clicking it while a note is open needs to actually close that note,
+  // not just navigate(id), which would be a no-op since we're already on that page.
+  const [closeActiveNoteSignal, setCloseActiveNoteSignal] = useState(0);
   const [tutorOpen, setTutorOpen] = useState(false); // quick-access panel; the full Tutor page is separate
   // Position + size of the floating tutor panel — null means "docked to the default" (the
   // `top/right/bottom: 16, width: min(400px, ...)` placement below); once the user drags or
@@ -3950,7 +3955,7 @@ export default function FMinusAI() {
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
+    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
@@ -4359,6 +4364,11 @@ export default function FMinusAI() {
               ? [{ label: "Home", id: null }]
               : page === "study" && activeSet
                 ? [{ label: "Home", id: "home" }, { label: "Sets", id: "library" }, { label: activeSet.title, id: null }]
+                : page === "notes" && viewingNoteId
+                // Clicking "Notes" here needs to actually close the open note, not just
+                // navigate to notes — we're already on that page, so a plain navigate(id)
+                // would be a no-op and leave the note (NotesPage's own local state) open.
+                ? [{ label: "Home", id: "home" }, { label: "Notes", id: "notes", onClick: () => setCloseActiveNoteSignal(n => n + 1) }, { label: ((notes || []).find(n => n.id === viewingNoteId) || {}).title || "Untitled", id: null }]
                 : [{ label: "Home", id: "home" }, { label: tr(PAGE_TITLES[page]) || page, id: null }]
             ).map((c, i, arr) => {
               const isLast = i === arr.length - 1;
@@ -10550,8 +10560,20 @@ function cleanTutor(t) {
 // happens per text-segment in renderInlineMd, so a stray "*" meant as emphasis is never mistaken
 // for a multiplication sign. Also deliberately does NOT strip $ / \( \) \[ \] — those are real
 // math delimiters now, and MathText downstream needs to see them intact.
+// Defensive cleanup: if the model ever writes using the NOTE content's own {{bold}}/{{size}}/
+// etc. token language directly in a chat reply — instead of properly wrapping it in
+// <updated_note> tags, the one place that syntax actually belongs — those tokens mean nothing
+// to this chat renderer (plain markdown, not the note-token language) and would otherwise show
+// up completely raw, literal braces and all. Convert the two markdown already understands and
+// strip the rest, keeping their inner text rather than the token wrapper.
+function stripStrayNoteTokens(t) {
+  return String(t || "")
+    .replace(/\{\{bold\}\}([\s\S]*?)\{\{\/bold\}\}/g, "**$1**")
+    .replace(/\{\{italic\}\}([\s\S]*?)\{\{\/italic\}\}/g, "*$1*")
+    .replace(/\{\{\/?[a-z]+(?::[^}]*)?\}\}/gi, "");
+}
 function cleanTutorRich(t) {
-  return (t || "")
+  return stripStrayNoteTokens(t || "")
     .replace(/^\s*[-*]\s+/gm, "• ")
     .replace(/^\s*(hey|hi|hello|hiya)\b(\s+there)?\s*[!.,]?\s*\n*/i, "")
     .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu, "")
@@ -10932,6 +10954,12 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     return () => clearTimeout(t);
   }, [loading]);
   const [streaming, setStreaming] = useState(false);
+  // "Stop" button — checked at the two points a reply could actually be interrupted: mid
+  // network-wait (send() bails before acting on the response at all) and mid fake-typing
+  // reveal (revealReply snaps straight to the full text). A ref, not state, since it has to
+  // be read inside already-running async code, not just re-rendered against.
+  const stopRequestedRef = useRef(false);
+  const stopReply = () => { stopRequestedRef.current = true; };
   // Rich (markdown/LaTeX) formatting now renders progressively as a reply streams in, instead
   // of only once at the very end — but re-parsing the WHOLE accumulated reply from scratch on
   // every ~20-40ms word tick (see revealReply) can't keep up on a phone for a long, list-heavy
@@ -11031,6 +11059,10 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     const tokens = full.split(/(\s+)/); // keep whitespace so spacing is preserved
     let acc = "";
     for (let k = 0; k < tokens.length; k++) {
+      // Stop hit mid-reveal: the full reply is already sitting in memory (the network call
+      // finished before this animation even started), so "stopping" it just means skipping
+      // straight to the end instead of continuing to type it out word by word.
+      if (stopRequestedRef.current) { stopRequestedRef.current = false; break; }
       acc += tokens[k];
       updateLast(acc, true);
       if (tokens[k].trim()) await new Promise(r => setTimeout(r, 18 + Math.random() * 22));
@@ -11217,7 +11249,7 @@ Study plans: when the student asks you to build a study plan (in chat, not the C
 ${docsPromptSection}${latestDocNote}
 
 ${editTargetNote ? `The student has ${anote || viewingNote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote || viewingNote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. This is still the right move even if the student's message consists largely or entirely of this exact note's own content pasted back at you — that's still just this one note, not new material to build a second note from, so <updated_note> is still the tag, never <make_notes>. The note's existing structure (however it's written — plain paragraphs, "Label: description" lines, whatever's already there) is what you're formatting IN PLACE; you don't need to rewrite it into ## headings/• bullets unless they actually ask for that too.
-Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out.
+Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out. This token syntax belongs ONLY inside actual note content — the text inside <make_notes>/<updated_note>'s own output. Never write it in your spoken reply itself: the chat only understands plain markdown (**bold**), so a {{bold}} tag typed there shows up as broken, literal text, not formatting. If you want to describe or preview formatting in conversation, just say it in plain words instead.
 Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
 For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
 
@@ -11283,6 +11315,17 @@ Formatting rules (important):
         );
       } else {
         reply = await callAIUntilDone(systemPrompt, raw, REPLY_MAX_TOKENS, history);
+      }
+      // Stop was hit while this was still in flight — the request already finished by the
+      // time we're here (there's no cheap way to actually abort it mid-flight without
+      // threading an AbortController through every other postAI caller in this file too), but
+      // we can still make it FEEL stopped: just don't act on the response at all — no reveal,
+      // no tags applied, nothing saved.
+      if (stopRequestedRef.current) {
+        stopRequestedRef.current = false;
+        setLoading(false);
+        setMessages(prev => [...prev, { role: "ai", text: "Stopped." }]);
+        return;
       }
       // If the tutor edited the open (or just-named) note, save the new version and confirm
       // instead of dumping it in chat.
@@ -11986,9 +12029,15 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
           background: T.inputBg, color: T.inputColor, lineHeight: 1.4,
         }}
       />
-      <button onClick={() => send()} disabled={!input.trim() || loading || streaming} style={{ width: 52, height: 52, borderRadius: "50%", background: input.trim() && !loading && !streaming ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() && !loading && !streaming ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
-        <svg width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><polyline points="4,12 8,4 12,12"/><polyline points="6,9 10,9"/></svg>
-      </button>
+      {(loading || streaming) ? (
+        <button onClick={stopReply} title="Stop" style={{ width: 52, height: 52, borderRadius: "50%", background: col.primary, color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <span style={{ width: 14, height: 14, borderRadius: 3, background: "#fff" }} />
+        </button>
+      ) : (
+        <button onClick={() => send()} disabled={!input.trim()} style={{ width: 52, height: 52, borderRadius: "50%", background: input.trim() ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
+          <svg width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><polyline points="4,12 8,4 12,12"/><polyline points="6,9 10,9"/></svg>
+        </button>
+      )}
     </>
   );
 
@@ -13618,7 +13667,7 @@ function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
     </button>
   );
 }
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -13744,10 +13793,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const PAGE_GAP = 48;
   const PAGE_PADDING_V = 64; // matches the page content's own top+bottom padding below
   const pageOuterRef = useRef(null);
-  // The read-mode content wrapper — NoteText renders a Fragment, so this ref's own .children
-  // are the actual rendered block elements (one per heading/paragraph/bullet/...), exactly
-  // the same shape contentRef's children are in edit mode. That's what lets the SAME page-
-  // break measurement below work against either one, just by picking the right ref.
+  // Not currently used for page-break measurement (that attempt was reverted — see the
+  // useEffect below) but left attached to the read-mode wrapper in case this gets revisited.
   const noteSelectRef = useRef(null);
   // Per-page heights, not one fixed height repeated — a break only ever falls between two
   // block-level children (a paragraph, heading, list, ...), never inside one, so a heading
@@ -13755,13 +13802,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // block taller than a whole page just makes that one page taller instead.
   const [pageHeights, setPageHeights] = useState([1087]);
   useEffect(() => {
-    if (mobile) return; // mobile keeps one continuous page — see the render below
+    // Reverted: extending this measurement to read mode (against NoteText's rendered output,
+    // via noteSelectRef) produced visibly wrong breaks there — a "PAGE 2" label landed
+    // overlapping real text instead of in a real gap, plus a stray empty leading page. Back
+    // to editing-only until that's actually debugged with eyes on it, not guessed blind.
+    if (!editing || mobile) return; // mobile keeps one continuous page — see the render below
     const outerEl = pageOuterRef.current;
-    // Same page breaks whether you're editing or just reading — the whole point was for the
-    // note to look like the same document either way, not a paginated one while writing and
-    // a single infinite scroll while reading. NoteText (read mode) renders a Fragment into
-    // noteSelectRef, so its .children are the same shape contentRef's are in edit mode.
-    const contentEl = editing ? contentRef.current : noteSelectRef.current;
+    const contentEl = contentRef.current;
     if (!outerEl || !contentEl) return;
     const measure = () => {
       const width = outerEl.clientWidth || 840;
@@ -13791,7 +13838,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     ro.observe(outerEl);
     ro.observe(contentEl);
     return () => ro.disconnect();
-  }, [editing, mobile, content, activeNote?.id]);
+  }, [editing, mobile]);
   const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text, streaming? }]
   const [writerInput, setWriterInput] = useState("");
   const [writerBusy, setWriterBusy] = useState(false);
@@ -14736,6 +14783,17 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // out so the Tutor doesn't keep "seeing" a note the student can no longer even see.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => () => { setViewingNoteId && setViewingNoteId(null); }, []);
+  // The "Notes" breadcrumb segment's onClick (see its own comment) fires this by incrementing
+  // a counter — there's no other way to reach this component's own closeNote from outside it.
+  // Guarded so it only reacts to an actual increment, never the initial mount.
+  const prevCloseSignal = useRef(closeActiveNoteSignal);
+  useEffect(() => {
+    if (closeActiveNoteSignal !== prevCloseSignal.current) {
+      prevCloseSignal.current = closeActiveNoteSignal;
+      closeNote();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closeActiveNoteSignal]);
 
   // Writes the current draft into `notes` — the app's existing cloud-sync effect (see the
   // profiles-blob autosave near the top of the file) picks up any change to `notes` on its own
@@ -15119,9 +15177,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           // itself to THIS box via inset:0) always has enough room for every page + the gaps
           // between them — the foreground content's own natural height alone wouldn't quite
           // cover that once gaps are added in.
-          minHeight: !mobile ? pageHeights.reduce((a, b) => a + b, 0) + (pageHeights.length - 1) * PAGE_GAP : undefined,
+          minHeight: (editing && !mobile) ? pageHeights.reduce((a, b) => a + b, 0) + (pageHeights.length - 1) * PAGE_GAP : undefined,
         }}>
-          {!mobile && (
+          {editing && !mobile && (
             // Stacked "sheet" backdrop — see PAGE_ASPECT's comment above. The one real
             // contentEditable (or, in read mode, NoteText) sits on top of this, transparent,
             // completely unaffected by it — same page breaks either way, so the note doesn't
@@ -15150,12 +15208,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           )}
         <div style={{
           position: "relative", zIndex: 1, boxSizing: "border-box",
-          background: !mobile ? "transparent" : "#ffffff",
-          border: !mobile ? "none" : "1px solid #e9e9e7",
+          background: (editing && !mobile) ? "transparent" : "#ffffff",
+          border: (editing && !mobile) ? "none" : "1px solid #e9e9e7",
           borderRadius: 6,
-          boxShadow: !mobile ? "none" : (isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)"),
+          boxShadow: (editing && !mobile) ? "none" : (isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)"),
           padding: mobile ? "24px 20px" : "64px 72px",
-          minHeight: mobile ? "60vh" : undefined,
+          minHeight: mobile ? "60vh" : (editing ? undefined : "calc(100vh - 210px)"),
         }}>
       {editing ? (
         <div style={{ position: "relative" }}>
