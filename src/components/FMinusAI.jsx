@@ -13815,17 +13815,38 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       const nominal = width * PAGE_ASPECT;
       const totalHeight = contentEl.scrollHeight + PAGE_PADDING_V * 2;
       const contentTop = contentEl.getBoundingClientRect().top;
-      const boundaries = Array.from(contentEl.children)
-        .map(el => (el.getBoundingClientRect().bottom - contentTop) + PAGE_PADDING_V)
-        .filter(y => y > 0 && y <= totalHeight);
+      // Each block's own bottom edge AND whether it's a heading (H1-H3) — the latter is what
+      // lets the break-picker below avoid stranding a heading alone at the bottom of a page
+      // with its own paragraph pushed to the next one (reported: "Roanoke Colony:" sitting by
+      // itself right above a "PAGE 2" divider, its actual content starting fresh below it).
+      // Never breaking INSIDE a block already prevented a heading from being split in half;
+      // it never checked for one being orphaned whole like this.
+      const blocks = Array.from(contentEl.children)
+        .map(el => ({ bottom: (el.getBoundingClientRect().bottom - contentTop) + PAGE_PADDING_V, isHeading: /^H[1-3]$/.test(el.tagName) }))
+        .filter(b => b.bottom > 0 && b.bottom <= totalHeight);
       const heights = [];
       let cursor = 0;
       while (cursor < totalHeight) {
         const target = cursor + nominal;
         if (target >= totalHeight) { heights.push(totalHeight - cursor); break; }
-        let best = null;
-        for (const b of boundaries) { if (b > cursor && b <= target) best = b; }
-        if (!best) best = boundaries.find(b => b > cursor) || target; // one oversized block — end after it, not mid-block
+        let bestIdx = -1;
+        for (let i = 0; i < blocks.length; i++) { if (blocks[i].bottom > cursor && blocks[i].bottom <= target) bestIdx = i; }
+        if (bestIdx === -1) {
+          // One oversized block — end after the next boundary anyway, not mid-block.
+          const next = blocks.find(b => b.bottom > cursor);
+          const stop = next ? next.bottom : target;
+          heights.push(Math.max(stop - cursor, 1));
+          cursor = stop;
+          continue;
+        }
+        // Orphan guard: the furthest boundary that still fits is a heading's own end — meaning
+        // that heading would be the LAST thing on this page, with whatever it introduces
+        // starting fresh on the next one. Back up to the boundary before it instead, pushing
+        // the lonely heading down to join its own content — unless it's the very first thing
+        // on this page already (nothing earlier on THIS page to back up to; let it stand alone
+        // rather than loop with zero progress).
+        if (blocks[bestIdx].isHeading && bestIdx > 0 && blocks[bestIdx - 1].bottom > cursor) bestIdx -= 1;
+        const best = blocks[bestIdx].bottom;
         heights.push(Math.max(best - cursor, 1));
         cursor = best;
       }
@@ -14794,6 +14815,22 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closeActiveNoteSignal]);
+  // Keeps the open note live against the Tutor editing it from the side panel — `content`/
+  // `activeNote` are this component's OWN local copy (set once, when the note was opened), so
+  // an edit the Tutor makes elsewhere (it calls the parent's setNotes, updating the shared
+  // `notes` array) never reached them on its own; the student had to close and reopen the
+  // note to see it. Only resyncs when the matching note in `notes` actually differs from
+  // what's currently shown — never fires from the student's own typing, since THAT is what
+  // keeps `notes` in sync with `content` in the first place (via the autosave write below).
+  useEffect(() => {
+    if (!activeNote || !activeNote.id) return;
+    const latest = (notes || []).find(n => n.id === activeNote.id);
+    if (!latest || latest.content === content) return;
+    setContent(latest.content);
+    setActiveNote(latest);
+    if (editing && contentRef.current) loadContentIntoDom(latest.content);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes]);
 
   // Writes the current draft into `notes` — the app's existing cloud-sync effect (see the
   // profiles-blob autosave near the top of the file) picks up any change to `notes` on its own
