@@ -12262,18 +12262,23 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         )}
       {(inPanel || mobile) && (
         // position+zIndex here isn't decorative — in the floating panel, this row sits directly
-        // under the outer card's full-width drag handle (its own zIndex:4, covering this exact
-        // top strip so the panel can be grabbed from anywhere along it). Without a z-index of
-        // its own this row has none (position:static), so that invisible drag layer silently
-        // wins every click aimed at Chat History — this is the fix for that.
-        <div style={{ position: "relative", zIndex: 6, padding: "10px 12px 0", flexShrink: 0, display: "flex", alignItems: "center", gap: 10 }}>
-          <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+        // over the outer card's full-width drag handle (its own zIndex:4), which needed a
+        // z-index of its own just to let its Chat History button stay clickable at all. But
+        // being a flex child in a flex *column* with no align-items override, it stretches to
+        // the panel's FULL width by default (flex "stretch"), not just as wide as its button —
+        // so it was sitting on top of, and swallowing every click across, the ENTIRE drag
+        // strip underneath it, not just its own button's little corner (reported: dragging the
+        // panel by that top bar did nothing at all). pointerEvents:none on the row lets clicks
+        // fall through to the drag handle everywhere except where its own buttons explicitly
+        // opt back in with pointerEvents:auto.
+        <div style={{ position: "relative", zIndex: 6, padding: "10px 12px 0", flexShrink: 0, display: "flex", alignItems: "center", gap: 10, pointerEvents: "none" }}>
+          <button onClick={() => setChatSidebarOpen(true)} title="Chat history" style={{ width: 32, height: 32, borderRadius: 8, background: isDark ? col.primary + "1a" : col.light, color: col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, pointerEvents: "auto" }}>
             <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h10M2.5 7.5h10M2.5 11.5h6" /></svg>
           </button>
           {/* On the mobile full page there's no persistent "New chat" button (the column is
               hidden), so offer it inline next to the history toggle. */}
           {!inPanel && mobile && (
-            <button onClick={onNewChat} title="New chat" style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 12px", height: 32, borderRadius: 8, background: "transparent", color: col.primary, border: `1px solid ${col.primary}55`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, flexShrink: 0 }}>
+            <button onClick={onNewChat} title="New chat" style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 12px", height: 32, borderRadius: 8, background: "transparent", color: col.primary, border: `1px solid ${col.primary}55`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, flexShrink: 0, pointerEvents: "auto" }}>
               <svg width="13" height="13" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
               New chat
             </button>
