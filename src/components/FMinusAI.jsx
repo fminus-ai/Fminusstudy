@@ -8436,7 +8436,12 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
           </button>
         </div>
         <MarkerLayer page={p.num} marks={marks} tool={tool} color={color} thickness={thickness} onAdd={onAdd} onUpdate={onUpdate} onDelete={onDelete} onAskAI={onAskAI} pageText={p.textItems} imageUrl={p.url} T={T} col={col}>
-          <img src={p.url} alt={`Slide ${p.num}`} style={{ width: "100%", display: "block", borderRadius: 8, border: `1px solid ${T.border}` }} />
+          {/* width:100% alone let a wide slide render taller than the viewport (its height
+              follows from the container's width at a fixed aspect ratio), so you'd see only
+              the top of it and have to scroll for the rest — not really "presentation mode."
+              Capping height too, with objectFit:contain so it scales down by whichever
+              dimension is tighter, keeps the whole slide on screen at once, every time. */}
+          <img src={p.url} alt={`Slide ${p.num}`} style={{ width: "auto", maxWidth: "100%", height: "auto", maxHeight: "calc(100vh - 260px)", objectFit: "contain", display: "block", margin: "0 auto", borderRadius: 8, border: `1px solid ${T.border}` }} />
         </MarkerLayer>
         {/* Filmstrip — jump straight to any slide */}
         <div style={{ display: "flex", gap: 6, overflowX: "auto", marginTop: 12, paddingBottom: 4 }}>
@@ -9448,7 +9453,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         // tools) never accidentally closes it.
         <div onClick={() => setViewFile(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: viewFullscreen ? 0 : 20 }}>
           <div onClick={e => e.stopPropagation()} style={viewFullscreen ? { background: isDark ? "#141a24" : T.surface, width: "100%", height: "100%", overflowY: "auto" } : { background: isDark ? "#141a24" : T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 10, padding: viewFullscreen ? "20px 24px 0" : 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: viewFullscreen ? 20 : 14, gap: 10, padding: viewFullscreen ? "28px 32px 0" : 0 }}>
               {renamingFileId === viewFile.id ? (
                 <input
                   autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
@@ -9482,7 +9487,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 <button onClick={() => setViewFile(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 20, color: T.textMuted, lineHeight: 1 }}>×</button>
               </div>
             </div>
-            <div style={viewFullscreen ? { padding: "0 24px 24px", maxWidth: fileKind(viewFile).label === "PDF" ? "none" : 900, margin: "0 auto" } : {}}>
+            <div style={viewFullscreen ? { padding: "0 32px 32px", maxWidth: fileKind(viewFile).label === "PDF" ? "none" : 900, margin: "0 auto" } : {}}>
             {(() => {
               const kind = fileKind(viewFile);
               const isImage = kind.image;
@@ -9495,8 +9500,8 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
               return (
                 <>
                   {annotatable && (
-                    <div style={{ position: "sticky", top: 0, zIndex: 10, background: isDark ? "#1c2433" : T.surface, paddingTop: 4, paddingBottom: 4 }}>
-                    <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
+                    <div style={{ position: "sticky", top: 0, zIndex: 10, background: isDark ? "#1c2433" : T.surface, paddingTop: 8, paddingBottom: 8 }}>
+                    <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
                       <div style={{ display: "flex", gap: 2, background: T.surface2, borderRadius: 8, padding: 2 }}>
                         {[
                           { id: "select", title: "Select — click a mark to star/note/delete/ask AI, or drag to box a new region and ask AI about it", icon: <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2l10 6-4.2 1.1L11 13l-1.8 1-2.2-3.9L4 12z" /></svg> },
