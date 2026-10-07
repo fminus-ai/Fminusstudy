@@ -3920,7 +3920,14 @@ export default function FMinusAI() {
   // where leaving the page would unmount FlashcardMode/QuizMode/LearnMode and lose progress.
   const sendToTutorPanel = (text, mode) => { setTutorPrompt({ text, mode }); setTutorOpen(true); };
   // Open a whole note with the Tutor — it can read it, edit it, and diagram it.
-  const openNoteInTutor = (noteId) => { setTutorNoteId(noteId); navigate("tutor"); };
+  // Opens the floating quick-access panel over the note, NOT the full Tutor tab — navigating
+  // away was the real reason edits only ever seemed to actually "work" in editing mode: this
+  // button (read/annotate mode's only way to reach the Tutor about a note at all — editing
+  // mode has no such button, relying on the floating panel/bubble instead, which never leaves
+  // the note) used to navigate to a whole different page, so even a successful edit saved
+  // somewhere the student could no longer see happen "in front of their eyes." Staying on the
+  // note is the whole point.
+  const openNoteInTutor = (noteId) => { setTutorNoteId(noteId); setTutorOpen(true); };
   // Open a Bin file (with its annotation) with the Tutor — it can read the content and the note.
   const openFileInTutor = (fileId) => { setTutorFileId(fileId); navigate("tutor"); };
   // Same attachment, but opens the quick-access panel instead of navigating away — so a file
@@ -12829,7 +12836,7 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
   const isKey = (s) => /\bkey\s+(takeaway|understanding|point|idea|concept)s?\b/i.test(s);
   const heading = (t, level, key, k, align, spacing) => {
     const size = level === 1 ? 22 : level === 2 ? 18 : 15;
-    return <div key={k} data-mline={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: spacing || 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4, textAlign: align || "left" }}>{mathify(t)}</div>;
+    return <div key={k} data-mline={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: spacing || 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4, textAlign: align || "left" }}><MathText>{t}</MathText></div>;
   };
 
   const blocks = [];
@@ -12916,7 +12923,7 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
       blocks.push(
         <div key={`table-${i}`} style={{ overflowX: "auto", margin: "10px 0" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
-            {header && <thead><tr>{header.map((c, ci) => <th key={ci} style={{ textAlign: "left", padding: "6px 10px", borderBottom: `2px solid ${headingColor}55`, color: headingColor, fontWeight: 700 }}>{mathify(c)}</th>)}</tr></thead>}
+            {header && <thead><tr>{header.map((c, ci) => <th key={ci} style={{ textAlign: "left", padding: "6px 10px", borderBottom: `2px solid ${headingColor}55`, color: headingColor, fontWeight: 700 }}><MathText>{c}</MathText></th>)}</tr></thead>}
             <tbody>{body.map((r, ri) => <tr key={ri}>{r.map((c, ci) => <td key={ci} data-mline={`table-${i}-${ri}-${ci}`} style={{ padding: "6px 10px", borderBottom: `1px solid ${headingColor}22`, color }}>{renderInline(c, marks, onMarkClick, `table-${i}-${ri}-${ci}`)}</td>)}</tr>)}</tbody>
           </table>
         </div>
