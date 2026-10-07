@@ -11066,7 +11066,16 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     el.style.overflowY = el.scrollHeight > INPUT_MAX_H ? "auto" : "hidden";
   }, [input]);
   const msgCount = useRef(messages.length);
-  const sentPrompt = useRef(false);
+  // Tracks the actual LAST prompt object sent, not just "has one ever been sent" — it used to
+  // be a plain boolean, which meant the first "ask AI about this selection" after the panel
+  // opened worked, then flipped the flag true forever, silently dropping every later one for
+  // as long as the panel stayed open (reported: asking about a second box-selected region in
+  // the Bin while the panel was already open did nothing at all — closing and reopening the
+  // panel destroys and recreates this whole component, resetting the flag, which is why it
+  // only ever seemed to work right after a fresh open). Each new selection is a genuinely new
+  // object from setTutorPrompt, so comparing by reference still sends every real one exactly
+  // once, without needing a reset anywhere.
+  const sentPrompt = useRef(null);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
 
@@ -11074,8 +11083,8 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // send it once as an explain or diagram request. Generic wording since the source varies
   // (notes, a flashcard, a quiz question, a Learn-mode term) — not notes-specific.
   useEffect(() => {
-    if (!initialPrompt || sentPrompt.current) return;
-    sentPrompt.current = true;
+    if (!initialPrompt || initialPrompt === sentPrompt.current) return;
+    sentPrompt.current = initialPrompt;
     const { text, mode, image, mediaType, name } = initialPrompt;
     const msg = mode === "diagram"
       ? `Make a diagram that visualizes this:\n\n"${text}"`
