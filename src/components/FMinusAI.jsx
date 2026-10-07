@@ -12834,9 +12834,16 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
   const lines = String(text || "").split("\n");
   const titleCase = (s) => s.toLowerCase().replace(/\b([a-z])/g, (m, c) => c.toUpperCase());
   const isKey = (s) => /\bkey\s+(takeaway|understanding|point|idea|concept)s?\b/i.test(s);
+  // Headings never go through renderInline's own {{tag}} parsing below — that only runs on
+  // body paragraphs/bullets. So when the model wraps an already-bold heading in its own
+  // redundant {{bold}}/{{color}}/etc tags (a heading is already bold/colored by its own
+  // styling; there was never a good reason to double up), nothing ever stripped them and
+  // they rendered as completely literal braces (reported, with a screenshot, repeatedly).
+  // Strip any of those tags from heading text specifically — a heading never needs them.
+  const stripNoteTagsFromHeading = (s) => String(s || "").replace(/\{\{\/?[a-z]+(?::[^}]*)?\}\}/gi, "");
   const heading = (t, level, key, k, align, spacing) => {
     const size = level === 1 ? 22 : level === 2 ? 18 : 15;
-    return <div key={k} data-mline={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: spacing || 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4, textAlign: align || "left" }}><MathText>{t}</MathText></div>;
+    return <div key={k} data-mline={k} style={{ fontSize: size, fontWeight: 800, color: headingColor, margin: level === 1 ? "20px 0 8px" : "16px 0 6px", lineHeight: spacing || 1.3, textDecoration: key ? "underline" : "none", textUnderlineOffset: 4, textAlign: align || "left" }}><MathText>{stripNoteTagsFromHeading(t)}</MathText></div>;
   };
 
   const blocks = [];
