@@ -13227,6 +13227,23 @@ function cssColorToHex(value) {
   if (m) return "#" + [1, 2, 3].map(i => Number(m[i]).toString(16).padStart(2, "0")).join("");
   return null;
 }
+// Whether two text snippets from the SAME line genuinely overlap — not just one fully
+// containing the other, but also a selection that only overlaps a mark's edge (started
+// before it and ended partway in, or started partway in and ran past its end). Without a
+// real character offset to compare (marks only ever store their own marked text), this is
+// judged from a shared prefix/suffix: if the tail of one matches the head of the other (in
+// either direction) for a long enough run, they're treated as overlapping. The length-3
+// floor keeps a one-letter/space coincidence from counting as a real overlap.
+function textRangesOverlap(a, b) {
+  if (!a || !b) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  const maxLen = Math.min(a.length, b.length);
+  for (let len = maxLen; len >= 3; len--) {
+    if (a.slice(-len) === b.slice(0, len)) return true; // a's end overlaps b's start
+    if (b.slice(-len) === a.slice(0, len)) return true; // b's end overlaps a's start
+  }
+  return false;
+}
 function hexToRgb(hex) {
   const h = hex.replace("#", "");
   const n = h.length === 3 ? h.split("").map(c => c + c).join("") : h;
@@ -13840,12 +13857,18 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   };
   // The eraser tool: dragging over any existing mark on the same line removes it outright,
   // rather than requiring you to find and click its exact highlighted span to open the
-  // popover just to hit Delete — a real eraser, not a one-shot undo.
+  // popover just to hit Delete — a real eraser, not a one-shot undo. Marks only ever store
+  // their own marked text, not a precise character offset into the line, so "overlap" has to
+  // be judged from the text itself — textRangesOverlap below only caught one fully containing
+  // the other, missing a selection that merely overlaps a mark's edge (started before it and
+  // ended inside it, or vice versa — reported as "erasing right to left doesn't work" and
+  // "I can erase half the highlight", really the same boundary-overlap case either way,
+  // nothing to do with drag direction specifically).
   const eraseMarksOverlapping = (text, lineIndex) => {
     let removed = 0;
     updateNoteMarks(prev => prev.filter(m => {
       const sameLine = m.lineIndex == null || lineIndex == null || m.lineIndex === lineIndex;
-      const overlaps = sameLine && (m.text.includes(text) || text.includes(m.text));
+      const overlaps = sameLine && textRangesOverlap(text, m.text);
       if (overlaps) removed++;
       return !overlaps;
     }));
