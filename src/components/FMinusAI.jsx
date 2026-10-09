@@ -1271,6 +1271,10 @@ const LatexModeContext = createContext(true);
 // Narrow / touch layout. Read deep in the tree (HomePage etc.) so pages can drop
 // nonessential chrome and shrink controls on phones without prop-threading.
 const MobileModeContext = createContext(false);
+// Tablet (iPad-class touch device, not narrow). Unlike mobile, read by very few components —
+// mainly so a page can tell whether the permanent 56px top header exists at all, since tablet
+// has none (TutorPage's full-height calc needs this; most pages don't care).
+const TabletModeContext = createContext(false);
 
 // Animated loading ellipsis for pending states ("Signing in", "Generating terms", …).
 // Renders three dots that reveal in sequence then reset, driven by the .fm-dots CSS
@@ -2648,17 +2652,19 @@ export default function FMinusAI() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, []);
-  // Never leave the drawer open once we're back on a wide screen.
-  useEffect(() => { if (!isMobile) setMobileNavOpen(false); }, [isMobile]);
   // A third device class between phone and mouse-driven desktop: a tablet (iPad and
-  // similar) is wide enough that the phone's slide-out drawer would waste space, but —
+  // similar) is wide enough that the phone's slide-out drawer used to feel wasteful, but —
   // same root problem as the phone comment above — a touchscreen has no hover, so the
   // desktop rail's hover-to-expand would leave the sidebar stuck collapsed to bare icons
   // with no way to ever reveal labels. Detected by capability (no hover + coarse pointer),
   // not a width range, so it still matches an iPad turned to landscape at a laptop-like
-  // width. The header/homescreen/floating-panel simplifications above are about narrow
-  // WIDTH specifically (phone), so a tablet — which has the room — keeps those as-is;
-  // only the sidebar's interaction model needs a touch-specific fix.
+  // width. This used to just force the rail permanently expanded instead — simplest fix
+  // for the "stuck collapsed" problem, but it permanently eats real width/height for chrome
+  // on a device where every pixel matters more (reported: Tutor needing to scroll for
+  // everything because the permanent sidebar + header left it cramped). Tablet now gets
+  // the exact same collapsible drawer as phone (shares mobileNavOpen) plus no permanent
+  // header at all — reached instead via a small floating button, since there's no header
+  // left to put a hamburger inside.
   const [isTablet, setIsTablet] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -2668,6 +2674,8 @@ export default function FMinusAI() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, [isMobile]);
+  // Never leave the drawer open once we're back on a wide, hover-capable screen.
+  useEffect(() => { if (!isMobile && !isTablet) setMobileNavOpen(false); }, [isMobile, isTablet]);
   // Without this, dropping a file anywhere the current page doesn't specifically handle it
   // (blank space, a spot outside a page's own upload zone) falls through to the browser's
   // native default: it navigates away and just displays the raw file. This blanket
@@ -4025,18 +4033,18 @@ export default function FMinusAI() {
   // Material Design standard: 256px navigation drawer, 56px collapsed icon rail
   // Minimal mode instead uses a fixed-width, always-labeled sidebar (per the reference
   // mockup) — normal mode's hover-collapse rail is untouched.
-  // On mobile the sidebar floats over the page (position:fixed) as a 260px drawer, so it
-  // no longer occupies layout width — main content gets the full viewport. On tablet
-  // there's no hover to expand the rail with, but plenty of width to not need a drawer —
-  // so it's simply always shown at the expanded, labeled width instead.
-  const sidebarW = isMobile ? 260 : (minimalMode || isTablet ? 220 : (sidebarHovered ? 256 : 56));
-  const sidebarExpanded = isMobile ? mobileNavOpen : (minimalMode || isTablet || sidebarHovered);
-  // Minimal/tablet sit at one constant width forever, so keeping them as a plain in-flow flex
+  // On mobile AND tablet the sidebar floats over the page (position:fixed) as a 260px
+  // drawer, so it no longer occupies layout width — main content gets the full viewport.
+  // Both share mobileNavOpen as the open/closed state (mutually exclusive device classes).
+  const sidebarW = (isMobile || isTablet) ? 260 : (minimalMode ? 220 : (sidebarHovered ? 256 : 56));
+  const sidebarExpanded = (isMobile || isTablet) ? mobileNavOpen : (minimalMode || sidebarHovered);
+  // Minimal mode sits at one constant width forever, so keeping it as a plain in-flow flex
   // item (below) never reflows anything. The hover-expand rail is the one case whose width
   // actually changes live — as an in-flow item that used to shrink the whole page's content by
   // 200px on every hover, which is exactly why text kept rewrapping/jiggling just from moving
   // the mouse near the edge. It renders "on top of" the page instead now (fixed, not in-flow),
   // with a constant 56px placeholder below reserving its rail width so nothing else has to move.
+  // Mobile and tablet are never in this state at all — their drawer is always fixed/overlaid.
   const sidebarOverlays = !isMobile && !minimalMode && !isTablet;
 
   // Before the app shows, wait for storage, then require an account. A first-time
@@ -4084,6 +4092,7 @@ export default function FMinusAI() {
     <DarkModeContext.Provider value={isDark}>
     <LatexModeContext.Provider value={latexMath}>
     <MobileModeContext.Provider value={isMobile}>
+    <TabletModeContext.Provider value={isTablet}>
     <div style={{
       display: "flex", height: "100dvh", background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
@@ -4269,8 +4278,8 @@ export default function FMinusAI() {
         .flip-card .lift:hover { transform: none; }
       `}</style>
 
-      {/* Mobile drawer backdrop — tap outside the drawer to dismiss it. */}
-      {isMobile && mobileNavOpen && (
+      {/* Drawer backdrop (mobile + tablet) — tap outside the drawer to dismiss it. */}
+      {(isMobile || isTablet) && mobileNavOpen && (
         <div onClick={() => setMobileNavOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 190, animation: "backdropIn 0.2s ease both" }} />
       )}
 
@@ -4281,9 +4290,9 @@ export default function FMinusAI() {
 
       {/* ── SIDEBAR ── */}
       <aside
-        onMouseEnter={() => !isMobile && setSidebarHovered(true)}
-        onMouseLeave={() => !isMobile && setSidebarHovered(false)}
-        style={isMobile ? {
+        onMouseEnter={() => !isMobile && !isTablet && setSidebarHovered(true)}
+        onMouseLeave={() => !isMobile && !isTablet && setSidebarHovered(false)}
+        style={(isMobile || isTablet) ? {
           position: "fixed", top: 0, bottom: 0, left: 0, width: sidebarW,
           transform: mobileNavOpen ? "translateX(0)" : "translateX(-100%)",
           transition: "transform 0.26s cubic-bezier(.4,0,.2,1)",
@@ -4307,10 +4316,21 @@ export default function FMinusAI() {
           overflow: "hidden", zIndex: 50,
           backdropFilter: minimalMode ? "none" : "blur(12px)",
         }}>
-        {/* Logo */}
+        {/* Logo — on tablet this also carries notifications + profile, since there's no
+            permanent header left to hold them (they used to live there). */}
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
           <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: minimalMode ? T.text : col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode ? T.surface : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
+          {isTablet && (
+            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+              <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
+              {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
+                <button onClick={() => navigate("settings")} title="Profile" style={{ width: 30, height: 30, borderRadius: "50%", background: "#fff", border: `2px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", padding: 0 }}>
+                  <AvatarGlyph id={av.id} size={24} color="#15212e" />
+                </button>
+              ); })()}
+            </div>
+          )}
         </div>
 
         {/* Nav */}
@@ -4381,7 +4401,10 @@ export default function FMinusAI() {
 
       {/* ── MAIN ── */}
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
-        {/* Top bar */}
+        {/* Top bar — tablet has no permanent header at all (reclaims the height for content,
+            Tutor especially); its one job here (opening the sidebar) moves to the floating
+            button below, and notifications/profile move into the sidebar's Logo row above. */}
+        {!isTablet && (
         <header style={{
           height: 56, display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: isMobile ? "0 12px" : "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
@@ -4464,6 +4487,27 @@ export default function FMinusAI() {
             ); })()}
           </div>
         </header>
+        )}
+
+        {/* Tablet's stand-in for the header: a small floating button that opens the same
+            sidebar drawer mobile uses. Carries its own unread dot (mirroring the bell's)
+            so there's still a reason to check it even though the bell itself now lives
+            inside the drawer, not here. */}
+        {isTablet && !mobileNavOpen && (
+          <button onClick={() => setMobileNavOpen(true)} title="Menu" aria-label="Open navigation menu" style={{
+            position: "fixed", top: 14, left: 14, zIndex: 55, width: 42, height: 42, borderRadius: "50%",
+            background: isDark ? "#20242cE6" : "#ffffffE6", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)",
+            backdropFilter: "blur(12px)", display: "flex", alignItems: "center", justifyContent: "center",
+            cursor: "pointer", padding: 0,
+          }}>
+            <span style={{ position: "relative", display: "flex", flexDirection: "column", justifyContent: "center", gap: 4, width: 16, height: 11 }}>
+              <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
+              <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
+              <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
+              {notifications.length > 0 && <span style={{ position: "absolute", top: -6, right: -6, width: 8, height: 8, background: "#ef4444", borderRadius: "50%" }} />}
+            </span>
+          </button>
+        )}
 
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
@@ -4694,6 +4738,7 @@ export default function FMinusAI() {
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
     </div>
+    </TabletModeContext.Provider>
     </MobileModeContext.Provider>
     </LatexModeContext.Provider>
     </DarkModeContext.Provider>
@@ -10973,6 +11018,7 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
 function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
+  const tablet = useContext(TabletModeContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const startRename = (c, currentTitle) => { setRenamingChatId(c.id); setRenameDraft(c.name || currentTitle); };
@@ -12263,7 +12309,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
   );
 
   return (
-    <div style={{ display: "flex", height: inPanel ? "100%" : (viewportH != null ? viewportH - 56 : "calc(100dvh - 56px)"), position: "relative" }}>
+    <div style={{ display: "flex", height: inPanel ? "100%" : (viewportH != null ? viewportH - (tablet ? 0 : 56) : `calc(100dvh - ${tablet ? 0 : 56}px)`), position: "relative" }}>
       {/* Full page on desktop: a persistent left column, always visible — exactly the layout
           Claude/ChatGPT use for chat history. On a phone a 260px column would swallow the
           screen, so there it collapses to the same slide-in overlay the panel uses. */}
