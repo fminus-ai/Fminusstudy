@@ -11003,6 +11003,19 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     setInput((dictationBase.current + " " + finalText + interim).trim());
   }, (msg) => addNotification(msg));
   const startDictation = () => { dictationBase.current = input; toggleDictation(); earnBadge && earnBadge("b44"); };
+  // `100vh` resolves against the LAYOUT viewport, which iOS Safari never shrinks when the
+  // on-screen keyboard opens — so a `calc(100vh - 56px)` column keeps its pre-keyboard height
+  // and the keyboard just physically covers whatever used to be at the bottom (the composer),
+  // instead of the column shrinking so the composer stays docked above it. `visualViewport`
+  // does reflect the keyboard, so we track it directly and size off that instead.
+  const [viewportH, setViewportH] = useState(() => (typeof window !== "undefined" && window.visualViewport ? window.visualViewport.height : null));
+  useEffect(() => {
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!vv) return;
+    const onResize = () => setViewportH(vv.height);
+    vv.addEventListener("resize", onResize);
+    return () => vv.removeEventListener("resize", onResize);
+  }, []);
   const [loading, setLoading] = useState(false);
   // ChatGPT-style: don't flash the thinking dots for fast replies — only show them
   // once a response has actually taken a beat (1s) to come back.
@@ -12250,7 +12263,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
   );
 
   return (
-    <div style={{ display: "flex", height: inPanel ? "100%" : "calc(100vh - 56px)", position: "relative" }}>
+    <div style={{ display: "flex", height: inPanel ? "100%" : (viewportH != null ? viewportH - 56 : "calc(100dvh - 56px)"), position: "relative" }}>
       {/* Full page on desktop: a persistent left column, always visible — exactly the layout
           Claude/ChatGPT use for chat history. On a phone a 260px column would swallow the
           screen, so there it collapses to the same slide-in overlay the panel uses. */}
