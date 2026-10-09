@@ -16321,7 +16321,17 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
         <div
           className={`flip-card${flipped ? " is-flipped" : ""}`}
           onClick={toggleFlip}
-          style={{ minHeight: 160, cursor: canFlip ? "pointer" : "default" }}
+          // .flip-face is position:absolute in the shared CSS (both faces overlaid for the 3D
+          // flip) — which takes it out of flow, so .flip-card's own height used to come ONLY
+          // from minHeight, a fixed floor with no ceiling awareness of actual content. A badge
+          // with a 2-line name or a long description simply overflowed past that fixed box
+          // instead of the box growing to fit — display:grid here, with both faces placed in
+          // the same cell (gridRow/gridColumn 1/1) instead of relying on their own inset:0,
+          // makes the grid track (and so .flip-card itself) size to whichever face is tallest,
+          // while minHeight still holds as a floor for short content. The 3D flip itself is
+          // unaffected — backface-visibility/transform-style don't care what positioning
+          // scheme a face uses, only that they share the same 3D space via the parent.
+          style={{ minHeight: 160, cursor: canFlip ? "pointer" : "default", display: "grid" }}
         >
           {/* .flip-face's own CSS centers its content vertically (align-items: center) — fine
               for a fixed-height card, but it means a badge with a longer description (more
@@ -16332,6 +16342,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
           <div className="flip-face" style={{
             background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8,
             padding: 16, textAlign: "center", opacity: earned ? 1 : 0.45, alignItems: "flex-start",
+            position: "static", gridRow: 1, gridColumn: 1,
           }}>
             <div>
               <div style={{
@@ -16353,7 +16364,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
             </div>
           </div>
           {canFlip && (
-            <div className="flip-face flip-back" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", alignItems: "flex-start" }}>
+            <div className="flip-face flip-back" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", alignItems: "flex-start", position: "static", gridRow: 1, gridColumn: 1 }}>
               <div>
                 <div style={{ width: 40, height: 40, borderRadius: "50%", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: col.light, color: col.primary }}>
                   <BadgeIcon id={b.id} color="currentColor" size={20} />
@@ -16379,7 +16390,11 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
       <div
         className={`flip-card${flipped ? " is-flipped" : ""}`}
         onClick={toggleFlip}
-        style={{ minHeight: 172, cursor: canFlip ? "pointer" : "default" }}
+        // display:grid + both faces sharing gridRow/gridColumn 1/1 (instead of relying on their
+        // own position:absolute;inset:0) — see the minimal-mode version's comment above for why:
+        // in short, so this box actually grows for a 2-line name or long description instead of
+        // text overflowing past a fixed-height card with minHeight as its only real ceiling.
+        style={{ minHeight: 172, cursor: canFlip ? "pointer" : "default", display: "grid" }}
       >
         {/* Overriding .flip-face's own centered alignment to flex-start — see the comment on
             the minimal-mode version of this card above. Without it, a badge with a longer,
@@ -16390,6 +16405,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
           background: earned ? T.surface : T.surface2,
           borderRadius: 16, padding: 18, textAlign: "center", opacity: earned ? 1 : 0.6,
           boxShadow: earned ? `0 8px 22px ${rc}33` : "var(--sh-sm)", alignItems: "flex-start",
+          position: "static", gridRow: 1, gridColumn: 1,
         }}>
           <div>
             <div style={{
@@ -16412,6 +16428,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
         {canFlip && (
           <div className="flip-face flip-back card" style={{
             background: `linear-gradient(135deg, ${rc}22, ${rc}0d)`, borderRadius: 16, padding: 18, textAlign: "center", alignItems: "flex-start",
+            position: "static", gridRow: 1, gridColumn: 1,
           }}>
             <div>
               <div style={{ width: 44, height: 44, borderRadius: "50%", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: rc + "22", color: rc }}>
