@@ -4813,8 +4813,14 @@ function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
   const { rendered, closing } = useExitAnimation(open, 150);
   const ref = useRef();
   useEffect(() => {
+    // iOS Safari only synthesizes a `mousedown` from a tap when the tapped element (or an
+    // ancestor) looks "clickable" to it (has an onclick/cursor:pointer) — tapping plain page
+    // content to dismiss this popover silently did nothing on iPad. `touchstart` fires on any
+    // tap regardless, so this closes reliably on touch too.
     const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h);
+    document.addEventListener("mousedown", h);
+    document.addEventListener("touchstart", h);
+    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("touchstart", h); };
   }, []);
   return (
     <div ref={ref} style={{ position: "relative" }}>
