@@ -15139,7 +15139,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // doesn't fill up with one entry per pause in typing.
   const renderHistoryModal = () => historyOpen && activeNote?.id && (
     <div onClick={() => setHistoryOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", maxHeight: "80vh", display: "flex", flexDirection: "column", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, boxShadow: "var(--sh-lg)" }}>
+      {/* A solid color, not T.surface (a ~8% translucent tint over the canvas in dark mode) —
+          translucent read as a washed-out gray blob against the modal's own dark backdrop
+          instead of a clearly defined box. Same fix as the sticky header's background. */}
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", maxHeight: "80vh", display: "flex", flexDirection: "column", background: isDark ? "#20242c" : T.surface, border: `1px solid ${isDark ? "#ffffff2e" : T.border}`, borderRadius: 20, boxShadow: "var(--sh-lg)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "18px 22px 14px" }}>
           <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Version history</div>
           <button onClick={() => setHistoryOpen(false)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
