@@ -16327,11 +16327,16 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
           // with a 2-line name or a long description simply overflowed past that fixed box
           // instead of the box growing to fit — display:grid here, with both faces placed in
           // the same cell (gridRow/gridColumn 1/1) instead of relying on their own inset:0,
-          // makes the grid track (and so .flip-card itself) size to whichever face is tallest,
-          // while minHeight still holds as a floor for short content. The 3D flip itself is
-          // unaffected — backface-visibility/transform-style don't care what positioning
-          // scheme a face uses, only that they share the same 3D space via the parent.
-          style={{ minHeight: 160, cursor: canFlip ? "pointer" : "default", display: "grid" }}
+          // makes the grid track (and so .flip-card itself) size to whichever face is tallest.
+          // height:100% then fills whatever height the GRID ROW stretched .flip-scene to (every
+          // card in a row already stretches to match its tallest sibling — align-items:stretch
+          // is the grid container's own default) — so every card in a row reads as the exact
+          // same size, with a short one just carrying empty space at the bottom instead of
+          // looking smaller than its neighbors. minHeight still holds as a floor on its own.
+          // The 3D flip itself is unaffected — backface-visibility/transform-style don't care
+          // what positioning scheme a face uses, only that they share the same 3D space via
+          // the parent.
+          style={{ minHeight: 160, height: "100%", cursor: canFlip ? "pointer" : "default", display: "grid" }}
         >
           {/* .flip-face's own CSS centers its content vertically (align-items: center) — fine
               for a fixed-height card, but it means a badge with a longer description (more
@@ -16390,11 +16395,12 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
       <div
         className={`flip-card${flipped ? " is-flipped" : ""}`}
         onClick={toggleFlip}
-        // display:grid + both faces sharing gridRow/gridColumn 1/1 (instead of relying on their
-        // own position:absolute;inset:0) — see the minimal-mode version's comment above for why:
-        // in short, so this box actually grows for a 2-line name or long description instead of
-        // text overflowing past a fixed-height card with minHeight as its only real ceiling.
-        style={{ minHeight: 172, cursor: canFlip ? "pointer" : "default", display: "grid" }}
+        // display:grid + both faces sharing gridRow/gridColumn 1/1, plus height:100% to fill
+        // whatever the grid row stretched .flip-scene to — see the minimal-mode version's
+        // comment above for the full why. In short: the box grows to fit a 2-line name or long
+        // description instead of text overflowing a fixed-height card, AND every card in a row
+        // reads as the same size, a short one just carrying empty space at the bottom.
+        style={{ minHeight: 172, height: "100%", cursor: canFlip ? "pointer" : "default", display: "grid" }}
       >
         {/* Overriding .flip-face's own centered alignment to flex-start — see the comment on
             the minimal-mode version of this card above. Without it, a badge with a longer,
