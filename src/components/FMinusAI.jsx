@@ -10545,18 +10545,21 @@ function Frac({ num, den }) {
   );
 }
 // Split a string into Unicode-mathified text plus real stacked <Frac> nodes, for
-// \frac{a}{b} / frac{a}{b} / \frac(a)(b) / frac(a,b). The numerator and denominator are
-// themselves mathify'd (exponents, roots, greek); a nested fraction inside one of them
-// falls back to inline a/b (rare in everyday math). Returns an array of nodes.
+// \frac{a}{b} / frac{a}{b} / \frac(a)(b) / frac(a,b), and for bare Leibniz derivative
+// notation (d/dx, dy/dx, df/dg — reported: a calc flashcard's "d/dx[f(g(x))] = ..." showed
+// as flat literal text since it has no \frac and no $ delimiters for KaTeX to key off of).
+// The numerator and denominator are themselves mathify'd (exponents, roots, greek); a nested
+// fraction inside one of them falls back to inline a/b (rare in everyday math). Returns an
+// array of nodes.
 function mathNodesFrac(input, keyBase = "mf") {
   const s = String(input ?? "");
-  const re = /\\?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}|\\?frac\s*\(([^()]*)\)\s*\(([^()]*)\)|\\?frac\s*\(([^(),]*),\s*([^()]*)\)/g;
+  const re = /\\?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}|\\?frac\s*\(([^()]*)\)\s*\(([^()]*)\)|\\?frac\s*\(([^(),]*),\s*([^()]*)\)|\bd([A-Za-z]{0,3})\/d([A-Za-z]{1,3})\b/g;
   const out = [];
   let last = 0, m, k = 0;
   while ((m = re.exec(s)) !== null) {
     if (m.index > last) out.push(mathify(s.slice(last, m.index)));
-    const a = m[1] ?? m[3] ?? m[5] ?? "";
-    const b = m[2] ?? m[4] ?? m[6] ?? "";
+    const a = m[1] ?? m[3] ?? m[5] ?? (m[7] !== undefined ? "d" + m[7] : "");
+    const b = m[2] ?? m[4] ?? m[6] ?? (m[8] !== undefined ? "d" + m[8] : "");
     out.push(<Frac key={`${keyBase}-${k}`} num={mathify(a)} den={mathify(b)} />);
     last = re.lastIndex; k++;
   }
@@ -10623,7 +10626,7 @@ function MathText({ children }) {
   const latex = useContext(LatexModeContext);
   const s = String(children ?? "");
   if (!latex) return <>{mathify(stripMathDelims(s))}</>;
-  if (!/\$|\\\(|\\\[/.test(s)) return <>{/frac/i.test(s) ? mathNodesFrac(s) : mathify(s)}</>;
+  if (!/\$|\\\(|\\\[/.test(s)) return <>{(/frac/i.test(s) || /\bd[A-Za-z]{0,3}\/d[A-Za-z]{1,3}\b/.test(s)) ? mathNodesFrac(s) : mathify(s)}</>;
   return <>{scanMath(s,
     (src, display, key) => <Katex key={key} src={src} display={display} />,
     (text, key) => mathNodesFrac(text, key),
