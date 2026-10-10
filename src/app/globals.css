@@ -7,4 +7,8 @@ body {
   margin: 0;
   height: 100%;
   font-family: "Inter", system-ui, -apple-system, sans-serif;
+  /* Mobile Safari/Chrome flash a translucent highlight box over whatever you tap unless
+     this is disabled — on buttons like flashcards' "Ask Tutor about this" it could render
+     as a solid color block sitting over the text, and sometimes outlives the tap itself. */
+  -webkit-tap-highlight-color: transparent;
 }
