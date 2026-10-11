@@ -1275,6 +1275,14 @@ const MobileModeContext = createContext(false);
 // mainly so a page can tell whether the permanent 56px top header exists at all, since tablet
 // has none (TutorPage's full-height calc needs this; most pages don't care).
 const TabletModeContext = createContext(false);
+// Reported: on iPad, needing to scroll just a little to reach buttons at the bottom of a
+// view was "kinda annoying." `zoom` (not transform:scale — it affects real layout, so
+// getBoundingClientRect/touch hit-testing stay correct) shrinks the whole app shell by this
+// factor on tablet. Anything sizing itself off a raw viewport measurement taken OUTSIDE the
+// zoomed tree (visualViewport.height, or vh/dvh — both read the true physical viewport,
+// ignoring an ancestor's zoom) has to divide by this same factor, or it renders 10% short of
+// the screen instead of filling it — see the root shell height and TutorPage's height calc.
+const IPAD_ZOOM = 0.9;
 
 // Animated loading ellipsis for pending states ("Signing in", "Generating terms", …).
 // Renders three dots that reveal in sequence then reset, driven by the .fm-dots CSS
@@ -4094,7 +4102,9 @@ export default function FMinusAI() {
     <MobileModeContext.Provider value={isMobile}>
     <TabletModeContext.Provider value={isTablet}>
     <div style={{
-      display: "flex", height: "100dvh", background: bgOpt.hex, color: T.text,
+      display: "flex", height: isTablet ? `calc(100dvh / ${IPAD_ZOOM})` : "100dvh",
+      zoom: isTablet ? IPAD_ZOOM : 1,
+      background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
       "--sh-md": minimalMode ? "none" : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
@@ -11056,7 +11066,9 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // on-screen keyboard opens — so a `calc(100vh - 56px)` column keeps its pre-keyboard height
   // and the keyboard just physically covers whatever used to be at the bottom (the composer),
   // instead of the column shrinking so the composer stays docked above it. `visualViewport`
-  // does reflect the keyboard, so we track it directly and size off that instead.
+  // does reflect the keyboard, so we track it directly and size off that instead. It reads the
+  // TRUE physical viewport regardless of the tablet shell's `zoom` (see IPAD_ZOOM) — dividing
+  // by that factor below is what cancels it back out to fill the zoomed-out screen exactly.
   const [viewportH, setViewportH] = useState(() => (typeof window !== "undefined" && window.visualViewport ? window.visualViewport.height : null));
   useEffect(() => {
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
@@ -12312,7 +12324,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
   );
 
   return (
-    <div style={{ display: "flex", height: inPanel ? "100%" : (viewportH != null ? viewportH - (tablet ? 0 : 56) : `calc(100dvh - ${tablet ? 0 : 56}px)`), position: "relative" }}>
+    <div style={{ display: "flex", height: inPanel ? "100%" : (viewportH != null ? (viewportH - (tablet ? 0 : 56)) / (tablet ? IPAD_ZOOM : 1) : `calc((100dvh - ${tablet ? 0 : 56}px) / ${tablet ? IPAD_ZOOM : 1})`), position: "relative" }}>
       {/* Full page on desktop: a persistent left column, always visible — exactly the layout
           Claude/ChatGPT use for chat history. On a phone a 260px column would swallow the
           screen, so there it collapses to the same slide-in overlay the panel uses. */}
