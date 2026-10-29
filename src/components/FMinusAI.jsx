@@ -66,7 +66,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // itself throwing (offline, a dropped connection), before surfacing a real failure. Anything
 // else (a bad request, a missing server key, real auth) is rethrown immediately — retrying
 // those would just add delay with zero chance of a different outcome.
-async function postAI(payload, retries = 1) {
+// `signal`, when passed, lets a caller actually cancel an in-flight request (a student hitting
+// "Stop generation" on a long deck/notes build) instead of only pretending to, the way the
+// Tutor's own chat Stop button always had to (see its own comment on why threading a real
+// AbortController through here used to be more than that was worth) — now that it's threaded
+// through every layer that calls this (callAI, callAIUntilDone, generateJsonArrayUntilDone,
+// the fact-check passes), an abort actually tears down the real network request instead of
+// just discarding whatever answer eventually comes back.
+async function postAI(payload, retries = 1, signal) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
     let resp, data;
@@ -75,9 +82,14 @@ async function postAI(payload, retries = 1) {
         method: "POST",
         headers: await aiHeaders(),
         body: JSON.stringify(payload),
+        signal,
       });
       data = await resp.json();
     } catch (e) {
+      // A deliberate abort is never transient — retrying it would just fire a second request
+      // the student already asked to stop, so this is the one failure mode that always
+      // propagates immediately instead of going through the retry-on-network-failure path.
+      if (e?.name === "AbortError") throw e;
       lastErr = e;
       if (attempt < retries) { await sleep(600 * (attempt + 1)); continue; }
       throw lastErr;
@@ -177,6 +189,38 @@ function parseAiJson(raw) {
   throw new SyntaxError("No valid JSON found in AI response");
 }
 
+// Recovers every COMPLETE top-level object out of a JSON array reply that got cut off
+// mid-way by a real length limit (finishReason "MAX_TOKENS", not malformed JSON) — the same
+// brace/string-aware scan parseAiJson's own salvage path uses, just kept going item by item
+// instead of stopping at the first balanced span, so the truncated tail item is simply the
+// one thing dropped instead of the whole batch.
+function salvagePartialArray(raw) {
+  const text = String(raw || "").replace(/```json|```/g, "");
+  const start = text.indexOf("[");
+  if (start === -1) return [];
+  const items = [];
+  let depth = 0, inStr = false, esc = false, itemStart = -1;
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === "{") { if (depth === 0) itemStart = i; depth++; }
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0 && itemStart !== -1) {
+        try { items.push(JSON.parse(text.slice(itemStart, i + 1))); } catch { /* the cut-off tail item — skip it */ }
+        itemStart = -1;
+      }
+    }
+  }
+  return items;
+}
+
 // Second-pass audit, run every time something is generated FROM real source material: hands the
 // AI its own draft back next to the ORIGINAL source and has it strip anything not actually
 // grounded there. The first generation call can still slip in a plausible-sounding detail even
@@ -186,75 +230,84 @@ function parseAiJson(raw) {
 // { blocks } — a ready-made array of Anthropic-style content blocks (text/image/media mixed) —
 // when the material came from more than one file merged together. Falls back to the original
 // draft (never blocks) if the check itself fails.
-async function factCheckAgainstSource(draftItems, source) {
+//
+// This pass only ever removes items, never adds — but it still has to echo everything it's
+// handed back whole, so a big enough deck (hundreds of terms, out of a large uploaded file)
+// could run this one call's reply past its own token budget and silently lose whatever didn't
+// fit. Chunking into small batches keeps every individual call's reply bounded regardless of
+// how large the whole deck is — a deck's SIZE should never be what caps how much of it gets
+// checked (or generated, see generateJsonArrayUntilDone below), only how long it takes.
+async function factCheckAgainstSource(draftItems, source, signal) {
   if (!Array.isArray(draftItems) || !draftItems.length) return draftItems;
   const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and a DRAFT JSON array of study items generated from it. Check each item one by one: keep it ONLY if its content is explicitly present in the source — not commonly true, not a reasonable guess, not something usually associated with the topic. Return ONLY the corrected JSON array, same shape and field names as the draft, with any item that isn't actually grounded in the source removed entirely. Don't rewrite items that pass — return them exactly as given, unchanged. If every item is grounded, return the draft unchanged.";
-  const draftJson = JSON.stringify(draftItems);
-  // This pass only ever removes items, never adds — but it still has to echo the WHOLE array
-  // back, so its budget has to cover the biggest deck any caller can generate (up to ~30 rich
-  // items with type/def/note), or it truncates the array and end items just vanish.
   const CHECK_TOKENS = 6000;
-  try {
-    let raw;
-    if (source.blocks) {
-      const data = await postAI({
-        model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
-        messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT:\n" + draftJson }] }],
-      });
-      raw = data.content?.[0]?.text || "";
-    } else if (source.image || source.media) {
-      const isMedia = !!source.media;
-      const label = isMedia ? (source.kind === "video" ? "video" : "audio recording") : "image";
-      const data = await postAI({
-        model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
-        messages: [{ role: "user", content: [
-          { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
-          { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT:\n` + draftJson },
-        ] }],
-      });
-      raw = data.content?.[0]?.text || "";
-    } else {
-      raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT:\n${draftJson}`, CHECK_TOKENS);
+  const BATCH_SIZE = 20;
+  const batches = [];
+  for (let i = 0; i < draftItems.length; i += BATCH_SIZE) batches.push(draftItems.slice(i, i + BATCH_SIZE));
+  const results = await Promise.all(batches.map(async (batch) => {
+    const draftJson = JSON.stringify(batch);
+    try {
+      let raw;
+      if (source.blocks) {
+        const data = await postAI({
+          model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
+          messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT:\n" + draftJson }] }],
+        }, 1, signal);
+        raw = data.content?.[0]?.text || "";
+      } else if (source.image || source.media) {
+        const isMedia = !!source.media;
+        const label = isMedia ? (source.kind === "video" ? "video" : "audio recording") : "image";
+        const data = await postAI({
+          model: "claude-sonnet-4-6", max_tokens: CHECK_TOKENS, system,
+          messages: [{ role: "user", content: [
+            { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
+            { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT:\n` + draftJson },
+          ] }],
+        }, 1, signal);
+        raw = data.content?.[0]?.text || "";
+      } else {
+        raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT:\n${draftJson}`, CHECK_TOKENS, [], signal);
+      }
+      const checked = parseAiJson(raw);
+      return Array.isArray(checked) && checked.length ? checked : batch;
+    } catch (e) {
+      // A deliberate stop has to actually stop the whole fact-check, not just this one
+      // batch — swallowing it here (same as every other failure) would finish silently with
+      // an unchecked deck instead of actually halting, the one thing "Stop generation" promised.
+      if (isAbortError(e)) throw e;
+      return batch; // this one batch's check failed for a real reason — keep its items unchecked rather than losing them
     }
-    const checked = parseAiJson(raw);
-    return Array.isArray(checked) && checked.length ? checked : draftItems;
-  } catch {
-    return draftItems;
-  }
+  }));
+  return results.flat();
 }
 
 // Same idea as factCheckAgainstSource, for prose study notes instead of a JSON item array.
-async function factCheckNotesAgainstSource(notesText, source) {
+async function factCheckNotesAgainstSource(notesText, source, signal) {
   if (!notesText) return notesText;
   const system = "You are a strict fact-checker. You'll see the ORIGINAL source material and DRAFT study notes generated from it. Rewrite the notes, keeping the exact same formatting (## and ### headings with any emoji, • bullets, {{bold}}/{{italic}} tags, tables), but remove any statement, detail, or example that isn't explicitly present in the source — not commonly true, not a reasonable inference, not filling an incomplete detail. Return ONLY the corrected notes text, nothing else. If everything is already grounded, return the notes unchanged.";
-  // This pass has to echo the ENTIRE notes text back (it's a rewrite, not a diff) — capping it
-  // below what the generation pass (makeNotes, 5000) was allowed to write would silently lop
-  // the end off any note that actually used that room, on every single note generated.
+  // This pass has to echo the ENTIRE notes text back (it's a rewrite, not a diff), which for a
+  // long enough note can run past a single call's budget — callAIUntilDone (not a plain call)
+  // keeps asking for the rest on a real length cutoff instead of silently shipping a note that
+  // just stops partway through, same as it already does for the Tutor's own long replies.
   const NOTES_PASS_TOKENS = 5500;
   try {
-    let raw;
+    let userContent;
     if (source.blocks) {
-      const data = await postAI({
-        model: "claude-sonnet-4-6", max_tokens: NOTES_PASS_TOKENS, system,
-        messages: [{ role: "user", content: [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT NOTES:\n" + notesText }] }],
-      });
-      raw = data.content?.[0]?.text || "";
+      userContent = [...source.blocks, { type: "text", text: "The material above is the ORIGINAL source.\n\nDRAFT NOTES:\n" + notesText }];
     } else if (source.image || source.media) {
       const isMedia = !!source.media;
       const label = isMedia ? (source.kind === "video" ? "video" : "audio recording") : "image";
-      const data = await postAI({
-        model: "claude-sonnet-4-6", max_tokens: NOTES_PASS_TOKENS, system,
-        messages: [{ role: "user", content: [
-          { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
-          { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT NOTES:\n` + notesText },
-        ] }],
-      });
-      raw = data.content?.[0]?.text || "";
+      userContent = [
+        { type: isMedia ? "media" : "image", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } },
+        { type: "text", text: `The attached ${label} is the ORIGINAL source.\n\nDRAFT NOTES:\n` + notesText },
+      ];
     } else {
-      raw = await callAI(system, `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT NOTES:\n${notesText}`, NOTES_PASS_TOKENS);
+      userContent = `ORIGINAL SOURCE:\n${source.text}\n\nDRAFT NOTES:\n${notesText}`;
     }
+    const raw = await callAIUntilDone(system, userContent, NOTES_PASS_TOKENS, [], signal);
     return raw.trim() || notesText;
-  } catch {
+  } catch (e) {
+    if (isAbortError(e)) throw e; // a deliberate stop must actually stop — not quietly keep the pre-check draft
     return notesText;
   }
 }
@@ -265,15 +318,16 @@ async function factCheckNotesAgainstSource(notesText, source) {
 // actual second look, not just a stronger first-pass prompt. This is that second look: it can
 // reorganize, add sub-headings, split an overstuffed list, or bold a key term, but it operates
 // on the notes text alone (no facts to add or remove) so it can never introduce new content.
-async function reviewNotesStructure(notesText) {
+async function reviewNotesStructure(notesText, signal) {
   if (!notesText) return notesText;
   const system = "You are a strict study-notes editor doing a final structure pass. You'll be given a draft set of study notes. Your job is to fix how it's ORGANIZED AND PRESENTED — you may split, relabel, and re-nest what's there (including turning one dense bullet into a sub-heading plus several labeled bullets), but you may never introduce a fact, term, date, name, or example that isn't already present in the draft, and never drop one that is.\n\nRewrite so it reads like clean, sectioned course notes (the kind of notes on Studocu or a well-kept Notion page) — never one long flat list of same-kind bullets under a single heading:\n- Every \"## \" heading should be prefixed with one fitting emoji if it isn't already (e.g. \"## 📅 Assessment Information\").\n- If a \"## \" section (or a long run of bullets with no heading at all) is really a set of several distinct NAMED items — themes, categories, groups, vocabulary terms, eras — and they're all sitting in one shared bullet list instead of each getting its own sub-heading, split it: give each named item its own \"### \" sub-heading (its real name), and turn what was one dense bullet about it into several short bullets underneath that each lead with a bolded label before the colon — {{bold}}Definition:{{/bold}}, {{bold}}Example:{{/bold}}, or whatever labels the content actually breaks into. Every fact from the original bullet must still be present, just re-labeled and split apart — don't shorten or drop any of it.\n- If more than roughly 8 \"• \" bullets sit under one \"## \" with no sub-structure and they're NOT a set of named items (just a long list of related facts), still split it into \"### \" sub-headings that group the related bullets together, instead of leaving it as one undivided list.\n- If the whole thing is just one \"## \" heading (or none at all) followed by a long bullet dump, break it into multiple topical \"## \" sections first, then apply the two rules above within each.\n- Bold ({{bold}}...{{/bold}}) a key term the first time it's defined, if it isn't already.\n- Keep the one-line overview at the very top (no heading) and the final \"## Key Takeaways\" section exactly where they are, if present.\n- If the notes are already well-organized by these standards, return them completely unchanged.\n\nReturn ONLY the corrected notes text, nothing else — no commentary, no markdown fences.";
   try {
     // Same reasoning as factCheckNotesAgainstSource just above: this rewrites the whole note,
-    // so it needs at least as much room as the generation pass was given to write it.
-    const raw = await callAI(system, notesText, 5500);
+    // so a long enough one needs callAIUntilDone's continuation, not a single capped call.
+    const raw = await callAIUntilDone(system, notesText, 5500, [], signal);
     return raw.trim() || notesText;
-  } catch {
+  } catch (e) {
+    if (isAbortError(e)) throw e; // a deliberate stop must actually stop — not quietly keep the pre-review draft
     return notesText;
   }
 }
@@ -359,7 +413,7 @@ const playSound = (type) => {
 // one-shot callers (flashcard/quiz generation, explanations, ...) that only ever send a single
 // message and have no conversation to remember. The chat Tutor is the one caller that passes it,
 // so it can actually see what was said earlier instead of treating every turn as a fresh chat.
-async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = []) {
+async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = [], signal) {
   // postAI already retries a dead/timed-out proxy call and throws a real Error (with a real
   // message, when there is one) on anything that isn't — every caller here wraps this in
   // try/catch expecting exactly that, instead of a server error silently coming back as "".
@@ -368,8 +422,16 @@ async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = [])
     max_tokens: maxTokens,
     system: systemPrompt,
     messages: [...history, { role: "user", content: userMessage }],
-  });
+  }, 1, signal);
   return data.content?.[0]?.text || "";
+}
+
+// True for the one error postAI deliberately never retries or recovers from: an AbortController
+// the caller itself fired (a student clicking "Stop generation"). Every generation function
+// below checks this on the way into its catch block so a deliberate stop reads as "Generation
+// stopped" — not the generic "couldn't generate" failure message a real error gets.
+function isAbortError(e) {
+  return e?.name === "AbortError";
 }
 
 // Reads a saved link's actual page content, server-side — a plain browser fetch() to an
@@ -433,7 +495,7 @@ const MAX_CONTINUATIONS = 25;
 // specific, nameable reason, and a real alternative (paraphrase instead of quoting) to offer.
 const CONTENT_BLOCK_REASONS = new Set(["RECITATION", "SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "OTHER"]);
 class ContentBlockedError extends Error {}
-async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = []) {
+async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = [], signal) {
   let combined = "";
   let turnHistory = history;
   let turnContent = userContent;
@@ -444,7 +506,7 @@ async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = [
       max_tokens: maxTokens,
       system: systemPrompt,
       messages: [...turnHistory, { role: "user", content: turnContent }],
-    });
+    }, 1, signal);
     const text = data.content?.[0]?.text || "";
     // Only on the very first turn with genuinely nothing gathered yet — a block partway through
     // a long multi-part answer still keeps whatever was already written instead of discarding it.
@@ -459,6 +521,43 @@ async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = [
     turnContent = undercounted && !hitTokenCap
       ? `You were asked for ${requestedCount} total, but this reply only has ${answeredSoFar}. Continue writing the rest now — do not stop until all ${requestedCount} are written, do not repeat or restate any already written, and continue the numbering from ${answeredSoFar + 1}.`
       : "Continue exactly where you left off — do not repeat anything you already wrote, do not restate finished steps or questions, just keep going until the entire original request is fully answered.";
+  }
+  return combined;
+}
+
+// Same continuation idea as callAIUntilDone just above, but for a generation whose reply is one
+// top-level JSON ARRAY (a flashcard/quiz deck, a batch of note objects, ...) instead of free
+// text — a plain max_tokens budget silently truncates that array once the source material is
+// big enough (a long file, hundreds of distinct terms), either failing to parse at all or
+// quietly dropping everything the model hadn't gotten to yet. This keeps asking for the rest
+// and merges every batch into one array, so a file's SIZE never caps how much of it actually
+// turns into cards or notes — only genuinely running out of material to cover does. Every
+// caller that currently hands a single array-returning postAI/callAI call a fixed budget
+// should go through this instead.
+async function generateJsonArrayUntilDone(systemPrompt, userContent, maxTokens, signal) {
+  let combined = [];
+  let turnHistory = [];
+  let turnContent = userContent;
+  for (let i = 0; i < MAX_CONTINUATIONS; i++) {
+    const data = await postAI({
+      model: "claude-sonnet-4-6",
+      max_tokens: maxTokens,
+      system: systemPrompt,
+      messages: [...turnHistory, { role: "user", content: turnContent }],
+    }, 1, signal);
+    const text = data.content?.[0]?.text || "";
+    const hitTokenCap = data.finishReason === "MAX_TOKENS";
+    let batch;
+    try { batch = parseAiJson(text); } catch { batch = null; }
+    // A clean parse failure on a real length cutoff is usually just the array's closing
+    // bracket never arriving — salvage every complete item that's actually there rather than
+    // throwing the whole reply away.
+    if (!Array.isArray(batch)) batch = hitTokenCap ? salvagePartialArray(text) : [];
+    combined = combined.concat(batch);
+    if (!hitTokenCap) break; // a clean stop means the model believes the array is already complete
+    if (!batch.length) break; // truncated with nothing recoverable at all — no safe way to continue
+    turnHistory = [...turnHistory, { role: "user", content: turnContent }, { role: "assistant", content: text }];
+    turnContent = `You were cut off before finishing. Continue the SAME JSON array — return ONLY the remaining items as a JSON array (no markdown fences, no commentary), continuing right after the ${combined.length} item${combined.length === 1 ? "" : "s"} already written above. Never repeat any item already written.`;
   }
   return combined;
 }
@@ -2510,6 +2609,21 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
 // ============================================================
 // MAIN APP
 // ============================================================
+// A desktop-only size bump (20% — comfortably inside "25% or less") for the pages that are
+// safe to scale this way: plain document-like content with no dropdown/popover/drag-ghost
+// that computes its own on-screen pixel position (those compute from the REAL, un-scaled
+// viewport — getBoundingClientRect()/clientX/window.innerWidth — and then set that number as
+// a CSS position on an element that's ITSELF inside the scaled area, which double-counts the
+// scale and lands the popup/ghost visibly off from where it should be; confirmed empirically,
+// not theoretical). Applied via CSS zoom on a wrapper around just that page's content, inside
+// <main>'s own overflow-y:auto — not the whole app shell — so it never has to fight 100dvh or
+// push the sidebar/header around, and nothing needs to compensate for it.
+// Resource Bin (its image/PDF mark overlay is pixel-exact against the source image), Notes
+// (its editor toolbar's slash menu/color pickers/mark popover), and the Tutor panel (its own
+// draggable floating window) all have exactly that pattern and are deliberately left at their
+// normal scale rather than risk silently misplacing something there untested.
+const DESKTOP_ZOOM_SCALE = 1.2;
+const ZOOM_SAFE_PAGES = new Set(["home", "calendar", "progress", "badges", "settings", "explore", "createSet", "library", "study"]);
 export default function FMinusAI() {
   const [page, setPage] = useState("home");
   const [sets, setSets] = useState(INITIAL_SETS);
@@ -2676,6 +2790,9 @@ export default function FMinusAI() {
   }, [isMobile]);
   // Never leave the drawer open once we're back on a wide, hover-capable screen.
   useEffect(() => { if (!isMobile && !isTablet) setMobileNavOpen(false); }, [isMobile, isTablet]);
+  // See DESKTOP_ZOOM_SCALE's own comment — only on a real desktop screen, never phone/tablet,
+  // which already size themselves for their own screen rather than a shrunken desktop layout.
+  const desktopZoomScale = (!isMobile && !isTablet) ? DESKTOP_ZOOM_SCALE : 1;
   // Without this, dropping a file anywhere the current page doesn't specifically handle it
   // (blank space, a spot outside a page's own upload zone) falls through to the browser's
   // native default: it navigates away and just displays the raw file. This blanket
@@ -2941,6 +3058,54 @@ export default function FMinusAI() {
     setToasts(prev => [entry, ...prev.slice(0, 4)]);
     setTimeout(() => setToasts(prev => prev.filter(n => n.id !== id)), 4000);
   };
+
+  // Calendar reminders, live app-wide — not just the heads-up banner the Tutor chat shows
+  // while it happens to be open. Every event ever crossed a reminder threshold gets a key
+  // here (`${eventId}:${thresholdKey}`) so re-checking on a timer never repeats one; kept in
+  // localStorage since it's just "have I already nagged about this", not real account data.
+  const [firedReminders, setFiredReminders] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("fminus:firedReminders") || "[]"); } catch { return []; }
+  });
+  useEffect(() => {
+    const checkReminders = () => {
+      const now = Date.now();
+      const toFire = []; // [{ key, msg }]
+      testEvents.forEach(e => {
+        if (!e.date || dismissedTestReminders.includes(e.id)) return;
+        const hasTime = /^\d{2}:\d{2}$/.test(e.time || "");
+        let key, msg;
+        if (hasTime) {
+          // A real clock time — count down in minutes/hours, right up to the close-in
+          // warnings (1hr/30min/10min) a bare date alone could never give.
+          const minutesAway = (eventDateTime(e).getTime() - now) / 60000;
+          const hit = TIMED_REMINDER_THRESHOLDS.find(t => minutesAway > t.lower && minutesAway <= t.upper);
+          if (!hit) return;
+          key = `${e.id}:${hit.key}`;
+          msg = `"${e.title}" is ${formatMinutesAway(minutesAway)}`;
+        } else {
+          // All-day — there's no clock to count down to, so this stays day-granularity, the
+          // same "today/tomorrow/in 3 days" the old Tutor-only banner used.
+          const daysAway = Math.round((new Date(e.date + "T00:00:00").getTime() - new Date(localDateStr() + "T00:00:00").getTime()) / 86400000);
+          const hit = daysAway === 0 ? "today" : daysAway === 1 ? "1d" : daysAway === 3 ? "3d" : null;
+          if (!hit) return;
+          key = `${e.id}:${hit}`;
+          msg = `"${e.title}" is ${hit === "today" ? "today" : hit === "1d" ? "tomorrow" : "in 3 days"}`;
+        }
+        if (firedReminders.includes(key)) return;
+        toFire.push({ key, msg });
+      });
+      if (!toFire.length) return;
+      setFiredReminders(prev => {
+        const next = [...prev, ...toFire.map(f => f.key)].slice(-500);
+        try { localStorage.setItem("fminus:firedReminders", JSON.stringify(next)); } catch {}
+        return next;
+      });
+      toFire.forEach(f => addNotification(f.msg));
+    };
+    checkReminders();
+    const id = setInterval(checkReminders, 30000);
+    return () => clearInterval(id);
+  }, [testEvents, dismissedTestReminders, firedReminders]);
 
   // Opening a set's share link lands here with ?importSet=<base64> in the URL — decode it and
   // drop a copy straight into this browser's Library, no account or backend involved. Runs once
@@ -3896,7 +4061,7 @@ export default function FMinusAI() {
   const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
-  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob };
+  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -4513,7 +4678,19 @@ export default function FMinusAI() {
 
         {/* Page content */}
         <main className="fm-main" style={{ flex: 1, overflowY: "auto", padding: 0 }}>
-          {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
+          {/* See DESKTOP_ZOOM_SCALE's own comment — a plain CSS zoom around just the current
+              page's content, scoped to pages confirmed to have nothing that computes its own
+              on-screen pixel position. Sits inside <main>'s own overflow-y:auto, which is why
+              this needs no compensating height/width math: the zoomed box is simply taller/
+              wider, and the scrollbar that was already here absorbs that exactly like it
+              already absorbs a long page at the normal size. */}
+          {desktopZoomScale !== 1 && ZOOM_SAFE_PAGES.has(page) ? (
+            <div style={{ zoom: desktopZoomScale }}>
+              {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
+            </div>
+          ) : (
+            page === "study" && pages.study ? pages.study : pages[page] || pages.home
+          )}
         </main>
       </div>
 
@@ -5615,9 +5792,9 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
               ) : (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
                 {sets.slice(0, 3).map((s, i) => (
-                  <div key={s.id} className="card lift rise" onClick={() => navigate("library")} style={{ background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms` }}>
+                  <div key={s.id} className="card lift rise" onClick={() => navigate("library")} style={{ background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms`, minWidth: 0 }}>
                     <div style={{ width: 32, height: 5, background: s.color, borderRadius: 3, marginBottom: 10 }} />
-                    <div style={{ fontWeight: 600, fontSize: 13, color: T.text }}>{s.title}</div>
+                    <div style={{ fontWeight: 600, fontSize: 13, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</div>
                     <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{s.cards.length} cards</div>
                   </div>
                 ))}
@@ -6101,8 +6278,8 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
                     {(s.subject || "?").slice(0, 1).toUpperCase()}
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 15, color: T.text }}>{s.title}</div>
-                    <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{s.cards.length} cards{s.folder ? ` — ${s.folder}` : ""} — {s.subject}</div>
+                    <div style={{ fontWeight: 700, fontSize: 15, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</div>
+                    <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.cards.length} cards{s.folder ? ` — ${s.folder}` : ""} — {s.subject}</div>
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
@@ -6289,7 +6466,7 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, activePalette, openPaletteManager, folderTabs, startJob, finishJob }) {
+function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
@@ -6376,6 +6553,17 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   const [topic, setTopic] = useState("");
   const [uploadedFile, setUploadedFile] = useState(null); // raw File, when generating from an upload instead
   const [generating, setGenerating] = useState(false);
+  // The in-flight generation's AbortController — live only while generating, so clicking the
+  // Generate button again while it's running has something real to cancel (see the button's
+  // onClick below) instead of only pretending to stop, the way the Tutor's own Stop button
+  // always had to before postAI learned to take a real signal.
+  const generateAbortRef = useRef(null);
+  const stopGenerating = () => requestConfirm({
+    title: "Stop generation?",
+    message: "This deck won't be saved. You can start over any time.",
+    confirmLabel: "Stop generation",
+    onConfirm: () => generateAbortRef.current?.abort(),
+  });
   // Set once an AI generation finishes and auto-saves — from then on, this draft IS that saved
   // set (see generate() and save() below), so clicking Save updates it instead of creating a
   // second, duplicate set.
@@ -6459,6 +6647,9 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     const subjectAtStart = subject;
     const folderAtStart = folder;
     const colorAtStart = color;
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
+    const signal = controller.signal;
     setGenerating(true);
     // Outlives this page — see the comment above about why leaving mid-generation is safe. The
     // pill this shows lives at the App level, so it's the one piece of "still working on it"
@@ -6486,31 +6677,31 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           const { base64, mediaType } = kind.image
             ? await resizeImageForAI(uploadedFile)
             : { base64: await readBase64(uploadedFile), mediaType: uploadedFile.type };
-          const data = await postAI({
-            model: "claude-sonnet-4-6", max_tokens: 4000,
-            system: `You build a study flashcard deck from the study material in a ${noun}. ${verb} and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. ` + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
-            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: `Build a flashcard deck from this ${noun}.` }] }],
-          });
-          built = parseAiJson(data.content?.[0]?.text);
+          built = await generateJsonArrayUntilDone(
+            `You build a study flashcard deck from the study material in a ${noun}. ${verb} and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. ` + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA,
+            [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: `Build a flashcard deck from this ${noun}.` }],
+            4000, signal,
+          );
           built = kind.image
-            ? await factCheckAgainstSource(built, { image: base64, mediaType })
-            : await factCheckAgainstSource(built, { media: base64, mediaType, kind: kind.video ? "video" : "audio" });
+            ? await factCheckAgainstSource(built, { image: base64, mediaType }, signal)
+            : await factCheckAgainstSource(built, { media: base64, mediaType, kind: kind.video ? "video" : "audio" }, signal);
         } else {
           const unsupported = unsupportedFormatReason(uploadedFile);
           const content = unsupported ? "" : await extractFileText(uploadedFile);
           const scannedImages = (!unsupported && !content && kind.label === "PDF") ? await scannedPdfPageImages(uploadedFile) : [];
           if (content && content.trim().length >= 20) {
             const system = "You build a study flashcard deck from the student's own study material — cover the small details, not just the headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
-            const out = await callAI(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 5000);
-            built = parseAiJson(out);
-            built = await factCheckAgainstSource(built, { text: content });
+            // generateJsonArrayUntilDone, not callAI — a big uploaded file (lots of terms, a
+            // long chapter) can need more than one reply's worth of room, and this keeps
+            // asking for the rest instead of capping the deck at whatever fit in one.
+            built = await generateJsonArrayUntilDone(system, `Material title: "${uploadedFile.name}"\n\nContent:\n${content}`, 5000, signal);
+            built = await factCheckAgainstSource(built, { text: content }, signal);
           } else if (scannedImages.length) {
             // No text layer — a scan/photo saved as PDF, not actually unreadable. See scannedPdfPageImages.
             const system = "You build a study flashcard deck from the study material shown in the attached scanned page image(s). Read everything in them and cover the key terms, concepts, dates, formulas, and facts — the small details too, not just headlines. " + NO_HALLUCINATION_RULE + " " + DECK_SCHEMA;
             const blocks = scannedImages.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
-            const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 5000, system, messages: [{ role: "user", content: [...blocks, { type: "text", text: `Build a flashcard deck from this scanned document ("${uploadedFile.name}").` }] }] });
-            built = parseAiJson(data.content?.[0]?.text);
-            built = await factCheckAgainstSource(built, { blocks });
+            built = await generateJsonArrayUntilDone(system, [...blocks, { type: "text", text: `Build a flashcard deck from this scanned document ("${uploadedFile.name}").` }], 5000, signal);
+            built = await factCheckAgainstSource(built, { blocks }, signal);
           } else {
             // Couldn't read real text from this file — either a format with no real parser
             // (unsupported explains exactly which and what to do) or a scanned PDF whose pages
@@ -6531,7 +6722,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
         }
       } else {
         const system = "You build a study flashcard deck for a student on the topic they give you. " + DECK_SCHEMA;
-        const out = await callAI(system, `Build a flashcard deck for: "${topic.trim()}"`, 4000);
+        const out = await callAI(system, `Build a flashcard deck for: "${topic.trim()}"`, 4000, [], signal);
         built = parseAiJson(out);
       }
       built = (Array.isArray(built) ? built : []).filter(c => c && c.term && c.def).map(c => ({ term: String(c.term), def: String(c.def) }));
@@ -6557,11 +6748,16 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       if (!title.trim()) setTitle(finalTitle);
       setMode("manual"); // still drops into the editable list, in case whoever's here wants to tweak the now-saved set
     } catch (err) {
-      // A real server/API error (bad key, rate limit) has an actual message worth showing —
-      // "try rephrasing" is actively misleading if rephrasing was never going to help.
-      const msg = err?.message && err.message !== "empty" && err.message !== "unreadable file" ? err.message : null;
-      addNotification(msg || (uploadedFile ? "Couldn't read that file — try another, or add cards manually." : "Couldn't generate a deck for that — try rephrasing, or add cards manually."));
+      if (isAbortError(err)) {
+        addNotification("Generation stopped.");
+      } else {
+        // A real server/API error (bad key, rate limit) has an actual message worth showing —
+        // "try rephrasing" is actively misleading if rephrasing was never going to help.
+        const msg = err?.message && err.message !== "empty" && err.message !== "unreadable file" ? err.message : null;
+        addNotification(msg || (uploadedFile ? "Couldn't read that file — try another, or add cards manually." : "Couldn't generate a deck for that — try rephrasing, or add cards manually."));
+      }
     }
+    generateAbortRef.current = null;
     setGenerating(false);
     finishJob(jobId);
   };
@@ -6715,10 +6911,13 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             </div>
           )}
 
-          <Btn col={col} onClick={generate} style={{ width: "100%", opacity: generating || (!topic.trim() && !uploadedFile) ? 0.6 : 1 }}>
+          {/* While generating, this is the SAME button, now wired to stopGenerating instead
+              of generate — clicking "Generate deck" again mid-generation is how you stop it,
+              same gesture either way, rather than a disabled button with no way back out. */}
+          <Btn col={col} onClick={generating ? stopGenerating : generate} style={{ width: "100%", opacity: !generating && !topic.trim() && !uploadedFile ? 0.6 : 1 }}>
             {generating ? <>Generating<Dots /></> : "Generate deck"}
           </Btn>
-          {generating && <div style={{ fontSize: 11, color: T.textMuted, textAlign: "center", marginTop: 6 }}>Feel free to leave this page — it'll keep going and land in Sets when it's done.</div>}
+          {generating && <div style={{ fontSize: 11, color: T.textMuted, textAlign: "center", marginTop: 6 }}>Feel free to leave this page — it'll keep going and land in Sets when it's done. Tap the button again to stop.</div>}
         </div>
       ) : (<>
       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
@@ -8531,6 +8730,17 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const canUseNativeCamera = useCanUseNativeCamera();
   const [showCamera, setShowCamera] = useState(false);
   const [working, setWorking] = useState([]);   // [{id, mode}] — every file currently being turned into cards/notes, so several can run at once instead of one generation locking out every other file's button
+  // One AbortController per file currently generating, keyed by file id (several can run at
+  // once, so a single ref can't hold just one) — live only while that file's entry in
+  // `working` is, so clicking its Generate button again while it's running has something
+  // real to cancel instead of only pretending to.
+  const genAbortRefs = useRef({});
+  const stopGenerating = (fileId, label) => requestConfirm({
+    title: "Stop generation?",
+    message: `Nothing will be saved from this ${label || "generation"}. You can start over any time.`,
+    confirmLabel: "Stop generation",
+    onConfirm: () => genAbortRefs.current[fileId]?.abort(),
+  });
   const [review, setReview] = useState(null);     // { title, cards, sourceNoun, mode, fileId }
   const [noteReview, setNoteReview] = useState(null); // { fileId, drafts: [{title, content}], index } — same "edit before saving" step as the cards/quiz review above; usually one draft, more if the material split into several notes
   const [ready, setReady] = useState(null);       // { fileId, set } once a set is saved — same pattern as Notes
@@ -8838,6 +9048,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // selected file already follows, not just the one whose button was clicked.
   const makeCards = async (files, mode = "flashcards") => {
     setWorking(prev => [...prev, { id: files[0].id, mode }]);
+    const controller = new AbortController();
+    genAbortRefs.current[files[0].id] = controller;
+    const signal = controller.signal;
     const jobId = startJob(`Generating ${mode === "quiz" ? "a quiz" : "flashcards"} from "${materialTitle(files)}"...`);
     const isQuiz = mode === "quiz";
     // Shared output schema so generated items can be definitions, real questions, or true/false facts.
@@ -8854,6 +9067,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
         // fill in, not a guess.
         addNotification(files.length > 1 ? "Couldn't read the actual content of any of the selected files — add cards manually so nothing gets invented." : `Couldn't read the actual content of "${files[0].name}" — add cards manually so nothing gets invented.`);
         setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
+        delete genAbortRefs.current[files[0].id];
         setWorking(prev => prev.filter(w => w.id !== files[0].id));
         finishJob(jobId);
         return;
@@ -8862,13 +9076,15 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       const system = isQuiz
         ? `You turn the attached study material${multi ? " (several files, labeled Material 1, 2, ...)" : ""} into a single quiz covering all of it. Read/watch/listen to everything provided and test the key facts, terms, definitions, dates, formulas, and concepts covered. ` + NO_HALLUCINATION_RULE + " " + quizSchema
         : `You turn the attached study material${multi ? " (several files, labeled Material 1, 2, ...)" : ""} into a single thorough study deck covering all of it. Read/watch/listen to everything provided and cover every term, definition, date, formula, name, rule, or fact worth memorizing — the small details too. ` + NO_HALLUCINATION_RULE + " " + flashSchema;
-      const data = await postAI({
-        model: "claude-sonnet-4-6", max_tokens: 5000,
+      // generateJsonArrayUntilDone (not a plain postAI call) keeps asking for more on a real
+      // length cutoff, so a big enough file — lots of terms, a long chapter — gets a complete
+      // deck instead of one capped at whatever fit in a single reply.
+      let cards = await generateJsonArrayUntilDone(
         system,
-        messages: [{ role: "user", content: [...blocks, { type: "text", text: isQuiz ? "Write one quiz covering everything above." : "Make one complete flashcard deck covering everything above." }] }],
-      });
-      let cards = parseAiJson(data.content?.[0]?.text || "[]");
-      cards = await factCheckAgainstSource(cards, { blocks });
+        [...blocks, { type: "text", text: isQuiz ? "Write one quiz covering everything above." : "Make one complete flashcard deck covering everything above." }],
+        5000, signal,
+      );
+      cards = await factCheckAgainstSource(cards, { blocks }, signal);
       if (files.some(f => fileKind(f).image)) earnBadge("b10"); // Snapper — flashcards from a photo specifically
       if (files.some(f => ["PPT", "XLS"].includes(fileKind(f).label))) earnBadge("b25"); // Deep Diver
       cards = (Array.isArray(cards) ? cards : []).filter(c => c && c.term && c.def).map(c => {
@@ -8894,10 +9110,15 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       addXP(25);
       addNotification(`"${savedSet.title}" is ready — ${cards.length} ${isQuiz ? "questions" : "cards"} saved to Sets.${skippedNames.length ? ` Couldn't read "${skippedNames.join('", "')}".` : ""}`);
       setReview({ title, cards, sourceNoun, mode, fileId: files[0].id, savedSetId: savedSet.id });
-    } catch {
-      addNotification("Couldn't generate automatically — add items manually");
-      setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
+    } catch (e) {
+      if (isAbortError(e)) {
+        addNotification(`Generation stopped — nothing saved from "${title}".`);
+      } else {
+        addNotification("Couldn't generate automatically — add items manually");
+        setReview({ title, cards: [{ term: "", def: "" }, { term: "", def: "" }], sourceNoun, mode, fileId: files[0].id });
+      }
     }
+    delete genAbortRefs.current[files[0].id];
     setWorking(prev => prev.filter(w => w.id !== files[0].id));
     finishJob(jobId);
   };
@@ -8911,6 +9132,9 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // real "generate, then check the work" loop instead of trusting one shot to get it right.
   const makeNotes = async (files) => {
     setWorking(prev => [...prev, { id: files[0].id, mode: "notes" }]);
+    const controller = new AbortController();
+    genAbortRefs.current[files[0].id] = controller;
+    const signal = controller.signal;
     const jobId = startJob(`Writing notes from "${materialTitle(files)}"...`);
     const fallbackTitle = materialTitle(files);
     const guide = `You write real, well-organized study notes from a student's uploaded material — the kind of clean, sectioned notes you'd find on Studocu or a top student's Notion page. NEVER a single flat wall of 20-50 bullet points sitting under one title — that is the single worst, laziest way to take notes, and it is not acceptable here.
@@ -8919,7 +9143,8 @@ Structure rules (these matter just as much as getting the content right):
 - Read the material and decide its real topical sections yourself, then give each one its own line starting with "## " in normal Title Case (not all capitals), prefixed with one emoji that fits it — e.g. "## 📅 Assessment Information", "## 🗺️ The Five Themes of Geography". Never dump everything under one heading, and never use just one "## " for the whole note.
 - Whenever a "## " section is actually a set of several distinct NAMED items — the 5 themes of geography, the 3 groups of colonies, several vocabulary terms, several eras, several characters — give EACH named item its OWN "### " sub-heading (its actual name, e.g. "### Movement", "### Northern Colonies (New England)"), not one shared bullet list that just lists all of them in a row. This is the single most common way these notes go wrong, so default to it whenever you notice a section is really "N things of the same kind."
 - Under a "### " sub-heading for one named item, use short bullets that each lead with a bolded label before the colon — {{bold}}Definition:{{/bold}}, {{bold}}Example:{{/bold}}, or whatever labels actually fit that item (e.g. "• {{bold}}Human Movement:{{/bold}} involves physical transportation", "• {{bold}}Idea Movement:{{/bold}} fads spreading through TV, radio, and magazines") — instead of one long plain-prose sentence bullet trying to say the same thing.
-- Keep the bullet list under any single heading short and focused — roughly 3 to 8 "• " bullets. Needing a lot more than that under one heading is the signal to add "### " sub-headings (or, per the next paragraph, split off an entirely separate note) instead of letting the list grow.
+- A bullet can have its own sub-bullets one level deeper — two spaces then "- " (e.g. "• {{bold}}Photosynthesis:{{/bold}} converts light into energy" then, indented under it, "  - Occurs in the chloroplast" / "  - Produces glucose and oxygen"). Use this whenever a bullet's own supporting details, examples, or sub-points genuinely deserve their own line rather than being crammed into that one bullet's sentence — don't force it onto bullets that are already a single complete thought.
+- Keep the bullet list under any single heading short and focused — roughly 3 to 8 "• " bullets (sub-bullets don't count against this). Needing a lot more top-level bullets than that under one heading is the signal to add "### " sub-headings (or, per the next paragraph, split off an entirely separate note) instead of letting the list grow.
 - Use a "!!! " callout sparingly, only for a genuinely important warning or must-know fact — not on every section. Use a markdown-style table (a "| Header | Header |" row, then "| --- | --- |", then data rows) when content is naturally tabular (comparisons, conjugations, formulas with meanings) — don't force either where it doesn't fit.
 - Wrap a key term in {{bold}}...{{/bold}} the first time it's actually defined, and {{italic}}...{{/italic}} for gentle emphasis elsewhere — never markdown ** or __.
 - Start each note with a one-line overview (no heading), and end it with a section titled exactly "## Key Takeaways" that only recaps points already covered above in that same note.
@@ -8934,15 +9159,20 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       const { blocks, readableNames, skippedNames } = await buildMaterialBlocks(files);
       if (!blocks.length) {
         addNotification(files.length > 1 ? "Couldn't read the actual content of any of the selected files — try others." : `Couldn't read the actual content of "${files[0].name}" — try another file.`);
+        delete genAbortRefs.current[files[0].id];
         setWorking(prev => prev.filter(w => w.id !== files[0].id));
         finishJob(jobId);
         return;
       }
       const multi = files.length > 1;
-      const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 5000, system: guide,
-        messages: [{ role: "user", content: [...blocks, { type: "text", text: multi ? "Read/watch/listen to everything above and write study notes covering all of it, following the structure rules exactly." : "Read/watch/listen to everything above and write study notes from it, following the structure rules exactly." }] }] });
-      let parsed = parseAiJson(data.content?.[0]?.text || "");
-      if (!Array.isArray(parsed)) parsed = parsed ? [parsed] : [];
+      // generateJsonArrayUntilDone, not a plain postAI call — a long enough source document
+      // can need more than one note's worth of output, which a single fixed budget would just
+      // cut off mid-array instead of letting the model keep writing.
+      let parsed = await generateJsonArrayUntilDone(
+        guide,
+        [...blocks, { type: "text", text: multi ? "Read/watch/listen to everything above and write study notes covering all of it, following the structure rules exactly." : "Read/watch/listen to everything above and write study notes from it, following the structure rules exactly." }],
+        5000, signal,
+      );
       parsed = parsed
         .map(n => ({ title: String(n?.title || "").trim() || fallbackTitle, content: String(n?.content || "").trim() }))
         .filter(n => n.content);
@@ -8950,8 +9180,8 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       // Fact-check, then a structural self-review, on each draft note in turn — "check your
       // work" as an actual second and third pass, not just a stronger first-pass prompt.
       for (const draft of parsed) {
-        let content = await factCheckNotesAgainstSource(draft.content, { blocks });
-        content = await reviewNotesStructure(content);
+        let content = await factCheckNotesAgainstSource(draft.content, { blocks }, signal);
+        content = await reviewNotesStructure(content, signal);
         content = cleanTutor(content); // strip any stray markdown / render real math symbols
         if (content) drafts.push({ title: draft.title, content });
       }
@@ -8968,9 +9198,11 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       addXP(20 * savedNotes.length); earnBadge("b16");
       addNotification((savedNotes.length === 1 ? `"${savedNotes[0].title}" saved to your Notes tab.` : `${savedNotes.length} notes saved to your Notes tab.`) + (skippedNames.length ? ` Couldn't read "${skippedNames.join('", "')}".` : ""));
       setNoteReview({ fileId: files[0].id, drafts, index: 0, savedNoteIds: savedNotes.map(n => n.id) });
-    } catch {
-      addNotification("Couldn't generate notes from that file — try another one.");
+    } catch (e) {
+      if (isAbortError(e)) addNotification(`Generation stopped — nothing saved from "${fallbackTitle}".`);
+      else addNotification("Couldn't generate notes from that file — try another one.");
     }
+    delete genAbortRefs.current[files[0].id];
     setWorking(prev => prev.filter(w => w.id !== files[0].id));
     finishJob(jobId);
   };
@@ -9133,6 +9365,10 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 inside that same row, so it'd render behind any later row. */}
             {!kind.video && <div style={{ position: "relative" }}>
               <button onClick={(e) => {
+                const inProgress = working.find(w => w.id === file.id);
+                // Clicking this SAME button again while it's generating is how you stop it,
+                // instead of it just being disabled with no way back out.
+                if (inProgress) { stopGenerating(file.id, inProgress.mode); return; }
                 if (openGenMenu === file.id) { setOpenGenMenu(null); return; }
                 const r = e.currentTarget.getBoundingClientRect();
                 // Clamp against the viewport: the button sits flush against the row's right edge,
@@ -9144,9 +9380,9 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                 const top = Math.min(r.bottom + 4, window.innerHeight - 80 - 8);
                 setGenMenuPos({ top: Math.max(8, top), left: Math.max(8, left) });
                 setOpenGenMenu(file.id);
-              }} disabled={working.some(w => w.id === file.id)} title={working.some(w => w.id === file.id) ? "Feel free to switch tabs — it'll keep going and land wherever it's headed when it's done" : undefined} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: working.some(w => w.id === file.id) ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: 1 }}>
-                {/* Only THIS file's button locks while it's generating — every other file's
-                    Generate stays clickable, so several can run at once. */}
+              }} title={working.some(w => w.id === file.id) ? "Tap to stop" : undefined} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", background: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600, opacity: 1 }}>
+                {/* Only THIS file's button shows "Working" while it's generating — every other
+                    file's Generate stays its normal self, so several can run at once. */}
                 {working.find(w => w.id === file.id) ? <>Working ({working.find(w => w.id === file.id).mode})<Dots /></> : "Generate"}
                 {!working.some(w => w.id === file.id) && <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 3.5L5 6.5L8 3.5" /></svg>}
               </button>
@@ -9477,7 +9713,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
             <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>
               {multiDraft
                 ? "This material covered more than one big topic, so it split into separate notes — page through and edit each before saving."
-                : "Generated from your file. Edit anything before saving."} Lines starting with &quot;## &quot; are headings, &quot;### &quot; are sub-headings, and &quot;• &quot; are bullets.
+                : "Generated from your file. Edit anything before saving."} Lines starting with &quot;## &quot; are headings, &quot;### &quot; are sub-headings, &quot;• &quot; are bullets, and &quot;  - &quot; (two spaces then a dash) is a sub-bullet nested under one.
             </div>
             {multiDraft && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
@@ -9784,6 +10020,53 @@ function datesInRange(startStr, endStr) {
   while (d <= end) { out.push(localDateStr(d)); d.setDate(d.getDate() + 1); }
   return out;
 }
+// "14:30" (the <input type="time"> wire format) → "2:30 PM" for display anywhere an event's
+// time shows up. Module-level since both the Calendar's own UI and the app-wide reminder
+// engine below need the exact same formatting.
+function formatEventTime(time) {
+  const m = /^(\d{2}):(\d{2})$/.exec(time || "");
+  if (!m) return "";
+  const h = Number(m[1]), min = m[2];
+  const period = h < 12 ? "AM" : "PM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${min} ${period}`;
+}
+// An event's actual Date instant, for anything that needs to measure how far away it is —
+// a specific time if one was set, otherwise 8am local on its date (the same "remind me that
+// morning" moment an all-day event has always implicitly meant here, just now expressed as a
+// real instant instead of a bare day comparison).
+function eventDateTime(e) {
+  const time = /^\d{2}:\d{2}$/.test(e.time || "") ? e.time : "08:00";
+  return new Date(`${e.date}T${time}:00`);
+}
+// Reminder windows for an event that has a specific clock time — a ladder of ranges in
+// minutes-until-start (lower, upper], checked in order so each event crosses each rung at
+// most once as time ticks down: a day+ out, then hours, then the close-in 1hr/30min/10min
+// warnings the old day-only reminder could never give ("today" doesn't tell you it's 2:30
+// for a 3:00 test). `lower` reaches down to -10 so reopening the app a few minutes after
+// something started still gets a "starting now" instead of nothing.
+const TIMED_REMINDER_THRESHOLDS = [
+  { key: "start", lower: -10, upper: 0 },
+  { key: "10m", lower: 0, upper: 10 },
+  { key: "30m", lower: 10, upper: 30 },
+  { key: "1h", lower: 30, upper: 60 },
+  { key: "3h", lower: 60, upper: 180 },
+  { key: "1d", lower: 180, upper: 1440 },
+  { key: "3d", lower: 1440, upper: 4320 },
+];
+// "in 42 minutes" / "in 3 hours" / "starting now" — minutes-until-start phrased at whichever
+// unit actually reads naturally, instead of a single fixed label per threshold bucket (a
+// 6-hour-out event and a 23-hour-out event both land in the same "1d" bucket above, but
+// should say different things).
+function formatMinutesAway(minutesAway) {
+  const m = Math.round(minutesAway);
+  if (m <= 0) return "starting now";
+  if (m < 60) return `in ${m} minute${m === 1 ? "" : "s"}`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `in ${h} hour${h === 1 ? "" : "s"}`;
+  const d = Math.round(h / 24);
+  return `in ${d} day${d === 1 ? "" : "s"}`;
+}
 // Module-level (not just local to CalendarPage) so the Tutor's own <create_event> prompt can
 // classify against the exact same list a file import does, instead of the two silently
 // drifting apart. "reminder" is the one addition to what was here before — a plain task/
@@ -9802,11 +10085,11 @@ function colorForEventType(type) {
   return "#60a5fa"; // blue — academic default (test/quiz/exam/assignment/deadline/etc.), unchanged from before
 }
 
-function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, focusDate, clearFocusDate, startJob, finishJob }) {
+function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
-  const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" });
+  const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", time: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" });
   const [dayView, setDayView] = useState(null); // dateStr whose "Day" detail modal is open
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [plan, setPlan] = useState("");
@@ -9850,11 +10133,11 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const holidayMap = {};
   getHolidays(year).forEach(h => { holidayMap[h.date] = h.name; });
 
-  const blankEvent = { id: null, title: "", date: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" };
+  const blankEvent = { id: null, title: "", date: "", time: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" };
   const startAddEvent = (dateStr) => { setNewEvent({ ...blankEvent, date: dateStr }); setShowAdd(true); };
   const startEditEvent = (event) => {
     setNewEvent({
-      id: event.id, title: event.title, date: event.date, endDate: event.endDate || "", description: event.description || "", color: event.color,
+      id: event.id, title: event.title, date: event.date, time: event.time || "", endDate: event.endDate || "", description: event.description || "", color: event.color,
       type: EVENT_TYPES.includes(event.type) ? event.type : "other",
       customType: EVENT_TYPES.includes(event.type) ? "" : event.type,
     });
@@ -9866,15 +10149,33 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     // Only a real end date AFTER the start date counts as a span — an end date equal to (or
     // before) the start is just a single-day event, so drop it rather than store a no-op range.
     const endDate = newEvent.endDate && newEvent.endDate > newEvent.date ? newEvent.endDate : "";
+    // A specific time only means anything for a single day — a multi-day event (a vacation
+    // spanning a week) is dropped back to all-day, same as the time input itself being hidden
+    // for one.
+    const time = !endDate && /^\d{2}:\d{2}$/.test(newEvent.time || "") ? newEvent.time : "";
     if (newEvent.id) {
-      setTestEvents(prev => prev.map(x => x.id === newEvent.id ? { ...x, title: newEvent.title, date: newEvent.date, endDate, description: newEvent.description, color: newEvent.color, type } : x));
+      setTestEvents(prev => prev.map(x => x.id === newEvent.id ? { ...x, title: newEvent.title, date: newEvent.date, time, endDate, description: newEvent.description, color: newEvent.color, type } : x));
       addNotification(`${newEvent.title} updated`);
     } else {
-      setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, endDate, description: newEvent.description, color: newEvent.color, type, id: "e" + Date.now() }]);
+      setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, time, endDate, description: newEvent.description, color: newEvent.color, type, id: "e" + Date.now() }]);
       if (testEvents.length >= 4) earnBadge("b11"); // Planner — 5 events (this is the 5th once added)
       addNotification(`${newEvent.title} added to calendar!`);
     }
     setShowAdd(false); setNewEvent(blankEvent);
+  };
+
+  // Wipes the whole calendar in one go — every event, not just the month on screen — for the
+  // start of a new term, or after an import pulled in the wrong file. Always behind a confirm
+  // (nothing here is recoverable), and the open day/event panels are closed alongside it so
+  // neither is left showing an event that no longer exists.
+  const deleteAllEvents = () => {
+    const count = testEvents.length;
+    setTestEvents([]);
+    setSelectedEvent(null);
+    setDayView(null);
+    setConfirmId(null);
+    trackEvent && trackEvent("calendar_events_cleared", { count });
+    addNotification(`Cleared ${count} event${count === 1 ? "" : "s"} from your calendar`);
   };
 
   // Dropping a dragged event chip onto a different day reschedules it there. A multi-day
@@ -10137,6 +10438,19 @@ For each event return an object: {"title": short label (see above), "date": the 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
         <div style={{ display: "flex", gap: 8 }}>
+          {/* Only worth showing once there's actually something to clear — an empty calendar
+              has nothing to lose, same reasoning as the Tutor's "delete all chats" button. */}
+          {testEvents.length > 0 && (
+            <Btn col={col} variant="secondary" title="Delete all events" aria-label="Delete all events" onClick={() => requestConfirm({
+              title: "Delete all events?",
+              message: `All ${testEvents.length} event${testEvents.length === 1 ? "" : "s"} on your calendar will be removed. This can't be undone.`,
+              confirmLabel: "Delete all",
+              kind: "delete-all-calendar-events",
+              onConfirm: deleteAllEvents,
+            })} style={{ padding: minimal ? "8px 12px" : "12px 14px", color: "#ef4444", borderColor: "#ef4444", display: "flex", alignItems: "center" }}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
+            </Btn>
+          )}
           <Btn col={col} variant="secondary" onClick={() => setShowInsertMenu(true)} disabled={importing}>{importing ? <>Reading<Dots /></> : "File"}</Btn>
           <Btn col={col} onClick={() => startAddEvent(todayStr)}>+ Add Event</Btn>
         </div>
@@ -10293,7 +10607,7 @@ For each event return an object: {"title": short label (see above), "date": the 
                   <div key={e.id} className="card" onClick={() => jumpToEvent(e.date)} title="View on calendar" style={{ background: T.surface, borderLeft: `4px solid ${overdue ? "#94a3b8" : e.color}`, borderRadius: 12, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, opacity: overdue ? 0.85 : 1, cursor: "pointer" }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{e.title}</div>
-                      <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, textTransform: "capitalize" }}>{e.date}{e.endDate ? ` → ${e.endDate}` : ""} — {e.type}</div>
+                      <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, textTransform: "capitalize" }}>{e.date}{e.endDate ? ` → ${e.endDate}` : e.time ? ` at ${formatEventTime(e.time)}` : ""} — {e.type}</div>
                     </div>
                     {overdue ? (
                       confirmId === e.id ? (
@@ -10329,8 +10643,18 @@ For each event return an object: {"title": short label (see above), "date": the 
             <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 14, color: T.text }}>{newEvent.id ? "Edit Event" : "Add Event"}</div>
             <Input T={T} value={newEvent.title} onChange={e => setNewEvent(p => ({ ...p, title: e.target.value }))} placeholder="Event title" style={{ width: "100%", marginBottom: 10 }} />
             <input type="date" value={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, date: e.target.value, endDate: p.endDate && p.endDate < e.target.value ? e.target.value : p.endDate }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} />
+            {/* Optional — a bare date with no time is still a perfectly valid all-day event
+                (and the only option for a multi-day one, where a single clock time wouldn't
+                mean anything). Setting one is what lets the reminder below count down in
+                minutes/hours instead of just flagging "today". */}
+            {!newEvent.endDate && (
+              <div style={{ marginBottom: 10 }}>
+                <input type="time" value={newEvent.time} onChange={e => setNewEvent(p => ({ ...p, time: e.target.value }))} style={{ ...selStyle, width: "100%" }} />
+                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 4 }}>Optional — leave blank for an all-day event. Setting a time gets you closer reminders (1 hour, 30 and 10 minutes before).</div>
+              </div>
+            )}
             <label style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: newEvent.endDate ? 8 : 10, fontSize: 12.5, color: T.textMuted, cursor: "pointer" }}>
-              <input type="checkbox" checked={!!newEvent.endDate} onChange={e => setNewEvent(p => ({ ...p, endDate: e.target.checked ? p.date : "" }))} />
+              <input type="checkbox" checked={!!newEvent.endDate} onChange={e => setNewEvent(p => ({ ...p, endDate: e.target.checked ? p.date : "", time: e.target.checked ? "" : p.time }))} />
               Multi-day event (e.g. a vacation)
             </label>
             {!!newEvent.endDate && (
@@ -10390,7 +10714,7 @@ For each event return an object: {"title": short label (see above), "date": the 
                             <div style={{ fontWeight: 600, fontSize: 14.5, color: T.text }}>{e.title}</div>
                             <div style={{ fontSize: 10.5, fontWeight: 600, color: T.textMuted, textTransform: "capitalize", background: T.surface2, borderRadius: 20, padding: "2px 8px" }}>{e.type}</div>
                           </div>
-                          {e.endDate && <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{e.date} → {e.endDate}</div>}
+                          {e.endDate ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{e.date} → {e.endDate}</div> : e.time ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{formatEventTime(e.time)}</div> : null}
                           {e.description && <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 5, lineHeight: 1.55 }}>{e.description}</div>}
                           <button onClick={() => generatePlan(e)} style={{ marginTop: 7, background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11.5, fontWeight: 700, padding: 0 }}>{e.plan ? "View study plan →" : "Generate a study plan →"}</button>
                         </div>
@@ -11023,6 +11347,19 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   const [renameDraft, setRenameDraft] = useState("");
   const startRename = (c, currentTitle) => { setRenamingChatId(c.id); setRenameDraft(c.name || currentTitle); };
   const commitRename = (id) => { onRenameChat(id, renameDraft); setRenamingChatId(null); };
+  // Reuses an EXISTING folder (in its already-saved casing) when the model's chosen folder
+  // name for a new test/note differs from one already in Sets/Notes only by case or stray
+  // whitespace — e.g. the model (or the student) writes "biology" but the folder actually
+  // sitting in Sets/Notes is "Biology". Without this, the two read as different folder names
+  // to a plain === or array lookup, so the new item quietly landed in a second, freshly
+  // created folder of its own instead of the one the student was already using and pointing
+  // at — which looks exactly like "it didn't save to the folder" even though a note/set WAS
+  // created, just one folder over from where it was supposed to go.
+  const matchExistingFolder = (name) => {
+    const trimmed = (name || "").trim();
+    if (!trimmed) return trimmed;
+    return (folders || []).find(f => f.toLowerCase() === trimmed.toLowerCase()) || trimmed;
+  };
   // Chat list sidebar — persistent in the full page (like Claude's), a toggleable overlay
   // in the narrow quick-access panel where there isn't room for a permanent side-by-side column.
   const [chatSidebarOpen, setChatSidebarOpen] = useState(false);
@@ -11253,11 +11590,21 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     // and the Tutor has no idea editing is even possible.
     const viewingNote = (!anote && !namedEditNote && ambientNoteId) ? (notes || []).find(n => n.id === ambientNoteId) : null;
     const editTargetNote = anote || namedEditNote || viewingNote;
-    // When this is set, the "Writing notes" (<make_notes>) instructions below are omitted
-    // from the prompt entirely rather than just told "don't use this instead" — pasting the
-    // open note's own content back into the chat kept getting read as fresh source material
-    // for a brand-new note even after that sentence was added, so the model never even being
-    // told the create-a-new-note tool exists this turn is the more reliable fix.
+    // Whether to still OFFER the "Writing notes" (<make_notes>) tool this turn — explicit
+    // edit intent (anote: the student actually attached this note via "Ask Tutor about this
+    // note"; namedEditNote: they named it by title) really does mean "everything I say now is
+    // about THAT note," so make_notes is correctly omitted entirely for those, same reasoning
+    // as the comment on editTargetNote above. But a PURELY ambient note (viewingNote: it just
+    // happens to still be open in the background — most often because the quick-access Tutor
+    // panel can be opened on top of ANY page, Notes included, without ever leaving it) isn't
+    // that kind of signal at all: a student asking the floating panel for brand-new notes on
+    // a totally different topic, while some unrelated note they were last looking at happens
+    // to still be sitting open behind it, used to have make_notes silently withheld with no
+    // way for the model to create anything — the request just got talked about in chat and
+    // dropped, with nothing ever saved and no error either. Offering BOTH tools here and
+    // letting the model's own disambiguation (see the <updated_note> block's note on this)
+    // pick the right one fixes that, without reopening the original bug this guarded against.
+    const explicitEditNote = anote || namedEditNote;
 
     const weakCards = sets.flatMap(s => s.cards.filter(c => (c.confidence || 0) < 2)); // "Almost" counts as weak too, not just "Didn't know"
     const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
@@ -11359,7 +11706,7 @@ Changing settings: when the student asks to change how the app looks or sounds �
 If more than one event could match what the student described, or none do, for either of the two rules above: ask which one instead of guessing — don't emit the tag and don't claim you made a change.
 
 Making a test/quiz (or a brand-new set to study, see above): when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE","studyMode":""}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source, or use whatever the conversation above already established the subject to be); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. studyMode is "" for a plain "make me a test" request (they just land in Sets with it) — but set it to "flashcards"|"test"|"match"|"learn" (matching whatever they actually asked to do) whenever they asked to be dropped straight into studying a topic that has no existing set for it — see "Starting a study session" above. Do this immediately, don't ask for confirmation first.
-${editTargetNote ? "" : `Writing notes: when the student asks you to write, make, create, or organize NOTES (not flashcards/a test) on a topic, on a document/note that's attached, or on something the conversation above already covers in enough depth to write up — NEVER write the actual notes out in the chat; the app builds a real, saved Notes entry. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_notes>{"topic":"TOPIC_HERE","folder":"FOLDER_HERE"}</make_notes> — topic is the subject in a few words (leave it "" if a document/note is attached and that's obviously the source, or use whatever the conversation above already established); folder follows the exact same rule as make_test's folder above. Do this immediately, don't ask for confirmation first. This is the tool that means "create its own notes" — a student saying something like "can you write that up as notes" or "make notes on what we just talked about" after a real discussion is exactly this, not something to just answer inline in chat and leave unsaved.`}
+${explicitEditNote ? "" : `Writing notes: when the student asks you to write, make, create, or organize NOTES (not flashcards/a test) on a topic, on a document/note that's attached, or on something the conversation above already covers in enough depth to write up — NEVER write the actual notes out in the chat; the app builds a real, saved Notes entry. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_notes>{"topic":"TOPIC_HERE","folder":"FOLDER_HERE"}</make_notes> — topic is the subject in a few words (leave it "" if a document/note is attached and that's obviously the source, or use whatever the conversation above already established); folder follows the exact same rule as make_test's folder above. Do this immediately, don't ask for confirmation first. This is the tool that means "create its own notes" — a student saying something like "can you write that up as notes" or "make notes on what we just talked about" after a real discussion is exactly this, not something to just answer inline in chat and leave unsaved.${viewingNote ? ` This applies even though the student happens to have a note ("${viewingNote.title}") open in the background right now — that alone doesn't mean this request is about THAT note (see the note on this in the section below); a request for new/different notes on their own topic still uses this tool exactly as described.` : ""}`}
 
 Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
 
@@ -11375,8 +11722,8 @@ Study plans: when the student asks you to build a study plan (in chat, not the C
 
 ${docsPromptSection}${latestDocNote}
 
-${editTargetNote ? `The student has ${anote || viewingNote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote || viewingNote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "").slice(0, 9000)}\n\nYou can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. This is still the right move even if the student's message consists largely or entirely of this exact note's own content pasted back at you — that's still just this one note, not new material to build a second note from, so <updated_note> is still the tag, never <make_notes>. The note's existing structure (however it's written — plain paragraphs, "Label: description" lines, whatever's already there) is what you're formatting IN PLACE; you don't need to rewrite it into ## headings/• bullets unless they actually ask for that too. When asked to REMOVE or undo formatting ("unbold this", "remove the highlighting", "make it plain text again", "undo that") that means stripping the matching {{tag}}...{{/tag}} pairs — every single occurrence across the WHOLE note, not just the first one or two you happen to notice — while leaving the actual words completely untouched; don't shorten, paraphrase, or summarize the note while you're at it just because you're passing over all of it. Double-check before you end the tag that you actually removed every one you were asked to, the same care as getting it right the first time you added them. A follow-up like "explain each thing more", "go deeper on this", or "make it more like Studocu/more detailed per term" is asking you to expand THIS note's own content that way — not to just explain it to the student in chat instead. This is the single most common way this goes wrong: writing a genuinely great, well-organized expanded version and then just... saying it in the chat bubble, nothing ever landing in the note, leaving it completely unchanged no matter how many times they reload it — reply ONLY with the short confirming sentence in chat and put that entire expanded version inside <updated_note> instead, same as any other edit. The test is simple: if what you're about to write is actually about the note's own content, depth, or organization, it belongs INSIDE the note, not described about it in chat.
-Note format: lines starting with "## " are headings and "• " are bullets. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out. This token syntax belongs ONLY inside actual note content — the text inside <make_notes>/<updated_note>'s own output. Never write it in your spoken reply itself: the chat only understands plain markdown (**bold**), so a {{bold}} tag typed there shows up as broken, literal text, not formatting. If you want to describe or preview formatting in conversation, just say it in plain words instead.
+${editTargetNote ? `The student has ${anote || viewingNote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote || viewingNote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "").slice(0, 9000)}\n\n${!explicitEditNote ? `This note is only open in the BACKGROUND right now (they haven't attached it or named it this turn) — it could just be left over from something else entirely. Use <updated_note> on it ONLY if what's actually being asked is clearly about this note's own content, wording, or formatting (editing/expanding/reorganizing/reformatting it, or pasting a chunk of ITS OWN text back for exactly that). If the request is for notes on a different or new topic instead — even a closely related one — that's <make_notes>, a separate new note, not this one.\n\n` : ""}You can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. This is still the right move even if the student's message consists largely or entirely of this exact note's own content pasted back at you — that's still just this one note, not new material to build a second note from, so <updated_note> is still the tag, never <make_notes>. The note's existing structure (however it's written — plain paragraphs, "Label: description" lines, whatever's already there) is what you're formatting IN PLACE; you don't need to rewrite it into ## headings/• bullets unless they actually ask for that too. When asked to REMOVE or undo formatting ("unbold this", "remove the highlighting", "make it plain text again", "undo that") that means stripping the matching {{tag}}...{{/tag}} pairs — every single occurrence across the WHOLE note, not just the first one or two you happen to notice — while leaving the actual words completely untouched; don't shorten, paraphrase, or summarize the note while you're at it just because you're passing over all of it. Double-check before you end the tag that you actually removed every one you were asked to, the same care as getting it right the first time you added them. A follow-up like "explain each thing more", "go deeper on this", or "make it more like Studocu/more detailed per term" is asking you to expand THIS note's own content that way — not to just explain it to the student in chat instead. This is the single most common way this goes wrong: writing a genuinely great, well-organized expanded version and then just... saying it in the chat bubble, nothing ever landing in the note, leaving it completely unchanged no matter how many times they reload it — reply ONLY with the short confirming sentence in chat and put that entire expanded version inside <updated_note> instead, same as any other edit. The test is simple: if what you're about to write is actually about the note's own content, depth, or organization, it belongs INSIDE the note, not described about it in chat.
+Note format: lines starting with "## " are headings, "• " are bullets, and "  - " (two spaces then a dash) is a sub-bullet nested one level under the bullet above it. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out. This token syntax belongs ONLY inside actual note content — the text inside <make_notes>/<updated_note>'s own output. Never write it in your spoken reply itself: the chat only understands plain markdown (**bold**), so a {{bold}} tag typed there shows up as broken, literal text, not formatting. If you want to describe or preview formatting in conversation, just say it in plain words instead.
 Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
 For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
 
@@ -11505,7 +11852,7 @@ Formatting rules (important):
       if (reply && reply.includes("<start_study>")) {
         const sm = reply.match(/<start_study>\s*([\s\S]*?)\s*<\/start_study>/);
         if (sm) {
-          try { modelStudy = JSON.parse(sm[1].trim()); } catch { modelStudy = null; }
+          try { modelStudy = parseAiJson(sm[1].trim()); } catch { modelStudy = null; }
           reply = reply.replace(sm[0], "").trim();
         }
       }
@@ -11517,7 +11864,7 @@ Formatting rules (important):
         const em = reply.match(/<create_event>\s*([\s\S]*?)\s*<\/create_event>/);
         if (em && em[1].trim()) {
           try {
-            const parsed = JSON.parse(em[1].trim());
+            const parsed = parseAiJson(em[1].trim());
             eventsToCreate = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && e.title && e.date);
           } catch { eventsToCreate = null; }
           reply = reply.replace(em[0], "").trim();
@@ -11527,7 +11874,7 @@ Formatting rules (important):
       if (reply && reply.includes("<edit_event>")) {
         const eem = reply.match(/<edit_event>\s*([\s\S]*?)\s*<\/edit_event>/);
         if (eem && eem[1].trim()) {
-          try { eventToEdit = JSON.parse(eem[1].trim()); } catch { eventToEdit = null; }
+          try { eventToEdit = parseAiJson(eem[1].trim()); } catch { eventToEdit = null; }
           reply = reply.replace(eem[0], "").trim();
         }
       }
@@ -11535,7 +11882,7 @@ Formatting rules (important):
       if (reply && reply.includes("<delete_event>")) {
         const dem = reply.match(/<delete_event>\s*([\s\S]*?)\s*<\/delete_event>/);
         if (dem && dem[1].trim()) {
-          try { eventToDelete = JSON.parse(dem[1].trim()); } catch { eventToDelete = null; }
+          try { eventToDelete = parseAiJson(dem[1].trim()); } catch { eventToDelete = null; }
           reply = reply.replace(dem[0], "").trim();
         }
       }
@@ -11543,7 +11890,7 @@ Formatting rules (important):
       if (reply && reply.includes("<delete_set>")) {
         const dsm = reply.match(/<delete_set>\s*([\s\S]*?)\s*<\/delete_set>/);
         if (dsm && dsm[1].trim()) {
-          try { setToDelete = JSON.parse(dsm[1].trim()); } catch { setToDelete = null; }
+          try { setToDelete = parseAiJson(dsm[1].trim()); } catch { setToDelete = null; }
           reply = reply.replace(dsm[0], "").trim();
         }
       }
@@ -11551,7 +11898,7 @@ Formatting rules (important):
       if (reply && reply.includes("<delete_note>")) {
         const dnm = reply.match(/<delete_note>\s*([\s\S]*?)\s*<\/delete_note>/);
         if (dnm && dnm[1].trim()) {
-          try { noteToDelete = JSON.parse(dnm[1].trim()); } catch { noteToDelete = null; }
+          try { noteToDelete = parseAiJson(dnm[1].trim()); } catch { noteToDelete = null; }
           reply = reply.replace(dnm[0], "").trim();
         }
       }
@@ -11559,7 +11906,7 @@ Formatting rules (important):
       if (reply && reply.includes("<change_settings>")) {
         const csm = reply.match(/<change_settings>\s*([\s\S]*?)\s*<\/change_settings>/);
         if (csm && csm[1].trim()) {
-          try { settingsToChange = JSON.parse(csm[1].trim()); } catch { settingsToChange = null; }
+          try { settingsToChange = parseAiJson(csm[1].trim()); } catch { settingsToChange = null; }
           reply = reply.replace(csm[0], "").trim();
         }
       }
@@ -11567,7 +11914,7 @@ Formatting rules (important):
       if (reply && reply.includes("<make_test>")) {
         const tm = reply.match(/<make_test>\s*([\s\S]*?)\s*<\/make_test>/);
         if (tm && tm[1].trim()) {
-          try { testToMake = JSON.parse(tm[1].trim()); } catch { testToMake = null; }
+          try { testToMake = parseAiJson(tm[1].trim()); } catch { testToMake = null; }
           reply = reply.replace(tm[0], "").trim();
         }
       }
@@ -11575,11 +11922,20 @@ Formatting rules (important):
       if (reply && reply.includes("<make_notes>")) {
         const nm = reply.match(/<make_notes>\s*([\s\S]*?)\s*<\/make_notes>/);
         if (nm && nm[1].trim()) {
-          // Belt-and-suspenders: the prompt omits this tool entirely whenever editTargetNote
-          // is set (see its own comment), but if the model still emits it anyway, don't let it
-          // spin up a duplicate second note next to the one actually being edited — just drop
-          // the tag silently, the same as if it had never appeared.
-          if (!editTargetNote) { try { notesToMake = JSON.parse(nm[1].trim()); } catch { notesToMake = null; } }
+          // Belt-and-suspenders: the prompt omits this tool entirely whenever there's an
+          // EXPLICIT edit target (see explicitEditNote's own comment), but if the model still
+          // emits it anyway, don't let it spin up a duplicate second note next to the one
+          // actually being edited — just drop the tag silently, the same as if it had never
+          // appeared. A purely ambient note doesn't get this guard — make_notes is legitimately
+          // offered (and expected to be used) for it, see explicitEditNote's comment above.
+          if (!explicitEditNote) {
+            try { notesToMake = parseAiJson(nm[1].trim()); } catch { notesToMake = null; }
+            // The model clearly tried (the tag is right there) but wrote JSON malformed
+            // beyond even parseAiJson's own salvage — without this, the reply's own
+            // confirming sentence ("Sure, writing that up now!") is all the student sees,
+            // and the note silently never gets made with no sign anything went wrong.
+            if (!notesToMake) addNotification("Couldn't write those notes — try asking again.");
+          }
           reply = reply.replace(nm[0], "").trim();
         }
       }
@@ -11856,12 +12212,14 @@ Formatting rules (important):
     const outTokens = Math.min(6000, 500 + n * 230);
     const guide = "Create a quiz. " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text. ` + MATH_LATEX_RULE;
     try {
-      let out;
+      // generateJsonArrayUntilDone, not a plain call — a big attached document can need more
+      // than outTokens' worth of room to cover thoroughly, and this keeps asking for the rest
+      // instead of capping the test at whatever fit in one reply.
+      let cards;
       if (source?.image || source?.media) {
-        const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: outTokens, system: guide, messages: [{ role: "user", content: [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Make a quiz from this." }] }] });
-        out = data.content?.[0]?.text || "";
+        cards = await generateJsonArrayUntilDone(guide, [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Make a quiz from this." }], outTokens);
       } else if (source?.text) {
-        out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, outTokens);
+        cards = await generateJsonArrayUntilDone(guide, `Material: "${source.name}"\n\n${source.text}`, outTokens);
       } else {
         // Grounds the topic-only path in whatever was actually already discussed, not just
         // the model's own generic recall of the topic name — a few recent turns often already
@@ -11870,14 +12228,13 @@ Formatting rules (important):
         // what's right there is exactly the "forgot what we were talking about" complaint.
         const recentTurns = (messages || []).filter(m => m.text && m.text.trim()).slice(-8).map(m => `${m.role === "ai" ? "Tutor" : "Student"}: ${m.text}`).join("\n");
         const topicPrompt = `Topic: "${topic || "a general review"}"` + (recentTurns ? `\n\nRecent conversation (use any specific facts/details already established here instead of re-deriving generic ones):\n${recentTurns}` : "");
-        out = await callAI(guide, topicPrompt, outTokens);
+        cards = await generateJsonArrayUntilDone(guide, topicPrompt, outTokens);
       }
-      let cards = parseAiJson(out);
       if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : source.media ? { media: source.media, mediaType: source.mediaType, kind: source.mediaKind } : { text: source.text });
       cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
       const title = source ? `Test: ${source.name.replace(/\.[^/.]+$/, "")}` : `Test: ${topic || "Review"}`;
-      const setFolder = (folder || "").trim() || "From Tutor";
+      const setFolder = matchExistingFolder(folder) || "From Tutor";
       const set = { id: "s" + Date.now(), title, subject: "Other", folder: setFolder, color: "#a78bfa", cards };
       setSets(prev => [set, ...prev]);
       trackEvent("set_created", { source: "tutor_make_test", cardCount: cards.length });
@@ -11910,7 +12267,7 @@ Formatting rules (important):
     const guide = `You write real, well-organized study notes — clean and sectioned, never one flat wall of bullets under a single title.
 - Give each real section its own line starting with "## " in Title Case, one fitting emoji prefix (e.g. "## 📅 Assessment Information").
 - When a section is really several distinct named items (e.g. several goals, several eras, several vocabulary terms), give EACH one its own "### " sub-heading (its actual name), not one shared list.
-- Bullets under a heading lead with a bolded label: "• {{bold}}Definition:{{/bold}} ...". Keep each heading's bullet list to roughly 3-8 bullets.
+- Bullets under a heading lead with a bolded label: "• {{bold}}Definition:{{/bold}} ...". Keep each heading's bullet list to roughly 3-8 bullets. A bullet's own supporting details can go one level deeper as sub-bullets — two spaces then "- " (e.g. "  - Occurs in the chloroplast") — when they genuinely deserve their own line.
 - Wrap a key term in {{bold}}...{{/bold}} the first time it's defined, {{italic}}...{{/italic}} for gentle emphasis — never markdown ** or __.
 - Start with a one-line overview (no heading), end with a section titled exactly "## Key Takeaways".
 ${source ? NO_HALLUCINATION_RULE : ""}
@@ -11937,7 +12294,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       // used for, which have no bold concept at all — wrong here, where it silently throws
       // the bolding away instead of actually applying it).
       content = cleanTutor(convertStrayMarkdownBold(content));
-      const noteFolder = (folder || "").trim() || "From Tutor";
+      const noteFolder = matchExistingFolder(folder) || "From Tutor";
       const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
       setNotes(prev => [note, ...prev]);
       trackEvent("note_created", { source: "tutor_make_notes" });
@@ -12384,7 +12741,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         <div style={{ flexShrink: 0, margin: "10px 12px 0", padding: "10px 12px", borderRadius: 10, background: isDark ? col.primary + "1a" : col.light, border: `1px solid ${col.primary}33`, display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 16, flexShrink: 0 }}>📅</span>
           <span style={{ fontSize: 12.5, color: T.text, flex: 1 }}>
-            <strong>{soonestTest.title}</strong> is {soonestTest.daysAway === 0 ? "today" : soonestTest.daysAway === 1 ? "tomorrow" : `in ${soonestTest.daysAway} days`} — just a heads up.
+            <strong>{soonestTest.title}</strong> is {soonestTest.daysAway === 0 ? "today" : soonestTest.daysAway === 1 ? "tomorrow" : `in ${soonestTest.daysAway} days`}{soonestTest.time ? ` at ${formatEventTime(soonestTest.time)}` : ""} — just a heads up.
           </span>
           <button onClick={() => onDismissTestReminder(soonestTest.id)} title="Got it, don't remind me again" style={{ width: 26, height: 26, borderRadius: 7, background: "none", border: `1px solid ${col.primary}55`, cursor: "pointer", color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 13 }}>👍</button>
         </div>
@@ -12702,7 +13059,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
                 padding: "10px 12px", borderTop: si > 0 ? `1px solid ${T.border}` : "none",
               } : { background: T.surface, borderRadius: 14, padding: 14 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                  <div style={{ fontWeight: minimal ? 500 : 700, fontSize: 13, color: T.text }}>{s.title}</div>
+                  <div style={{ fontWeight: minimal ? 500 : 700, fontSize: 13, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</div>
                   {s.subject && <span style={minimal ? { fontSize: 11, color: T.textMuted, whiteSpace: "nowrap", flexShrink: 0 } : { fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 }}>{s.subject}</span>}
                 </div>
                 <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{s.cards.length} card{s.cards.length === 1 ? "" : "s"}</div>
@@ -13073,6 +13430,18 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
       i++; continue;
     }
 
+    // A sub-bullet — one level nested under the bullet above it (two leading spaces + "- ",
+    // never just "- " at the very start of the line — that's still a plain top-level bullet,
+    // see the bullet check below, which also accepts a bare dash). Checked first since this
+    // pattern is strictly more specific than the top-level one. Smaller and indented, with a
+    // plain dash instead of a dot, so the two levels read as genuinely different depths, not
+    // just two differently-shaped bullets.
+    if (/^ {2}-\s+/.test(line)) {
+      const t = line.replace(/^ {2}-\s+/, "");
+      blocks.push(<div key={i} data-mline={i} style={{ display: "flex", gap: 7, fontSize: 13, lineHeight: 1.65, color, opacity: 0.88, margin: "1px 0 1px 20px" }}><span style={{ color: headingColor, flexShrink: 0 }}>-</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
+      i++; continue;
+    }
+
     if (/^[•\-*]\s+/.test(line)) {
       const t = line.replace(/^[•\-*]\s+/, "");
       blocks.push(<div key={i} data-mline={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0 }}>•</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
@@ -13159,6 +13528,11 @@ function noteContentToPrintHtml(text, latexOn = true) {
     else if ((m = line.match(/^!!!\s+(.*)$/))) { closeList(); html += `<div class="callout">${noteInlineToHtml_(m[1])}</div>`; }
     else if ((m = line.match(/^\[( |x|X)\]\s+(.*)$/))) { closeList(); const on = /x/i.test(m[1]); html += `<div>${on ? "☑" : "☐"} <span style="${on ? "text-decoration:line-through;opacity:.6" : ""}">${noteInlineToHtml_(m[2])}</span></div>`; }
     else if ((m = line.match(/^\d+\.\s+(.*)$/))) { if (listTag !== "ol") { closeList(); html += "<ol>"; listTag = "ol"; } html += `<li>${noteInlineToHtml_(m[1])}</li>`; }
+    // A sub-bullet (two leading spaces + "- ") — kept in the SAME flat <ul> run as the bullet
+    // above it (this generator doesn't build a true nested list) but visually indented and
+    // marked with a plain dash, so a printed/downloaded copy still reads as two depths, not
+    // one undifferentiated list.
+    else if ((m = line.match(/^ {2}-\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += `<li style="list-style:none;margin-left:18px"><span style="opacity:.75">− ${noteInlineToHtml_(m[1])}</span></li>`; }
     else if ((m = line.match(/^[•\-*]\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += `<li>${noteInlineToHtml_(m[1])}</li>`; }
     else { closeList(); html += `<p${alignAttr}>${noteInlineToHtml_(line)}</p>`; }
   }
@@ -13286,7 +13660,19 @@ function tokensToEditableHtml(text) {
     }
     if (/^[•\-*]\s+/.test(line)) {
       html += "<ul>";
-      while (i < lines.length && /^[•\-*]\s+/.test(lines[i].replace(/\s+$/, ""))) { html += `<li>${inl(lines[i].replace(/\s+$/, "").replace(/^[•\-*]\s+/, ""))}</li>`; i++; }
+      while (i < lines.length && /^[•\-*]\s+/.test(lines[i].replace(/\s+$/, ""))) {
+        html += `<li>${inl(lines[i].replace(/\s+$/, "").replace(/^[•\-*]\s+/, ""))}`;
+        i++;
+        // Any sub-bullets ("  - ...") immediately under this one nest inside its own <li> as
+        // a real indented sub-list — the DOM shape editableHtmlToTokens' own UL case below
+        // expects back, and what a native Tab/Shift+Tab indent produces too.
+        if (i < lines.length && /^ {2}-\s+/.test(lines[i])) {
+          html += "<ul>";
+          while (i < lines.length && /^ {2}-\s+/.test(lines[i])) { html += `<li>${inl(lines[i].replace(/^ {2}-\s+/, ""))}</li>`; i++; }
+          html += "</ul>";
+        }
+        html += "</li>";
+      }
       html += "</ul>";
       continue;
     }
@@ -13413,7 +13799,37 @@ function blockNodeToTokenLinesInner(node) {
   if (tag === "H2") return ["## " + inline(node)];
   if (tag === "H3") return ["### " + inline(node)];
   if (tag === "BLOCKQUOTE") { const t = inline(node); return (t ? t.split("\n") : [""]).map(l => "> " + l); }
-  if (tag === "UL") return Array.from(node.children).filter(li => li.tagName === "LI").map(li => "• " + inline(li));
+  if (tag === "UL") {
+    // Indenting/outdenting a list item (the toolbar's Increase/Decrease indent buttons, or
+    // Tab/Shift+Tab — see onEditorKeyDown) is meant to nest it one level, but real browsers
+    // are genuinely inconsistent about exactly what DOM shape that leaves behind — confirmed
+    // empirically, not just in theory, against real execCommand("indent"/"outdent") calls:
+    // sometimes a <ul> nested INSIDE the <li> it belongs to, sometimes a <ul> SIBLING sitting
+    // right after that <li> instead, and sometimes (seen after outdent specifically) a bare
+    // <li> landing directly inside another <li> with no wrapping <ul> at all — technically
+    // invalid HTML, but real output a browser can produce. All three belong to whichever
+    // <li> came immediately before them, and all three read out as "  - " sub-bullet line(s)
+    // the same way; a plain, unaware walk over any of them either swallows the sub-item's
+    // text into the parent's own line with no marker/separator, or drops it completely.
+    const lines = [];
+    const readLi = (li) => {
+      const subNodes = Array.from(li.children).filter(c => c.tagName === "UL" || c.tagName === "LI");
+      const ownText = Array.from(li.childNodes).filter(c => !subNodes.includes(c)).map(inlineNodeToTokens).join("").replace(/\n+$/, "");
+      lines.push("• " + ownText);
+      subNodes.forEach(sub => {
+        if (sub.tagName === "UL") Array.from(sub.children).filter(s => s.tagName === "LI").forEach(s => lines.push("  - " + inline(s)));
+        else lines.push("  - " + inline(sub)); // the bare-<li>-inside-<li> shape
+      });
+    };
+    Array.from(node.children).forEach(child => {
+      if (child.tagName === "LI") {
+        readLi(child);
+      } else if (child.tagName === "UL") {
+        Array.from(child.children).filter(sub => sub.tagName === "LI").forEach(sub => lines.push("  - " + inline(sub)));
+      }
+    });
+    return lines;
+  }
   if (tag === "OL") return Array.from(node.children).filter(li => li.tagName === "LI").map((li, idx) => `${idx + 1}. ` + inline(li));
   if (tag === "PRE") { const code = node.querySelector("code") || node; return ["```", code.textContent.replace(/\n+$/, ""), "```"]; }
   if (tag === "HR") return ["---"];
@@ -13755,6 +14171,7 @@ const SLASH_COMMANDS = [
   { id: "h3",        section: "Basic blocks",     label: "Heading 3",        desc: "Small section heading",             glyph: "H3",  keywords: ["h3", "heading3", "heading 3"],    insert: "### " },
   { id: "todo",      section: "Basic blocks",     label: "To-do list",       desc: "Checkbox you can tick off",         glyph: "☐",  keywords: ["todo", "checkbox", "check"],      insert: "[ ] " },
   { id: "bullet",    section: "Basic blocks",     label: "Bulleted list",    desc: "Simple bullet point",               glyph: "•",   keywords: ["bullet", "bulleted", "list", "ul"], insert: "• " },
+  { id: "subbullet", section: "Basic blocks",     label: "Sub-bullet",       desc: "A smaller, indented point nested under a bullet", glyph: "-", keywords: ["sub-bullet", "subbullet", "sub bullet", "nested", "indent"], insert: "  - " },
   { id: "numbered",  section: "Basic blocks",     label: "Numbered list",    desc: "List with numbers",                 glyph: "1.",  keywords: ["numbered", "number", "ol"],       insert: "1. " },
   { id: "toggle",    section: "Basic blocks",     label: "Toggle list",      desc: "Collapsible drop-down list",        glyph: "▸",   keywords: ["toggle", "collapse", "dropdown"], insert: "▸ Toggle\n  ", cursorOffset: 8 },
   { id: "image",     section: "Media & advanced", label: "Image",           desc: "Upload an image into this note",     glyph: "IMG", keywords: ["image", "picture", "photo", "upload"], action: "image" },
@@ -13875,6 +14292,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     // entirely — just a plain cursor placement with nothing selected is the only real case
     // worth bailing out on, not a genuinely short but real selection.
     if (!text) { setSel(null); return; }
+    // Only this note's own content — this now also runs off a DOCUMENT-level listener (see
+    // the effect below), which sees every selection anywhere on the page (the title field,
+    // the Annotate bar's own "Select"/"Highlight" labels...), not just this container's own.
+    if (!noteSelectRef.current || !s.anchorNode || !noteSelectRef.current.contains(s.anchorNode)) return;
     let range, r, rects;
     try {
       range = s.getRangeAt(0);
@@ -13955,6 +14376,16 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     addNotification(removed ? `Erased ${removed} annotation${removed === 1 ? "" : "s"}.` : "Nothing there to erase.");
   };
   const [working, setWorking] = useState([]);   // note ids currently being converted — several can run at once, not just one
+  // One AbortController per note (or note-group) currently generating, keyed by the primary
+  // note's id — live only while that id is in `working`, so clicking its Generate Terms
+  // button again mid-generation has something real to cancel.
+  const genAbortRefs = useRef({});
+  const stopGenerating = (noteId) => requestConfirm({
+    title: "Stop generation?",
+    message: "This flashcard deck won't be saved. You can start over any time.",
+    confirmLabel: "Stop generation",
+    onConfirm: () => genAbortRefs.current[noteId]?.abort(),
+  });
   const [ready, setReady] = useState(null);        // { noteId, set } once cards exist
   const [transcribing, setTranscribing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -13998,6 +14429,28 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // Not currently used for page-break measurement (that attempt was reverted — see the
   // useEffect below) but left attached to the read-mode wrapper in case this gets revisited.
   const noteSelectRef = useRef(null);
+  // A selection that starts inside the note but drags past its edge (easy to do — the page
+  // has padding, and a fast drag routinely overshoots it) can end with its mouseup/touchend
+  // landing OUTSIDE .fm-note-select entirely. The container's own onMouseUp/onTouchEnd then
+  // never fires at all, which leaves the browser's OWN native selection sitting there live —
+  // exactly the "the browser's own copy/select UI shows up" complaint, and exactly the gap a
+  // document-level listener closes: it catches the release no matter where the cursor ends up,
+  // as long as the selection itself started inside this note (checked inside onSelect itself).
+  // A ref holding the latest onSelect (redefined every render, closing over the live noteTool/
+  // noteHighlightColor/activeNote) keeps this effect itself mount-once — no re-subscribing
+  // every time those change, which would otherwise mean dropping and re-adding this listener
+  // on every keystroke-adjacent render.
+  const onSelectRef = useRef(null);
+  onSelectRef.current = onSelect;
+  useEffect(() => {
+    const handler = () => onSelectRef.current();
+    document.addEventListener("mouseup", handler);
+    document.addEventListener("touchend", handler);
+    return () => {
+      document.removeEventListener("mouseup", handler);
+      document.removeEventListener("touchend", handler);
+    };
+  }, []);
   // Per-page heights, not one fixed height repeated — a break only ever falls between two
   // block-level children (a paragraph, heading, list, ...), never inside one, so a heading
   // can never end up split across a gap or sitting on top of its "PAGE N" label. A single
@@ -14213,6 +14666,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   const [slash, setSlash] = useState(null); // { query, x, y, selected, block, start, end }
   // Which formatting-toolbar swatch popover ("text" or "highlight" color) is open, if any.
   const [colorMenuOpen, setColorMenuOpen] = useState(null);
+  // The full Google-Docs-style toolbar (20+ controls) is a lot to land on for a quick note —
+  // closed by default, it shows just the handful most notes actually need (paragraph style,
+  // bold/italic) plus this toggle; everything else (zoom, spacing, font, colors, link/image,
+  // align, lists, indent, clear formatting) is still right there behind "More", one tap away,
+  // never removed or made harder to reach — just not the first thing a blank note shows.
+  const [moreFormattingOpen, setMoreFormattingOpen] = useState(false);
   const slashItems = slash
     ? SLASH_COMMANDS.filter(c => {
         const q = slash.query.toLowerCase();
@@ -14391,6 +14850,12 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     else if (cmd.id === "h3") document.execCommand("formatBlock", false, "H3");
     else if (cmd.id === "todo") toggleChecklistOnSingleBlock(block);
     else if (cmd.id === "bullet") document.execCommand("insertUnorderedList");
+    // Sub-bullet: become a bullet first (a no-op if the line already is one), then indent it
+    // under whichever bullet comes before it — the same native nesting Tab does on an
+    // existing bullet (see onEditorKeyDown). With no earlier bullet to nest under, browsers
+    // leave the very first item alone rather than indenting it into nothing, so this quietly
+    // falls back to a plain top-level bullet instead of doing nothing or corrupting anything.
+    else if (cmd.id === "subbullet") { document.execCommand("insertUnorderedList"); document.execCommand("indent"); }
     else if (cmd.id === "numbered") document.execCommand("insertOrderedList");
     else if (cmd.id === "toggle") document.execCommand("insertHTML", false, `<details open><summary>Toggle</summary><div><br></div></details><div><br></div>`);
     else if (cmd.id === "code") document.execCommand("insertHTML", false, `<pre><code><br></code></pre><div><br></div>`);
@@ -14590,6 +15055,23 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       if (e.key === "i") { e.preventDefault(); document.execCommand("italic"); syncContentFromDom(); return; }
       if (e.key === "u") { e.preventDefault(); document.execCommand("underline"); syncContentFromDom(); return; }
     }
+    // Tab/Shift+Tab inside a bullet (or numbered) item indents/outdents it one level — the
+    // ordinary, no-menu way to turn a bullet into a {{"-"}} sub-bullet (or back), same as any
+    // other real editor's own Tab behavior; the "/" sub-bullet command above is the other way
+    // in. Skipped while the slash menu is open, where Tab already means "pick this command"
+    // (handled below) — and skipped outside a list entirely, where a real editor's Tab just
+    // moves focus or types a tab character, neither of which this should hijack.
+    if (e.key === "Tab" && !slash) {
+      const sel = window.getSelection();
+      const anchor = sel && sel.anchorNode;
+      const li = anchor && (anchor.nodeType === 3 ? anchor.parentElement : anchor)?.closest?.("li");
+      if (li && contentRef.current && contentRef.current.contains(li)) {
+        e.preventDefault();
+        document.execCommand(e.shiftKey ? "outdent" : "indent");
+        syncContentFromDom();
+        return;
+      }
+    }
     if (!slash) return;
     if (e.key === "Escape") { e.preventDefault(); setSlash(null); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSlash(s => ({ ...s, selected: Math.min(s.selected + 1, Math.max(0, slashItems.length - 1)) })); return; }
@@ -14632,16 +15114,31 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 9H7a4 4 0 1 0 0 8h3" /><path d="M14 9l-3.2-3.2M14 9l-3.2 3.2" /></svg>
       </ToolbarIconBtn>
       {toolbarDivider}
-      <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} style={{ ...toolbarSelect, width: 76 }} title="Zoom">
-        {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
-      </select>
-      {toolbarDivider}
+      {/* Paragraph style stays essential — Normal/H1/H2/H3 is exactly the Title/Subtitle
+          layers a note actually needs, so it's visible before ever opening "More". */}
       <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 130 }} title="Paragraph style">
         <option value="ph" disabled>Normal text</option>
         <option value="0">Normal text</option>
         <option value="1">Heading 1</option>
         <option value="2">Heading 2</option>
         <option value="3">Heading 3</option>
+      </select>
+      {toolbarDivider}
+      <ToolbarIconBtn isDark={isDark} title="Bold (Ctrl/Cmd+B)" onClick={() => { if (restoreSavedRange()) { document.execCommand("bold"); syncContentFromDom(); } }}>B</ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Italic (Ctrl/Cmd+I)" onClick={() => { if (restoreSavedRange()) { document.execCommand("italic"); syncContentFromDom(); } }}><i>I</i></ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Bulleted list" onClick={toggleBullet}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="2.2" cy="4" r="1.1" fill="currentColor" stroke="none" /><path d="M6 4h10" /><circle cx="2.2" cy="9" r="1.1" fill="currentColor" stroke="none" /><path d="M6 9h10" /><circle cx="2.2" cy="14" r="1.1" fill="currentColor" stroke="none" /><path d="M6 14h10" /></svg>
+      </ToolbarIconBtn>
+      {/* Everything below is real formatting nobody needs for a quick note — collapsed by
+          default (see moreFormattingOpen's own comment) so the toolbar opens small, not as a
+          wall of 20+ icons. Nothing here is removed or buried more than one tap deep. */}
+      <ToolbarIconBtn isDark={isDark} title={moreFormattingOpen ? "Hide more formatting" : "More formatting"} onClick={() => setMoreFormattingOpen(o => !o)}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="3.2" cy="8" r="0.4" fill="currentColor" /><circle cx="8" cy="8" r="0.4" fill="currentColor" /><circle cx="12.8" cy="8" r="0.4" fill="currentColor" /></svg>
+      </ToolbarIconBtn>
+      {moreFormattingOpen && (<>
+      {toolbarDivider}
+      <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} style={{ ...toolbarSelect, width: 76 }} title="Zoom">
+        {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
       </select>
       {toolbarDivider}
       <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setLineSpacing(e.target.value)} style={{ ...toolbarSelect, width: 92 }} title="Line spacing">
@@ -14664,8 +15161,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         {NOTE_FONT_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
       </select>
       {toolbarDivider}
-      <ToolbarIconBtn isDark={isDark} title="Bold (Ctrl/Cmd+B)" onClick={() => { if (restoreSavedRange()) { document.execCommand("bold"); syncContentFromDom(); } }}>B</ToolbarIconBtn>
-      <ToolbarIconBtn isDark={isDark} title="Italic (Ctrl/Cmd+I)" onClick={() => { if (restoreSavedRange()) { document.execCommand("italic"); syncContentFromDom(); } }}><i>I</i></ToolbarIconBtn>
       <ToolbarIconBtn isDark={isDark} title="Underline (Ctrl/Cmd+U)" onClick={() => { if (restoreSavedRange()) { document.execCommand("underline"); syncContentFromDom(); } }}><u>U</u></ToolbarIconBtn>
       <ToolbarIconBtn isDark={isDark} title="Strikethrough" onClick={() => { if (restoreSavedRange()) { document.execCommand("strikethrough"); syncContentFromDom(); } }}><s>S</s></ToolbarIconBtn>
       <div style={{ position: "relative" }} data-color-menu>
@@ -14716,9 +15211,6 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M2 8h14M2 12h14M2 16h14" /></svg>
       </ToolbarIconBtn>
       {toolbarDivider}
-      <ToolbarIconBtn isDark={isDark} title="Bulleted list" onClick={toggleBullet}>
-        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="2.2" cy="4" r="1.1" fill="currentColor" stroke="none" /><path d="M6 4h10" /><circle cx="2.2" cy="9" r="1.1" fill="currentColor" stroke="none" /><path d="M6 9h10" /><circle cx="2.2" cy="14" r="1.1" fill="currentColor" stroke="none" /><path d="M6 14h10" /></svg>
-      </ToolbarIconBtn>
       <ToolbarIconBtn isDark={isDark} title="Numbered list" onClick={toggleNumbered}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><text x="0" y="5.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">1.</text><path d="M6 4h10" /><text x="0" y="10.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">2.</text><path d="M6 9h10" /><text x="0" y="15.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">3.</text><path d="M6 14h10" /></svg>
       </ToolbarIconBtn>
@@ -14731,7 +15223,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       <ToolbarIconBtn isDark={isDark} title="Decrease indent" onClick={() => { if (restoreSavedRange()) { document.execCommand("outdent"); syncContentFromDom(); } }}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M5.5 6.5l-2.5 2 2.5 2" /></svg>
       </ToolbarIconBtn>
-      <ToolbarIconBtn isDark={isDark} title="Increase indent" onClick={() => { if (restoreSavedRange()) { document.execCommand("indent"); syncContentFromDom(); } }}>
+      <ToolbarIconBtn isDark={isDark} title="Increase indent (or Tab in a list — turns a bullet into a sub-bullet)" onClick={() => { if (restoreSavedRange()) { document.execCommand("indent"); syncContentFromDom(); } }}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M3 6.5l2.5 2-2.5 2" /></svg>
       </ToolbarIconBtn>
       {toolbarDivider}
@@ -14741,6 +15233,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           <path d="M3 3l12 12" strokeWidth="1.4" />
         </svg>
       </ToolbarIconBtn>
+      </>)}
     </div>
   );
 
@@ -15080,12 +15573,17 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, content, editing, notesAutosave]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Leaving edit mode (the header's "Exit" button above) — always checkpoints a restorable
+  // version and lands back on VIEWING this same note, not a separate explicit "Save" step.
+  // No toast here: this fires every single time someone finishes editing, so a notification
+  // on it would just be noise, not news — the sound is feedback enough, same reasoning as why
+  // a text editor's own save-on-close doesn't pop up a banner either.
   const save = () => {
     if (!title.trim()) { addNotification("Give your note a title first."); return; }
     if (autosaveTimer.current) { clearTimeout(autosaveTimer.current); autosaveTimer.current = null; }
     persistDraft({ checkpoint: true });
     setSaveStatus("saved");
-    setEditing(false); if (soundOn) playSound("save"); addNotification("Note saved!");
+    setEditing(false); if (soundOn) playSound("save");
   };
   // Restoring an older version snapshots the current one first (so restoring is itself
   // undoable), then swaps the note's title/content back to the chosen version's.
@@ -15239,18 +15737,23 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     const primary = group[0];
     const multi = group.length > 1;
     setWorking(prev => [...prev, primary.id]); setReady(null);
+    const controller = new AbortController();
+    genAbortRefs.current[primary.id] = controller;
+    const signal = controller.signal;
     const jobId = startJob(`Generating cards from ${multi ? `${group.length} notes` : `"${primary.title}"`}...`);
     try {
       const material = multi
         ? group.map((n, i) => `Note ${i + 1}: "${n.title}"\n\n${n.content || "(no body text)"}`).join("\n\n---\n\n")
         : `Title: "${primary.title}"\n\nNotes:\n${primary.content || "(no body text)"}`;
-      const aiText = await callAI(
+      // generateJsonArrayUntilDone, not callAI — a big enough group of notes can still need
+      // more than one reply's worth of room, and this keeps asking for the rest instead of
+      // capping the deck at whatever fit in one call.
+      let cards = await generateJsonArrayUntilDone(
         `You turn a student's notes into a single flashcard deck${multi ? " covering ALL of the notes provided together, labeled Note 1, 2, ..." : ""}. Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. Short notes may yield only a few cards; dense notes may yield 15-20 or more. Do not pad to a number and do not force a fixed count. Each definition is 1-2 clear sentences based on the notes. ` + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text. " + MATH_LATEX_RULE,
         `${material}\n\nTurn ${multi ? "these notes" : "these notes"} into an appropriately sized flashcard deck.`,
-        multi ? 3000 : 2000
+        multi ? 3000 : 2000, signal
       );
-      let cards = parseAiJson(aiText);
-      cards = await factCheckAgainstSource(cards, { text: material });
+      cards = await factCheckAgainstSource(cards, { text: material }, signal);
       if (!cards.length) throw new Error("no cards");
       const title = multi ? `${group.length} Notes` : primary.title;
       const set = {
@@ -15262,9 +15765,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       addXP(20);
       setReady({ noteId: primary.id, set });
       addNotification(`Made ${set.cards.length} cards from ${multi ? `${group.length} notes` : `"${primary.title}"`} — pick a study mode on its card in Notes, or find it in Sets.`);
-    } catch {
-      addNotification(multi ? "Couldn't turn those notes into cards — try adding more detail." : "Couldn't turn that note into cards — try adding more detail.");
+    } catch (e) {
+      if (isAbortError(e)) addNotification("Generation stopped — nothing saved.");
+      else addNotification(multi ? "Couldn't turn those notes into cards — try adding more detail." : "Couldn't turn that note into cards — try adding more detail.");
     }
+    delete genAbortRefs.current[primary.id];
     setWorking(prev => prev.filter(id => id !== primary.id));
     finishJob(jobId);
   };
@@ -15360,7 +15865,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         </div>
         {editing
           ? <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }} title={notesAutosave ? "Autosave is on — Save also checkpoints a restorable version" : "Autosave is off — nothing persists until you tap Save"}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }} title={notesAutosave ? "Autosave is on — every change saves on its own; exiting also checkpoints a restorable version" : "Autosave is off — nothing persists until you exit"}>
                 <span style={{ fontSize: 11.5, color: T.textMuted }}>Autosave</span>
                 <button onClick={() => setNotesAutosave(!notesAutosave)} style={{ width: 32, height: 18, borderRadius: 9, flexShrink: 0, background: notesAutosave ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
                   <div style={{ width: 14, height: 14, borderRadius: "50%", background: "#fff", position: "absolute", top: 2, left: notesAutosave ? 16 : 2, transition: "left 0.2s", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
@@ -15371,8 +15876,11 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               </span>
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
               <IconActionBtn id="writing" label="Writing Mode" active={writingMode} onClick={() => setWritingMode(w => !w)} col={col} isDark={isDark} />
-              <Btn col={col} variant="secondary" onClick={closeNote} style={{ minHeight: 34, padding: "0 14px", fontSize: 12.5 }}>Exit</Btn>
-              <Btn col={col} onClick={save} style={{ minHeight: 34, padding: "0 16px", fontSize: 12.5 }}>Save</Btn>
+              {/* Saving is automatic (autosave above, plus this always checkpoints on the way
+                  out) — one button, not a separate Exit/Save pair. This always lands back on
+                  VIEWING the same note, same as how a real document editor's "Done" works;
+                  leaving the note entirely is view mode's own Exit, right below. */}
+              <Btn col={col} onClick={save} style={{ minHeight: 34, padding: "0 16px", fontSize: 12.5 }}>Exit</Btn>
             </div>
           : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", flexShrink: 0 }}>
               {/* Zoom was only reachable from the editing toolbar before — just as useful while
@@ -15535,7 +16043,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
             specifically, which the OS can show independent of anything the Selection object
             does. Together with onSelect, the browser's own selection UI never appears — only
             the app's. Plain select-and-drag still works completely normally. */}
-        <div ref={noteSelectRef} className="fm-note-select" onMouseUp={onSelect} onTouchEnd={onSelect} onContextMenu={e => e.preventDefault()} style={{ WebkitTouchCallout: "none" }}>
+        {/* mouseup/touchend now come from the document-level listener above (see onSelectRef's
+            own comment) — catches a selection release no matter where it ends up, not just
+            inside this exact box. */}
+        <div ref={noteSelectRef} className="fm-note-select" onContextMenu={e => e.preventDefault()} style={{ WebkitTouchCallout: "none" }}>
           {content.trim()
             ? <NoteText text={content} color="#191919" headingColor={col.primary} marks={activeNote.marks || []} onMarkClick={(mark, e) => { setMarkPopoverPos({ x: e.clientX, y: e.clientY }); setOpenMarkId(mark.id); }} />
             : <div style={{ fontSize: 14, color: "#787774" }}>This note is empty. Tap Edit to add something.</div>}
@@ -15809,7 +16320,9 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
                   {/* Only THIS note's button locks while it's generating — every other note's
                       Generate Terms stays clickable, so several can run at once instead of one
                       generation freezing every other button in the list. */}
-                  <button onClick={() => makeCards((selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? [n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)] : n)} disabled={working.includes(n.id)} title={working.includes(n.id) ? "Feel free to switch tabs — it'll keep going and land in Sets when it's done" : undefined} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: working.includes(n.id) ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: working.includes(n.id) ? 0.7 : 1 }}>
+                  {/* Clicking this SAME button again while it's generating stops it, instead
+                      of it just being disabled with no way back out. */}
+                  <button onClick={() => working.includes(n.id) ? stopGenerating(n.id) : makeCards((selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? [n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)] : n)} title={working.includes(n.id) ? "Tap to stop" : undefined} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600, opacity: 1 }}>
                     {working.includes(n.id) ? <>Generating terms<Dots /></> : `Generate Terms${(selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? ` (${selectedNoteIds.size} notes)` : ""}`}
                   </button>
                 </>
