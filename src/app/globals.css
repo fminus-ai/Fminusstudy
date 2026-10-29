@@ -7,4 +7,18 @@ body {
   margin: 0;
   height: 100%;
   font-family: "Inter", system-ui, -apple-system, sans-serif;
+  /* Mobile Safari/Chrome flash a translucent highlight box over whatever you tap unless
+     this is disabled — on buttons like flashcards' "Ask Tutor about this" it could render
+     as a solid color block sitting over the text, and sometimes outlives the tap itself. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* iOS Safari's rubber-band bounce lets any scroll container overscroll past its own top/
+   bottom edge, briefly revealing whatever's behind it — reported on iPad as a flash of
+   blank white while scrolling. There's no single page-level scroller to fix (the app has
+   many independent overflow:auto regions — sidebar nav, page content, chat panes, etc.),
+   so this is blanket on every element; it's a no-op on anything that isn't itself a scroll
+   container, so it can't affect non-scrolling elements. */
+* {
+  overscroll-behavior: none;
 }
