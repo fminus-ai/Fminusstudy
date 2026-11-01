@@ -6644,7 +6644,9 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     if (mode !== "ai") setMode("ai");
     filesFromDataTransfer(dataTransfer).then(applyUploadedFiles);
   });
-  const DECK_SCHEMA = "Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. Cover EVERY key term, concept, date, formula, and fact a student would need to know — the small details too, not just headlines. Make as many cards as the material actually warrants: thin material may only need a handful, but rich material can easily need 20, 30, or more — never stop early or pad to hit some round number, and never leave something out just to keep the count down. No markdown, no extra text. " + MATH_LATEX_RULE;
+  // No upper number in here on purpose — see the Resource Bin's own makeCards for why "20,
+  // 30, or more" read as a target the model stopped right around, not a floor.
+  const DECK_SCHEMA = "Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. Cover EVERY key term, concept, date, formula, and fact a student would need to know — the small details too, not just headlines. If the material describes a process, sequence, cycle, or set of ordered steps, give EACH individual step its own card, in order — never compress a multi-step process into one vague card or skip from an overview straight to a summary. There is no maximum: thin material may only need a handful of cards, but dense, detailed material can easily need 40, 80, 150, or more, and that's exactly how many you make — never stop early, never pad to hit a round number, never stop just because you've already made \"a lot,\" and never leave something out just to keep the count down. The term must never reveal or hint at its own definition. No markdown, no extra text. " + MATH_LATEX_RULE;
   const generate = async () => {
     if ((!topic.trim() && !uploadedFile) || generating) return;
     // Captured now, before any `await` — generation can take a while, and if the student
@@ -8258,7 +8260,17 @@ function unsupportedFormatReason(file) {
 
 async function extractFileText(file) {
   const ext = (file.name.split(".").pop() || "").toLowerCase();
-  const cap = (s) => (s || "").slice(0, 12000);
+  // Was 12,000 — a real multi-slide presentation or a several-page document blows past that
+  // easily, and everything after the cutoff is simply never seen by anything downstream: not
+  // read, not covered, not even acknowledged as missing (reported — a cellular respiration
+  // slide deck generated a deck with none of the actual steps, because the slides covering
+  // them sat past where this silently cut the extracted text off). 100,000 chars is still a
+  // real ceiling (not "no limit" — an absurdly huge file still shouldn't hang the browser
+  // decompressing/parsing it, or blow past what's reasonable for one upload), but comfortably
+  // covers any realistic single study file; the server's own proxy allows up to 2,000,000
+  // characters of text per request (see route.ts's MAX_TEXT_CHARS), so this was never actually
+  // protecting the request itself, just quietly discarding most of a longer file's content.
+  const cap = (s) => (s || "").slice(0, 100000);
   try {
     if (["txt", "md", "csv", "tsv"].includes(ext)) return cap(await file.text());
     if (ext === "pdf") return cap(await extractPdfText(file));
@@ -9064,8 +9076,17 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     const jobId = startJob(`Generating ${mode === "quiz" ? "a quiz" : "flashcards"} from "${materialTitle(files)}"...`);
     const isQuiz = mode === "quiz";
     // Shared output schema so generated items can be definitions, real questions, or true/false facts.
-    const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Include a real mix — at least a third of the items should be \"tf\". Cover the material thoroughly: make as many items as it actually warrants — thin material may only need a handful, rich material can easily need 20-30 or more — never stop early or pad to a round number. No markdown, no extra text. " + MATH_LATEX_RULE;
-    const flashSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a 1-2 sentence definition). Also include several \"tf\" items (term is a factual statement, some true and some false; def is exactly \"True\" or \"False\"; note explains why) and a few \"q\" items (term is a question, def is the answer). Cover EVERY key term, concept, date, formula, and fact in the material — make as many cards as it actually warrants, thin material may only need a handful, rich material can easily need 20-30 or more, never stop early or pad to a round number. No markdown, no extra text. " + MATH_LATEX_RULE;
+    // No upper number anywhere in here on purpose — "20-30 or more" used to read as a target,
+    // not a floor, and the model would stop right around there even on material that clearly
+    // had far more in it (reported, with a specific example: a full lecture slide deck on
+    // cellular respiration came back with none of the actual steps of the process — the deck
+    // stopped well short of the material, not because it ran out of real content to cover).
+    // tf/q are no longer a required quota either — forcing "several tf" + "a few q" onto
+    // material that doesn't actually support that many produced exactly the padding this
+    // warns against: true/false statements invented just to hit the mix, not because the
+    // source said anything genuinely true/false-able.
+    const quizSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Use whichever mix of \"q\"/\"tf\" the material actually supports — a \"tf\" item only when there's a real, specific fact worth testing that way, never invented just to hit some ratio. If the material describes a process, sequence, cycle, or set of ordered steps (e.g. the stages of a cycle, the steps of a procedure), give EACH individual step its own item, in order — never compress a multi-step process into one vague item, and never skip straight from an overview to a summary without actually covering what happens in between. Cover the material thoroughly and completely: there is no maximum — thin material may only need a handful of items, but dense, detailed material can easily need 40, 80, 150, or more, and that's exactly how many you make. Never stop early, never pad to hit a round number, and never stop just because you've already made \"a lot\" — stop only once the material is actually, genuinely covered. The question/term itself must never reveal or hint at its own answer. No markdown, no extra text. " + MATH_LATEX_RULE;
+    const flashSchema = "Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a 1-2 sentence definition) — that's the one every single key term/concept/fact gets. A \"tf\" or \"q\" item is a bonus where it genuinely fits (an actual testable claim for tf, a real question worth asking for q), never a quota to fill — don't invent a true/false statement or a question just because the deck doesn't have enough of them yet. If the material describes a process, sequence, cycle, or set of ordered steps (e.g. the stages of a cycle, the steps of a procedure), give EACH individual step its own \"def\" card, in order — never compress a multi-step process into one vague card, and never skip from an overview straight to a summary without actually covering what happens in between; that's the single most common way a deck ends up missing the actual content the material was about. Cover EVERY key term, concept, date, formula, name, and fact in the material — the small details too, not just headlines. There is no maximum: thin material may only need a handful of cards, but dense, detailed material (a full lecture, a long chapter, a detailed slide deck) can easily need 40, 80, 150, or more, and that's exactly how many you make — never stop early, never pad to hit a round number, and never stop just because you've already made \"a lot.\" The term/question on one side must never reveal or hint at its own definition/answer on the other. No markdown, no extra text. " + MATH_LATEX_RULE;
     const title = materialTitle(files);
     const sourceNoun = files.length === 1 ? (fileKind(files[0]).image ? "photo" : fileKind(files[0]).audio ? "audio recording" : fileKind(files[0]).video ? "video" : null) : null;
     try {
@@ -12237,13 +12258,20 @@ Formatting rules (important):
     const source = docs[docs.length - 1] || (anote ? { name: anote.title, text: anote.content || "" } : null);
     setQuizzing(true);
     const jobId = startJob(`Building a test${topic ? ` on "${topic}"` : source ? ` from "${source.name}"` : ""}...`);
-    const n = Math.max(4, Math.min(25, Number(count) || 10));
+    // Was capped at 25 regardless of what the student actually asked for — silently handing
+    // back 25 questions to "make me 50 questions from this" is exactly the kind of "doesn't
+    // do what I told it to" report this remove. 200 is a sanity ceiling against a mistyped
+    // request (a stray extra zero), not a real target — generateJsonArrayUntilDone below
+    // means there's no token-budget reason to cap this low either.
+    const n = Math.max(4, Math.min(200, Number(count) || 10));
     // Each question carries term/def/type/note, so the token budget has to grow with n or a
     // bigger request (e.g. "20 questions") silently gets cut off mid-array — the model then
     // either fails to close the JSON at all, or (worse) stops itself a few questions short of
-    // what was actually asked for. ~230 tokens/question plus headroom covers the full range.
+    // what was actually asked for. ~230 tokens/question plus headroom covers a normal-sized
+    // request; generateJsonArrayUntilDone (below) picks up from there once a single reply's
+    // own budget runs out, so the 6000 ceiling only bounds one turn, not the whole request.
     const outTokens = Math.min(6000, 500 + n * 230);
-    const guide = "Create a quiz. " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions. No markdown, no extra text. ` + MATH_LATEX_RULE;
+    const guide = "Create a quiz. " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions — whatever real mix the material actually supports, not a forced ratio. If the material describes a process, sequence, cycle, or set of ordered steps, make sure individual steps are covered, not just an overview. The question/term itself must never reveal or hint at its own answer. No markdown, no extra text. ` + MATH_LATEX_RULE;
     try {
       // generateJsonArrayUntilDone, not a plain call — a big attached document can need more
       // than outTokens' worth of room to cover thoroughly, and this keeps asking for the rest
@@ -15971,7 +15999,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       // more than one reply's worth of room, and this keeps asking for the rest instead of
       // capping the deck at whatever fit in one call.
       let cards = await generateJsonArrayUntilDone(
-        `You turn a student's notes into a single flashcard deck${multi ? " covering ALL of the notes provided together, labeled Note 1, 2, ..." : ""}. Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. Short notes may yield only a few cards; dense notes may yield 15-20 or more. Do not pad to a number and do not force a fixed count. Each definition is 1-2 clear sentences based on the notes. ` + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text. " + MATH_LATEX_RULE,
+        `You turn a student's notes into a single flashcard deck${multi ? " covering ALL of the notes provided together, labeled Note 1, 2, ..." : ""}. Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. If the notes describe a process, sequence, cycle, or set of ordered steps, give EACH individual step its own card, in order. There is no maximum: short notes may yield only a few cards, but dense, detailed notes can easily need 40, 80, or more — that's exactly how many you make. Do not pad to a number, do not force a fixed count, and do not stop early just because you've already made "a lot." Each definition is 1-2 clear sentences based on the notes. The term must never reveal or hint at its own definition. ` + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text. " + MATH_LATEX_RULE,
         `${material}\n\nTurn ${multi ? "these notes" : "these notes"} into an appropriately sized flashcard deck.`,
         multi ? 3000 : 2000, signal
       );
