@@ -17,8 +17,19 @@ body {
    bottom edge, briefly revealing whatever's behind it — reported on iPad as a flash of
    blank white while scrolling. There's no single page-level scroller to fix (the app has
    many independent overflow:auto regions — sidebar nav, page content, chat panes, etc.),
-   so this is blanket on every element; it's a no-op on anything that isn't itself a scroll
-   container, so it can't affect non-scrolling elements. */
-* {
-  overscroll-behavior: none;
+   so this is blanket on every element rather than hand-picking each scroller.
+   Scoped to touch devices only (same `pointer: coarse` test the app's own JS already uses
+   for isTablet) — rubber-band bounce is a touch-only browser behavior that mouse/trackpad
+   scrolling never does in the first place, so a desktop hover/mouse device has no reason to
+   carry this rule at all. It was reported scrolling stopped working entirely over any
+   non-blank element (a calendar cell, a note, a set row) on desktop — overscroll-behavior
+   is spec'd to be a no-op on an element that isn't itself a scroll container, but that's
+   exactly the shape of a day cell sitting inside the calendar's own clipped, non-scrolling
+   wrapper, several layers under the page's real scroller — applying it that broadly on
+   desktop was never actually necessary, and removing it there is a safe way to rule out it
+   being the actual cause while still keeping the iPad fix intact. */
+@media (hover: none) and (pointer: coarse) {
+  * {
+    overscroll-behavior: none;
+  }
 }
