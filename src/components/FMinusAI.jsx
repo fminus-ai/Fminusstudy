@@ -11352,6 +11352,24 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
   );
 }
 
+// A note can have Google-Docs-style "tabs" (see NotesPage's own tab management, further
+// down) — separate sub-pages within the same note, switchable from a left rail. When it
+// does, `content`/`marks` on the note object itself always mirror whichever tab is currently
+// active, so every OTHER reader of a note — print, search, "Generate Terms", the Tutor's own
+// "here's what's open" context below — keeps reading `note.content` completely unchanged,
+// never needing to know tabs exist at all, always seeing whichever one the student actually
+// has open. Anything that WRITES a note's content (including from here, outside NotesPage
+// entirely) has to go through this instead of setting `content` directly, or the mirror and
+// the stored tab silently drift apart — invisible right up until the student switches tabs
+// and back, at which point whatever just got written here is quietly overwritten by the
+// stale tab entry underneath it.
+function withNoteContent(n, newContent) {
+  const tabs = Array.isArray(n.tabs) && n.tabs.length && n.activeTabId
+    ? n.tabs.map(t => t.id === n.activeTabId ? { ...t, content: newContent } : t)
+    : n.tabs;
+  return { ...n, content: newContent, tabs };
+}
+
 function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
@@ -11830,7 +11848,7 @@ Formatting rules (important):
         const extracted = closeMatch ? closeMatch[1] : reply.slice(openIdx + openTag.length);
         if (extracted && extracted.trim()) {
           const cleanedContent = convertStrayMarkdownBold(extracted.trim());
-          setNotes(prev => prev.map(n => n.id === editTargetNote.id ? { ...n, content: cleanedContent, updated: new Date().toLocaleDateString() } : n));
+          setNotes(prev => prev.map(n => n.id === editTargetNote.id ? { ...withNoteContent(n, cleanedContent), updated: new Date().toLocaleDateString() } : n));
           addNotification(`Note "${editTargetNote.title}" updated`);
           const summary = reply.slice(0, openIdx).trim();
           // NOT "open it in Notes to see the new version" — if it's already open, it updates
@@ -14271,6 +14289,86 @@ function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
     </button>
   );
 }
+
+// Google-Docs-style tab rail — a left column (a horizontal strip on mobile) of this note's
+// own "pages," each switchable without ever leaving the note. Shows even for a plain,
+// tab-less note — a single item standing in for its own content — so "Add page" always
+// reads as "add ANOTHER page," not a feature that mysteriously only appears once you've
+// already found some other way to turn it on. Rename is inline (double-click, or the pencil,
+// neither of which do anything on that single stand-in item — a lone page doesn't have a
+// separate name of its own yet, the note's own title already is that); move/delete are small
+// icon buttons that only show on hover/for the active page, so a rail of many pages doesn't
+// turn into a wall of icons.
+function NoteTabRail({ tabs, activeTabId, hasRealTabs, mobile, onSwitch, onAdd, onRename, onDelete, onMoveUp, onMoveDown, col, isDark, T }) {
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [hoverId, setHoverId] = useState(null);
+  const startRename = (t) => { if (!hasRealTabs) return; setRenamingId(t.id); setRenameDraft(t.title); };
+  const commitRename = () => { if (renamingId) onRename(renamingId, renameDraft); setRenamingId(null); };
+  const iconBtn = { width: 20, height: 20, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", color: T.textMuted, borderRadius: 5, flexShrink: 0 };
+  return (
+    <div style={{
+      display: "flex", flexDirection: mobile ? "row" : "column", gap: 4,
+      width: mobile ? "100%" : 180, flexShrink: 0, overflowX: mobile ? "auto" : "visible",
+      padding: mobile ? "0 0 4px" : "4px 0",
+    }}>
+      {tabs.map((t, i) => {
+        const active = t.id === activeTabId || (!hasRealTabs && i === 0);
+        const isRenaming = renamingId === t.id;
+        const showActions = hasRealTabs && !isRenaming && !mobile && (hoverId === t.id || active);
+        return (
+          <div key={t.id}
+            onMouseEnter={() => setHoverId(t.id)} onMouseLeave={() => setHoverId(null)}
+            onClick={() => hasRealTabs && !isRenaming && onSwitch(t.id)}
+            onDoubleClick={() => startRename(t)}
+            style={{
+              display: "flex", alignItems: "center", gap: 4, borderRadius: 8, padding: "7px 8px",
+              background: active ? (isDark ? col.primary + "26" : col.light) : "transparent",
+              cursor: hasRealTabs ? "pointer" : "default", flexShrink: 0, minWidth: mobile ? 100 : undefined,
+            }}
+          >
+            {isRenaming ? (
+              <input autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)}
+                onBlur={commitRename} onKeyDown={e => { if (e.key === "Enter") commitRename(); if (e.key === "Escape") setRenamingId(null); }}
+                onClick={e => e.stopPropagation()}
+                style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, border: "none", outline: "none", background: "transparent", color: T.text, padding: 0 }} />
+            ) : (
+              <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: active ? 700 : 500, color: active ? col.primary : T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title}</span>
+            )}
+            {showActions && (
+              <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+                <button onClick={e => { e.stopPropagation(); startRename(t); }} title="Rename" style={iconBtn}>
+                  <svg width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
+                </button>
+                {i > 0 && (
+                  <button onClick={e => { e.stopPropagation(); onMoveUp(t.id); }} title="Move up" style={iconBtn}>
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7l3-3 3 3" /></svg>
+                  </button>
+                )}
+                {i < tabs.length - 1 && (
+                  <button onClick={e => { e.stopPropagation(); onMoveDown(t.id); }} title="Move down" style={iconBtn}>
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5l3 3 3-3" /></svg>
+                  </button>
+                )}
+                <button onClick={e => { e.stopPropagation(); onDelete(t.id); }} title="Delete page" style={{ ...iconBtn, color: "#ef4444" }}>
+                  <svg width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M3 3l8 8M11 3l-8 8" /></svg>
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <button onClick={onAdd} title="Add a page" style={{
+        display: "flex", alignItems: "center", gap: 6, padding: "7px 8px", borderRadius: 8,
+        background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12.5, fontWeight: 600, flexShrink: 0, whiteSpace: "nowrap",
+      }}>
+        <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M7 2v10M2 7h10" /></svg>
+        Add page
+      </button>
+    </div>
+  );
+}
+
 function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
@@ -15538,6 +15636,111 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notes]);
 
+  // Tabs — Google-Docs-style sub-pages within ONE note, switchable from a left rail (the
+  // UI's further down, near the page card). Entirely additive and lazy: a note with no
+  // `tabs` array behaves exactly as it always has, and nothing is migrated into tab shape
+  // until the student actually adds a second page — see addTab. `content`/`marks` on the
+  // note always mirror whichever tab is active (see withNoteContent's own comment, above
+  // TutorPage, for why — the same reasoning applies to marks, kept in sync here too).
+  const hasTabs = (n) => !!(n && Array.isArray(n.tabs) && n.tabs.length);
+  const activeTabId = hasTabs(activeNote) ? (activeNote.activeTabId || activeNote.tabs[0].id) : null;
+  // The list the tab rail actually renders — a note with no real tabs yet still shows ONE,
+  // standing in for the note's own plain content, so "add a tab" always reads as "add
+  // ANOTHER page" rather than a note mysteriously starting out tab-less then gaining one.
+  const tabRailList = hasTabs(activeNote) ? activeNote.tabs : [{ id: "__default__", title: "Page 1" }];
+  const switchTab = (tabId) => {
+    if (!activeNote || !hasTabs(activeNote) || tabId === activeTabId) return;
+    setNotes(prev => prev.map(n => {
+      if (n.id !== activeNote.id) return n;
+      // Commit whatever's live in the editor right now into the tab being LEFT, using the
+      // mirror-write helper so its tab entry and the top-level content/marks never disagree.
+      const left = { ...withNoteContent(n, content), marks: n.marks || [] };
+      const tabs = left.tabs.map(t => t.id === activeTabId ? { ...t, marks: left.marks } : t);
+      const nextTab = tabs.find(t => t.id === tabId) || tabs[0];
+      const updated = { ...left, tabs, activeTabId: nextTab.id, content: nextTab.content || "", marks: nextTab.marks || [] };
+      setActiveNote(updated);
+      setContent(updated.content);
+      if (editing && contentRef.current) loadContentIntoDom(updated.content);
+      return updated;
+    }));
+  };
+  // Turns a plain note into a two-page one the first time it's called, or just appends a
+  // fresh page to an already-tabbed note otherwise. The FIRST call is the only migration
+  // this ever needs: the note's existing content/marks become "Page 1" verbatim, nothing
+  // about them changes or is lost, and the student lands on the new, empty second page.
+  const addTab = () => {
+    if (!activeNote) return;
+    setNotes(prev => {
+      const existing = prev.find(n => n.id === activeNote.id);
+      const base = existing || activeNote;
+      const firstTab = hasTabs(base) ? null : { id: "t" + Date.now(), title: "Page 1", content: base.content || "", marks: base.marks || [] };
+      const newTab = { id: "t" + (Date.now() + 1), title: `Page ${(hasTabs(base) ? base.tabs.length : 1) + 1}`, content: "", marks: [] };
+      const tabs = firstTab ? [firstTab, newTab] : [...base.tabs, newTab];
+      const updated = { ...base, tabs, activeTabId: newTab.id, content: "", marks: [] };
+      setActiveNote(updated);
+      setContent("");
+      if (editing && contentRef.current) loadContentIntoDom("");
+      if (!existing) return prev; // a brand-new, never-saved note — nothing in `notes` to update yet
+      return prev.map(n => n.id === activeNote.id ? updated : n);
+    });
+  };
+  const renameTab = (tabId, newTitle) => {
+    if (!activeNote || !hasTabs(activeNote)) return;
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    setNotes(prev => prev.map(n => {
+      if (n.id !== activeNote.id) return n;
+      const updated = { ...n, tabs: n.tabs.map(t => t.id === tabId ? { ...t, title: trimmed } : t) };
+      setActiveNote(updated);
+      return updated;
+    }));
+  };
+  // Dropping to exactly one page left flattens back to a plain, tab-less note instead of
+  // leaving a single-item rail sitting there — the same shape addTab started from, so a
+  // note that briefly had tabs and lost them all again looks exactly like one that never
+  // had any, not like a broken half-tabbed state.
+  const deleteTab = (tabId) => {
+    if (!activeNote || !hasTabs(activeNote)) return;
+    const tab = activeNote.tabs.find(t => t.id === tabId);
+    if (!tab) return;
+    requestConfirm({
+      title: `Delete "${tab.title}"?`,
+      message: "This page and everything on it will be gone for good.",
+      confirmLabel: "Delete",
+      kind: "delete-note-tab",
+      onConfirm: () => setNotes(prev => prev.map(n => {
+        if (n.id !== activeNote.id) return n;
+        const remaining = n.tabs.filter(t => t.id !== tabId);
+        let updated;
+        if (remaining.length <= 1) {
+          const last = remaining[0];
+          updated = { ...n, tabs: [], activeTabId: null, content: last ? (last.content || "") : (tabId === activeTabId ? "" : n.content), marks: last ? (last.marks || []) : [] };
+        } else {
+          const nextActive = tabId === activeTabId ? remaining[0] : remaining.find(t => t.id === activeTabId);
+          updated = { ...n, tabs: remaining, activeTabId: nextActive.id, content: nextActive.content || "", marks: nextActive.marks || [] };
+        }
+        setActiveNote(updated);
+        setContent(updated.content);
+        if (editing && contentRef.current) loadContentIntoDom(updated.content);
+        return updated;
+      })),
+    });
+  };
+  const moveTab = (tabId, dir) => {
+    if (!activeNote || !hasTabs(activeNote)) return;
+    setNotes(prev => prev.map(n => {
+      if (n.id !== activeNote.id) return n;
+      const i = n.tabs.findIndex(t => t.id === tabId);
+      const j = i + dir;
+      if (i === -1 || j < 0 || j >= n.tabs.length) return n;
+      const tabs = [...n.tabs];
+      [tabs[i], tabs[j]] = [tabs[j], tabs[i]];
+      const updated = { ...n, tabs };
+      setActiveNote(updated);
+      return updated;
+    }));
+  };
+
   // Writes the current draft into `notes` — the app's existing cloud-sync effect (see the
   // profiles-blob autosave near the top of the file) picks up any change to `notes` on its own
   // debounce, so this is all "autosave" needs to do locally: keep the draft from living only in
@@ -15554,14 +15757,18 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         const history = checkpoint
           ? [{ id: "h" + Date.now(), at: Date.now(), title: n.title, content: n.content }, ...(n.history || [])].slice(0, 25)
           : (n.history || []);
-        updated = { ...n, title: title.trim() || n.title, content, updated: stamp, history };
+        updated = { ...withNoteContent(n, content), title: title.trim() || n.title, updated: stamp, history };
         return updated;
       }));
       if (updated) setActiveNote(updated);
       return updated;
     }
     if (!title.trim()) return null; // a brand-new note doesn't exist in `notes` at all until it has a title
-    const created = { id: "n" + Date.now(), title: title.trim(), content, updated: stamp, history: [] };
+    // Carries over any pages already added (via addTab) BEFORE this note's very first save —
+    // without this, a brand-new note's tabs lived only on the in-memory `activeNote` draft,
+    // which this branch used to rebuild from scratch out of just title/content, silently
+    // dropping every page but the one currently open the moment autosave first wrote it.
+    const created = { id: "n" + Date.now(), title: title.trim(), content, updated: stamp, history: [], tabs: activeNote?.tabs || [], activeTabId: activeNote?.activeTabId || null };
     setNotes(prev => [created, ...prev]);
     trackEvent("note_created", { source: "notes_manual" });
     setActiveNote(created);
@@ -15613,14 +15820,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         setNotes(prev => prev.map(n => {
           if (n.id !== activeNote.id) return n;
           const snapshot = { id: "h" + Date.now(), at: Date.now(), title: n.title, content: n.content };
-          return { ...n, title: entry.title, content: entry.content, updated: new Date().toLocaleDateString(), history: [snapshot, ...(n.history || [])].slice(0, 25) };
+          return { ...withNoteContent(n, entry.content), title: entry.title, updated: new Date().toLocaleDateString(), history: [snapshot, ...(n.history || [])].slice(0, 25) };
         }));
         setTitle(entry.title); setContent(entry.content);
         loadContentIntoDom(entry.content); // same note stays open, so the effect that loads a freshly-opened note's content won't refire — push it into the live editor directly
         setActiveNote(prev => {
           if (!prev) return prev;
           const snapshot = { id: "h" + Date.now(), at: Date.now(), title: prev.title, content: prev.content };
-          return { ...prev, title: entry.title, content: entry.content, history: [snapshot, ...(prev.history || [])].slice(0, 25) };
+          return { ...withNoteContent(prev, entry.content), title: entry.title, history: [snapshot, ...(prev.history || [])].slice(0, 25) };
         });
         setHistoryOpen(false);
         addNotification("Restored an earlier version.");
@@ -15931,7 +16138,13 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
           the editor just blending straight into the app's background. Always given a full
           page's worth of height (not just whatever its content needs) so a short note still
           reads as a real, complete page instead of a half-empty scrap floating on the canvas. */}
-      <div style={{ padding: mobile ? "16px" : "28px", display: "flex", justifyContent: "center" }}>
+      <div style={{ padding: mobile ? "16px" : "28px", display: "flex", flexDirection: mobile ? "column" : "row", justifyContent: "center", alignItems: mobile ? "stretch" : "flex-start", gap: mobile ? 12 : 20 }}>
+        <NoteTabRail
+          tabs={tabRailList} activeTabId={activeTabId} hasRealTabs={hasTabs(activeNote)} mobile={mobile}
+          onSwitch={switchTab} onAdd={addTab} onRename={renameTab} onDelete={deleteTab}
+          onMoveUp={id => moveTab(id, -1)} onMoveDown={id => moveTab(id, 1)}
+          col={col} isDark={isDark} T={T}
+        />
         {/* Deliberately NOT T.surface/T.border — those are translucent tints in dark mode
             (e.g. 6% white over the app's own dark canvas), so the "paper" read as a hazy,
             half-see-through layer with the dark canvas bleeding through behind it instead of
