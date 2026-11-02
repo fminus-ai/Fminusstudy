@@ -2967,6 +2967,7 @@ export default function FMinusAI() {
   const [saveErrorDetail, setSaveErrorDetail] = useState(""); // the actual error, for diagnosing a save that keeps failing "no matter what"
   const [retryingSave, setRetryingSave] = useState(false); // true only while a manually-triggered Retry is actually in flight
   const trimmedForCloudRef = useRef(false); // fires the "your biggest files stayed local-only" notice once, not on every save
+  const deviceSavedFileIdsRef = useRef(new Set()); // Bin file ids already copied into IndexedDB this session (see fileDbPut)
   const [loadFailed, setLoadFailed] = useState(false); // couldn't read cloud AND no local mirror — must reload, never overwrite
   // Blocks autosave when we couldn't establish a trustworthy baseline (cloud unreachable AND no
   // local mirror). Without it, a transient load failure boots the app into empty `freshData`, and
@@ -3768,10 +3769,10 @@ export default function FMinusAI() {
   // the same oversized blob gets sent again every time — not flakiness, a hard ceiling. Rather
   // than let one huge Bin block the sync of everything else (sets, notes, XP, streak...), this
   // trims the biggest file contents out of the CLOUD copy specifically — largest first, only as
-  // many as it actually needs to drop — until the payload fits. Nothing is lost: the untouched,
-  // full blob (every file's content included) still always goes to the local mirror below, so
-  // this device keeps working exactly as before; only syncing that specific huge file to OTHER
-  // devices is what's deferred.
+  // many as it actually needs to drop — until the payload fits. The trimmed content is kept on
+  // this device in IndexedDB (see fileDbPut — NOT the localStorage mirror, which never holds
+  // file content) and restored from there on load; only syncing that specific huge file to
+  // OTHER devices is what's deferred.
   const CLOUD_PAYLOAD_TARGET = 2_500_000; // ~2.5MB of JSON, comfortably under typical request-size ceilings
   const trimForCloud = (blob) => {
     const full = JSON.stringify(blob);
@@ -3932,6 +3933,24 @@ export default function FMinusAI() {
     if (usedFreeze) setTimeout(() => addNotification("A Streak Freeze covered a missed day — your streak lives on."), 400);
   };
 
+  // Refills any Bin file whose content didn't come back from the cloud (trimmed for size, or
+  // loaded from the content-less localStorage mirror) from this device's IndexedDB copy, and
+  // drops IndexedDB entries for files that no longer exist.
+  const restoreBinFilesFromDevice = async (userId, files) => {
+    const prefix = userId + ":";
+    const liveIds = new Set(files.map(f => f.id));
+    (await fileDbKeys()).forEach(k => {
+      if (typeof k === "string" && k.startsWith(prefix) && !liveIds.has(k.slice(prefix.length))) fileDbDelete(k);
+    });
+    const missing = files.filter(f => !f.dataUrl && !f.linkUrl);
+    const found = {};
+    await Promise.all(missing.map(async f => { const d = await fileDbGet(prefix + f.id); if (d) found[f.id] = d; }));
+    if (!Object.keys(found).length) return;
+    setBinFiles(prev => prev.map(f => found[f.id] && !f.dataUrl
+      ? { ...f, dataUrl: found[f.id], file: dataUrlToFile(found[f.id], f.name, f.type), url: found[f.id] }
+      : f));
+  };
+
   // Turn a Supabase user into our { id, name, email } account shape and load their saved data.
   const hydrateFromUser = async (user) => {
     const fallbackName = (user.user_metadata && user.user_metadata.name) || (user.email || "").split("@")[0] || "Student";
@@ -3940,6 +3959,7 @@ export default function FMinusAI() {
     if (saved) data = { ...data, ...saved };
     applyData(data);
     setAccount({ id: user.id, name: data.name || fallbackName, email: user.email });
+    restoreBinFilesFromDevice(user.id, Array.isArray(data.binFiles) ? data.binFiles : []);
     // Covers the email-confirmation path, where the account is created in one session and
     // first actually entered in another — the tour still runs the first time they get in.
     if (data.tourDone === false) { setPage("home"); setTourIntro(true); }
@@ -3972,6 +3992,11 @@ export default function FMinusAI() {
       binFiles: binFiles.map(({ file, url, ...f }) => f),
     };
     lastBlobRef.current = blob;
+    binFiles.forEach(f => {
+      if (!f.dataUrl || deviceSavedFileIdsRef.current.has(f.id)) return;
+      deviceSavedFileIdsRef.current.add(f.id);
+      fileDbPut(account.id + ":" + f.id, f.dataUrl);
+    });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
   }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
@@ -8025,6 +8050,33 @@ function dataUrlToFile(dataUrl, name, type) {
   } catch { return null; }
 }
 
+// A device-local IndexedDB copy of every Bin file's content, keyed "userId:fileId". The cloud
+// blob drops its biggest files' content once it outgrows CLOUD_PAYLOAD_TARGET, and the
+// localStorage mirror never holds file content at all (~5MB quota) — so before this, a trimmed
+// file's bytes lived ONLY in memory, and the next reload (e.g. after every deploy) left it dead.
+// IndexedDB's quota is hundreds of MB, so this is where those bytes actually survive.
+function openFileDb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("fminus-files", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("files");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function fileDbRun(mode, fn) {
+  const db = await openFileDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction("files", mode);
+    const req = fn(tx.objectStore("files"));
+    tx.oncomplete = () => { db.close(); res(req?.result); };
+    tx.onerror = () => { db.close(); rej(tx.error); };
+  });
+}
+const fileDbPut = (key, dataUrl) => fileDbRun("readwrite", s => s.put(dataUrl, key)).catch(() => {});
+const fileDbGet = (key) => fileDbRun("readonly", s => s.get(key)).catch(() => null);
+const fileDbKeys = () => fileDbRun("readonly", s => s.getAllKeys()).catch(() => []);
+const fileDbDelete = (key) => fileDbRun("readwrite", s => s.delete(key)).catch(() => {});
+
 // A Bin item is either a real uploaded file or a saved link (see BinPage's addLink) — a link
 // has no bytes, so it's a plain { id, name, linkUrl, folder, added, annotation, marks } object
 // with no .file/.dataUrl/.type/.size, distinguished purely by having a linkUrl. Checked first
@@ -11255,6 +11307,17 @@ function detectStudyIntent(text, sets) {
   return { setId: target.id, mode };
 }
 
+// "Add the quadratic formula to my things to learn" -> "the quadratic formula" -> "Quadratic formula".
+// Returns null for vague asks ("add something I don't know") — those need the model to pick real
+// topics, so they're left to the <log_learning> tag.
+function detectLearnListAdd(text) {
+  const m = String(text || "").match(/\b(?:add|put)\s+(.+?)\s+(?:to|on(?:to)?|in(?:to)?)\s+(?:my\s+|the\s+)?(?:things?\s+to\s+learn|to[-\s]?learn\s+list|learning\s+list)\b/i);
+  if (!m) return null;
+  const topic = m[1].trim().replace(/^(?:the|a|an)\s+/i, "").replace(/[.,!?"']+$/g, "").trim();
+  if (!topic || topic.length > 60 || /\b(something|stuff|things?|anything|what(?:ever)?|this|that|it|some|topics?|ones?)\b/i.test(topic)) return null;
+  return topic.charAt(0).toUpperCase() + topic.slice(1);
+}
+
 // A note only became editable in-place once it was explicitly opened via its own "Tutor" button
 // (anote, below) — asking to edit a note just by naming it, without having opened it first, fell
 // through to the model just describing a rewrite in chat instead of a real edit. Same "match on
@@ -11765,6 +11828,7 @@ ${explicitEditNote ? "" : `Writing notes: when the student asks you to write, ma
 Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
 
 Tracking things to learn: the Progress page keeps a running checklist of specific topics and skills the student is working on ("Things to Learn") and ones they've got down ("Learned") — see the two lists above. This is NOT limited to flashcard sets; literally anything substantive that comes up in this chat belongs here: a concept you just explained, a skill they asked for help with, a topic they said they want to study or understand. Whenever a real, specific topic comes up that isn't already in either list above, and the student actually engages with it (asks about it, asks you to explain or help with it, says they want to learn/study/understand it) — silently add it, appended to your normal reply, with this tag: <log_learning>{"item":"short specific topic name","status":"to_learn"}</log_learning> — for more than one new topic in the same turn, use a JSON array of that same shape instead. Keep "item" short and specific (a real topic name like "Photosynthesis" or "Quadratic Formula," not a full sentence, and not something vague like "math"). Never emit it for pure small talk, thanks, meta questions about the app itself, or a topic already sitting in either list. When the student says they now understand it, get it, learned it, or asks you to mark something as learned or done, match it against the Things to Learn/Learned lists above (fuzzy match by topic, not exact wording) and re-emit this same tag with "status":"learned" for that exact item text — don't invent a new near-duplicate entry for something already listed. This tag is silent bookkeeping: it never needs its own confirming sentence, never replaces answering the student's actual question, and can ride along with any other reply or tag in the same turn.
+Direct requests: when the student explicitly ASKS you to add something to Things to Learn (or "my learning list," "my to-learn list") — "add derivatives to things to learn," "put this on my list" — emit the tag for it right away with ONE short confirming sentence; this is not optional bookkeeping, it's the thing they asked for. If they don't name a topic ("add something I don't know," "add stuff I should learn," "add what I'm weak at"), pick 1-3 real, specific topics yourself — from their Weak cards above first, otherwise from what this chat has covered or their study sets — that aren't already in either list, and emit the tag with those (a JSON array for more than one). This is NOT a request to start a study session on weak cards, so never answer it with start_study. IMPORTANT: saying in words that you added something does NOT add it — it ONLY gets added if the <log_learning> tag is actually in your reply, so never claim you added a topic without the tag.
 
 You float alongside the app in a side panel, so you can see which page or activity the student is currently on ("Currently on" above). Use that to give relevant, timely help — e.g. if they're mid-quiz on a set, offer to explain a term from it; if they're just browsing Explore, suggest a relevant topic. When "Currently on" shows a specific flashcard or question ("currently showing: ..."), that IS what a vague message like "explain this," "help me with this," or "I don't get it" is about — answer it directly using that card's actual term/definition, don't ask them what "this" refers to. Don't restate what page they're on unless it's useful context for your answer.
 
@@ -12042,6 +12106,12 @@ Formatting rules (important):
           try { learningToLog = JSON.parse(llm[1].trim()); } catch { learningToLog = null; }
           reply = reply.replace(llm[0], "").trim();
         }
+      }
+      // "Add photosynthesis to things to learn" names its topic outright — if the model skipped
+      // the tag anyway (it treats it as optional bookkeeping), add it from the raw text instead.
+      if (!learningToLog) {
+        const named = detectLearnListAdd(raw);
+        if (named) learningToLog = { item: named, status: "to_learn" };
       }
       // Deterministic reads, straight from what the student typed — these win when present.
       let studyToStart = detectStudyIntent(raw, sets);
