@@ -2631,7 +2631,12 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
 // draggable floating window) all have exactly that pattern and are deliberately left at their
 // normal scale rather than risk silently misplacing something there untested.
 const DESKTOP_ZOOM_SCALE = 1.2;
-const ZOOM_SAFE_PAGES = new Set(["home", "calendar", "progress", "badges", "settings", "explore", "createSet", "library", "study"]);
+const ZOOM_SAFE_PAGES = new Set(["home", "calendar", "progress", "badges", "settings", "explore", "createSet", "library", "study", "bin", "notes"]);
+// Per-page overrides of DESKTOP_ZOOM_SCALE. Sets, Resource Bin and Notes share one size so
+// their cards match each other. Bin and Notes are only zoomed while showing their lists:
+// the file viewer and note editor stay at 1x (see the comment above), and the app shell
+// drops their zoom whenever either is open.
+const PAGE_ZOOM_SCALE = { library: 1.1, bin: 1.1, notes: 1.1, progress: 1.1, badges: 1.15 };
 export default function FMinusAI() {
   const [page, setPage] = useState("home");
   const [sets, setSets] = useState(INITIAL_SETS);
@@ -2866,6 +2871,7 @@ export default function FMinusAI() {
   // subsection "in this note" while just reading it (never having clicked that button) landed
   // on no note at all, and the Tutor correctly but unhelpfully said it couldn't edit anything.
   const [viewingNoteId, setViewingNoteId] = useState(null);
+  const [notesEditorOpen, setNotesEditorOpen] = useState(false); // a note (saved or brand-new) is open in NotesPage — turns off its page zoom
   // A plain increment-to-fire signal — NotesPage watches it and closes whatever note is open
   // (its own local activeNote state, not reachable from here directly). Used by the "Notes"
   // breadcrumb segment: clicking it while a note is open needs to actually close that note,
@@ -4197,7 +4203,7 @@ export default function FMinusAI() {
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
+    notes:    <NotesPage onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
@@ -4719,8 +4725,10 @@ export default function FMinusAI() {
               this needs no compensating height/width math: the zoomed box is simply taller/
               wider, and the scrollbar that was already here absorbs that exactly like it
               already absorbs a long page at the normal size. */}
+          {/* The wrapper itself stays put while Bin/Notes toggle their zoom off (file viewer or
+              note editor open) — swapping it out would remount the page and lose its state. */}
           {desktopZoomScale !== 1 && ZOOM_SAFE_PAGES.has(page) ? (
-            <div style={{ zoom: desktopZoomScale }}>
+            <div style={{ zoom: (page === "bin" && viewingBinFileId) || (page === "notes" && notesEditorOpen) ? undefined : (PAGE_ZOOM_SCALE[page] || desktopZoomScale) }}>
               {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
             </div>
           ) : (
@@ -6289,7 +6297,7 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
               // row. Nothing else competes for a click on this card while in Select mode.
               onClick={selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) toggleSetSelected(s.id); }) : undefined}
               style={{
-                background: T.surface, borderRadius: 16, padding: "16px 16px 16px 20px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`,
+                background: T.surface, borderRadius: 16, padding: "14px 14px 14px 18px", position: "relative", overflow: "hidden", animationDelay: `${i * 45}ms`,
                 opacity: (draggedSetId === s.id || (draggedSetId && selectMode && selectedSetIds.has(draggedSetId) && isSelected)) ? 0.4 : 1,
                 cursor: selectMode ? "pointer" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
               }}>
@@ -6313,7 +6321,7 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
                     {(s.subject || "?").slice(0, 1).toUpperCase()}
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 15, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</div>
+                    <div style={{ fontWeight: 700, fontSize: 14, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</div>
                     <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.cards.length} cards{s.folder ? ` — ${s.folder}` : ""} — {s.subject}</div>
                   </div>
                 </div>
@@ -6322,11 +6330,11 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
                   <div className="stat-num" style={{ fontSize: 13, color: "#16a34a", fontWeight: 700 }}>{mastPct}%</div>
                 </div>
               </div>
-              <div style={{ background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 6, height: 6, marginBottom: 14 }}>
+              <div style={{ background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 6, height: 6, marginBottom: 12 }}>
                 <div style={{ width: `${mastPct}%`, background: "#16a34a", height: 6, borderRadius: 6, transition: "width 0.4s" }} />
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <Btn col={col} onClick={() => startStudy(s)} style={{ padding: "8px 18px" }}>Start {active.label}</Btn>
+                <Btn col={col} onClick={() => startStudy(s)} style={{ padding: "7px 16px" }}>Start {active.label}</Btn>
                 <div style={{ marginLeft: "auto", position: "relative" }}>
                   <button
                     onClick={(e) => {
@@ -9392,7 +9400,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         // mode, where a click already means something else (toggling the checkmark).
         onDoubleClick={!selectMode ? (e => { if (!e.target.closest("button, a, input, textarea, select")) openFileOrLink(file); }) : undefined}
         style={{
-          background: T.surface, borderRadius: 14, padding: 14, animationDelay: `${i * 40}ms`,
+          background: T.surface, borderRadius: 16, padding: "14px 14px 14px 16px", animationDelay: `${i * 40}ms`,
           opacity: (draggedFileId === file.id || (draggedFileId && selectMode && selectedFileIds.has(draggedFileId) && selectedFileIds.has(file.id))) ? 0.4 : 1,
           cursor: selectMode ? "pointer" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
         }}>
@@ -9416,7 +9424,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
               )}
             </button>
           )}
-          <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.04em", color: "#fff", background: kind.color, borderRadius: 8, padding: "5px 7px", flexShrink: 0, minWidth: 34, textAlign: "center" }}>
+          <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.04em", color: "#fff", background: kind.color, borderRadius: 8, padding: "6px 7px", flexShrink: 0, minWidth: 34, textAlign: "center" }}>
             {kind.label}
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -9429,13 +9437,13 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
               />
             ) : (
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: T.text }}>{file.name}</div>
+                <div style={{ fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: T.text }}>{file.name}</div>
                 <button onClick={() => startRenameFile(file)} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
                   <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
                 </button>
               </div>
             )}
-            <div style={{ fontSize: 11, color: T.textMuted }}>{kind.link ? linkDomain(file.linkUrl) : `${(file.size / 1024).toFixed(1)} KB`} — {file.added}</div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{kind.link ? linkDomain(file.linkUrl) : `${(file.size / 1024).toFixed(1)} KB`} — {file.added}</div>
           </div>
           <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
             <button onClick={() => openFileOrLink(file)} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>{kind.link ? "Open ↗" : "View"}</button>
@@ -10168,7 +10176,7 @@ function colorForEventType(type) {
   return "#60a5fa"; // blue — academic default (test/quiz/exam/assignment/deadline/etc.), unchanged from before
 }
 
-function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, startJob, finishJob }) {
+function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, startJob, finishJob, desktopZoomScale = 1 }) {
   const minimal = useContext(MinimalModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
@@ -10203,6 +10211,23 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const year = currentDate.getFullYear(), month = currentDate.getMonth();
   const firstDay = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
+  // Day cells are sized so the whole month fits on screen with breathing room underneath,
+  // instead of a fixed height that ran off the bottom of a normal laptop screen. Measured
+  // from where the grid actually starts; capped so a tall monitor doesn't get huge cells.
+  const calGridRef = useRef(null);
+  const calRows = Math.ceil((firstDay + daysInMonth) / 7);
+  const [cellH, setCellH] = useState(minimal ? 76 : 100);
+  useEffect(() => {
+    const fit = () => {
+      const el = calGridRef.current;
+      if (!el) return;
+      const avail = (window.innerHeight - el.getBoundingClientRect().top - 48) / desktopZoomScale;
+      setCellH(Math.max(minimal ? 60 : 72, Math.min(minimal ? 76 : 100, Math.floor(avail / calRows))));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [calRows, minimal, desktopZoomScale]);
   const monthName = currentDate.toLocaleString("default", { month: "long" });
 
   // A multi-day event (endDate set, e.g. a week-long vacation) shows up on EVERY day it spans,
@@ -10558,7 +10583,7 @@ For each event return an object: {"title": short label (see above), "date": the 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${T.border}` }}>
           {days.map((d, i) => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em", borderLeft: i === 0 ? "none" : `1px solid ${T.border}` }}>{d}</div>)}
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
+        <div ref={calGridRef} style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
           {/* card-md's own border is deliberately transparent (a resting shadow, not an outline —
               see the .card-md rule), so this grid can't rely on the card's edge to close off its
               own outer boundary — every single cell (blank filler or real day) draws its own
@@ -10568,7 +10593,7 @@ For each event return an object: {"title": short label (see above), "date": the 
               1px line at every boundary, and a guaranteed, always-drawn line around the outside. */}
           {Array.from({ length: firstDay }).map((_, i) => (
             <div key={"e" + i} style={{
-              height: minimal ? 76 : 136, border: `1px solid ${T.border}`,
+              height: cellH, border: `1px solid ${T.border}`,
               marginLeft: i % 7 === 0 ? 0 : -1, marginTop: i < 7 ? 0 : -1,
             }} />
           ))}
@@ -10603,7 +10628,7 @@ For each event return an object: {"title": short label (see above), "date": the 
                   // plus 3 event chips plus a "+N more" line without ever having to grow. That
                   // uniformity is what keeps every row the same height instead of the row with
                   // the busiest day stretching taller than the rest.
-                  padding: minimal ? "6px 4px" : "10px 6px", height: minimal ? 76 : 136, minWidth: 0, overflow: "hidden", cursor: "pointer",
+                  padding: minimal ? "6px 4px" : "10px 6px", height: cellH, minWidth: 0, overflow: "hidden", cursor: "pointer",
                   border: dragOverDate === dateStr ? `2px dashed ${col.primary}` : `1px solid ${T.border}`,
                   marginLeft: col0 === 0 ? 0 : -1, marginTop: flatPos < 7 ? 0 : -1,
                   background: dragOverDate === dateStr ? (isDark ? col.primary + "22" : col.light) : isToday ? (minimal ? T.surface2 : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
@@ -14390,17 +14415,19 @@ function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
 
 // Google-Docs-style tab rail — a left column (a horizontal strip on mobile) of this note's
 // own "pages," each switchable without ever leaving the note. Shows even for a plain,
-// tab-less note — a single item standing in for its own content — so "Add page" always
+// tab-less note — a single item standing in for its own content — so "Add tab" always
 // reads as "add ANOTHER page," not a feature that mysteriously only appears once you've
 // already found some other way to turn it on. Rename is inline (double-click, or the pencil,
 // neither of which do anything on that single stand-in item — a lone page doesn't have a
-// separate name of its own yet, the note's own title already is that); move/delete are small
-// icon buttons that only show on hover/for the active page, so a rail of many pages doesn't
-// turn into a wall of icons.
-function NoteTabRail({ tabs, activeTabId, hasRealTabs, mobile, onSwitch, onAdd, onRename, onDelete, onMoveUp, onMoveDown, col, isDark, T }) {
+// separate name of its own yet, the note's own title already is that); delete is a small
+// icon button that only shows on hover/for the active tab, so a rail of many tabs doesn't
+// turn into a wall of icons. Reordering is drag-and-drop — grab a tab and drop it where it goes.
+function NoteTabRail({ tabs, activeTabId, hasRealTabs, mobile, onSwitch, onAdd, onRename, onDelete, onReorder, col, isDark, T }) {
   const [renamingId, setRenamingId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [hoverId, setHoverId] = useState(null);
+  const [dragId, setDragId] = useState(null);
+  const [dropIndex, setDropIndex] = useState(null); // insertion point (0..tabs.length) while dragging
   const startRename = (t) => { if (!hasRealTabs) return; setRenamingId(t.id); setRenameDraft(t.title); };
   const commitRename = () => { if (renamingId) onRename(renamingId, renameDraft); setRenamingId(null); };
   const iconBtn = { width: 20, height: 20, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", color: T.textMuted, borderRadius: 5, flexShrink: 0 };
@@ -14413,16 +14440,33 @@ function NoteTabRail({ tabs, activeTabId, hasRealTabs, mobile, onSwitch, onAdd, 
       {tabs.map((t, i) => {
         const active = t.id === activeTabId || (!hasRealTabs && i === 0);
         const isRenaming = renamingId === t.id;
-        const showActions = hasRealTabs && !isRenaming && !mobile && (hoverId === t.id || active);
+        const showActions = hasRealTabs && !isRenaming && !mobile && !dragId && (hoverId === t.id || active);
+        const showDropLine = dragId && (dropIndex === i || (i === tabs.length - 1 && dropIndex === tabs.length));
+        const lineAtEnd = i === tabs.length - 1 && dropIndex === tabs.length;
         return (
           <div key={t.id}
+            draggable={hasRealTabs && !isRenaming && tabs.length > 1}
+            onDragStart={e => { setDragId(t.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", t.id); }}
+            onDragOver={e => {
+              if (!dragId) return;
+              e.preventDefault();
+              const r = e.currentTarget.getBoundingClientRect();
+              const after = mobile ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+              setDropIndex(after ? i + 1 : i);
+            }}
+            onDrop={e => { e.preventDefault(); if (dragId && dropIndex != null) onReorder(dragId, dropIndex); setDragId(null); setDropIndex(null); }}
+            onDragEnd={() => { setDragId(null); setDropIndex(null); }}
             onMouseEnter={() => setHoverId(t.id)} onMouseLeave={() => setHoverId(null)}
             onClick={() => hasRealTabs && !isRenaming && onSwitch(t.id)}
             onDoubleClick={() => startRename(t)}
             style={{
               display: "flex", alignItems: "center", gap: 4, borderRadius: 8, padding: "7px 8px",
               background: active ? (isDark ? col.primary + "26" : col.light) : "transparent",
-              cursor: hasRealTabs ? "pointer" : "default", flexShrink: 0, minWidth: mobile ? 100 : undefined,
+              cursor: hasRealTabs ? (tabs.length > 1 ? "grab" : "pointer") : "default", flexShrink: 0, minWidth: mobile ? 100 : undefined,
+              opacity: dragId === t.id ? 0.4 : 1,
+              // The drop indicator — a colored edge on whichever side the dragged tab will land.
+              // An inset shadow rather than a border, so it never nudges the layout mid-drag.
+              boxShadow: showDropLine ? `inset ${mobile ? (lineAtEnd ? "-2px 0" : "2px 0") : (lineAtEnd ? "0 -2px" : "0 2px")} 0 ${col.primary}` : undefined,
             }}
           >
             {isRenaming ? (
@@ -14438,17 +14482,7 @@ function NoteTabRail({ tabs, activeTabId, hasRealTabs, mobile, onSwitch, onAdd, 
                 <button onClick={e => { e.stopPropagation(); startRename(t); }} title="Rename" style={iconBtn}>
                   <svg width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
                 </button>
-                {i > 0 && (
-                  <button onClick={e => { e.stopPropagation(); onMoveUp(t.id); }} title="Move up" style={iconBtn}>
-                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7l3-3 3 3" /></svg>
-                  </button>
-                )}
-                {i < tabs.length - 1 && (
-                  <button onClick={e => { e.stopPropagation(); onMoveDown(t.id); }} title="Move down" style={iconBtn}>
-                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5l3 3 3-3" /></svg>
-                  </button>
-                )}
-                <button onClick={e => { e.stopPropagation(); onDelete(t.id); }} title="Delete page" style={{ ...iconBtn, color: "#ef4444" }}>
+                <button onClick={e => { e.stopPropagation(); onDelete(t.id); }} title="Delete tab" style={{ ...iconBtn, color: "#ef4444" }}>
                   <svg width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M3 3l8 8M11 3l-8 8" /></svg>
                 </button>
               </div>
@@ -14456,18 +14490,18 @@ function NoteTabRail({ tabs, activeTabId, hasRealTabs, mobile, onSwitch, onAdd, 
           </div>
         );
       })}
-      <button onClick={onAdd} title="Add a page" style={{
+      <button onClick={onAdd} title="Add a tab" style={{
         display: "flex", alignItems: "center", gap: 6, padding: "7px 8px", borderRadius: 8,
         background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12.5, fontWeight: 600, flexShrink: 0, whiteSpace: "nowrap",
       }}>
         <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M7 2v10M2 7h10" /></svg>
-        Add page
+        Add tab
       </button>
     </div>
   );
 }
 
-function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -14615,21 +14649,14 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // 100% on remount rather than persisting — a quick on-the-fly adjustment, not a saved setting.
   const [pageZoom, setPageZoom] = useState(100);
   const ZOOM_LEVELS = [50, 75, 90, 100, 125, 150, 175, 200];
-  // Visual page breaks — a purely cosmetic stack of separate US-Letter-proportioned "sheets"
-  // rendered BEHIND the one real, continuous contentEditable, instead of actually splitting
-  // the editable content itself across real page boundaries. That real-reflow version (text
-  // actually moving to dodge a page break, matching Print exactly) would mean rebuilding how
-  // typing/cursor placement/undo work near a boundary — too much risk for what this needs.
-  // The tradeoff: a line of text can still land visually inside a gap between two "pages"
-  // here, same as it would in any plain continuous document — this never moves text to avoid
-  // that, it only draws where the breaks would fall.
-  // DISABLED — this has now broken three different ways (read-mode extension overlapping
-  // real text, a heading orphaned alone at a page's bottom, and reportedly "the page thing"
-  // glitching again specifically when bolding text) and there's no way to see it render here
-  // to actually chase the remaining bug rather than guess at it blind. Falls back to one
-  // continuous page — the same thing read mode already renders correctly — until this gets a
-  // real rebuild with someone actually watching it in a browser. Flip back to re-enable.
-  const PAGINATION_ENABLED = false;
+  // Page breaks — a stack of separate US-Letter-proportioned "sheets" drawn BEHIND the one
+  // real, continuous contentEditable, with the first block of each new page pushed down past
+  // the gap by a top margin (see the measure effect below) so text never runs through a gap.
+  // Breaks only ever fall between blocks, never inside one. It was switched off once after
+  // breaking several ways (text overlapping the gaps, orphaned headings, glitches when
+  // bolding); those came from drawing sheets without moving the text, which this fixes.
+  // Flip to false to fall back to one continuous page.
+  const PAGINATION_ENABLED = true;
   const PAGE_ASPECT = 11 / 8.5; // US Letter
   // Wide enough that the two pages' own box-shadows (each ~45px of blur) don't overlap into a
   // muddy smear right where they're closest together — too narrow a gap was what actually
@@ -14672,55 +14699,64 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     const outerEl = pageOuterRef.current;
     const contentEl = contentRef.current;
     if (!outerEl || !contentEl) return;
+    // Real page breaks: the block that starts each new page gets a top margin (tagged
+    // data-pg-break) big enough to carry it past the gap onto the next sheet. Earlier
+    // attempts only drew sheets BEHIND the text without moving anything, so text kept
+    // flowing straight through each gap. The margin is plain inline style, and
+    // editableHtmlToTokens only reads tags and tokens, so it never ends up in saved content.
+    // Every pass clears the old margins first, so typing/deleting just re-flows the breaks.
     const measure = () => {
-      const width = outerEl.clientWidth || 840;
-      const nominal = width * PAGE_ASPECT;
-      const totalHeight = contentEl.scrollHeight + PAGE_PADDING_V * 2;
-      const contentTop = contentEl.getBoundingClientRect().top;
-      // Each block's own bottom edge AND whether it's a heading (H1-H3) — the latter is what
-      // lets the break-picker below avoid stranding a heading alone at the bottom of a page
-      // with its own paragraph pushed to the next one (reported: "Roanoke Colony:" sitting by
-      // itself right above a "PAGE 2" divider, its actual content starting fresh below it).
-      // Never breaking INSIDE a block already prevented a heading from being split in half;
-      // it never checked for one being orphaned whole like this.
-      const blocks = Array.from(contentEl.children)
-        .map(el => ({ bottom: (el.getBoundingClientRect().bottom - contentTop) + PAGE_PADDING_V, isHeading: /^H[1-3]$/.test(el.tagName) }))
-        .filter(b => b.bottom > 0 && b.bottom <= totalHeight);
+      contentEl.querySelectorAll("[data-pg-break]").forEach(el => { el.style.marginTop = ""; delete el.dataset.pgBreak; });
+      const outerRect = outerEl.getBoundingClientRect();
+      const scale = outerEl.offsetWidth ? outerRect.width / outerEl.offsetWidth : 1; // the page-zoom control
+      const nominal = (outerEl.clientWidth || 840) * PAGE_ASPECT;
+      const blocks = Array.from(contentEl.children);
+      const box = (el) => {
+        const r = el.getBoundingClientRect();
+        const top0 = outerEl.getBoundingClientRect().top;
+        return { top: (r.top - top0) / scale, bottom: (r.bottom - top0) / scale };
+      };
       const heights = [];
-      let cursor = 0;
-      while (cursor < totalHeight) {
-        const target = cursor + nominal;
-        if (target >= totalHeight) { heights.push(totalHeight - cursor); break; }
-        let bestIdx = -1;
-        for (let i = 0; i < blocks.length; i++) { if (blocks[i].bottom > cursor && blocks[i].bottom <= target) bestIdx = i; }
-        if (bestIdx === -1) {
-          // One oversized block — end after the next boundary anyway, not mid-block.
-          const next = blocks.find(b => b.bottom > cursor);
-          const stop = next ? next.bottom : target;
-          heights.push(Math.max(stop - cursor, 1));
-          cursor = stop;
+      let sheetTop = 0, sheetH = nominal;
+      for (let i = 0; i < blocks.length; i++) {
+        const { top, bottom } = box(blocks[i]);
+        if (bottom <= sheetTop + sheetH - PAGE_PADDING_V) continue;
+        const firstOnPage = top <= sheetTop + PAGE_PADDING_V + 2;
+        if (firstOnPage) {
+          // One block taller than a whole page — that page just grows to fit it.
+          sheetH = bottom + PAGE_PADDING_V - sheetTop;
           continue;
         }
-        // Orphan guard: the furthest boundary that still fits is a heading's own end — meaning
-        // that heading would be the LAST thing on this page, with whatever it introduces
-        // starting fresh on the next one. Back up to the boundary before it instead, pushing
-        // the lonely heading down to join its own content — unless it's the very first thing
-        // on this page already (nothing earlier on THIS page to back up to; let it stand alone
-        // rather than loop with zero progress).
-        if (blocks[bestIdx].isHeading && bestIdx > 0 && blocks[bestIdx - 1].bottom > cursor) bestIdx -= 1;
-        const best = blocks[bestIdx].bottom;
-        heights.push(Math.max(best - cursor, 1));
-        cursor = best;
+        // Don't strand a heading alone at the bottom of a page — move it down with its content.
+        let j = i;
+        if (/^H[1-6]$/.test(blocks[i - 1]?.tagName) && box(blocks[i - 1]).top > sheetTop + PAGE_PADDING_V + 2) j = i - 1;
+        const el = blocks[j];
+        heights.push(sheetH);
+        sheetTop += sheetH + PAGE_GAP;
+        sheetH = nominal;
+        const need = sheetTop + PAGE_PADDING_V - box(el).top;
+        const base = parseFloat(getComputedStyle(el).marginTop) || 0;
+        el.style.marginTop = `${base + need}px`;
+        el.dataset.pgBreak = "1";
+        // Sibling margins collapse, so the block can land short of where it was sent — top it up once.
+        const short = sheetTop + PAGE_PADDING_V - box(el).top;
+        if (Math.abs(short) > 0.5) el.style.marginTop = `${base + need + short}px`;
+        i = j; // re-check from the moved block, now sitting at the top of the new sheet
       }
-      if (!heights.length) heights.push(nominal);
-      heights[heights.length - 1] = Math.max(heights[heights.length - 1], nominal); // last page still reads as a full page
-      setPageHeights(heights);
+      const last = blocks.length ? box(blocks[blocks.length - 1]).bottom + PAGE_PADDING_V - sheetTop : 0;
+      heights.push(Math.max(sheetH === nominal ? nominal : sheetH, last));
+      setPageHeights(prev => (prev.length === heights.length && prev.every((h, k) => Math.abs(h - heights[k]) < 1)) ? prev : heights);
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(outerEl);
     ro.observe(contentEl);
-    return () => ro.disconnect();
+    // Swapping the whole content (switching tabs, restoring a version) can leave the height
+    // unchanged, which ResizeObserver wouldn't notice. childList only — measure's own margin
+    // writes are attribute changes, so this never re-triggers itself.
+    const mo = new MutationObserver(measure);
+    mo.observe(contentEl, { childList: true });
+    return () => { ro.disconnect(); mo.disconnect(); };
   }, [editing, mobile]);
   const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text, streaming? }]
   const [writerInput, setWriterInput] = useState("");
@@ -15706,6 +15742,8 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // out so the Tutor doesn't keep "seeing" a note the student can no longer even see.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => () => { setViewingNoteId && setViewingNoteId(null); }, []);
+  useEffect(() => { onEditorOpenChange && onEditorOpenChange(!!activeNote); }, [!!activeNote]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { onEditorOpenChange && onEditorOpenChange(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // The "Notes" breadcrumb segment's onClick (see its own comment) fires this by incrementing
   // a counter — there's no other way to reach this component's own closeNote from outside it.
   // Guarded so it only reacts to an actual increment, never the initial mount.
@@ -15745,7 +15783,10 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   // The list the tab rail actually renders — a note with no real tabs yet still shows ONE,
   // standing in for the note's own plain content, so "add a tab" always reads as "add
   // ANOTHER page" rather than a note mysteriously starting out tab-less then gaining one.
-  const tabRailList = hasTabs(activeNote) ? activeNote.tabs : [{ id: "__default__", title: "Page 1" }];
+  // Tabs auto-named before they were called tabs ("Page 2") show under the new name too.
+  const tabRailList = hasTabs(activeNote)
+    ? activeNote.tabs.map(t => /^Page \d+$/.test(t.title) ? { ...t, title: t.title.replace("Page", "Tab") } : t)
+    : [{ id: "__default__", title: "Tab 1" }];
   const switchTab = (tabId) => {
     if (!activeNote || !hasTabs(activeNote) || tabId === activeTabId) return;
     setNotes(prev => prev.map(n => {
@@ -15764,15 +15805,15 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
   };
   // Turns a plain note into a two-page one the first time it's called, or just appends a
   // fresh page to an already-tabbed note otherwise. The FIRST call is the only migration
-  // this ever needs: the note's existing content/marks become "Page 1" verbatim, nothing
+  // this ever needs: the note's existing content/marks become "Tab 1" verbatim, nothing
   // about them changes or is lost, and the student lands on the new, empty second page.
   const addTab = () => {
     if (!activeNote) return;
     setNotes(prev => {
       const existing = prev.find(n => n.id === activeNote.id);
       const base = existing || activeNote;
-      const firstTab = hasTabs(base) ? null : { id: "t" + Date.now(), title: "Page 1", content: base.content || "", marks: base.marks || [] };
-      const newTab = { id: "t" + (Date.now() + 1), title: `Page ${(hasTabs(base) ? base.tabs.length : 1) + 1}`, content: "", marks: [] };
+      const firstTab = hasTabs(base) ? null : { id: "t" + Date.now(), title: "Tab 1", content: base.content || "", marks: base.marks || [] };
+      const newTab = { id: "t" + (Date.now() + 1), title: `Tab ${(hasTabs(base) ? base.tabs.length : 1) + 1}`, content: "", marks: [] };
       const tabs = firstTab ? [firstTab, newTab] : [...base.tabs, newTab];
       const updated = { ...base, tabs, activeTabId: newTab.id, content: "", marks: [] };
       setActiveNote(updated);
@@ -15803,7 +15844,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
     if (!tab) return;
     requestConfirm({
       title: `Delete "${tab.title}"?`,
-      message: "This page and everything on it will be gone for good.",
+      message: "This tab and everything on it will be gone for good.",
       confirmLabel: "Delete",
       kind: "delete-note-tab",
       onConfirm: () => setNotes(prev => prev.map(n => {
@@ -15824,15 +15865,18 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
       })),
     });
   };
-  const moveTab = (tabId, dir) => {
+  // `toIndex` is an insertion point in the CURRENT order (0 = before the first tab,
+  // tabs.length = after the last), as the rail's drop indicator shows it.
+  const reorderTab = (tabId, toIndex) => {
     if (!activeNote || !hasTabs(activeNote)) return;
     setNotes(prev => prev.map(n => {
       if (n.id !== activeNote.id) return n;
       const i = n.tabs.findIndex(t => t.id === tabId);
-      const j = i + dir;
-      if (i === -1 || j < 0 || j >= n.tabs.length) return n;
+      const j = toIndex > i ? toIndex - 1 : toIndex;
+      if (i === -1 || j === i) return n;
       const tabs = [...n.tabs];
-      [tabs[i], tabs[j]] = [tabs[j], tabs[i]];
+      const [moved] = tabs.splice(i, 1);
+      tabs.splice(j, 0, moved);
       const updated = { ...n, tabs };
       setActiveNote(updated);
       return updated;
@@ -16240,7 +16284,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
         <NoteTabRail
           tabs={tabRailList} activeTabId={activeTabId} hasRealTabs={hasTabs(activeNote)} mobile={mobile}
           onSwitch={switchTab} onAdd={addTab} onRename={renameTab} onDelete={deleteTab}
-          onMoveUp={id => moveTab(id, -1)} onMoveDown={id => moveTab(id, 1)}
+          onReorder={reorderTab}
           col={col} isDark={isDark} T={T}
         />
         {/* Deliberately NOT T.surface/T.border — those are translucent tints in dark mode
@@ -16582,7 +16626,7 @@ function NotesPage({ notes, setNotes, setSets, setActiveSet, setStudyMode, setSt
               opacity: (draggedNoteId === n.id || (draggedNoteId && selectMode && selectedNoteIds.has(draggedNoteId) && isSelected)) ? 0.4 : 1,
               cursor: selectMode ? "pointer" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
             } : {
-              background: T.surface, borderRadius: 16, padding: 16, animationDelay: `${i * 45}ms`,
+              background: T.surface, borderRadius: 16, padding: "14px 14px 14px 16px", animationDelay: `${i * 45}ms`,
               opacity: (draggedNoteId === n.id || (draggedNoteId && selectMode && selectedNoteIds.has(draggedNoteId) && isSelected)) ? 0.4 : 1,
               cursor: selectMode ? "pointer" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
             }}>
@@ -17004,11 +17048,11 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
     .map(([subj, d]) => ({ subj, pct: d.total ? Math.round((d.mastered / d.total) * 100) : 0, total: d.total }))
     .sort((a, b) => b.total - a.total);
 
-  const panel = { background: T.surface, borderRadius: 16, padding: 20, marginBottom: 16 };
+  const panel = { background: T.surface, borderRadius: 16, padding: 18, marginBottom: 14 };
   const barTrack = { background: isDark ? "#ffffff14" : "#eef2f7", borderRadius: 8, height: 8 };
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(760px, 75%)", margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: "max(700px, 66%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 20, color: T.text }}>Progress</div>
 
       {minimal && (
@@ -17032,11 +17076,11 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
         <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6 }}>{100 - xpInLevel} XP to Level {level + 1}</div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 12, marginBottom: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 12, marginBottom: 14 }}>
         {stats.map((s, i) => (
-          <div key={i} className={minimal ? "rise" : "card rise"} style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` } : { background: T.surface, borderRadius: 14, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` }}>
+          <div key={i} className={minimal ? "rise" : "card rise"} style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` } : { background: T.surface, borderRadius: 14, padding: 14, textAlign: "center", animationDelay: `${i * 40}ms` }}>
             <div className="stat-num" style={{ fontWeight: 700, fontSize: 20, color: minimal ? T.text : col.primary }}>{s.value}</div>
-            <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{s.label}</div>
+            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{s.label}</div>
           </div>
         ))}
       </div>
@@ -17304,7 +17348,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
         // comment above for the full why. In short: the box grows to fit a 2-line name or long
         // description instead of text overflowing a fixed-height card, AND every card in a row
         // reads as the same size, a short one just carrying empty space at the bottom.
-        style={{ minHeight: 172, height: "100%", cursor: canFlip ? "pointer" : "default", display: "grid" }}
+        style={{ minHeight: 164, height: "100%", cursor: canFlip ? "pointer" : "default", display: "grid" }}
       >
         {/* Overriding .flip-face's own centered alignment to flex-start — see the comment on
             the minimal-mode version of this card above. Without it, a badge with a longer,
@@ -17313,13 +17357,13 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
             header sitting at the same level. */}
         <div className={`flip-face card${earned ? " lift" : ""}`} style={{
           background: earned ? T.surface : T.surface2,
-          borderRadius: 16, padding: 18, textAlign: "center", opacity: earned ? 1 : 0.6,
+          borderRadius: 16, padding: 16, textAlign: "center", opacity: earned ? 1 : 0.6,
           boxShadow: earned ? `0 8px 22px ${rc}33` : "var(--sh-sm)", alignItems: "flex-start",
           position: "static", gridRow: 1, gridColumn: 1,
         }}>
           <div>
             <div style={{
-              width: 50, height: 50, borderRadius: "50%", margin: "0 auto 10px",
+              width: 46, height: 46, borderRadius: "50%", margin: "0 auto 10px",
               display: "flex", alignItems: "center", justifyContent: "center",
               background: earned ? `linear-gradient(135deg, ${rc}33, ${rc}14)` : (hidden ? rc + "14" : T.surface2),
               boxShadow: earned && (b.rarity === "legendary" || b.rarity === "epic" || b.rarity === "mythical") ? `0 0 0 4px ${rc}22` : "none",
@@ -17328,16 +17372,16 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
               <BadgeIcon id={hidden ? "mystery" : b.id} color="currentColor" size={24} />
             </div>
             <div style={{ fontWeight: 700, fontSize: 12, color: T.text }}>{hidden ? "???" : b.name}</div>
-            <div style={{ fontSize: 10, color: T.textMuted, marginTop: 2, lineHeight: 1.3 }}>{hidden ? "Hidden — unlock to reveal" : b.desc}</div>
-            <div style={{ marginTop: 6, fontSize: 10, fontWeight: 700, color: rc, textTransform: "uppercase", letterSpacing: "0.04em" }}>{b.rarity}</div>
-            <div style={{ fontSize: 10, color: col.primary }}>{hidden ? "+??? XP" : `+${b.xp} XP`}</div>
-            {canFlip && <div style={{ marginTop: 3, fontSize: 10, color: "#16a34a", fontWeight: 700 }}>Earned — tap to flip</div>}
-            {earned && !canFlip && <div style={{ marginTop: 3, fontSize: 10, color: "#16a34a", fontWeight: 700 }}>Earned</div>}
+            <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2, lineHeight: 1.3 }}>{hidden ? "Hidden — unlock to reveal" : b.desc}</div>
+            <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, color: rc, textTransform: "uppercase", letterSpacing: "0.04em" }}>{b.rarity}</div>
+            <div style={{ fontSize: 11, color: col.primary }}>{hidden ? "+??? XP" : `+${b.xp} XP`}</div>
+            {canFlip && <div style={{ marginTop: 3, fontSize: 11, color: "#16a34a", fontWeight: 700 }}>Earned — tap to flip</div>}
+            {earned && !canFlip && <div style={{ marginTop: 3, fontSize: 11, color: "#16a34a", fontWeight: 700 }}>Earned</div>}
           </div>
         </div>
         {canFlip && (
           <div className="flip-face flip-back card" style={{
-            background: `linear-gradient(135deg, ${rc}22, ${rc}0d)`, borderRadius: 16, padding: 18, textAlign: "center", alignItems: "flex-start",
+            background: `linear-gradient(135deg, ${rc}22, ${rc}0d)`, borderRadius: 16, padding: 16, textAlign: "center", alignItems: "flex-start",
             position: "static", gridRow: 1, gridColumn: 1,
           }}>
             <div>
@@ -17348,7 +17392,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
               <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>Earned on</div>
               <div className="stat-num" style={{ fontWeight: 700, fontSize: 13, color: rc, marginTop: 2 }}>{earnedDate || "—"}</div>
               {nextTierBadge && (
-                <div style={{ marginTop: 10, fontSize: 10, color: T.textMuted, lineHeight: 1.4 }}>
+                <div style={{ marginTop: 10, fontSize: 11, color: T.textMuted, lineHeight: 1.4 }}>
                   Next tier: <strong style={{ color: T.text }}>{nextTierBadge.name}</strong> — {nextTierBadge.desc}
                 </div>
               )}
@@ -17373,7 +17417,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
   ];
 
   return (
-    <div style={{ padding: 24, maxWidth: "max(720px, 75%)", margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
+    <div style={{ padding: 24, maxWidth: "max(700px, 72%)", margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Badges</div>
       <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>{earnedBadges.length}/{BADGES.length} unlocked — tap an earned badge to flip it and see when you got it.</div>
 
@@ -17403,7 +17447,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
                 None unlocked yet{locked.length > 0 ? " — tap “Show all” to see what’s here." : "."}
               </div>
             ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 22 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))", gap: 18 }}>
                 {shown.map((b, i) => {
                   const earned = earnedBadges.includes(b.id);
                   const hidden = b.rarity === "mythical" && !earned;
