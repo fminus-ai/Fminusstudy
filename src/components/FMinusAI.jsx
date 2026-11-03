@@ -2040,11 +2040,15 @@ function DragGhost({ ghostPos, label, col, T }) {
 // rather than showing a button that would silently do nothing.
 function useDictation(onResult, onError) {
   const [listening, setListening] = useState(false);
-  const recRef = useRef(null);
-  // Whether we're mid-restart after Chrome's silent auto-stop (see onend below) — a real
-  // stop() from the user should NOT trigger that restart.
-  const stoppingRef = useRef(false);
+  // The live session: { rec, stopped }. `stopped` is per session (not one shared flag) so a
+  // quick stop-then-start can't have the OLD session's late onend restart itself or flip the
+  // new session's state off.
+  const sessionRef = useRef(null);
+  // Always call the latest callbacks, not whichever ones existed when dictation started.
+  const onResultRef = useRef(onResult); onResultRef.current = onResult;
+  const onErrorRef = useRef(onError); onErrorRef.current = onError;
   const supported = typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const fail = (msg) => { onErrorRef.current && onErrorRef.current(msg); };
 
   // Every failure mode used to fall into an empty `catch {}`/`onerror = () => setListening(false)`
   // — permission denial, no secure context, no mic, whatever — so the button just silently did
@@ -2052,9 +2056,10 @@ function useDictation(onResult, onError) {
   const blockedMsg = () => `Microphone access is blocked. ${browserPermissionHelp("microphone")}`;
   const ERROR_MESSAGES = {
     "not-allowed": blockedMsg,
-    "service-not-allowed": blockedMsg,
+    "service-not-allowed": () => "This browser won't let websites use speech recognition (Brave and some other browsers turn it off). Try Chrome, Edge, or Safari.",
     "audio-capture": () => "No microphone found — check that one is connected and try again.",
-    "network": () => "Dictation lost its connection — try again.",
+    "network": () => "Dictation couldn't reach your browser's speech service. Check your connection — or if you're on Brave/Arc, try Chrome, Edge, or Safari.",
+    "language-not-supported": () => "Dictation doesn't support your browser's language setting.",
   };
   // Once blocked, watch (where the browser lets us) for the student granting mic access from
   // wherever their browser puts that control, and start dictation itself the moment it's
@@ -2063,61 +2068,146 @@ function useDictation(onResult, onError) {
   const watchForMicGrant = () => {
     if (!navigator.permissions?.query) return;
     navigator.permissions.query({ name: "microphone" }).then(status => {
-      const onchange = () => { if (status.state === "granted") { status.onchange = null; start(); } };
-      status.onchange = onchange;
+      status.onchange = () => { if (status.state === "granted") { status.onchange = null; start(); } };
     }).catch(() => {});
+  };
+
+  const stop = () => {
+    const sess = sessionRef.current;
+    if (!sess) return;
+    sess.stopped = true;
+    try { sess.rec.stop(); } catch {}
+    sessionRef.current = null;
+    setListening(false);
   };
 
   const start = () => {
     if (typeof window !== "undefined" && window.isSecureContext === false) {
-      onError && onError("Dictation needs a secure (https) connection to use the microphone.");
+      fail("Dictation needs a secure (https) connection to use the microphone.");
       return;
     }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return;
+    if (sessionRef.current) stop();
     const rec = new SR();
+    const sess = { rec, stopped: false };
+    sessionRef.current = sess;
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = navigator.language || "en-US";
     let finalText = "";
+    // Restarts that end again almost immediately, over and over, mean the browser's speech
+    // service isn't actually working — the button used to sit there red forever while
+    // nothing happened. Give up with a message after a handful instead.
+    let quickEnds = 0, startedAt = 0;
+    rec.onstart = () => { startedAt = Date.now(); };
     rec.onresult = (e) => {
+      quickEnds = 0;
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const t = e.results[i][0].transcript;
         if (e.results[i].isFinal) finalText += t + " ";
         else interim += t;
       }
-      onResult(finalText, interim);
+      onResultRef.current(finalText, interim);
     };
     // Chrome (and Safari, worse) stop firing results after a stretch of silence and end the
     // session even with continuous=true — that reads as "it just stops working" if we don't
     // transparently restart it. Only genuine errors or an explicit user stop should end it for real.
     rec.onend = () => {
-      if (stoppingRef.current) { stoppingRef.current = false; setListening(false); return; }
-      try { rec.start(); } catch { setListening(false); }
+      if (sess.stopped || sessionRef.current !== sess) return;
+      quickEnds = Date.now() - startedAt < 1500 ? quickEnds + 1 : 0;
+      if (quickEnds >= 5) {
+        fail("Dictation keeps stopping on its own — your browser's speech service may be unavailable. Try again, or try Chrome, Edge, or Safari.");
+        stop();
+        return;
+      }
+      try { rec.start(); } catch { stop(); }
     };
     rec.onerror = (e) => {
-      const msgFn = ERROR_MESSAGES[e.error];
-      if (msgFn) {
-        stoppingRef.current = true; onError && onError(msgFn()); try { rec.stop(); } catch {}
-        if (e.error === "not-allowed" || e.error === "service-not-allowed") watchForMicGrant();
-      }
       // "no-speech"/"aborted" aren't real failures — onend's restart above handles them.
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      const msgFn = ERROR_MESSAGES[e.error];
+      fail(msgFn ? msgFn() : `Dictation stopped (${e.error}) — try again.`);
+      stop();
+      if (e.error === "not-allowed") watchForMicGrant();
     };
-    recRef.current = rec;
     try { rec.start(); setListening(true); }
-    catch { onError && onError("Couldn't start dictation — try again."); }
+    catch { sessionRef.current = null; fail("Couldn't start dictation — try again."); }
   };
 
-  const toggle = () => {
-    if (listening) { stoppingRef.current = true; try { recRef.current?.stop(); } catch {} return; }
-    start();
-  };
+  const toggle = () => { if (sessionRef.current) stop(); else start(); };
 
   // Stop listening if the component using this unmounts mid-dictation (e.g. navigating away).
-  useEffect(() => () => { stoppingRef.current = true; try { recRef.current?.stop(); } catch {} }, []);
+  useEffect(() => () => { const sess = sessionRef.current; if (sess) { sess.stopped = true; try { sess.rec.stop(); } catch {} } }, []);
 
-  return { listening, supported, toggle };
+  return { listening, supported, toggle, start, stop };
+}
+
+// "Hey Bob" — listens in the background (only while the student has turned it on in Settings)
+// for the Tutor's name, then hands off to onWake with whatever was said after the name. Uses
+// the same browser speech recognition as dictation, and a browser can only run one of those at
+// a time, so `paused` (e.g. while the Tutor itself is dictating) shuts this one off entirely.
+// Also sleeps while the tab is hidden.
+function useWakeWord({ enabled, name, paused, onWake, onError }) {
+  const onWakeRef = useRef(onWake); onWakeRef.current = onWake;
+  const onErrorRef = useRef(onError); onErrorRef.current = onError;
+  const [hidden, setHidden] = useState(typeof document !== "undefined" ? document.hidden : false);
+  useEffect(() => {
+    const h = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", h);
+    return () => document.removeEventListener("visibilitychange", h);
+  }, []);
+  const cleanName = String(name || "").trim();
+  const active = enabled && !paused && !hidden && cleanName.length >= 2;
+  useEffect(() => {
+    if (!active || typeof window === "undefined") return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR || window.isSecureContext === false) return;
+    const esc = cleanName.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    const re = new RegExp(`(?:^|\\b)(?:hey|hi|okay|ok|yo)?[\\s,]*${esc}\\b[\\s,.!?]*(.*)$`, "i");
+    let stopped = false, rec = null, quickEnds = 0, startedAt = 0, timer = null;
+    const launch = () => {
+      if (stopped) return;
+      rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = navigator.language || "en-US";
+      rec.onstart = () => { startedAt = Date.now(); };
+      rec.onresult = (e) => {
+        quickEnds = 0;
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const m = e.results[i][0].transcript.match(re);
+          if (m) {
+            stopped = true;
+            try { rec.abort(); } catch {}
+            onWakeRef.current((m[1] || "").trim());
+            return;
+          }
+        }
+      };
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+          stopped = true;
+          onErrorRef.current && onErrorRef.current(e.error === "not-allowed"
+            ? `"Hey ${cleanName}" needs microphone access. ${browserPermissionHelp("microphone")}`
+            : `This browser doesn't allow speech recognition, so "Hey ${cleanName}" can't listen here. Try Chrome, Edge, or Safari.`);
+        }
+      };
+      rec.onend = () => {
+        if (stopped) return;
+        quickEnds = Date.now() - startedAt < 1500 ? quickEnds + 1 : 0;
+        // A broken speech service ends instantly over and over — back off instead of spinning.
+        timer = setTimeout(launch, quickEnds >= 5 ? 15000 : 250);
+      };
+      try { rec.start(); } catch { timer = setTimeout(launch, 1000); }
+    };
+    // A short beat before (re)starting, so the Tutor's own dictation has fully released the
+    // mic when this resumes right after it.
+    timer = setTimeout(launch, 600);
+    return () => { stopped = true; clearTimeout(timer); try { rec && rec.abort(); } catch {} };
+  }, [active, cleanName]);
+  return { listening: active };
 }
 
 // ============================================================
@@ -2747,6 +2837,14 @@ export default function FMinusAI() {
   const [learningItems, setLearningItems] = useState([]);
   // The header's quick checklist — a scratch to-do list: [{ id, text, done }].
   const [checklist, setChecklist] = useState([]);
+  // What the student calls their Tutor (Settings) — used in its replies, the Ask button, and
+  // as the wake word. Saved with the account.
+  const [tutorName, setTutorName] = useState("Tutor");
+  // "Hey <name>" listening — per device (it's about this device's mic), off unless turned on.
+  const [wakeWordOn, setWakeWordOn] = useState(() => { try { return localStorage.getItem("fminus:wakeWord") === "1"; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("fminus:wakeWord", wakeWordOn ? "1" : "0"); } catch {} }, [wakeWordOn]);
+  const [tutorDictating, setTutorDictating] = useState(false); // the Tutor's own dictation is live — pauses the wake word
+  const [wakeRequest, setWakeRequest] = useState(null); // { at, text } — a wake word just fired; the Tutor starts dictating
   const [xp, setXp] = useState(120);
   // One entry per calendar day the student has been active: { date: "YYYY-MM-DD", xp }.
   // Today's entry is kept live (rewritten in place as xp changes below); every earlier day's
@@ -3884,7 +3982,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [],
+    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], tutorName: "Tutor",
     avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
@@ -3914,6 +4012,7 @@ export default function FMinusAI() {
     setTestEvents(Array.isArray(d.testEvents) ? d.testEvents : []);
     setLearningItems(Array.isArray(d.learningItems) ? d.learningItems : []);
     setChecklist(Array.isArray(d.checklist) ? d.checklist : []);
+    setTutorName(typeof d.tutorName === "string" && d.tutorName.trim() ? d.tutorName : "Tutor");
     // Reconstruct a real, usable File from each file's persisted data: URI — without this a
     // reload would restore the Resource Bin's rows but leave every file dead (unreadable,
     // unviewable, un-generate-from-able), which looks exactly like the file having vanished.
@@ -4050,7 +4149,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -4064,7 +4163,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -4159,7 +4258,20 @@ export default function FMinusAI() {
   const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
-  const sharedProps = { col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
+  // Wake word: open the Tutor (the floating panel, unless the full Tutor page is already up)
+  // and hand it whatever was said after the name, so it starts dictating straight away.
+  useWakeWord({
+    enabled: wakeWordOn && !!account,
+    name: tutorName,
+    paused: tutorDictating,
+    onWake: (text) => {
+      if (page !== "tutor") setTutorOpen(true);
+      setWakeRequest({ at: Date.now(), text });
+      if (soundOn) playSound("send");
+    },
+    onError: (msg) => { setWakeWordOn(false); addNotification(msg); },
+  });
+  const sharedProps = { tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -4265,7 +4377,7 @@ export default function FMinusAI() {
     notes:    <NotesPage onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
+    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -4948,7 +5060,7 @@ export default function FMinusAI() {
           {/* viewBox centers the glyph in the button — without it, the raw path coordinates
               render flush to the top-left of the svg's box instead of centered within it. */}
           <svg width="26" height="26" viewBox="0 0 18 19" fill="none" stroke={readableTextOn(col.primary)} strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
-          <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap" }}>{viewingBinFileId ? "Ask about this file" : "Ask Tutor"}</span>
+          <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap" }}>{viewingBinFileId ? "Ask about this file" : `Ask ${tutorName}`}</span>
         </button>
       )}
 
@@ -11699,7 +11811,7 @@ function withNoteContent(n, newContent) {
   return { ...n, content: newContent, tabs };
 }
 
-function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
+function TutorPage({ tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -11742,10 +11854,30 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // moment listening starts, so live results (final + interim) always compose onto it correctly
   // rather than either overwriting it or double-appending on every partial result.
   const dictationBase = useRef("");
-  const { listening: dictating, supported: dictationSupported, toggle: toggleDictation } = useDictation((finalText, interim) => {
+  const { listening: dictating, supported: dictationSupported, toggle: toggleDictation, start: beginDictation, stop: stopDictation } = useDictation((finalText, interim) => {
     setInput((dictationBase.current + " " + finalText + interim).trim());
   }, (msg) => addNotification(msg));
   const startDictation = () => { dictationBase.current = input; toggleDictation(); earnBadge && earnBadge("b44"); };
+  // Tells the app when dictation is live, so the background wake word steps aside (a browser
+  // runs one speech recognizer at a time) and comes back once this one stops.
+  useEffect(() => { onDictatingChange && onDictatingChange(dictating); }, [dictating]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { onDictatingChange && onDictatingChange(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Hey Bob, what's a derivative" — the wake word fired: anything said after the name lands in
+  // the box, and dictation starts right away to catch the rest.
+  // The timer lives in a ref, not this effect's cleanup: clearing the request below re-runs
+  // the effect, and a cleanup-based clearTimeout would cancel the dictation it just scheduled.
+  const wakeTimerRef = useRef(null);
+  useEffect(() => {
+    if (!wakeRequest) return;
+    clearWakeRequest && clearWakeRequest();
+    const said = wakeRequest.text || "";
+    setInput(said);
+    dictationBase.current = said;
+    // A beat so the wake listener has fully let go of the mic first.
+    clearTimeout(wakeTimerRef.current);
+    wakeTimerRef.current = setTimeout(() => { beginDictation(); inputRef.current && inputRef.current.focus(); }, 350);
+  }, [wakeRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => clearTimeout(wakeTimerRef.current), []);
   // `100vh` resolves against the LAYOUT viewport, which iOS Safari never shrinks when the
   // on-screen keyboard opens — so a `calc(100vh - 56px)` column keeps its pre-keyboard height
   // and the keyboard just physically covers whatever used to be at the bottom (the composer),
@@ -11907,6 +12039,9 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     if (loading || streaming) return;
     const raw = (overrideText || input).trim();
     if (!raw) return;
+    // Sending ends dictation — left running, its next result rebuilt the box from the text
+    // that was just sent, so the old message kept reappearing after every send.
+    if (dictating) stopDictation();
     // `overrideDoc` lets a caller attach something in the very same call that sends the first
     // message about it (see the initialPrompt effect above) — reading `docs` state here instead
     // would race: addDoc's update hasn't committed to a re-render yet when a setTimeout'd send()
@@ -12021,7 +12156,7 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
     // not whatever the conversation happened to be discussing before it. Told to the model
     // explicitly rather than left for it to infer from recency alone.
     const latestDocNote = activeDocs.length ? `\n\nIMPORTANT: "${activeDocs[activeDocs.length - 1].name}" was JUST attached with this message. If the student's message is broad, vague, or generic ("explain this", "summarize it", "what is this", "quiz me on this") rather than clearly continuing the prior topic, treat it as being about this newly attached file — not about whatever this conversation was discussing before. Only fall back to the earlier topic if the message clearly, explicitly continues it instead (e.g. it names something from before, or the new file is obviously just supporting evidence for that same ongoing thread).` : "";
-    const systemPrompt = `You are Tutor, the F-Minus AI study tutor — a brilliant, friendly academic tutor for students. You can:
+    const systemPrompt = `You are ${tutorName}, the F-Minus AI study tutor — a brilliant, friendly academic tutor for students. You can:
 - Solve math problems step by step (algebra, geometry, calculus, statistics)
 - Identify themes, motifs, symbolism, and literary devices in texts
 - Explain science, history, grammar, and any academic subject in depth
@@ -17881,7 +18016,57 @@ function formatTimeZoneLabel(tz) {
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
-function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones }) {
+// Settings → "Your Tutor": its name, and the "Hey <name>" wake word. The name is committed on
+// blur/Enter (not every keystroke) so a half-typed name never becomes the live wake word.
+function TutorNameSettings({ tutorName, setTutorName, wakeWordOn, setWakeWordOn, panel, col, isDark, T, addNotification }) {
+  const [draft, setDraft] = useState(tutorName);
+  useEffect(() => { setDraft(tutorName); }, [tutorName]);
+  const supported = typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const commit = () => {
+    const name = draft.trim().slice(0, 24);
+    if (!name) { setDraft(tutorName); return; }
+    if (name !== tutorName) { setTutorName(name); addNotification && addNotification(`Your Tutor is now called ${name}.`); }
+    setDraft(name);
+  };
+  const toggleWake = () => {
+    if (wakeWordOn) { setWakeWordOn(false); return; }
+    // Ask for the mic up front, from this click, so the browser's permission prompt shows
+    // here rather than at some random later moment.
+    const go = () => { setWakeWordOn(true); addNotification && addNotification(`Listening for "Hey ${tutorName}" while the app is open.`); };
+    if (navigator.mediaDevices?.getUserMedia) {
+      navigator.mediaDevices.getUserMedia({ audio: true })
+        .then(stream => { stream.getTracks().forEach(t => t.stop()); go(); })
+        .catch(() => addNotification && addNotification(`"Hey ${tutorName}" needs microphone access. ${browserPermissionHelp("microphone")}`));
+    } else go();
+  };
+  return (
+    <div className="card rise" style={panel}>
+      <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>Your Tutor</div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 10 }}>Give your AI tutor a name — it'll answer to it.</div>
+      <input value={draft} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+        maxLength={24} placeholder="e.g. Bob"
+        style={{ width: "100%", maxWidth: 280, boxSizing: "border-box", fontSize: 14, padding: "9px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.text, outline: "none" }} />
+      {supported && (<>
+        <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>"Hey {tutorName}"</div>
+            <div style={{ fontSize: 12, color: T.textMuted }}>
+              Say "{tutorName}" or "Hey {tutorName}" to open the Tutor and start dictating — like a voice assistant.
+              While this is on, the microphone stays on whenever the app is open (paused when the tab is in the background).
+              Your browser does the listening; in Chrome and Edge, that means audio is sent to Google/Microsoft for recognition.
+            </div>
+          </div>
+          <button onClick={toggleWake} aria-pressed={!!wakeWordOn} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: wakeWordOn ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative" }}>
+            <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: wakeWordOn ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
+          </button>
+        </div>
+      </>)}
+    </div>
+  );
+}
+
+function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -17974,6 +18159,8 @@ function SettingsPage({ theme, setTheme, bgKey, setBgKey, nightMode, setNightMod
         </div>
         <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Locked ones are limited-edition — keep your streak going to unlock them for good.</div>
       </div>
+
+      <TutorNameSettings tutorName={tutorName} setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} panel={panel} col={col} isDark={isDark} T={T} addNotification={addNotification} />
 
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Time Zone</div>
