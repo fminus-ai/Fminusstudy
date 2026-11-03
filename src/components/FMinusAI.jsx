@@ -2693,6 +2693,8 @@ export default function FMinusAI() {
   // createdAt, learnedAt }. Anything can end up here: a topic the Tutor was just asked about, a
   // skill the student says they want to work on, or one typed in by hand on the Progress page.
   const [learningItems, setLearningItems] = useState([]);
+  // The header's quick checklist — a scratch to-do list: [{ id, text, done }].
+  const [checklist, setChecklist] = useState([]);
   const [xp, setXp] = useState(120);
   // One entry per calendar day the student has been active: { date: "YYYY-MM-DD", xp }.
   // Today's entry is kept live (rewritten in place as xp changes below); every earlier day's
@@ -3826,7 +3828,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [],
+    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [],
     avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
@@ -3855,6 +3857,7 @@ export default function FMinusAI() {
     setNotes(Array.isArray(d.notes) ? d.notes : []);
     setTestEvents(Array.isArray(d.testEvents) ? d.testEvents : []);
     setLearningItems(Array.isArray(d.learningItems) ? d.learningItems : []);
+    setChecklist(Array.isArray(d.checklist) ? d.checklist : []);
     // Reconstruct a real, usable File from each file's persisted data: URI — without this a
     // reload would restore the Resource Bin's rows but leave every file dead (unreadable,
     // unviewable, un-generate-from-able), which looks exactly like the file having vanished.
@@ -3991,7 +3994,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -4005,7 +4008,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -4529,6 +4532,7 @@ export default function FMinusAI() {
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
           {isTablet && (
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+              <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} />
               <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
               {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
                 <button onClick={() => navigate("settings")} title="Profile" style={{ width: 30, height: 30, borderRadius: "50%", background: "#fff", border: `2px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", padding: 0 }}>
@@ -4682,6 +4686,7 @@ export default function FMinusAI() {
               </button>
             )}
 
+            <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} />
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
@@ -5068,6 +5073,74 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
           </div>
         </div>,
         document.body
+      )}
+    </div>
+  );
+}
+
+// A small to-do list that drops down from the header, next to the notification bell. Click
+// an item to cross it out (click again to bring it back); × removes it for good.
+function QuickChecklist({ items, setItems, col, isDark, T }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const { rendered, closing } = useExitAnimation(open, 150);
+  const ref = useRef();
+  useEffect(() => {
+    // Same tap-outside-to-close handling as NotificationBell below (touchstart for iPad).
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", h);
+    document.addEventListener("touchstart", h);
+    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("touchstart", h); };
+  }, []);
+  const list = items || [];
+  const remaining = list.filter(i => !i.done).length;
+  const add = () => {
+    const text = draft.trim();
+    if (!text) return;
+    setItems(prev => [...(prev || []), { id: "ck" + Date.now(), text, done: false }]);
+    setDraft("");
+  };
+  const toggle = (id) => setItems(prev => prev.map(i => i.id === id ? { ...i, done: !i.done } : i));
+  const remove = (id) => setItems(prev => prev.filter(i => i.id !== id));
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <button onClick={() => setOpen(!open)} title="Checklist" style={{ background: "none", border: "none", cursor: "pointer", padding: 6, position: "relative", color: T.textMuted, display: "flex", alignItems: "center" }}>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="2.5" y="2.5" width="15" height="15" rx="3.5" /><path d="M6.5 10.2l2.3 2.3 4.7-5" />
+        </svg>
+        {remaining > 0 && (
+          <span style={{ position: "absolute", top: 0, right: 0, minWidth: 15, height: 15, padding: "0 4px", borderRadius: 8, background: col.primary, color: "#fff", fontSize: 9.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>{remaining}</span>
+        )}
+      </button>
+      {rendered && (
+        <div style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", width: 270, maxWidth: "calc(100vw - 24px)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: "0 8px 30px rgba(0,0,0,0.2)", zIndex: 200, overflow: "hidden", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
+          <div style={{ padding: "12px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontWeight: 600, fontSize: 13, color: T.text }}>Checklist</span>
+            {list.some(i => i.done) && (
+              <button onClick={() => setItems(prev => prev.filter(i => !i.done))} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 11 }}>Clear crossed out</button>
+            )}
+          </div>
+          <div style={{ maxHeight: 280, overflowY: "auto" }}>
+            {list.length === 0
+              ? <div style={{ padding: "18px 16px", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Nothing yet — add something below.</div>
+              : list.map(i => (
+                <div key={i.id} onClick={() => toggle(i.id)} style={{ padding: "9px 12px 9px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 10, cursor: "pointer", fontSize: 13 }}>
+                  <span style={{ width: 16, height: 16, borderRadius: 5, flexShrink: 0, border: `1.5px solid ${i.done ? col.primary : T.border}`, background: i.done ? col.primary : "transparent", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    {i.done && <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", color: i.done ? T.textMuted : T.text, textDecoration: i.done ? "line-through" : "none" }}>{i.text}</span>
+                  <button onClick={e => { e.stopPropagation(); remove(i.id); }} title="Remove" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, padding: "0 2px", flexShrink: 0 }}>×</button>
+                </div>
+              ))
+            }
+          </div>
+          <div style={{ display: "flex", gap: 6, padding: 10 }}>
+            <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter") add(); }}
+              placeholder="Add an item..."
+              style={{ flex: 1, minWidth: 0, fontSize: 13, padding: "7px 10px", borderRadius: 8, border: `1px solid ${T.border}`, background: T.inputBg, color: T.text, outline: "none" }} />
+            <button onClick={add} style={{ background: col.primary, color: "#fff", border: "none", borderRadius: 8, padding: "0 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Add</button>
+          </div>
+        </div>
       )}
     </div>
   );
