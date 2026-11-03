@@ -5228,13 +5228,13 @@ function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68, sou
       </button>
       {rendered && (
         <div style={{ position: "absolute", right: 0, top: BTN + 10, width: 310, maxWidth: "calc(100vw - 24px)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, boxShadow: "0 10px 34px rgba(0,0,0,0.2)", overflow: "hidden", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
-          <div style={{ padding: "14px 18px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ padding: "14px 18px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", userSelect: "none", WebkitUserSelect: "none" }}>
             <span style={{ fontWeight: 700, fontSize: 14.5, color: T.text }}>Checklist</span>
             {list.some(i => i.done) && (
               <button onClick={() => setItems(prev => prev.filter(i => !(i.id in pendingDone ? pendingDone[i.id] : i.done)))} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12 }}>Clear crossed out</button>
             )}
           </div>
-          <div style={{ maxHeight: 320, overflowY: "auto" }}>
+          <div style={{ maxHeight: 320, overflowY: "auto", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}>
             {list.length === 0
               ? <div style={{ padding: "22px 18px", textAlign: "center", color: T.textMuted, fontSize: 13.5 }}>Nothing yet — add something below.</div>
               : list.map(i => (
