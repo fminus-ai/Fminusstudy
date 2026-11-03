@@ -4674,6 +4674,9 @@ export default function FMinusAI() {
           height: 56, display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: isMobile ? "0 12px" : "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
           flexShrink: 0, backdropFilter: minimalMode ? "none" : "blur(12px)",
+          // backdropFilter makes the header its own stacking layer, so without this the page
+          // content painted after it covered the header's dropdowns (bell, phone checklist).
+          position: "relative", zIndex: 20,
         }}>
           {/* Left: hamburger (mobile) + breadcrumb — shows where the current page sits, Notion-style */}
           <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
@@ -4741,6 +4744,8 @@ export default function FMinusAI() {
               </button>
             )}
 
+            {/* Phones have no free margin for the floating checklist button, so it lives in the bar here. */}
+            {isMobile && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
@@ -4753,7 +4758,7 @@ export default function FMinusAI() {
           </div>
         </header>
         )}
-        <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} mobile={isMobile} top={isTablet ? 14 : 56 + 12} soundOn={soundOn} />
+        {!isMobile && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={isTablet ? 14 : 56 + 12} soundOn={soundOn} />}
 
         {/* Tablet's stand-in for the header: a small floating button that opens the same
             sidebar drawer mobile uses. Carries its own unread dot (mirroring the bell's)
@@ -4778,7 +4783,7 @@ export default function FMinusAI() {
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
-        <main className="fm-main" style={{ flex: 1, overflowY: "auto", padding: 0 }}>
+        <main className="fm-main" style={{ flex: 1, overflowY: "auto", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
           {/* See DESKTOP_ZOOM_SCALE's own comment — a plain CSS zoom around just the current
               page's content, scoped to pages confirmed to have nothing that computes its own
               on-screen pixel position. Sits inside <main>'s own overflow-y:auto, which is why
@@ -5133,6 +5138,10 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
   );
 }
 
+// Width kept clear down the right edge of <main> on desktop so page content (a page's own
+// top-right buttons, the note editor's Exit button...) never sits under the floating
+// checklist button.
+const CHECKLIST_GUTTER = 64;
 // A small burst of confetti from a point on screen — plain DOM + the Web Animations API, so it
 // needs no state or CSS of its own and cleans itself up. Skipped for reduced-motion users.
 // Only transform/opacity are animated (compositor-friendly), each piece is centered with
@@ -5169,7 +5178,7 @@ function burstConfetti(x, y) {
 // A small to-do list behind a round floating button at the top right, just under the top bar
 // (not in it). Click an item to cross it out (with a little confetti), click again to bring
 // it back; × removes it for good.
-function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68, soundOn }) {
+function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, soundOn }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const { rendered, closing } = useExitAnimation(open, 150);
@@ -5208,15 +5217,15 @@ function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68, sou
     }, done ? 1100 : 0);
   };
   const remove = (id) => setItems(prev => prev.filter(i => i.id !== id));
-  const BTN = mobile ? 38 : 42;
+  const BTN = inline ? 34 : 42;
   return (
-    <div ref={ref} style={{ position: "fixed", top, right: mobile ? 12 : 20, zIndex: 150 }}>
+    <div ref={ref} style={inline ? { position: "relative" } : { position: "fixed", top, right: 20, zIndex: 150 }}>
       {/* Opening the panel warms up the audio engine, so the first confetti sound doesn't
           pay its one-time startup cost in the middle of the burst. */}
       <button onClick={() => { if (!open && soundOn) { try { getAudioCtx(); } catch {} } setOpen(!open); }} title="Checklist" className="lift" style={{
         width: BTN, height: BTN, borderRadius: "50%", border: `1px solid ${T.border}`, cursor: "pointer", position: "relative",
         background: open ? col.primary : T.surface, color: open ? "#fff" : col.primary,
-        display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 14px rgba(0,0,0,0.12)",
+        display: "flex", alignItems: "center", justifyContent: "center", boxShadow: inline ? "none" : "0 4px 14px rgba(0,0,0,0.12)",
       }}>
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3 5.2l1.4 1.4L7 4" /><path d="M3 10.2l1.4 1.4L7 9" /><path d="M3 15.2l1.4 1.4L7 14" />
@@ -5227,7 +5236,7 @@ function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68, sou
         )}
       </button>
       {rendered && (
-        <div style={{ position: "absolute", right: 0, top: BTN + 10, width: 310, maxWidth: "calc(100vw - 24px)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, boxShadow: "0 10px 34px rgba(0,0,0,0.2)", overflow: "hidden", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
+        <div style={{ position: "absolute", right: inline ? -48 : 0, top: BTN + (inline ? 14 : 10), zIndex: 200, width: 310, maxWidth: "calc(100vw - 24px)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, boxShadow: "0 10px 34px rgba(0,0,0,0.2)", overflow: "hidden", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
           <div style={{ padding: "14px 18px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", userSelect: "none", WebkitUserSelect: "none" }}>
             <span style={{ fontWeight: 700, fontSize: 14.5, color: T.text }}>Checklist</span>
             {list.some(i => i.done) && (
@@ -10365,6 +10374,7 @@ function colorForEventType(type) {
 
 function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, startJob, finishJob, desktopZoomScale = 1 }) {
   const minimal = useContext(MinimalModeContext);
+  const mobile = useContext(MobileModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showAdd, setShowAdd] = useState(false);
   const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", time: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" });
@@ -10403,13 +10413,13 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   // from where the grid actually starts; capped so a tall monitor doesn't get huge cells.
   const calGridRef = useRef(null);
   const calRows = Math.ceil((firstDay + daysInMonth) / 7);
-  const [cellH, setCellH] = useState(minimal ? 76 : 100);
+  const [cellH, setCellH] = useState(minimal ? 76 : 110);
   useEffect(() => {
     const fit = () => {
       const el = calGridRef.current;
       if (!el) return;
-      const avail = (window.innerHeight - el.getBoundingClientRect().top - 48) / desktopZoomScale;
-      setCellH(Math.max(minimal ? 60 : 72, Math.min(minimal ? 76 : 100, Math.floor(avail / calRows))));
+      const avail = (window.innerHeight - el.getBoundingClientRect().top - 28) / desktopZoomScale;
+      setCellH(Math.max(minimal ? 60 : 72, Math.min(minimal ? 110 : 150, Math.floor(avail / calRows))));
     };
     fit();
     window.addEventListener("resize", fit);
@@ -10726,13 +10736,36 @@ For each event return an object: {"title": short label (see above), "date": the 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusDate, clearFocusDate]);
 
-  const navBtn = { width: 34, height: 34, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
+  const navBtn = { width: mobile ? 34 : 38, height: mobile ? 34 : 38, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: mobile ? "none" : "var(--sh-sm, 0 2px 6px rgba(0,0,0,0.08))" };
+  const CAL_SIDE = 52; // room reserved on each side of the grid for its arrows (desktop)
+  const prevBtn = (
+    <button onClick={() => setCurrentDate(new Date(year, month - 1, 1))} title="Previous month" style={navBtn}>
+      <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l-5 5 5 5" /></svg>
+    </button>
+  );
+  const nextBtn = (
+    <button onClick={() => setCurrentDate(new Date(year, month + 1, 1))} title="Next month" style={navBtn}>
+      <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5.5 2.5l5 5-5 5" /></svg>
+    </button>
+  );
+  const monthLabel = (
+    <div style={{ display: "flex", alignItems: "baseline", gap: 10, justifyContent: "center", whiteSpace: "nowrap" }}>
+      <div style={{ fontWeight: 800, fontSize: 22, color: T.text }}>{monthName} {year}</div>
+      {!isCurrentMonth && (
+        <button onClick={() => setCurrentDate(new Date())} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 700 }}>Today</button>
+      )}
+    </div>
+  );
 
   return (
-    <div style={{ padding: 24, maxWidth: 1020, margin: "0 auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+    <div style={{ padding: mobile ? 24 : "16px 24px 24px", maxWidth: mobile ? 1020 : 1100, margin: "0 auto" }}>
+      {/* On desktop the month/year sits centered in this same top row and the arrows move to
+          the calendar's own left/right edges (below), which frees a whole row of height for the
+          grid itself. Phones keep the separate month row — there's no room beside the grid. */}
+      <div style={{ display: mobile ? "flex" : "grid", gridTemplateColumns: "1fr auto 1fr", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: mobile ? 20 : 16 }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
-        <div style={{ display: "flex", gap: 8 }}>
+        {!mobile && monthLabel}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           {/* Only worth showing once there's actually something to clear — an empty calendar
               has nothing to lose, same reasoning as the Tutor's "delete all chats" button. */}
           {testEvents.length > 0 && (
@@ -10751,22 +10784,21 @@ For each event return an object: {"title": short label (see above), "date": the 
         </div>
       </div>
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <button onClick={() => setCurrentDate(new Date(year, month - 1, 1))} title="Previous month" style={navBtn}>
-          <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l-5 5 5 5" /></svg>
-        </button>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-          <div style={{ fontWeight: 800, fontSize: 22, color: T.text }}>{monthName} {year}</div>
-          {!isCurrentMonth && (
-            <button onClick={() => setCurrentDate(new Date())} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 700 }}>Today</button>
-          )}
+      {mobile && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          {prevBtn}
+          {monthLabel}
+          {nextBtn}
         </div>
-        <button onClick={() => setCurrentDate(new Date(year, month + 1, 1))} title="Next month" style={navBtn}>
-          <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5.5 2.5l5 5-5 5" /></svg>
-        </button>
-      </div>
+      )}
 
-      <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", marginBottom: 24 }}>
+      {/* The arrows sit just outside the grid's left/right edges, vertically centered on it.
+          The side margin reserves their room inside the page width, so they're never clipped
+          on a narrower window. */}
+      <div style={{ position: "relative", margin: mobile ? "0 0 24px" : `0 ${CAL_SIDE}px 24px` }}>
+      {!mobile && <div style={{ position: "absolute", left: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{prevBtn}</div>}
+      {!mobile && <div style={{ position: "absolute", right: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{nextBtn}</div>}
+      <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden" }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${T.border}` }}>
           {days.map((d, i) => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em", borderLeft: i === 0 ? "none" : `1px solid ${T.border}` }}>{d}</div>)}
         </div>
@@ -10875,6 +10907,7 @@ For each event return an object: {"title": short label (see above), "date": the 
             );
           })}
         </div>
+      </div>
       </div>
 
       <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: T.text }}>All Events</div>
