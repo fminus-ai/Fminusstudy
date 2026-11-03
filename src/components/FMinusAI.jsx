@@ -235,6 +235,9 @@ function normalizeEventDate(raw) {
 // "Add a test to my calendar for Friday", "remind me to bring my book tomorrow" — a plain
 // request to put something on the calendar. Used only to decide whether a reply that came
 // back WITHOUT a <create_event> tag deserves a focused second try (see TutorPage).
+// "Rename this file to X", "move my bio set into Science", "delete this card" — a direct
+// request to change something in the app (see the <app_action> retry in TutorPage).
+const APP_CHANGE_INTENT = /\b(rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
 const CALENDAR_ADD_INTENT = /\b(add|put|schedule|create|make|set( up)?|log|save)\b[^.?!]*\b(calendar|event|reminder|schedule)\b|\bremind me\b|\bon my calendar\b/i;
 
 function parseAiJson(raw) {
@@ -3816,6 +3819,136 @@ export default function FMinusAI() {
     setLastTutorAction({ type: "delete_note", removed: target, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     setTutorOpen(true);
   };
+  // The Tutor's general "do it in the app" actions (<app_action>): rename/delete/move files,
+  // sets, notes and folders, and add/edit/delete cards in a set. Names are matched exact →
+  // without file extension → a unique partial match, so "rename chapter3 to Chapter 3 Notes"
+  // finds "chapter3.pdf". A full snapshot goes onto lastTutorAction so the whole batch undoes
+  // in one step. Returns { done, failed } as short human-readable phrases.
+  const applyAppActionsFromTutor = (actionsRaw) => {
+    const list = (Array.isArray(actionsRaw) ? actionsRaw : [actionsRaw]).filter(a => a && typeof a === "object" && a.action);
+    const done = [], failed = [];
+    if (!list.length) return { done, failed };
+    const snapshot = { sets, notes, binFiles, folders, folderColors, folderTabs, folderOrder };
+    const norm = (x) => String(x || "").trim().toLowerCase();
+    const find = (items, name, get) => {
+      const t = norm(name);
+      if (!t) return null;
+      const exact = items.find(x => norm(get(x)) === t) || items.find(x => norm(get(x)).replace(/\.[^./]+$/, "") === t.replace(/\.[^./]+$/, ""));
+      if (exact) return exact;
+      const partial = items.filter(x => norm(get(x)).includes(t));
+      return partial.length === 1 ? partial[0] : null;
+    };
+    const findFolder = (name) => find(folders.map(f => ({ f })), name, x => x.f)?.f || find(folders.map(f => ({ f })), name, x => folderLeafName(x.f))?.f || null;
+    const ensureFolder = (name, tab) => {
+      const n = String(name || "").trim();
+      if (!n) return "";
+      const existing = findFolder(n);
+      if (existing) return existing;
+      createFolder(n, { tab });
+      return n.replace(/\//g, "");
+    };
+    const tabFor = { file: "bin", set: "library", note: "notes" };
+    for (const a of list) {
+      const kind = a.kind, act = a.action;
+      if (act === "rename") {
+        const newName = String(a.newName || "").trim();
+        if (!newName) { failed.push(`rename "${a.target}" (no new name given)`); continue; }
+        if (kind === "file") {
+          const f = find(binFiles, a.target, x => x.name);
+          if (!f) { failed.push(`find a file called "${a.target}"`); continue; }
+          // Keep the original extension unless the new name brings its own.
+          const ext = (f.name.match(/\.[^./]+$/) || [""])[0];
+          const finalName = !f.linkUrl && ext && !/\.[A-Za-z0-9]{1,5}$/.test(newName) ? newName + ext : newName;
+          setBinFiles(prev => prev.map(x => x.id === f.id ? { ...x, name: finalName } : x));
+          done.push(`renamed "${f.name}" to "${finalName}"`);
+        } else if (kind === "set") {
+          const st = find(sets, a.target, x => x.title);
+          if (!st) { failed.push(`find a set called "${a.target}"`); continue; }
+          setSets(prev => prev.map(x => x.id === st.id ? { ...x, title: newName } : x));
+          done.push(`renamed "${st.title}" to "${newName}"`);
+        } else if (kind === "note") {
+          const n = find(notes, a.target, x => x.title);
+          if (!n) { failed.push(`find a note called "${a.target}"`); continue; }
+          setNotes(prev => prev.map(x => x.id === n.id ? { ...x, title: newName } : x));
+          done.push(`renamed "${n.title}" to "${newName}"`);
+        } else if (kind === "folder") {
+          const f = findFolder(a.target);
+          if (!f) { failed.push(`find a folder called "${a.target}"`); continue; }
+          renameFolder(f, newName);
+          done.push(`renamed the "${folderLeafName(f)}" folder to "${newName}"`);
+        } else failed.push(`rename a ${kind || "thing"}`);
+      } else if (act === "delete") {
+        if (kind === "file") {
+          const f = find(binFiles, a.target, x => x.name);
+          if (!f) { failed.push(`find a file called "${a.target}"`); continue; }
+          setBinFiles(prev => prev.filter(x => x.id !== f.id));
+          done.push(`deleted "${f.name}"`);
+        } else if (kind === "set") {
+          const st = find(sets, a.target, x => x.title);
+          if (!st) { failed.push(`find a set called "${a.target}"`); continue; }
+          setSets(prev => prev.filter(x => x.id !== st.id));
+          done.push(`deleted "${st.title}"`);
+        } else if (kind === "note") {
+          const n = find(notes, a.target, x => x.title);
+          if (!n) { failed.push(`find a note called "${a.target}"`); continue; }
+          setNotes(prev => prev.filter(x => x.id !== n.id));
+          done.push(`deleted "${n.title}"`);
+        } else failed.push(`delete a ${kind || "thing"}`);
+      } else if (act === "move") {
+        const into = a.folder ? ensureFolder(a.folder, tabFor[kind]) : "";
+        const where = into ? `into "${folderLeafName(into)}"` : "out of its folder";
+        if (kind === "file") {
+          const f = find(binFiles, a.target, x => x.name);
+          if (!f) { failed.push(`find a file called "${a.target}"`); continue; }
+          setBinFiles(prev => prev.map(x => x.id === f.id ? { ...x, folder: into } : x));
+          done.push(`moved "${f.name}" ${where}`);
+        } else if (kind === "set") {
+          const st = find(sets, a.target, x => x.title);
+          if (!st) { failed.push(`find a set called "${a.target}"`); continue; }
+          setSets(prev => prev.map(x => x.id === st.id ? { ...x, folder: into } : x));
+          done.push(`moved "${st.title}" ${where}`);
+        } else if (kind === "note") {
+          const n = find(notes, a.target, x => x.title);
+          if (!n) { failed.push(`find a note called "${a.target}"`); continue; }
+          setNotes(prev => prev.map(x => x.id === n.id ? { ...x, folder: into } : x));
+          done.push(`moved "${n.title}" ${where}`);
+        } else failed.push(`move a ${kind || "thing"}`);
+      } else if (act === "create_folder") {
+        const n = String(a.name || a.newName || a.target || "").trim();
+        if (!n) { failed.push("create a folder (no name given)"); continue; }
+        ensureFolder(n, tabFor[kind] || a.tab);
+        done.push(`created the "${n}" folder`);
+      } else if (act === "add_card" || act === "edit_card" || act === "delete_card") {
+        const st = find(sets, a.set || a.target, x => x.title);
+        if (!st) { failed.push(`find a set called "${a.set || a.target}"`); continue; }
+        if (act === "add_card") {
+          const term = String(a.term || "").trim(), def = String(a.def || "").trim();
+          if (!term || !def) { failed.push("add a card (needs both a term and a definition)"); continue; }
+          setSets(prev => prev.map(x => x.id === st.id ? { ...x, cards: [...x.cards, ...tidyCards([{ id: "c" + Date.now() + Math.random().toString(36).slice(2, 6), term, def, confidence: 0 }])] } : x));
+          done.push(`added "${term}" to "${st.title}"`);
+        } else {
+          const card = find(st.cards, a.card || a.term, x => x.term);
+          if (!card) { failed.push(`find the card "${a.card || a.term}" in "${st.title}"`); continue; }
+          if (act === "delete_card") {
+            setSets(prev => prev.map(x => x.id === st.id ? { ...x, cards: x.cards.filter(c => c.id !== card.id) } : x));
+            done.push(`removed "${card.term}" from "${st.title}"`);
+          } else {
+            const patch = {};
+            if (a.newTerm) patch.term = String(a.newTerm).trim();
+            if (a.newDef || a.def) patch.def = String(a.newDef || a.def).trim();
+            if (!Object.keys(patch).length) { failed.push(`edit "${card.term}" (nothing to change)`); continue; }
+            setSets(prev => prev.map(x => x.id === st.id ? { ...x, cards: x.cards.map(c => c.id === card.id ? { ...c, ...patch } : c) } : x));
+            done.push(`updated "${card.term}" in "${st.title}"`);
+          }
+        }
+      } else failed.push(`do "${act}"`);
+    }
+    if (done.length) {
+      addNotification(done.length === 1 ? done[0].charAt(0).toUpperCase() + done[0].slice(1) + "." : `Done: ${done.join("; ")}.`);
+      setLastTutorAction({ type: "app_actions", snapshot, title: done.join("; "), fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+    }
+    return { done, failed };
+  };
   // "Switch to dark mode" / "make my theme blue" — only ever applies fields that are BOTH
   // present AND a real, valid option key, so a model typo or hallucinated key just silently
   // no-ops that one field instead of ever setting something broken.
@@ -3884,6 +4017,11 @@ export default function FMinusAI() {
     } else if (a.type === "delete_note") {
       setNotes(prev => [a.removed, ...prev]);
       label = `deleting "${a.removed.title}"`;
+    } else if (a.type === "app_actions") {
+      const sn = a.snapshot;
+      setSets(sn.sets); setNotes(sn.notes); setBinFiles(sn.binFiles); setFolders(sn.folders);
+      setFolderColors(sn.folderColors); setFolderTabs(sn.folderTabs); setFolderOrder(sn.folderOrder);
+      label = a.title || "those changes";
     }
     setActiveSet(a.fromActiveSet ?? null);
     setStudyMode(a.fromStudyMode ?? null);
@@ -4398,7 +4536,7 @@ export default function FMinusAI() {
     },
     onError: (msg) => { setWakeWordOn(false); addNotification(msg); },
   });
-  const sharedProps = { micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
+  const sharedProps = { onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -4482,6 +4620,8 @@ export default function FMinusAI() {
     ? `Studying "${activeSet.title}"${studyMode ? ` (${studyMode} mode)` : ""}${currentCardContext ? ` — currently showing: ${currentCardContext}` : ""}`
     : page === "notes" && viewingNoteId
     ? `Viewing their note "${((notes || []).find(n => n.id === viewingNoteId) || {}).title || "Untitled"}"`
+    : page === "bin" && viewingBinFileId
+    ? `Viewing their Resource Bin file "${((binFiles || []).find(f => f.id === viewingBinFileId) || {}).name || "a file"}"`
     : (PAGE_TITLES[page] || "Home");
   const tutorPanelOpen = tutorOpen && page !== "tutor";
   const { rendered: tutorPanelRendered, closing: tutorPanelClosing } = useExitAnimation(tutorPanelOpen, 420);
@@ -11975,7 +12115,7 @@ function withNoteContent(n, newContent) {
   return { ...n, content: newContent, tabs };
 }
 
-function TutorPage({ micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
+function TutorPage({ onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -12378,6 +12518,10 @@ Editing a calendar event: when the student asks you to change, rename, reschedul
 
 Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag: <delete_event>{"id":"..."}</delete_event>. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
+Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
+
+Do it in the app, not in the chat: whenever the student asks you to make, write, change, fix, add, organize, or rename something that lives in the app — notes, flashcards, sets, tests, files, folders, calendar events, settings — DO it with the matching tag. Never paste the content, a list of cards, or a "here's the updated version" into the chat instead. Only write something out in the chat when the student explicitly asks to see it there ("just tell me", "write it here in the chat", "show me").
+
 Deleting a set or a note: when the student asks you to delete/remove a flashcard set or a note directly in chat, match it by title against the Study sets / Notes lists above, then reply with ONE short confirming sentence and end with EXACTLY ONE of these tags containing only valid JSON: <delete_set>{"title":"ExactSetTitle"}</delete_set> or <delete_note>{"title":"ExactNoteTitle"}</delete_note>. Do this immediately when it's clear which single one they mean (only ask first if genuinely ambiguous between two candidates) — this is permanent, so get the title right rather than guessing. Same rule as the calendar tags: saying in words that you deleted it does nothing by itself — only the tag actually deletes it.
 
 Changing settings: when the student asks to change how the app looks or sounds — "switch to dark mode," "make my theme blue/red/green/etc," "turn off sound," "turn on minimal mode" — reply with ONE short confirming sentence and end with this exact tag, including ONLY the fields that are actually changing (no markdown fences): <change_settings>{"theme":"...","bgKey":"...","nightMode":"off"|"on"|"auto","soundOn":true|false,"minimalMode":true|false}</change_settings>. theme must be exactly one of: sage, forest, gold, teal, indigo, rose, ocean, sunset, slate. bgKey must be exactly one of: cream, white, mint, lavender, peach, sky, charcoal, navy, darkblue, darkgreen, darkpurple, midnight (the dark-* /charcoal/navy/midnight ones are dark backgrounds — "dark mode"/"night mode look" means pick one of those, or just use nightMode instead if they said "dark mode" generically rather than a specific background). Do this immediately, don't ask for confirmation first.
@@ -12568,6 +12712,16 @@ Formatting rules (important):
           reply = reply.replace(dem[0], "").trim();
         }
       }
+      // One or more <app_action> tags, each holding an action object or an array of them.
+      let appActions = [];
+      if (reply && reply.includes("<app_action>")) {
+        const blocks = [...reply.matchAll(/<app_action>\s*([\s\S]*?)\s*<\/app_action>/g)];
+        if (!blocks.length) { const open = reply.match(/<app_action>\s*([\s\S]*)$/); if (open) blocks.push(open); }
+        blocks.forEach(b => {
+          try { const parsed = parseAiJson(b[1].trim()); appActions.push(...(Array.isArray(parsed) ? parsed : [parsed])); } catch { /* unreadable — repair below */ }
+          reply = reply.replace(b[0], "").trim();
+        });
+      }
       let setToDelete = null;
       if (reply && reply.includes("<delete_set>")) {
         const dsm = reply.match(/<delete_set>\s*([\s\S]*?)\s*<\/delete_set>/);
@@ -12709,6 +12863,24 @@ Formatting rules (important):
         } catch { /* leave the original reply as-is */ }
         setLoadingLabel(null);
       }
+      // Same safety net for "rename/move/delete this": the student clearly asked for a change in
+      // the app but no usable <app_action> came back — one focused extraction call does it.
+      if (!appActions.length && APP_CHANGE_INTENT.test(raw) && !/\?\s*$/.test(reply.trim())) {
+        setLoadingLabel("Still making that change…");
+        try {
+          const lists = `Resource Bin files: ${(binFiles || []).map(f => `"${f.name}"`).join(", ") || "none"}\nSets: ${sets.map(x => `"${x.title}"`).join(", ") || "none"}\nNotes: ${notes.map(n => `"${n.title}"`).join(", ") || "none"}\nFolders: ${(folders || []).map(f => `"${f}"`).join(", ") || "none"}\nCurrently viewing: ${currentContext || "unknown"}`;
+          const extracted = await callAI(
+            `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
+            raw,
+            600
+          );
+          const parsed = parseAiJson(extracted);
+          appActions = (Array.isArray(parsed) ? parsed : [parsed]).filter(a => a && a.action);
+        } catch { /* leave as-is */ }
+        setLoadingLabel(null);
+      }
+      let appResult = null;
+      if (appActions.length && onAppActions) appResult = onAppActions(appActions);
       // The model is asked for a confirming sentence alongside every action tag, but a fast
       // model asked to juggle four different tag formats often just emits the bare tag and
       // nothing else — which used to leave `reply` empty and fall through to a generic "I'm
@@ -12739,8 +12911,12 @@ Formatting rules (important):
         if (findImageQuery) said.push("Finding a real photo of that now.");
         if (interactiveHtml) said.push("Here you go.");
         if (shouldFlipCard) said.push("Flipped it!");
+        if (appResult && appResult.done.length) said.push(`Done — ${appResult.done.join("; ")}.`);
         if (said.length) reply = said.join(" ");
       }
+      // An action the model promised but that couldn't be matched (a name that doesn't exist)
+      // gets said out loud instead of the reply claiming success.
+      if (appResult && appResult.failed.length) reply = `${reply ? reply + "\n\n" : ""}I couldn't ${appResult.failed.join(", or ")} — can you tell me the exact name?`;
       // Events go on the calendar the moment the reply arrives — only the jump to the Calendar
       // page waits until the reply has finished typing out.
       const goToCalendar = (eventsToCreate && eventsToCreate.length && onCreateEvent) ? onCreateEvent(eventsToCreate, { deferNavigate: true }) : null;
