@@ -2970,6 +2970,27 @@ export default function FMinusAI() {
   useEffect(() => { try { localStorage.setItem("fminus:wakeWord", wakeWordOn ? "1" : "0"); } catch {} }, [wakeWordOn]);
   const [tutorDictating, setTutorDictating] = useState(false); // the Tutor's own dictation is live — pauses the wake word
   // Master mic mute (per device): while on, nothing listens — no wake word, no dictation.
+  // Whether the browser has ALREADY granted the mic (remembered permission). The wake word only
+  // starts on its own when it has — otherwise starting it on load popped the browser's
+  // permission prompt at every login (Safari's default, or Chrome's "Allow this time").
+  // Until then it waits for a click on the mic button, which asks once for this visit.
+  const [micReady, setMicReady] = useState(false);
+  const micPausedNoticeRef = useRef(false);
+  useEffect(() => {
+    if (!navigator.permissions?.query) return;
+    let st = null;
+    navigator.permissions.query({ name: "microphone" }).then(status => {
+      st = status;
+      if (status.state === "granted") setMicReady(true);
+      status.onchange = () => setMicReady(status.state === "granted");
+    }).catch(() => {});
+    return () => { if (st) st.onchange = null; };
+  }, []);
+  const resumeWakeWord = async () => {
+    const err = await ensureMicAccess();
+    if (err) { addNotification(err); return; }
+    setMicReady(true);
+  };
   const [micMuted, setMicMuted] = useState(() => { try { return localStorage.getItem("fminus:micMuted") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("fminus:micMuted", micMuted ? "1" : "0"); } catch {} }, [micMuted]);
   const [wakeRequest, setWakeRequest] = useState(null); // { at, text } — a wake word just fired; the Tutor starts dictating
@@ -4219,12 +4240,66 @@ export default function FMinusAI() {
     }
     return { blob: { ...blob, binFiles }, trimmed };
   };
+  // ---- Keeping devices/tabs in sync ----
+  // The whole account is one blob, saved wholesale — so a second tab or device that had the app
+  // open used to (a) never see changes made elsewhere and (b) overwrite them with its own stale
+  // copy on its next save. Now every save stamps `savedAt`; `syncRef` remembers the stamp and the
+  // per-key contents as of the last sync. Saving first checks the cloud's stamp: if someone else
+  // saved since, it merges (their version + only the keys THIS copy actually changed) instead of
+  // clobbering. pullFromCloud (on focus and every 30s) brings remote changes in.
+  const syncRef = useRef({ savedAt: null, base: null, saving: false, queued: null });
+  const blobKeyJson = (blob) => {
+    const out = {};
+    Object.keys(blob || {}).forEach(k => {
+      if (k === "savedAt") return;
+      // File content is compared without its bytes — the cloud copy may have big files trimmed
+      // out (see trimForCloud) while this device still has them, which isn't a real change.
+      const v = k === "binFiles" && Array.isArray(blob[k]) ? blob[k].map(({ dataUrl, file, url, ...f }) => f) : blob[k];
+      out[k] = JSON.stringify(v === undefined ? null : v);
+    });
+    return out;
+  };
+  const changedKeys = (blob) => {
+    const base = syncRef.current.base;
+    const cur = blobKeyJson(blob);
+    return base ? Object.keys(cur).filter(k => cur[k] !== base[k]) : Object.keys(cur);
+  };
+  const markSynced = (blob, savedAt) => { syncRef.current.base = blobKeyJson(blob); syncRef.current.savedAt = savedAt || null; };
+  // Puts a cloud version into the live app (keeping this copy's own unsaved keys on top).
+  const applyRemote = (remote, localBlob, keepKeys) => {
+    const merged = { ...remote };
+    keepKeys.forEach(k => { merged[k] = localBlob[k]; });
+    markSynced(remote, remote.savedAt);
+    applyData({ ...freshData(userName), ...merged });
+    if (account) restoreBinFilesFromDevice(account.id, Array.isArray(merged.binFiles) ? merged.binFiles : []);
+    return merged;
+  };
+  const readCloudStamp = async (userId) => {
+    const { data, error } = await supabase.from("profiles").select("savedAt:data->>savedAt").eq("id", userId).maybeSingle();
+    if (error) throw error;
+    return data ? data.savedAt || null : null;
+  };
   const saveUserData = async (userId, blob) => {
     if (!userId) return;
+    // One save at a time; a save requested mid-flight runs right after with the latest blob.
+    if (syncRef.current.saving) { syncRef.current.queued = blob; return; }
+    const keys = changedKeys(blob);
+    if (syncRef.current.base && !keys.length) return; // nothing new (e.g. we just pulled from the cloud)
+    syncRef.current.saving = true;
     try {
-      const { blob: cloudBlob, trimmed } = trimForCloud(blob);
+      let toSave = blob;
+      const cloudStamp = await readCloudStamp(userId);
+      if (cloudStamp && cloudStamp !== syncRef.current.savedAt) {
+        const { data: full, error: fullErr } = await supabase.from("profiles").select("data").eq("id", userId).maybeSingle();
+        if (fullErr) throw fullErr;
+        if (full && full.data) toSave = applyRemote(full.data, blob, keys);
+      }
+      const savedAt = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      toSave = { ...toSave, savedAt };
+      const { blob: cloudBlob, trimmed } = trimForCloud(toSave);
       const { error } = await supabase.from("profiles").upsert({ id: userId, data: cloudBlob });
       if (error) throw error;
+      markSynced(toSave, savedAt);
       setSaveError(false);
       setSaveErrorDetail("");
       writeLocal(userId, blob, false);      // throttled mirror of known-good state, always full/untrimmed
@@ -4240,6 +4315,11 @@ export default function FMinusAI() {
       writeLocal(userId, blob, true);       // force: don't lose the unsynced state
       setSaveError(true);
       setSaveErrorDetail(err?.message || String(err));
+    } finally {
+      syncRef.current.saving = false;
+      const next = syncRef.current.queued;
+      syncRef.current.queued = null;
+      if (next) saveUserData(userId, next);
     }
   };
 
@@ -4387,6 +4467,7 @@ export default function FMinusAI() {
     const saved = await loadUserData(user.id);
     if (saved) data = { ...data, ...saved };
     applyData(data);
+    markSynced(data, saved ? saved.savedAt : null);
     setAccount({ id: user.id, name: data.name || fallbackName, email: user.email });
     restoreBinFilesFromDevice(user.id, Array.isArray(data.binFiles) ? data.binFiles : []);
     // Covers the email-confirmation path, where the account is created in one session and
@@ -4429,6 +4510,32 @@ export default function FMinusAI() {
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
   }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+
+  // Bring in changes saved from another tab/device: when this tab comes back into view or gets
+  // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
+  // version stamp, and fetches the full data only when the stamp differs from ours.
+  useEffect(() => {
+    if (!bootLoaded || !account) return;
+    let busy = false;
+    const pull = async () => {
+      if (busy || document.hidden || syncRef.current.saving || !saveGateRef.current) return;
+      busy = true;
+      try {
+        const stamp = await readCloudStamp(account.id);
+        if (!stamp || stamp === syncRef.current.savedAt) return;
+        const { data: full } = await supabase.from("profiles").select("data").eq("id", account.id).maybeSingle();
+        if (!full || !full.data || full.data.savedAt === syncRef.current.savedAt || syncRef.current.saving) return;
+        const local = lastBlobRef.current;
+        applyRemote(full.data, local || {}, local ? changedKeys(local) : []);
+      } catch { /* offline or a blip — try again next time */ }
+      finally { busy = false; }
+    };
+    const onVisible = () => { if (!document.hidden) pull(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", pull);
+    const iv = setInterval(pull, 30000);
+    return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", pull); clearInterval(iv); };
+  }, [bootLoaded, account]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keeps today's xpHistory entry current as XP comes in — every earlier day is left alone
   // (this only ever touches the entry matching today's date), which is what makes the
@@ -4526,7 +4633,7 @@ export default function FMinusAI() {
   // Wake word: open the Tutor (the floating panel, unless the full Tutor page is already up)
   // and hand it whatever was said after the name, so it starts dictating straight away.
   useWakeWord({
-    enabled: wakeWordOn && !!account,
+    enabled: wakeWordOn && !!account && micReady,
     name: tutorName,
     paused: tutorDictating || micMuted,
     onWake: (text) => {
@@ -4536,6 +4643,15 @@ export default function FMinusAI() {
     },
     onError: (msg) => { setWakeWordOn(false); addNotification(msg); },
   });
+  useEffect(() => {
+    if (!account || !wakeWordOn || micMuted || micReady || micPausedNoticeRef.current) return;
+    const t = setTimeout(() => {
+      if (micPausedNoticeRef.current) return;
+      micPausedNoticeRef.current = true;
+      addNotification(`"Hey ${tutorName}" is paused until you click the mic button (top right). Your browser hasn't saved microphone permission for this site — Settings → Permissions shows how to make it remember.`);
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [account, wakeWordOn, micMuted, micReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const sharedProps = { onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
@@ -5125,7 +5241,7 @@ export default function FMinusAI() {
             )}
 
             {/* Phones have no free margin for the floating checklist button, so it lives in the bar here. */}
-            {isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && (wakeWordOn || tutorDictating)} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
+            {isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
             {isMobile && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
@@ -5139,7 +5255,7 @@ export default function FMinusAI() {
           </div>
         </header>
         )}
-        {!isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && (wakeWordOn || tutorDictating)} top={(isTablet ? 14 : 56 + 12) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
+        {!isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} top={(isTablet ? 14 : 56 + 12) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
         {!isMobile && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={isTablet ? 14 : 56 + 12} soundOn={soundOn} />}
 
         {/* Tablet's stand-in for the header: a small floating button that opens the same
@@ -5560,15 +5676,20 @@ function burstConfetti(x, y) {
 // The mic kill switch — sits just under the checklist button (in the top bar on phones), and
 // only shows up once a voice feature is on, or while muted so it can be turned back on. A
 // pulsing dot means the mic is live right now.
-function MicMuteButton({ muted, setMuted, live, inline, top = 120, col, isDark, T, addNotification }) {
+// `waiting`: the wake word is on but hasn't started this visit (no remembered mic permission)
+// — then a click starts it (asking the browser once) instead of muting.
+function MicMuteButton({ muted, setMuted, live, waiting, onResume, inline, top = 120, col, isDark, T, addNotification }) {
   const size = inline ? 34 : 38;
   return (
-    <button onClick={() => { const next = !muted; setMuted(next); addNotification && addNotification(next ? "Microphone muted — nothing is listening." : "Microphone unmuted."); }}
-      title={muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={muted}
+    <button onClick={() => {
+      if (waiting && onResume) { onResume(); return; }
+      const next = !muted; setMuted(next); addNotification && addNotification(next ? "Microphone muted — nothing is listening." : "Microphone unmuted.");
+    }}
+      title={waiting ? "Start listening (asks for microphone permission)" : muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={muted}
       style={{
         ...(inline ? { position: "relative" } : { position: "fixed", top, right: 22, zIndex: 149 }),
         width: size, height: size, borderRadius: "50%", cursor: "pointer", padding: 0,
-        border: `1px solid ${muted ? "#ef4444" : T.border}`, background: muted ? "#ef4444" : T.surface, color: muted ? "#fff" : T.textMuted,
+        border: `1px solid ${muted ? "#ef4444" : waiting ? "#f59e0b" : T.border}`, background: muted ? "#ef4444" : T.surface, color: muted ? "#fff" : waiting ? "#f59e0b" : T.textMuted,
         display: "flex", alignItems: "center", justifyContent: "center", boxShadow: inline ? "none" : "0 4px 14px rgba(0,0,0,0.12)",
       }}>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -14886,6 +15007,15 @@ function insertBlocksAtCaret(editorRoot, wrapperNodes) {
 // the app itself can do is say exactly where to go undo it (varies by browser) and then notice
 // the moment it's fixed and retry automatically — see CameraCapture and useDictation's error
 // handling, which both use this.
+// How to make the browser REMEMBER an allow (instead of asking on every visit) — the site
+// itself can't grant or persist this; only the browser's own site settings can.
+function browserRememberHelp(kind) {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const label = kind === "camera" ? "Camera" : "Microphone";
+  if (/^((?!chrome|android).)*safari/i.test(ua)) return `To stop Safari asking each time: Safari menu → Settings for This Website → set ${label} to "Allow".`;
+  if (/firefox/i.test(ua)) return `To stop Firefox asking each time: when it asks, check "Remember this decision" before allowing.`;
+  return `To stop it asking each time: click the icon at the left of the address bar → Site settings → set ${label} to "Allow" (choosing "Allow this time" or "Allow while visiting" makes it ask again next visit).`;
+}
 function browserPermissionHelp(kind) {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
@@ -18453,6 +18583,7 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
           <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{label} <span style={{ fontSize: 12, fontWeight: 700, color: st.color, marginLeft: 6 }}>{st.label}</span></div>
           <div style={{ fontSize: 12, color: T.textMuted }}>{why}</div>
           {perm[kind] === "denied" && <div style={{ fontSize: 12, color: "#ef4444", marginTop: 4 }}>{browserPermissionHelp(kind)}</div>}
+          {perm[kind] === "prompt" && <div style={{ fontSize: 12, color: "#d97706", marginTop: 4 }}>Your browser will ask every visit. {browserRememberHelp(kind)}</div>}
         </div>
         {perm[kind] !== "granted" && (
           <button onClick={() => request(kind)} style={{ flexShrink: 0, padding: "8px 16px", borderRadius: 9, border: "none", cursor: "pointer", background: col.primary, color: "#fff", fontSize: 13, fontWeight: 700 }}>Allow</button>
@@ -18464,7 +18595,7 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
     <div className="card rise" style={panel}>
       <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>Permissions</div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 6 }}>
-        What this browser lets F-Minus use. These are saved by your browser for this device, so a different computer or browser asks again.
+        What this browser lets F-Minus use. Your browser — not F-Minus — decides whether it remembers a permission, so it's saved per browser and device. {browserRememberHelp("microphone")}
       </div>
       {row("microphone", "Microphone", `Dictation and "Hey ${tutorName}".`)}
       {row("camera", "Camera", "Taking photos of notes and pages.")}
