@@ -365,9 +365,21 @@ function praiseFor(pct) {
 // ============================================================
 // SOUND ENGINE
 // ============================================================
+// One shared AudioContext for every sound, created on first use. Making a fresh context per
+// sound (and closing it after) cost ~100ms+ on the main thread each time, which visibly froze
+// whatever was animating at that moment — the checklist's confetti most of all.
+let sharedAudioCtx = null;
+const getAudioCtx = () => {
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === "closed") sharedAudioCtx = new Ctor();
+  if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume().catch(() => {});
+  return sharedAudioCtx;
+};
 const playSound = (type) => {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = getAudioCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
     // Paper page-turn: a short burst of filtered noise that sweeps up, like turning a book page.
     if (type === "flip" || type === "pageturn") {
@@ -385,7 +397,29 @@ const playSound = (type) => {
       const g = ctx.createGain(); g.gain.setValueAtTime(0.22, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
       src.connect(bp); bp.connect(g); g.connect(ctx.destination);
       src.start(now); src.stop(now + dur);
-      setTimeout(() => { try { ctx.close(); } catch (e) {} }, 1200);
+      return;
+    }
+    // Confetti: a soft party-popper "pop" (a very short, bright noise burst) followed by a
+    // quick rising sparkle of three high notes.
+    if (type === "confetti") {
+      const dur = 0.07;
+      const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
+      const src = ctx.createBufferSource(); src.buffer = buffer;
+      const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 1800;
+      const pg = ctx.createGain(); pg.gain.value = 0.28;
+      src.connect(hp); hp.connect(pg); pg.connect(ctx.destination);
+      src.start(now);
+      [[1319, 0.05], [1760, 0.11], [2349, 0.17]].forEach(([f, t]) => {
+        const o = ctx.createOscillator(); o.type = "sine"; o.frequency.value = f;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now + t);
+        g.gain.exponentialRampToValueAtTime(0.11, now + t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.22);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(now + t); o.stop(now + t + 0.24);
+      });
       return;
     }
     // Each sound is a short sequence of notes: f=freq, t=start offset, d=duration, w=waveform, v=volume
@@ -421,7 +455,6 @@ const playSound = (type) => {
       o.start(now + n.t);
       o.stop(now + n.t + n.d + 0.03);
     });
-    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 1500);
   } catch (e) {}
 };
 
@@ -4720,7 +4753,7 @@ export default function FMinusAI() {
           </div>
         </header>
         )}
-        <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} mobile={isMobile} top={isTablet ? 14 : 56 + 12} />
+        <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} mobile={isMobile} top={isTablet ? 14 : 56 + 12} soundOn={soundOn} />
 
         {/* Tablet's stand-in for the header: a small floating button that opens the same
             sidebar drawer mobile uses. Carries its own unread dot (mirroring the bell's)
@@ -5102,23 +5135,33 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
 
 // A small burst of confetti from a point on screen — plain DOM + the Web Animations API, so it
 // needs no state or CSS of its own and cleans itself up. Skipped for reduced-motion users.
+// Only transform/opacity are animated (compositor-friendly), each piece is centered with
+// margins rather than calc() inside the transform, and every piece gets a multi-step arc
+// (up and out, then falling with a little sideways drift) so it reads as smooth motion
+// instead of a two-point jump.
 const CONFETTI_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#facc15", "#34d399"];
 function burstConfetti(x, y) {
   if (typeof document === "undefined") return;
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 28; i++) {
     const el = document.createElement("div");
-    const size = 5 + Math.random() * 4;
-    el.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${size}px;height:${size * (Math.random() < 0.5 ? 1 : 0.45)}px;background:${CONFETTI_COLORS[i % CONFETTI_COLORS.length]};border-radius:${Math.random() < 0.4 ? "50%" : "2px"};pointer-events:none;z-index:9999;`;
+    const w = 7 + Math.random() * 5;
+    const h = Math.random() < 0.5 ? w : w * 0.5;
+    el.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${w}px;height:${h}px;margin-left:${-w / 2}px;margin-top:${-h / 2}px;background:${CONFETTI_COLORS[i % CONFETTI_COLORS.length]};border-radius:${Math.random() < 0.35 ? "50%" : "2px"};pointer-events:none;z-index:9999;will-change:transform,opacity;`;
     document.body.appendChild(el);
-    const angle = Math.random() * Math.PI * 2;
-    const dist = 28 + Math.random() * 46;
-    const dx = Math.cos(angle) * dist, dy = Math.sin(angle) * dist - 18;
-    const anim = el.animate([
-      { transform: "translate(-50%, -50%) rotate(0deg)", opacity: 1 },
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${Math.random() * 360}deg)`, opacity: 1, offset: 0.6 },
-      { transform: `translate(calc(-50% + ${dx * 1.1}px), calc(-50% + ${dy + 34}px)) rotate(${Math.random() * 540}deg)`, opacity: 0 },
-    ], { duration: 750 + Math.random() * 300, easing: "cubic-bezier(.2,.7,.4,1)" });
+    const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.5; // mostly upward fan
+    const speed = 50 + Math.random() * 60;
+    const vx = Math.cos(angle) * speed, vy = Math.sin(angle) * speed;
+    const spin = (Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 360);
+    const frames = [];
+    const STEPS = 8;
+    for (let k = 0; k <= STEPS; k++) {
+      const p = k / STEPS;
+      const px = vx * p * 1.2 + Math.sin(p * Math.PI * 2 + i) * 6 * p; // drift
+      const py = vy * p + 140 * p * p;                                   // gravity
+      frames.push({ transform: `translate(${px}px, ${py}px) rotate(${spin * p}deg) scale(${1 - 0.25 * p})`, opacity: p < 0.65 ? 1 : 1 - (p - 0.65) / 0.35 });
+    }
+    const anim = el.animate(frames, { duration: 1000 + Math.random() * 400, easing: "cubic-bezier(.25,.6,.45,1)", fill: "forwards" });
     anim.onfinish = () => el.remove();
   }
 }
@@ -5126,7 +5169,7 @@ function burstConfetti(x, y) {
 // A small to-do list behind a round floating button at the top right, just under the top bar
 // (not in it). Click an item to cross it out (with a little confetti), click again to bring
 // it back; × removes it for good.
-function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68 }) {
+function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68, soundOn }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const { rendered, closing } = useExitAnimation(open, 150);
@@ -5138,7 +5181,11 @@ function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68 }) {
     document.addEventListener("touchstart", h);
     return () => { document.removeEventListener("mousedown", h); document.removeEventListener("touchstart", h); };
   }, []);
-  const list = items || [];
+  // Crossing off shows instantly from this local override, and the app-wide state (which
+  // re-renders the whole app and kicks off a save) is only updated once the confetti has
+  // finished — doing that heavy work in the same frame is what made the burst stutter.
+  const [pendingDone, setPendingDone] = useState({});
+  const list = (items || []).map(i => (i.id in pendingDone ? { ...i, done: pendingDone[i.id] } : i));
   const remaining = list.filter(i => !i.done).length;
   const add = () => {
     const text = draft.trim();
@@ -5147,18 +5194,26 @@ function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68 }) {
     setDraft("");
   };
   const toggle = (item, e) => {
-    if (!item.done) {
+    const done = !item.done;
+    if (done) {
       const box = e.currentTarget.querySelector("[data-ck-box]");
       const r = (box || e.currentTarget).getBoundingClientRect();
       burstConfetti(r.left + r.width / 2, r.top + r.height / 2);
+      if (soundOn) playSound("confetti");
     }
-    setItems(prev => prev.map(i => i.id === item.id ? { ...i, done: !i.done } : i));
+    setPendingDone(p => ({ ...p, [item.id]: done }));
+    setTimeout(() => {
+      setItems(prev => prev.map(i => i.id === item.id ? { ...i, done } : i));
+      setPendingDone(p => { const n = { ...p }; delete n[item.id]; return n; });
+    }, done ? 1100 : 0);
   };
   const remove = (id) => setItems(prev => prev.filter(i => i.id !== id));
   const BTN = mobile ? 38 : 42;
   return (
     <div ref={ref} style={{ position: "fixed", top, right: mobile ? 12 : 20, zIndex: 150 }}>
-      <button onClick={() => setOpen(!open)} title="Checklist" className="lift" style={{
+      {/* Opening the panel warms up the audio engine, so the first confetti sound doesn't
+          pay its one-time startup cost in the middle of the burst. */}
+      <button onClick={() => { if (!open && soundOn) { try { getAudioCtx(); } catch {} } setOpen(!open); }} title="Checklist" className="lift" style={{
         width: BTN, height: BTN, borderRadius: "50%", border: `1px solid ${T.border}`, cursor: "pointer", position: "relative",
         background: open ? col.primary : T.surface, color: open ? "#fff" : col.primary,
         display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 14px rgba(0,0,0,0.12)",
@@ -5176,7 +5231,7 @@ function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68 }) {
           <div style={{ padding: "14px 18px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span style={{ fontWeight: 700, fontSize: 14.5, color: T.text }}>Checklist</span>
             {list.some(i => i.done) && (
-              <button onClick={() => setItems(prev => prev.filter(i => !i.done))} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12 }}>Clear crossed out</button>
+              <button onClick={() => setItems(prev => prev.filter(i => !(i.id in pendingDone ? pendingDone[i.id] : i.done)))} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12 }}>Clear crossed out</button>
             )}
           </div>
           <div style={{ maxHeight: 320, overflowY: "auto" }}>
