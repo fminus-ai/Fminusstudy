@@ -6460,12 +6460,18 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
 
   return (
     <div style={{ padding: "32px 24px 24px", maxWidth: "max(820px, 67%)", margin: "0 auto" }}>
-      <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
-        <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ flex: 1 }} />
-        <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSetSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
-        {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedSetIds(new Set(filtered.map(s => s.id)))}>Select All</Btn>}
-        <FolderMenuButton importable={importableFolders} onImport={f => importFolderToTab(f, "library")} onNewFolder={() => setAddingFolder(true)} folderColors={folderColors} col={col} isDark={isDark} T={T} />
-        <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
+      {/* Title + actions in one header row, matching Resource Bin and Notes; search sits below. */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 10, flexWrap: "wrap" }}>
+        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Sets</div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Btn col={col} variant={selectMode ? "primary" : "secondary"} onClick={() => selectMode ? exitSetSelectMode() : setSelectMode(true)}>{selectMode ? "Done" : "Select"}</Btn>
+          {selectMode && <Btn col={col} variant="secondary" onClick={() => setSelectedSetIds(new Set(filtered.map(s => s.id)))}>Select All</Btn>}
+          <FolderMenuButton importable={importableFolders} onImport={f => importFolderToTab(f, "library")} onNewFolder={() => setAddingFolder(true)} folderColors={folderColors} col={col} isDark={isDark} T={T} />
+          <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
+        </div>
+      </div>
+      <div style={{ marginBottom: 16 }}>
+        <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ width: "100%" }} />
       </div>
 
       {/* Bulk-action bar — appears once at least one set is checked. */}
@@ -10971,7 +10977,7 @@ For each event return an object: {"title": short label (see above), "date": the 
     </button>
   );
   const monthLabel = (
-    <div style={{ display: "flex", alignItems: "baseline", gap: 10, justifyContent: "center", whiteSpace: "nowrap" }}>
+    <div style={{ display: "flex", alignItems: "baseline", gap: 10, justifyContent: "center", whiteSpace: "nowrap", position: "relative", top: mobile ? 0 : 10 }}>
       <div style={{ fontWeight: 800, fontSize: 22, color: T.text }}>{monthName} {year}</div>
       {!isCurrentMonth && (
         <button onClick={() => setCurrentDate(new Date())} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 700 }}>Today</button>
