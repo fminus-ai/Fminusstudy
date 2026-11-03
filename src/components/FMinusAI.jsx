@@ -2044,12 +2044,51 @@ function DragGhost({ ghostPos, label, col, T }) {
 // API — no server round-trip, no API cost. Supported in Chrome/Edge/Safari; not in Firefox,
 // which is why `supported` exists — the caller just doesn't render the mic button when false,
 // rather than showing a button that would silently do nothing.
+// A browser runs ONE speech recognizer at a time. The background wake word and dictation used
+// to coordinate only through React state, which updates a render later — by then the wake
+// listener had already restarted itself and grabbed the mic back, killing dictation. This is
+// the synchronous handshake: dictation sets `dictating` and aborts the wake recognizer before
+// starting its own, and the wake listener checks `dictating` before every restart.
+const speechCoord = { dictating: false, wakeRec: null };
+// Which browser this is, as far as voice features care: Brave, Arc, Opera and Firefox either
+// lack the Web Speech API or ship it disabled (it fails with "network"/"not-allowed").
+function detectBrowser() {
+  if (typeof navigator === "undefined") return { name: "Unknown", speechOk: false };
+  const ua = navigator.userAgent;
+  let arc = false;
+  try { arc = !!getComputedStyle(document.documentElement).getPropertyValue("--arc-palette-title"); } catch {}
+  if (navigator.brave) return { name: "Brave", speechOk: false };
+  if (arc) return { name: "Arc", speechOk: false };
+  if (/OPR\//.test(ua)) return { name: "Opera", speechOk: false };
+  if (/Firefox\//.test(ua)) return { name: "Firefox", speechOk: false };
+  if (/Edg\//.test(ua)) return { name: "Edge", speechOk: true };
+  if (/Chrome\//.test(ua)) return { name: "Chrome", speechOk: true };
+  if (/Safari\//.test(ua)) return { name: "Safari", speechOk: true };
+  return { name: "this browser", speechOk: !!(window.SpeechRecognition || window.webkitSpeechRecognition) };
+}
+// Asks for the microphone up front (the browser's own permission prompt), so a first-time
+// user gets a clear "Allow microphone?" instead of speech recognition failing silently.
+// Resolves to null on success, or a message explaining what's wrong.
+async function ensureMicAccess() {
+  if (typeof window !== "undefined" && window.isSecureContext === false) return "Voice features need a secure (https) connection.";
+  if (!navigator.mediaDevices?.getUserMedia) return null; // can't ask ahead — the recognizer will ask itself
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(t => t.stop());
+    return null;
+  } catch (e) {
+    if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) return "No microphone found — check that one is connected.";
+    return `Microphone access is blocked. ${browserPermissionHelp("microphone")}`;
+  }
+}
+
 function useDictation(onResult, onError) {
   const [listening, setListening] = useState(false);
   // The live session: { rec, stopped }. `stopped` is per session (not one shared flag) so a
   // quick stop-then-start can't have the OLD session's late onend restart itself or flip the
   // new session's state off.
   const sessionRef = useRef(null);
+  const pendingRef = useRef(null); // a start() waiting on the mic hand-off; stop() cancels it
   // Always call the latest callbacks, not whichever ones existed when dictation started.
   const onResultRef = useRef(onResult); onResultRef.current = onResult;
   const onErrorRef = useRef(onError); onErrorRef.current = onError;
@@ -2079,22 +2118,34 @@ function useDictation(onResult, onError) {
   };
 
   const stop = () => {
+    pendingRef.current = null;
     const sess = sessionRef.current;
-    if (!sess) return;
+    if (!sess) { speechCoord.dictating = false; setListening(false); return; }
     sess.stopped = true;
     try { sess.rec.stop(); } catch {}
     sessionRef.current = null;
+    speechCoord.dictating = false;
     setListening(false);
   };
 
-  const start = () => {
-    if (typeof window !== "undefined" && window.isSecureContext === false) {
-      fail("Dictation needs a secure (https) connection to use the microphone.");
-      return;
-    }
+  const start = async () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return;
+    if (!SR) { fail(`Dictation isn't available in ${detectBrowser().name} — try Chrome, Edge, or Safari.`); return; }
     if (sessionRef.current) stop();
+    // Claim the mic from the wake listener synchronously, before anything async, so it can't
+    // restart in between and take it back.
+    speechCoord.dictating = true;
+    const hadWake = !!speechCoord.wakeRec;
+    if (hadWake) { try { speechCoord.wakeRec.abort(); } catch {} speechCoord.wakeRec = null; }
+    // Start straight from the click when we can (Safari can refuse a recognizer started
+    // after an await); only wait when the wake listener has to let go of the mic first.
+    const ticket = {};
+    pendingRef.current = ticket;
+    if (hadWake) {
+      setListening(true);
+      await new Promise(r => setTimeout(r, 300));
+      if (pendingRef.current !== ticket) return; // stopped while waiting
+    }
     const rec = new SR();
     const sess = { rec, stopped: false };
     sessionRef.current = sess;
@@ -2133,16 +2184,29 @@ function useDictation(onResult, onError) {
     rec.onerror = (e) => {
       // "no-speech"/"aborted" aren't real failures — onend's restart above handles them.
       if (e.error === "no-speech" || e.error === "aborted") return;
+      // First "not-allowed": ask for the mic properly (the browser's own Allow prompt) and, if
+      // granted, start again — instead of just failing the first time someone uses it.
+      if (e.error === "not-allowed" && !sess.askedMic) {
+        sess.askedMic = true;
+        sess.stopped = true;
+        ensureMicAccess().then(err => {
+          if (sessionRef.current !== sess) return;
+          sessionRef.current = null;
+          if (err) { fail(err); speechCoord.dictating = false; setListening(false); watchForMicGrant(); }
+          else start();
+        });
+        return;
+      }
       const msgFn = ERROR_MESSAGES[e.error];
       fail(msgFn ? msgFn() : `Dictation stopped (${e.error}) — try again.`);
       stop();
       if (e.error === "not-allowed") watchForMicGrant();
     };
     try { rec.start(); setListening(true); }
-    catch { sessionRef.current = null; fail("Couldn't start dictation — try again."); }
+    catch { sessionRef.current = null; speechCoord.dictating = false; setListening(false); fail("Couldn't start dictation — try again."); }
   };
 
-  const toggle = () => { if (sessionRef.current) stop(); else start(); };
+  const toggle = () => { if (sessionRef.current || listening) stop(); else start(); };
 
   // Stop listening if the component using this unmounts mid-dictation (e.g. navigating away).
   useEffect(() => () => { const sess = sessionRef.current; if (sess) { sess.stopped = true; try { sess.rec.stop(); } catch {} } }, []);
@@ -2175,7 +2239,9 @@ function useWakeWord({ enabled, name, paused, onWake, onError }) {
     let stopped = false, rec = null, quickEnds = 0, startedAt = 0, timer = null;
     const launch = () => {
       if (stopped) return;
+      if (speechCoord.dictating) { timer = setTimeout(launch, 1000); return; } // dictation has the mic
       rec = new SR();
+      speechCoord.wakeRec = rec;
       rec.continuous = true;
       rec.interimResults = true;
       rec.lang = navigator.language || "en-US";
@@ -2193,14 +2259,18 @@ function useWakeWord({ enabled, name, paused, onWake, onError }) {
         }
       };
       rec.onerror = (e) => {
-        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-          stopped = true;
-          onErrorRef.current && onErrorRef.current(e.error === "not-allowed"
-            ? `"Hey ${cleanName}" needs microphone access. ${browserPermissionHelp("microphone")}`
-            : `This browser doesn't allow speech recognition, so "Hey ${cleanName}" can't listen here. Try Chrome, Edge, or Safari.`);
-        }
+        // A recognizer that never works used to just retry quietly forever, so "Hey Bob" did
+        // nothing with no hint why. Real failures now turn it off and say what's wrong.
+        const fatal = {
+          "not-allowed": `"Hey ${cleanName}" needs microphone access. ${browserPermissionHelp("microphone")}`,
+          "service-not-allowed": `${detectBrowser().name} doesn't allow speech recognition, so "Hey ${cleanName}" can't listen here. Try Chrome, Edge, or Safari.`,
+          "network": `"Hey ${cleanName}" couldn't reach ${detectBrowser().name}'s speech service${detectBrowser().speechOk ? " — check your connection" : ` (${detectBrowser().name} doesn't support it)`}. Try Chrome, Edge, or Safari.`,
+          "audio-capture": `"Hey ${cleanName}" couldn't find a microphone.`,
+        }[e.error];
+        if (fatal) { stopped = true; onErrorRef.current && onErrorRef.current(fatal); }
       };
       rec.onend = () => {
+        if (speechCoord.wakeRec === rec) speechCoord.wakeRec = null;
         if (stopped) return;
         quickEnds = Date.now() - startedAt < 1500 ? quickEnds + 1 : 0;
         // A broken speech service ends instantly over and over — back off instead of spinning.
@@ -2211,7 +2281,7 @@ function useWakeWord({ enabled, name, paused, onWake, onError }) {
     // A short beat before (re)starting, so the Tutor's own dictation has fully released the
     // mic when this resumes right after it.
     timer = setTimeout(launch, 600);
-    return () => { stopped = true; clearTimeout(timer); try { rec && rec.abort(); } catch {} };
+    return () => { stopped = true; clearTimeout(timer); if (speechCoord.wakeRec === rec) speechCoord.wakeRec = null; try { rec && rec.abort(); } catch {} };
   }, [active, cleanName]);
   return { listening: active };
 }
@@ -18027,6 +18097,143 @@ function formatTimeZoneLabel(tz) {
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
+// Settings → Permissions: what this browser has been allowed to do, with a button to ask for
+// each, plus a live voice test — so "dictation doesn't work" turns into a specific, visible
+// reason (blocked mic, unsupported browser, speech service unreachable) instead of a mystery.
+function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col, isDark, T, addNotification }) {
+  const browser = useMemo(() => detectBrowser(), []);
+  const speechSupported = typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const [perm, setPerm] = useState({ microphone: "unknown", camera: "unknown" });
+  useEffect(() => {
+    if (!navigator.permissions?.query) return;
+    const statuses = [];
+    ["microphone", "camera"].forEach(name => {
+      navigator.permissions.query({ name }).then(st => {
+        statuses.push(st);
+        setPerm(p => ({ ...p, [name]: st.state }));
+        st.onchange = () => setPerm(p => ({ ...p, [name]: st.state }));
+      }).catch(() => {});
+    });
+    return () => statuses.forEach(st => { st.onchange = null; });
+  }, []);
+  const request = async (kind) => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(kind === "camera" ? { video: true } : { audio: true });
+      stream.getTracks().forEach(t => t.stop());
+      setPerm(p => ({ ...p, [kind]: "granted" }));
+      addNotification && addNotification(`${kind === "camera" ? "Camera" : "Microphone"} allowed.`);
+    } catch (e) {
+      const missing = e && (e.name === "NotFoundError" || e.name === "OverconstrainedError");
+      if (!missing) setPerm(p => ({ ...p, [kind]: "denied" }));
+      addNotification && addNotification(missing ? `No ${kind} found on this device.` : `${kind === "camera" ? "Camera" : "Microphone"} is blocked. ${browserPermissionHelp(kind)}`);
+    }
+  };
+
+  // Voice test — one short recognition session showing exactly what the browser hears.
+  const [test, setTest] = useState({ state: "idle", text: "" }); // idle | listening | heard | error
+  const testRecRef = useRef(null);
+  useEffect(() => () => { try { testRecRef.current?.abort(); } catch {} speechCoord.dictating = false; }, []);
+  const runTest = () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { setTest({ state: "error", text: `${browser.name} doesn't have speech recognition. Try Chrome, Edge, or Safari.` }); return; }
+    if (testRecRef.current) { try { testRecRef.current.stop(); } catch {} return; }
+    speechCoord.dictating = true;
+    if (speechCoord.wakeRec) { try { speechCoord.wakeRec.abort(); } catch {} }
+    const rec = new SR();
+    rec.continuous = false; rec.interimResults = true; rec.lang = navigator.language || "en-US";
+    let heard = "";
+    rec.onresult = (e) => { heard = Array.from(e.results).map(r => r[0].transcript).join(" "); setTest({ state: "listening", text: heard }); };
+    rec.onerror = (e) => {
+      const why = {
+        "not-allowed": `the microphone (or speech recognition) is blocked. ${browserPermissionHelp("microphone")}`,
+        "service-not-allowed": `${browser.name} has speech recognition turned off. Try Chrome, Edge, or Safari.`,
+        "network": browser.speechOk ? "the browser couldn't reach its speech service — check your internet connection." : `${browser.name} doesn't actually support speech recognition. Try Chrome, Edge, or Safari.`,
+        "audio-capture": "no microphone was found.",
+        "no-speech": "it didn't hear anything — check the right microphone is selected and try again.",
+      }[e.error] || `the browser reported "${e.error}".`;
+      heard = null;
+      setTest({ state: "error", text: `Didn't work: ${why}` });
+    };
+    rec.onend = () => {
+      testRecRef.current = null; speechCoord.dictating = false;
+      if (heard === null) return;
+      setTest(heard ? { state: "heard", text: heard } : { state: "error", text: "Didn't work: it didn't hear anything — check the right microphone is selected and try again." });
+    };
+    testRecRef.current = rec;
+    setTest({ state: "listening", text: "" });
+    try { rec.start(); } catch { testRecRef.current = null; speechCoord.dictating = false; setTest({ state: "error", text: "Couldn't start the microphone — try again." }); }
+  };
+
+  const STATUS = {
+    granted: { label: "Allowed", color: "#16a34a" },
+    denied: { label: "Blocked", color: "#ef4444" },
+    prompt: { label: "Not asked yet", color: T.textMuted },
+    unknown: { label: "Unknown", color: T.textMuted },
+  };
+  const row = (kind, label, why) => {
+    const st = STATUS[perm[kind]] || STATUS.unknown;
+    return (
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "14px 0", borderTop: `1px solid ${T.border}` }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{label} <span style={{ fontSize: 12, fontWeight: 700, color: st.color, marginLeft: 6 }}>{st.label}</span></div>
+          <div style={{ fontSize: 12, color: T.textMuted }}>{why}</div>
+          {perm[kind] === "denied" && <div style={{ fontSize: 12, color: "#ef4444", marginTop: 4 }}>{browserPermissionHelp(kind)}</div>}
+        </div>
+        {perm[kind] !== "granted" && (
+          <button onClick={() => request(kind)} style={{ flexShrink: 0, padding: "8px 16px", borderRadius: 9, border: "none", cursor: "pointer", background: col.primary, color: "#fff", fontSize: 13, fontWeight: 700 }}>Allow</button>
+        )}
+      </div>
+    );
+  };
+  return (<>
+    <div className="card rise" style={panel}>
+      <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>Permissions</div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 6 }}>
+        What this browser lets F-Minus use. These are saved by your browser for this device, so a different computer or browser asks again.
+      </div>
+      {row("microphone", "Microphone", `Dictation and "Hey ${tutorName}".`)}
+      {row("camera", "Camera", "Taking photos of notes and pages.")}
+    </div>
+
+    <div className="card rise" style={panel}>
+      <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>Voice</div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>
+        You're using <b style={{ color: T.text }}>{browser.name}</b>. {speechSupported && browser.speechOk
+          ? "Dictation and the wake word should work here."
+          : `Voice dictation doesn't work in ${browser.name} — use Chrome, Edge, or Safari for it.`}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <button onClick={runTest} style={{ padding: "9px 16px", borderRadius: 9, border: `1px solid ${col.primary}`, cursor: "pointer", background: test.state === "listening" ? col.primary : "transparent", color: test.state === "listening" ? "#fff" : col.primary, fontSize: 13, fontWeight: 700 }}>
+          {test.state === "listening" ? "Listening… (click to stop)" : "Test voice"}
+        </button>
+        <div style={{ fontSize: 13, color: test.state === "error" ? "#ef4444" : test.state === "heard" ? "#16a34a" : T.textMuted, minWidth: 0, flex: 1 }}>
+          {test.state === "idle" && "Click, then say something."}
+          {test.state === "listening" && (test.text ? `“${test.text}”` : "Say something…")}
+          {test.state === "heard" && `It works — heard: “${test.text}”`}
+          {test.state === "error" && test.text}
+        </div>
+      </div>
+      <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>"Hey {tutorName}"</div>
+          <div style={{ fontSize: 12, color: T.textMuted }}>Keeps the microphone on while the app is open so you can open the Tutor by voice. Rename your Tutor in Account Details.</div>
+        </div>
+        <button onClick={async () => {
+          if (wakeWordOn) { setWakeWordOn(false); return; }
+          const err = await ensureMicAccess();
+          if (err) { addNotification && addNotification(err); setPerm(p => ({ ...p, microphone: "denied" })); return; }
+          setPerm(p => ({ ...p, microphone: "granted" }));
+          setWakeWordOn(true);
+          addNotification && addNotification(`Listening for "Hey ${tutorName}" while the app is open.`);
+        }} aria-pressed={!!wakeWordOn} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: wakeWordOn ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative" }}>
+          <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: wakeWordOn ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
+        </button>
+      </div>
+    </div>
+  </>);
+}
+
 // Settings → "Your Tutor": its name, and the "Hey <name>" wake word. The name is committed on
 // blur/Enter (not every keystroke) so a half-typed name never becomes the live wake word.
 function TutorNameSettings({ tutorName, setTutorName, wakeWordOn, setWakeWordOn, panel, col, isDark, T, addNotification }) {
@@ -18086,6 +18293,7 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
   const TABS = [
     { id: "account", label: "Account Details" },
     { id: "thematics", label: "Thematics" },
+    { id: "permissions", label: "Permissions" },
   ];
   return (
     <div style={{ padding: 24, maxWidth: 860, margin: "0 auto" }}>
@@ -18102,6 +18310,10 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
           }}>{t.label}</button>
         ))}
       </div>
+
+      {tab === "permissions" && (
+        <PermissionsSettings tutorName={tutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} panel={panel} col={col} isDark={isDark} T={T} addNotification={addNotification} />
+      )}
 
       {tab === "account" && <>
       {account && (
