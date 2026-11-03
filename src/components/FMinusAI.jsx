@@ -166,6 +166,25 @@ const MATH_LATEX_RULE = "Any math should be written as real LaTeX so it renders 
 // text (scanning with string/escape awareness so a brace inside a value doesn't fool it). Throws
 // only when there's genuinely no JSON to find, so the existing try/catch around every call site
 // still fires on true garbage — this just makes them succeed on messy-but-valid replies.
+// The model's dates come back as "2026-11-05" almost always, but "2026-11-5" or "11/5/2026"
+// used to fail the strict check and silently drop the whole event. Anything still
+// unreadable comes back "" and gets filtered out the same as before.
+function normalizeEventDate(raw) {
+  const t = String(raw || "").trim();
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = t.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (m) {
+    const year = m[3] ? (m[3].length === 2 ? "20" + m[3] : m[3]) : String(new Date().getFullYear());
+    return `${year}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  }
+  return "";
+}
+// "Add a test to my calendar for Friday", "remind me to bring my book tomorrow" — a plain
+// request to put something on the calendar. Used only to decide whether a reply that came
+// back WITHOUT a <create_event> tag deserves a focused second try (see TutorPage).
+const CALENDAR_ADD_INTENT = /\b(add|put|schedule|create|make|set( up)?|log|save)\b[^.?!]*\b(calendar|event|reminder|schedule)\b|\bremind me\b|\bon my calendar\b/i;
+
 function parseAiJson(raw) {
   const text = String(raw || "").replace(/```json|```/g, "").trim();
   try { return JSON.parse(text); } catch { /* fall through to salvage */ }
@@ -3427,11 +3446,14 @@ export default function FMinusAI() {
   // Takes an array so a document/photo (or a list the tutor just gave) with several distinct
   // dated items — e.g. two different tests on two different dates — lands as that many separate
   // events in ONE shot, instead of the chat tag only ever being able to create one at a time.
-  const createEventsFromTutor = (events) => {
+  // `deferNavigate` adds the events right away but hands back the "go to the Calendar" step
+  // for the caller to run later — the Tutor uses it so the event exists the instant the reply
+  // arrives, without yanking the page out from under the reply while it's still typing out.
+  const createEventsFromTutor = (events, { deferNavigate = false } = {}) => {
     const valid = (Array.isArray(events) ? events : [events])
       .map(evt => ({
         title: String(evt?.title || "").trim(),
-        date: String(evt?.date || "").trim(),
+        date: normalizeEventDate(evt?.date),
         description: String(evt?.description || "").trim(),
         // Whatever the model sent has to actually be one of our real types to count — a stray
         // invented label falls back to "other" exactly like a file import already does,
@@ -3439,7 +3461,7 @@ export default function FMinusAI() {
         type: EVENT_TYPES.includes(evt?.type) ? evt.type : "other",
       }))
       .filter(e => e.title && /^\d{4}-\d{2}-\d{2}$/.test(e.date));
-    if (!valid.length) return;
+    if (!valid.length) return null;
     const stamp = Date.now();
     // Color now follows the event's own type (a plain reminder reads differently from an
     // actual test at a glance) instead of every Tutor-made event getting the same fixed blue
@@ -3449,8 +3471,9 @@ export default function FMinusAI() {
     if (testEvents.length + created.length >= 5) earnBadge("b11"); // Planner — 5 events total
     addNotification(created.length === 1 ? `${created[0].title} added to calendar!` : `${created.length} events added to calendar!`);
     setLastTutorAction({ type: "create_event", eventIds: created.map(e => e.id), title: created.length === 1 ? created[0].title : `${created.length} events`, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
-    navigate("calendar");
-    setTutorOpen(true);
+    const goToCalendar = () => { navigate("calendar"); setTutorOpen(true); };
+    if (deferNavigate) return goToCalendar;
+    goToCalendar();
   };
   // Only merges the fields the tutor actually included (matched against the id given in its own
   // system-prompt context) — never overwrites a field the student didn't ask to change. Keeps
@@ -11618,6 +11641,9 @@ function TutorPage({ messages, setMessages, chats, activeChatId, onNewChat, onSw
   // ChatGPT-style: don't flash the thinking dots for fast replies — only show them
   // once a response has actually taken a beat (1s) to come back.
   const [showThinking, setShowThinking] = useState(false);
+  // Optional text shown next to the thinking dots, e.g. "Still adding it to your calendar…"
+  // during the calendar-event retry in send(). Shows immediately, unlike the bare dots.
+  const [loadingLabel, setLoadingLabel] = useState(null);
   useEffect(() => {
     if (!loading) { setShowThinking(false); return; }
     const t = setTimeout(() => setShowThinking(true), 1000);
@@ -11906,7 +11932,7 @@ If NOTHING in the Study sets list is actually about what they asked for — e.g.
 Do this immediately, don't ask for confirmation first.
 When they instead ask to be quizzed/studied/reviewed on just what they don't know — "quiz me on what I don't know," "study my weak cards," "review the ones I got wrong," "test me on my hard ones," anything scoped to WEAKNESS rather than a named set/subject — do NOT pick a real set at all (that's the wrong scope, even if a set seems related). Use <start_study>{"weakCards":true,"mode":"flashcards"}</start_study> instead — this pools every card across every one of their sets sitting below mastery (see "Weak cards" below) into one session, same mode rule as above.
 
-Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this.
+Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this. IMPORTANT: saying in words that you added/scheduled/put something on the calendar does NOT actually add anything by itself — the event ONLY gets created if this exact tag is present in your reply, so never claim you added an event unless you also emit the tag in that same reply. When the student directly asks you to add something and gives (or implies) a date, always emit the tag on the first try — don't just acknowledge it.
 
 Reading a schedule, planner, or syllabus for events: when what the student pasted, typed, or attached reads like a schedule of any kind — a planner page, a syllabus, a weekly agenda, a list of due dates, even a messy handwritten-style one — don't just wait for an explicit "add these" request; actively read through the WHOLE thing yourself and pull out every distinct dated item you find, the same as above. Students write these in their own shorthand, not full sentences — "hw" is homework, "q" or "quiz" is a quiz, "proj" a project, "ch" or "pg" a chapter/page reference, "due" or "@" marking when something's due, "w/" meaning "with", and plenty of other abbreviations you'll never find in a fixed list — read it the way a person skimming a classmate's planner would, using real context (what subject, what section of the page, what the surrounding items look like) to figure out what a clipped word or stray line actually means, not by only matching it against the literal full word. A test, quiz, or exam mentioned anywhere in material like this is always a real event, no matter how abbreviated the line is. Push yourself to actually infer rather than playing it safe and skipping anything that isn't spelled out in full — genuine reasoning about what's clearly implied is the goal here, you don't have to be perfect. The one line you don't cross is inventing specifics that aren't actually there: still only create an event for something with a date you can genuinely resolve (an explicit date, a weekday, "tomorrow", "in 3 days", and the like) — a line too vague to place on a calendar at all, or that's obviously just a topic heading with nothing due, gets skipped rather than guessed at. A single planner line often crams several separate things together behind their own shorthand labels — "IC: group activity. HW: return PR, IC: Test 3 on Wed" is actually three distinct items (an in-class activity, a homework hand-in, and a test), not one blob — read it as those three separate pieces, each with its own meaning, instead of merging them; only the piece that's actually graded/formally due gets an event, same rule as always. And whenever the material itself gives you a real date anywhere — a header, a dated column, a date written on the page, a photo of a planner that's organized by date — that's the ground truth for what day an entry actually belongs to; use it directly rather than recalculating from a bare weekday name, which is only ever a fallback for when nothing on the page actually says what date it is. Getting the actual date right matters far more than getting the weekday label right — a mismatched weekday name next to a correct date is just a labeling slip, but a wrong date is a wrong event entirely, so when the two genuinely conflict, trust the real date. The due date always wins over the page/section it's written on, too — a planner or journal is often organized by the day something was written down, not the day it's actually due (an entry under "Monday" that itself says "test due Friday" belongs on Friday, not Monday) — whenever an item states its own date that differs from the date of the page/section/day it's filed under, use THAT item's own stated date, never the surrounding section's.
 
@@ -12077,7 +12103,9 @@ Formatting rules (important):
       // normalized the same way a moment before it's actually applied, below.
       let eventsToCreate = null;
       if (reply && reply.includes("<create_event>")) {
-        const em = reply.match(/<create_event>\s*([\s\S]*?)\s*<\/create_event>/);
+        // A missing closing tag (the model trailing off) used to drop the event entirely —
+        // fall back to everything after the opening tag, and let parseAiJson salvage it.
+        const em = reply.match(/<create_event>\s*([\s\S]*?)\s*<\/create_event>/) || reply.match(/<create_event>\s*([\s\S]*)$/);
         if (em && em[1].trim()) {
           try {
             const parsed = parseAiJson(em[1].trim());
@@ -12222,6 +12250,27 @@ Formatting rules (important):
         if (match) studyToStart = { setId: match.id, mode: modelStudy.mode };
       }
       const pageToOpen = detectNavigateIntent(raw) || modelPage;
+      // The student clearly asked for something on the calendar, but the reply came back with
+      // no usable event (tag skipped, or JSON too broken to read) — which is exactly when
+      // they used to have to ask again and again. Instead, make one small, focused follow-up
+      // call that does nothing but pull the event(s) out of this conversation, while the chat
+      // says it's still working on it. Skipped when the reply is a question back (e.g. asking
+      // what date), since then there's genuinely nothing to add yet.
+      if (!(eventsToCreate && eventsToCreate.length) && CALENDAR_ADD_INTENT.test(raw) && !/\?\s*$/.test(reply.trim())) {
+        setLoadingLabel("Still adding it to your calendar…");
+        try {
+          const recent = history.slice(-6).map(m => `${m.role === "user" ? "Student" : "Tutor"}: ${typeof m.content === "string" ? m.content : ""}`).join("\n");
+          const extracted = await callAI(
+            `You turn a student's request into calendar events. Today is ${todayWeekdayForChat}, ${localDateStr()}. Resolve relative dates ("tomorrow", "Friday", "in 3 days") to exact dates. Reply with ONLY a JSON array, no other text: [{"title":"short specific title","date":"YYYY-MM-DD","description":"","type":"one of ${EVENT_TYPES.join("/")}"}]. A plain task or errand is "reminder". If no date can be resolved at all, reply with [].`,
+            `${recent ? recent + "\n" : ""}Student: ${raw}`,
+            600
+          );
+          const parsed = parseAiJson(extracted);
+          const list = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && e.title && e.date);
+          if (list.length) eventsToCreate = list;
+        } catch { /* leave the original reply as-is */ }
+        setLoadingLabel(null);
+      }
       // The model is asked for a confirming sentence alongside every action tag, but a fast
       // model asked to juggle four different tag formats often just emits the bare tag and
       // nothing else — which used to leave `reply` empty and fall through to a generic "I'm
@@ -12254,6 +12303,9 @@ Formatting rules (important):
         if (shouldFlipCard) said.push("Flipped it!");
         if (said.length) reply = said.join(" ");
       }
+      // Events go on the calendar the moment the reply arrives — only the jump to the Calendar
+      // page waits until the reply has finished typing out.
+      const goToCalendar = (eventsToCreate && eventsToCreate.length && onCreateEvent) ? onCreateEvent(eventsToCreate, { deferNavigate: true }) : null;
       if (soundOn) playSound("receive");
       setLoading(false);
       await revealReply(reply || "I'm not sure how to answer that — try rephrasing?");
@@ -12263,7 +12315,7 @@ Formatting rules (important):
       // a plain page navigation on top of it (e.g. "open the flashcards" matching both).
       if (studyToStart) onStartStudy && onStartStudy(studyToStart.setId, studyToStart.mode);
       else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
-      if (eventsToCreate && eventsToCreate.length) onCreateEvent && onCreateEvent(eventsToCreate);
+      if (typeof goToCalendar === "function") goToCalendar();
       if (eventToEdit && eventToEdit.id) onEditEvent && onEditEvent(eventToEdit);
       if (eventToDelete && eventToDelete.id) onDeleteEvent && onDeleteEvent(eventToDelete);
       if (setToDelete && setToDelete.title) onDeleteSet && onDeleteSet(setToDelete.title);
@@ -13161,7 +13213,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
           </div>
           );
         })}
-        {loading && showThinking && (
+        {loading && (showThinking || loadingLabel) && (
           <div style={{ display: "flex", justifyContent: "flex-start", gap: 8, alignItems: "flex-end" }}>
             <div style={{ width: 28, height: 28, borderRadius: "50%", background: isDark ? col.primary + "33" : col.light, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="14" height="14" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
@@ -13170,6 +13222,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
               {[0, 1, 2].map(d => (
                 <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, display: "inline-block", animation: minimal ? `blink 1s ${d * 0.15}s steps(1) infinite` : `floatDot 1.9s ${d * 0.22}s infinite ease-in-out` }} />
               ))}
+              {loadingLabel && <span style={{ marginLeft: 6, fontSize: 13, color: T.textMuted }}>{loadingLabel}</span>}
             </div>
           </div>
         )}
