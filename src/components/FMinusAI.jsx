@@ -156,8 +156,54 @@ async function track(eventName, metadata, context) {
 // "NAD" in a student's test — symbols, charges and subscripts have to survive exactly.
 // Context: a card whose front is just "Function" or "Rate" is unanswerable on its own.
 const CARD_NOTATION_RULE = "Exact notation: write every scientific, chemical, and math term in its correct standard form, exactly as it's normally written — keep charges, signs, subscripts, superscripts, and capitalization (NAD+, NADH, FADH2, Fe2+, Cl-, H2O, CO2, ATP, pH, mRNA, DNA, x^2). Never drop a + or -, never change letter case in an abbreviation, and never add stray characters or words that aren't part of the term.";
-const CARD_CONTEXT_RULE = "Self-contained terms: every term/question is seen ALONE on the front of a flashcard, so it must make sense by itself. If a bare word or phrase would be ambiguous or meaningless without its surrounding material (e.g. \"Function\", \"Rate\", \"Cycle\", \"Step 3\", \"The second stage\"), add a short parenthetical with the context it comes from — \"Function (of the mitochondria)\", \"Rate (of a chemical reaction)\", \"Step 3 (of the Krebs cycle)\" — using only the topic/section the material itself gives, never new facts. If a term is already clear on its own (\"Photosynthesis\", \"Mitochondria\", \"Treaty of Versailles\"), leave it exactly as is — don't pad it.";
-const CARD_CLARITY_RULE = CARD_NOTATION_RULE + " " + CARD_CONTEXT_RULE;
+const CARD_CONTEXT_RULE = "Self-contained fronts: the front of every card is read ALONE, so it must make sense on its own. Default to the plain, standard name of the term with NO parentheses (\"Condensation reaction\", \"Law of conservation of energy\", \"Glycolysis\"). Only when a word is genuinely ambiguous by itself, make the front a clear descriptive phrase instead — \"Rate of a chemical reaction\" rather than \"Rate\", \"Function of the mitochondria\" rather than \"Function\". NEVER tack a topic, subject, or unrelated abbreviation onto a term in parentheses — \"Condensation reaction (ATP)\", \"Law of Conservation of Energy (Energy)\", \"Mitosis (Biology)\" are all wrong. The only parentheses allowed are a term's own standard abbreviation, e.g. \"Adenosine triphosphate (ATP)\".";
+const CARD_TYPE_RULE = "Card types must match their front: a \"def\" card's front is a term or concept name and its back is the definition; a \"q\" card's front is a complete question ending in \"?\"; a \"tf\" card's front is ALWAYS a full declarative sentence that makes a specific true-or-false claim (e.g. \"Glycolysis produces a net gain of 2 ATP.\") — never a bare term or title.";
+const CARD_CLARITY_RULE = CARD_NOTATION_RULE + " " + CARD_CONTEXT_RULE + " " + CARD_TYPE_RULE;
+
+// Backstop for the prompt rules above, applied to every AI-made card (and once to saved sets
+// on load): drops a tacked-on 1-2 word parenthetical that isn't the term's own abbreviation
+// ("Condensation reaction (ATP)" -> "Condensation reaction", but "Adenosine triphosphate (ATP)"
+// stays), and fixes "True or false?" cards whose front is just a term name — those become a
+// normal term/definition card from their explanation, or are dropped if there's nothing to use.
+function isAbbreviationOf(base, abbr) {
+  const letters = abbr.replace(/[^A-Za-z]/g, "").toLowerCase();
+  const b = base.toLowerCase();
+  if (letters.length < 2 || b[0] !== letters[0]) return false;
+  let pos = 0;
+  for (const ch of letters) { pos = b.indexOf(ch, pos); if (pos === -1) return false; pos++; }
+  return true;
+}
+function tidyCardTerm(term) {
+  const t = String(term || "").trim();
+  const m = t.match(/^(.*\S)\s*\(([^()]{1,40})\)$/);
+  if (!m) return t;
+  const [, base, inner] = m;
+  const innerT = inner.trim();
+  if (/^[A-Z0-9][A-Za-z0-9+\-]{1,9}$/.test(innerT) && innerT !== innerT.toLowerCase() && /[A-Z]{2}/.test(innerT) && isAbbreviationOf(base, innerT)) return t;
+  if (base.toLowerCase().includes(innerT.toLowerCase())) return base;
+  if (/^(of|in|for|during|from|as|at|on|to|by|within|between|vs\.?|when|while)\b/i.test(innerT)) return t;
+  return innerT.split(/\s+/).length <= 2 ? base : t;
+}
+function tidyCards(cards) {
+  return (Array.isArray(cards) ? cards : []).map(c => {
+    if (!c || typeof c !== "object") return c;
+    const term = tidyCardTerm(c.term);
+    const words = String(term).trim().split(/\s+/).length;
+    const isStatement = words >= 4 && (/[.!]$/.test(String(term).trim()) || /\b(is|are|was|were|isn't|aren't|has|have|had|can|cannot|can't|will|won't|does|do|did|doesn't|don't|only|always|never|must|should|occurs?|produces?|produced|requires?|required|contains?|releases?|released|uses?|used|makes?|forms?|formed|takes?|happens?|causes?|caused|results?|breaks?|converts?|stores?|moves?)\b/i.test(term));
+    if (c.type === "tf" && !isStatement) {
+      const note = String(c.note || "").trim();
+      return note ? { ...c, term, def: note, type: "def", note: "" } : null;
+    }
+    return term === c.term ? c : { ...c, term };
+  }).filter(Boolean);
+}
+// "Bio+8+Cell+Energetics+2026.pdf" (a URL-encoded download name) -> "Bio 8 Cell Energetics 2026".
+function prettyFileTitle(name) {
+  let t = String(name || "").replace(/\.[^/.]+$/, "");
+  try { if (/%[0-9A-Fa-f]{2}/.test(t)) t = decodeURIComponent(t); } catch {}
+  if (!/\s/.test(t)) t = t.replace(/[+_]+/g, " ");
+  return t.replace(/\s+/g, " ").trim() || String(name || "");
+}
 const NO_HALLUCINATION_RULE = "Follow the source material EXACTLY. Do not add, invent, infer, or supplement with any fact, example, context, or detail that isn't explicitly present in what was given — even if it's commonly known, even if it seems obviously true, even to fill in what feels like an incomplete detail. Zero tolerance for going beyond exactly what's provided. If the material doesn't cover something, leave it out entirely rather than filling the gap.";
 
 // Same reasoning as NO_HALLUCINATION_RULE — one canonical wording appended wherever generated
@@ -4071,7 +4117,9 @@ export default function FMinusAI() {
 
   // Push a saved (or fresh) data blob into the live app state.
   const applyData = (d) => {
-    setSets(Array.isArray(d.sets) ? d.sets : INITIAL_SETS);
+    // Also repairs titles saved from URL-encoded file names ("Bio+8+Cell+Energetics+2026").
+    const fixTitle = (t) => (typeof t === "string" && !/\s/.test(t) && (t.match(/[A-Za-z0-9]\+[A-Za-z0-9]/g) || []).length >= 2) ? prettyFileTitle(t) : t;
+    setSets(Array.isArray(d.sets) ? d.sets.map(st => (st && Array.isArray(st.cards) ? { ...st, title: fixTitle(st.title), cards: tidyCards(st.cards) } : st)) : INITIAL_SETS);
     setFolders(Array.isArray(d.folders) ? d.folders : []);
     setFolderOrder(Array.isArray(d.folderOrder) ? d.folderOrder : (Array.isArray(d.folders) ? d.folders : []));
     setFolderColors(d.folderColors && typeof d.folderColors === "object" ? d.folderColors : {});
@@ -7118,12 +7166,12 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     // Outlives this page — see the comment above about why leaving mid-generation is safe. The
     // pill this shows lives at the App level, so it's the one piece of "still working on it"
     // feedback that survives navigating to a different tab while this is in flight.
-    const jobId = startJob(`Generating "${titleAtStart || topic.trim() || (uploadedFile ? uploadedFile.name.replace(/\.[^/.]+$/, "") : "deck")}"...`);
+    const jobId = startJob(`Generating "${titleAtStart || topic.trim() || (uploadedFile ? prettyFileTitle(uploadedFile.name) : "deck")}"...`);
     try {
       let built;
       let derivedTitle = topic.trim();
       if (uploadedFile) {
-        derivedTitle = uploadedFile.name.replace(/\.[^/.]+$/, "");
+        derivedTitle = prettyFileTitle(uploadedFile.name);
         const kind = fileKind(uploadedFile);
         const tooLarge = mediaTooLargeReason(uploadedFile, kind);
         if (tooLarge) {
@@ -7200,7 +7248,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       if (folderAtStart.trim()) createFolder(folderAtStart, { silent: true, tab: "library" });
       const newSet = {
         id: "s" + Date.now(), title: finalTitle, subject: subjectAtStart, folder: folderAtStart, color: colorAtStart,
-        cards: built.map((c, i) => ({ term: c.term, def: c.def, image: null, id: "c" + Date.now() + i, confidence: 0 })),
+        cards: tidyCards(built).map((c, i) => ({ term: c.term, def: c.def, image: null, id: "c" + Date.now() + i, confidence: 0 })),
       };
       setSets(prev => [newSet, ...prev]);
       setAutoSavedSetId(newSet.id); // from here, Save (below) updates this set instead of duplicating it
@@ -9480,7 +9528,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // convention the drag ghost already uses for a multi-selection ("3 files").
   // A link's name is a title (or a bare domain like "newsela.com") — stripping a ".xyz"-looking
   // suffix off it the way a real file's extension gets stripped would mangle it into "newsela".
-  const materialTitle = (files) => files.length > 1 ? `${files.length} files` : (fileKind(files[0]).link ? files[0].name : files[0].name.replace(/\.[^/.]+$/, ""));
+  const materialTitle = (files) => files.length > 1 ? `${files.length} files` : (fileKind(files[0]).link ? files[0].name : prettyFileTitle(files[0].name));
 
   // Turns a list of files into one ordered set of Anthropic-style content blocks — a labeled text
   // block per readable text file, or a labeled text block plus an image/media block per photo,
@@ -9618,7 +9666,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       // now just updates this same set instead of creating a duplicate (see saveReview).
       const savedSet = {
         id: "s" + Date.now(), title: title.trim() || "New Set", subject: "Other", folder: "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
-        cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
+        cards: tidyCards(cards).map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
       };
       setSets(prev => [savedSet, ...prev]);
       trackEvent("set_created", { source: "bin_generate", cardCount: savedSet.cards.length, isQuiz });
@@ -9769,7 +9817,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
     const setId = review.savedSetId || "s" + Date.now();
     const set = {
       id: setId, title: review.title.trim() || "New Set", subject: "Other", folder: "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
-      cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
+      cards: tidyCards(cards).map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
     };
     // If generation already auto-saved this (see makeCards), this just updates that same set
     // in place instead of creating a second, duplicate one.
@@ -12903,9 +12951,9 @@ Formatting rules (important):
         cards = await generateJsonArrayUntilDone(guide, topicPrompt, outTokens);
       }
       if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : source.media ? { media: source.media, mediaType: source.mediaType, kind: source.mediaKind } : { text: source.text });
-      cards = (cards || []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
+      cards = tidyCards((cards || []).filter(c => c && c.term && c.def)).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
-      const title = source ? `Test: ${source.name.replace(/\.[^/.]+$/, "")}` : `Test: ${topic || "Review"}`;
+      const title = source ? `Test: ${prettyFileTitle(source.name)}` : `Test: ${topic || "Review"}`;
       const setFolder = matchExistingFolder(folder) || "From Tutor";
       const set = { id: "s" + Date.now(), title, subject: "Other", folder: setFolder, color: "#a78bfa", cards };
       setSets(prev => [set, ...prev]);
@@ -12989,7 +13037,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       .filter(Boolean)
       .map(q => ({ q, answer: "", feedback: null, correct: null }));
     if (!questions.length) { addNotification("Couldn't build a worksheet from that — try again, or open a note/attach a file first."); return; }
-    setWorksheet({ title: String(data?.title || (src ? `Worksheet: ${src.name.replace(/\.[^/.]+$/, "")}` : "Worksheet")), source: src, questions });
+    setWorksheet({ title: String(data?.title || (src ? `Worksheet: ${prettyFileTitle(src.name)}` : "Worksheet")), source: src, questions });
     if (soundOn) playSound("complete");
     addXP(10);
     earnBadge && earnBadge("b48"); // On Demand
@@ -16639,7 +16687,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       const title = multi ? `${group.length} Notes` : primary.title;
       const set = {
         id: "s" + Date.now(), title, subject: "Other", folder: "From Notes", color: "#a78bfa",
-        cards: cards.map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, confidence: 0 })),
+        cards: tidyCards(cards).map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, confidence: 0 })),
       };
       setSets(prev => [set, ...prev]);
       trackEvent("set_created", { source: "notes_generate_terms", cardCount: set.cards.length, multiNote: multi });
