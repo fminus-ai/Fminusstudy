@@ -2920,6 +2920,9 @@ export default function FMinusAI() {
   const [wakeWordOn, setWakeWordOn] = useState(() => { try { return localStorage.getItem("fminus:wakeWord") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("fminus:wakeWord", wakeWordOn ? "1" : "0"); } catch {} }, [wakeWordOn]);
   const [tutorDictating, setTutorDictating] = useState(false); // the Tutor's own dictation is live — pauses the wake word
+  // Master mic mute (per device): while on, nothing listens — no wake word, no dictation.
+  const [micMuted, setMicMuted] = useState(() => { try { return localStorage.getItem("fminus:micMuted") === "1"; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("fminus:micMuted", micMuted ? "1" : "0"); } catch {} }, [micMuted]);
   const [wakeRequest, setWakeRequest] = useState(null); // { at, text } — a wake word just fired; the Tutor starts dictating
   const [xp, setXp] = useState(120);
   // One entry per calendar day the student has been active: { date: "YYYY-MM-DD", xp }.
@@ -4339,7 +4342,7 @@ export default function FMinusAI() {
   useWakeWord({
     enabled: wakeWordOn && !!account,
     name: tutorName,
-    paused: tutorDictating,
+    paused: tutorDictating || micMuted,
     onWake: (text) => {
       if (page !== "tutor") setTutorOpen(true);
       setWakeRequest({ at: Date.now(), text });
@@ -4347,7 +4350,7 @@ export default function FMinusAI() {
     },
     onError: (msg) => { setWakeWordOn(false); addNotification(msg); },
   });
-  const sharedProps = { tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
+  const sharedProps = { micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -4637,6 +4640,7 @@ export default function FMinusAI() {
           100% { opacity: 0; transform: translateX(-50%) translateY(-16px) scale(0.95); }
         }
         ${FM_DOTS_CSS}
+        @keyframes micLive { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
         @keyframes dropIn { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes dropOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-18px); } }
         @keyframes modalIn { from { opacity: 0; transform: scale(0.8) translateY(40px); } to { opacity: 1; transform: scale(1) translateY(0); } }
@@ -4933,6 +4937,7 @@ export default function FMinusAI() {
             )}
 
             {/* Phones have no free margin for the floating checklist button, so it lives in the bar here. */}
+            {isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && (wakeWordOn || tutorDictating)} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
             {isMobile && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
@@ -4946,6 +4951,7 @@ export default function FMinusAI() {
           </div>
         </header>
         )}
+        {!isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && (wakeWordOn || tutorDictating)} top={(isTablet ? 14 : 56 + 12) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
         {!isMobile && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={isTablet ? 14 : 56 + 12} soundOn={soundOn} />}
 
         {/* Tablet's stand-in for the header: a small floating button that opens the same
@@ -5361,6 +5367,29 @@ function burstConfetti(x, y) {
     const anim = el.animate(frames, { duration: 1000 + Math.random() * 400, easing: "cubic-bezier(.25,.6,.45,1)", fill: "forwards" });
     anim.onfinish = () => el.remove();
   }
+}
+
+// The mic kill switch — sits just under the checklist button (in the top bar on phones), and
+// only shows up once a voice feature is on, or while muted so it can be turned back on. A
+// pulsing dot means the mic is live right now.
+function MicMuteButton({ muted, setMuted, live, inline, top = 120, col, isDark, T, addNotification }) {
+  const size = inline ? 34 : 38;
+  return (
+    <button onClick={() => { const next = !muted; setMuted(next); addNotification && addNotification(next ? "Microphone muted — nothing is listening." : "Microphone unmuted."); }}
+      title={muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={muted}
+      style={{
+        ...(inline ? { position: "relative" } : { position: "fixed", top, right: 22, zIndex: 149 }),
+        width: size, height: size, borderRadius: "50%", cursor: "pointer", padding: 0,
+        border: `1px solid ${muted ? "#ef4444" : T.border}`, background: muted ? "#ef4444" : T.surface, color: muted ? "#fff" : T.textMuted,
+        display: "flex", alignItems: "center", justifyContent: "center", boxShadow: inline ? "none" : "0 4px 14px rgba(0,0,0,0.12)",
+      }}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="23" />
+        {muted && <line x1="3" y1="3" x2="21" y2="21" />}
+      </svg>
+      {live && <span style={{ position: "absolute", top: 1, right: 1, width: 9, height: 9, borderRadius: "50%", background: "#ef4444", border: `2px solid ${T.surface}`, animation: "micLive 1.6s ease-in-out infinite" }} />}
+    </button>
+  );
 }
 
 // A small to-do list behind a round floating button at the top right, just under the top bar
@@ -11892,7 +11921,7 @@ function withNoteContent(n, newContent) {
   return { ...n, content: newContent, tabs };
 }
 
-function TutorPage({ tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
+function TutorPage({ micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -11935,10 +11964,24 @@ function TutorPage({ tutorName = "Tutor", wakeRequest, clearWakeRequest, onDicta
   // moment listening starts, so live results (final + interim) always compose onto it correctly
   // rather than either overwriting it or double-appending on every partial result.
   const dictationBase = useRef("");
+  // Hands-free sending: once you've said something, a few seconds of silence sends it — the
+  // timer restarts on every word (interim results included), so it only fires after a real pause.
+  const AUTO_SEND_MS = 2500;
+  const autoSendTimerRef = useRef(null);
+  const sendRef = useRef(null);
   const { listening: dictating, supported: dictationSupported, toggle: toggleDictation, start: beginDictation, stop: stopDictation } = useDictation((finalText, interim) => {
     setInput((dictationBase.current + " " + finalText + interim).trim());
+    clearTimeout(autoSendTimerRef.current);
+    if ((finalText + interim).trim()) autoSendTimerRef.current = setTimeout(() => { sendRef.current && sendRef.current(); }, AUTO_SEND_MS);
   }, (msg) => addNotification(msg));
-  const startDictation = () => { dictationBase.current = input; toggleDictation(); earnBadge && earnBadge("b44"); };
+  useEffect(() => { if (!dictating) clearTimeout(autoSendTimerRef.current); }, [dictating]);
+  useEffect(() => () => clearTimeout(autoSendTimerRef.current), []);
+  // Muting the mic mid-dictation stops it on the spot.
+  useEffect(() => { if (micMuted && dictating) stopDictation(); }, [micMuted]); // eslint-disable-line react-hooks/exhaustive-deps
+  const startDictation = () => {
+    if (micMuted && !dictating) { addNotification("Your microphone is muted — unmute it (the mic button at the top right) to dictate."); return; }
+    dictationBase.current = input; toggleDictation(); earnBadge && earnBadge("b44");
+  };
   // Tells the app when dictation is live, so the background wake word steps aside (a browser
   // runs one speech recognizer at a time) and comes back once this one stops.
   useEffect(() => { onDictatingChange && onDictatingChange(dictating); }, [dictating]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -12122,6 +12165,7 @@ function TutorPage({ tutorName = "Tutor", wakeRequest, clearWakeRequest, onDicta
     if (!raw) return;
     // Sending ends dictation — left running, its next result rebuilt the box from the text
     // that was just sent, so the old message kept reappearing after every send.
+    clearTimeout(autoSendTimerRef.current);
     if (dictating) stopDictation();
     // `overrideDoc` lets a caller attach something in the very same call that sends the first
     // message about it (see the initialPrompt effect above) — reading `docs` state here instead
@@ -12683,6 +12727,7 @@ Formatting rules (important):
   // Saving an edit rewrites history rather than appending: everything from the old version of
   // this message onward (including whatever the tutor replied) is dropped, then the edited text
   // is resent as a fresh turn — same as ChatGPT's "edit and regenerate."
+  sendRef.current = () => send(); // the dictation auto-send timer always calls the latest send (latest input)
   const saveEditMessage = (i) => {
     const raw = editDraft.trim();
     if (!raw || loading || streaming) return;
