@@ -4555,7 +4555,6 @@ export default function FMinusAI() {
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
           {isTablet && (
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-              <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} />
               <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
               {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
                 <button onClick={() => navigate("settings")} title="Profile" style={{ width: 30, height: 30, borderRadius: "50%", background: "#fff", border: `2px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", padding: 0 }}>
@@ -4709,7 +4708,6 @@ export default function FMinusAI() {
               </button>
             )}
 
-            <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} />
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
@@ -4722,6 +4720,7 @@ export default function FMinusAI() {
           </div>
         </header>
         )}
+        <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} mobile={isMobile} top={isTablet ? 14 : 56 + 12} />
 
         {/* Tablet's stand-in for the header: a small floating button that opens the same
             sidebar drawer mobile uses. Carries its own unread dot (mirroring the bell's)
@@ -5101,15 +5100,39 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
   );
 }
 
-// A small to-do list that drops down from the header, next to the notification bell. Click
-// an item to cross it out (click again to bring it back); × removes it for good.
-function QuickChecklist({ items, setItems, col, isDark, T }) {
+// A small burst of confetti from a point on screen — plain DOM + the Web Animations API, so it
+// needs no state or CSS of its own and cleans itself up. Skipped for reduced-motion users.
+const CONFETTI_COLORS = ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#facc15", "#34d399"];
+function burstConfetti(x, y) {
+  if (typeof document === "undefined") return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (let i = 0; i < 22; i++) {
+    const el = document.createElement("div");
+    const size = 5 + Math.random() * 4;
+    el.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${size}px;height:${size * (Math.random() < 0.5 ? 1 : 0.45)}px;background:${CONFETTI_COLORS[i % CONFETTI_COLORS.length]};border-radius:${Math.random() < 0.4 ? "50%" : "2px"};pointer-events:none;z-index:9999;`;
+    document.body.appendChild(el);
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 28 + Math.random() * 46;
+    const dx = Math.cos(angle) * dist, dy = Math.sin(angle) * dist - 18;
+    const anim = el.animate([
+      { transform: "translate(-50%, -50%) rotate(0deg)", opacity: 1 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${Math.random() * 360}deg)`, opacity: 1, offset: 0.6 },
+      { transform: `translate(calc(-50% + ${dx * 1.1}px), calc(-50% + ${dy + 34}px)) rotate(${Math.random() * 540}deg)`, opacity: 0 },
+    ], { duration: 750 + Math.random() * 300, easing: "cubic-bezier(.2,.7,.4,1)" });
+    anim.onfinish = () => el.remove();
+  }
+}
+
+// A small to-do list behind a round floating button at the top right, just under the top bar
+// (not in it). Click an item to cross it out (with a little confetti), click again to bring
+// it back; × removes it for good.
+function QuickChecklist({ items, setItems, col, isDark, T, mobile, top = 68 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const { rendered, closing } = useExitAnimation(open, 150);
   const ref = useRef();
   useEffect(() => {
-    // Same tap-outside-to-close handling as NotificationBell below (touchstart for iPad).
+    // Tap-outside-to-close, same as NotificationBell below (touchstart for iPad).
     const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     document.addEventListener("mousedown", h);
     document.addEventListener("touchstart", h);
@@ -5123,45 +5146,58 @@ function QuickChecklist({ items, setItems, col, isDark, T }) {
     setItems(prev => [...(prev || []), { id: "ck" + Date.now(), text, done: false }]);
     setDraft("");
   };
-  const toggle = (id) => setItems(prev => prev.map(i => i.id === id ? { ...i, done: !i.done } : i));
+  const toggle = (item, e) => {
+    if (!item.done) {
+      const box = e.currentTarget.querySelector("[data-ck-box]");
+      const r = (box || e.currentTarget).getBoundingClientRect();
+      burstConfetti(r.left + r.width / 2, r.top + r.height / 2);
+    }
+    setItems(prev => prev.map(i => i.id === item.id ? { ...i, done: !i.done } : i));
+  };
   const remove = (id) => setItems(prev => prev.filter(i => i.id !== id));
+  const BTN = mobile ? 38 : 42;
   return (
-    <div ref={ref} style={{ position: "relative" }}>
-      <button onClick={() => setOpen(!open)} title="Checklist" style={{ background: "none", border: "none", cursor: "pointer", padding: 6, position: "relative", color: T.textMuted, display: "flex", alignItems: "center" }}>
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="2.5" y="2.5" width="15" height="15" rx="3.5" /><path d="M6.5 10.2l2.3 2.3 4.7-5" />
+    <div ref={ref} style={{ position: "fixed", top, right: mobile ? 12 : 20, zIndex: 150 }}>
+      <button onClick={() => setOpen(!open)} title="Checklist" className="lift" style={{
+        width: BTN, height: BTN, borderRadius: "50%", border: `1px solid ${T.border}`, cursor: "pointer", position: "relative",
+        background: open ? col.primary : T.surface, color: open ? "#fff" : col.primary,
+        display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 14px rgba(0,0,0,0.12)",
+      }}>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 5.2l1.4 1.4L7 4" /><path d="M3 10.2l1.4 1.4L7 9" /><path d="M3 15.2l1.4 1.4L7 14" />
+          <path d="M10 5.5h7" /><path d="M10 10.5h7" /><path d="M10 15.5h7" />
         </svg>
         {remaining > 0 && (
-          <span style={{ position: "absolute", top: 0, right: 0, minWidth: 15, height: 15, padding: "0 4px", borderRadius: 8, background: col.primary, color: "#fff", fontSize: 9.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>{remaining}</span>
+          <span style={{ position: "absolute", top: -3, right: -3, minWidth: 17, height: 17, padding: "0 4px", borderRadius: 9, background: "#ef4444", color: "#fff", fontSize: 10, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", border: `2px solid ${T.surface}` }}>{remaining}</span>
         )}
       </button>
       {rendered && (
-        <div style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", width: 270, maxWidth: "calc(100vw - 24px)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: "0 8px 30px rgba(0,0,0,0.2)", zIndex: 200, overflow: "hidden", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
-          <div style={{ padding: "12px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontWeight: 600, fontSize: 13, color: T.text }}>Checklist</span>
+        <div style={{ position: "absolute", right: 0, top: BTN + 10, width: 310, maxWidth: "calc(100vw - 24px)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, boxShadow: "0 10px 34px rgba(0,0,0,0.2)", overflow: "hidden", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
+          <div style={{ padding: "14px 18px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontWeight: 700, fontSize: 14.5, color: T.text }}>Checklist</span>
             {list.some(i => i.done) && (
-              <button onClick={() => setItems(prev => prev.filter(i => !i.done))} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 11 }}>Clear crossed out</button>
+              <button onClick={() => setItems(prev => prev.filter(i => !i.done))} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12 }}>Clear crossed out</button>
             )}
           </div>
-          <div style={{ maxHeight: 280, overflowY: "auto" }}>
+          <div style={{ maxHeight: 320, overflowY: "auto" }}>
             {list.length === 0
-              ? <div style={{ padding: "18px 16px", textAlign: "center", color: T.textMuted, fontSize: 13 }}>Nothing yet — add something below.</div>
+              ? <div style={{ padding: "22px 18px", textAlign: "center", color: T.textMuted, fontSize: 13.5 }}>Nothing yet — add something below.</div>
               : list.map(i => (
-                <div key={i.id} onClick={() => toggle(i.id)} style={{ padding: "9px 12px 9px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 10, cursor: "pointer", fontSize: 13 }}>
-                  <span style={{ width: 16, height: 16, borderRadius: 5, flexShrink: 0, border: `1.5px solid ${i.done ? col.primary : T.border}`, background: i.done ? col.primary : "transparent", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    {i.done && <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                <div key={i.id} onClick={e => toggle(i, e)} style={{ padding: "11px 14px 11px 18px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 11, cursor: "pointer", fontSize: 14 }}>
+                  <span data-ck-box style={{ width: 18, height: 18, borderRadius: 6, flexShrink: 0, border: `1.5px solid ${i.done ? col.primary : T.border}`, background: i.done ? col.primary : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.15s, border-color 0.15s" }}>
+                    {i.done && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
                   </span>
                   <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", color: i.done ? T.textMuted : T.text, textDecoration: i.done ? "line-through" : "none" }}>{i.text}</span>
-                  <button onClick={e => { e.stopPropagation(); remove(i.id); }} title="Remove" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, padding: "0 2px", flexShrink: 0 }}>×</button>
+                  <button onClick={e => { e.stopPropagation(); remove(i.id); }} title="Remove" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 16, lineHeight: 1, padding: "0 2px", flexShrink: 0 }}>×</button>
                 </div>
               ))
             }
           </div>
-          <div style={{ display: "flex", gap: 6, padding: 10 }}>
+          <div style={{ display: "flex", gap: 7, padding: 12 }}>
             <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter") add(); }}
               placeholder="Add an item..."
-              style={{ flex: 1, minWidth: 0, fontSize: 13, padding: "7px 10px", borderRadius: 8, border: `1px solid ${T.border}`, background: T.inputBg, color: T.text, outline: "none" }} />
-            <button onClick={add} style={{ background: col.primary, color: "#fff", border: "none", borderRadius: 8, padding: "0 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Add</button>
+              style={{ flex: 1, minWidth: 0, fontSize: 14, padding: "9px 11px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.text, outline: "none" }} />
+            <button onClick={add} style={{ background: col.primary, color: "#fff", border: "none", borderRadius: 9, padding: "0 14px", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>Add</button>
           </div>
         </div>
       )}
