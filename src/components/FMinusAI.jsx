@@ -2237,7 +2237,7 @@ function useDictation(onResult, onError) {
     pendingRef.current = ticket;
     if (hadWake) {
       setListening(true);
-      await new Promise(r => setTimeout(r, 300));
+      await new Promise(r => setTimeout(r, 120)); // was 300ms; the restart-on-end below covers a mic that isn't free yet
       if (pendingRef.current !== ticket) return; // stopped while waiting
     }
     const rec = new SR();
@@ -5329,6 +5329,7 @@ export default function FMinusAI() {
             {/* Phones have no free margin for the floating checklist button, so it lives in the bar here. */}
             {isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
             {isMobile && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
+            <TimerChip timer={timer} setTimer={setTimer} col={col} T={T} />
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
@@ -5364,7 +5365,8 @@ export default function FMinusAI() {
           </button>
         )}
 
-        <TimerPopup timer={timer} setTimer={setTimer} top={isTablet ? 12 : 68} right={isMobile ? 16 : 20 + 42 + 12} col={col} T={T} isDark={isDark} />
+        <TimerPopup timer={timer} setTimer={setTimer} top={12} right={16} col={col} T={T} isDark={isDark} />
+        {isTablet && timer && <div style={{ position: "fixed", top: 14, right: 20 + 42 + 12, zIndex: 150 }}><TimerChip timer={timer} setTimer={setTimer} col={col} T={T} floating /></div>}
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
@@ -12490,6 +12492,43 @@ const describeTimer = (t) => {
   return `${t.status === "paused" ? "paused" : "running"}${label}, ${left} left of ${formatTimerDuration(t.durationMs)}${t.visible ? "" : " (hidden; still counting down)"}`;
 };
 
+// The small stopwatch button in the top bar, there only while a timer exists. A blinking red
+// dot means it's counting down (amber and still when paused). Click to show/hide the card.
+function TimerChip({ timer, setTimer, col, T, floating }) {
+  if (!timer) return null;
+  const paused = timer.status === "paused";
+  const done = timer.status === "done";
+  const dot = paused ? "#f59e0b" : "#ef4444";
+  const size = floating ? 42 : 36;
+  return (
+    <button
+      data-timer-chip
+      onClick={() => setTimer(t => !t ? t : t.status === "done" ? null : { ...t, visible: !t.visible })}
+      title={done ? "Timer done — click to stop" : paused ? "Timer paused — click to show" : "Timer running — click to show"}
+      aria-label="Timer"
+      style={{
+        position: "relative", width: size, height: size, borderRadius: "50%", flexShrink: 0, cursor: "pointer", padding: 0,
+        border: `1px solid ${T.border}`, background: T.surface, color: col.primary,
+        display: "flex", alignItems: "center", justifyContent: "center",
+        boxShadow: floating ? "0 4px 14px rgba(0,0,0,0.12)" : "none", animation: "fmChipIn .25s cubic-bezier(.2,1.3,.4,1) both",
+      }}
+    >
+      <style>{`
+        @keyframes fmChipIn { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+        @keyframes fmTimerBlink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+      `}</style>
+      <svg width={floating ? 19 : 17} height={floating ? 19 : 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="13.5" r="7.5" /><path d="M12 13.5V9.5M9.5 2.5h5M18.5 6.5l1.3-1.3" />
+      </svg>
+      <span style={{
+        position: "absolute", top: 2, right: 2, width: 9, height: 9, borderRadius: "50%", background: dot,
+        border: `2px solid ${T.surface}`, boxSizing: "content-box",
+        animation: paused ? "none" : `fmTimerBlink ${done ? ".5s" : "1.2s"} ease-in-out infinite`,
+      }} />
+    </button>
+  );
+}
+
 // Pops in at the top right. Clicking/tapping anywhere outside it (or Esc) fades it away while it
 // keeps counting in the background; when it hits zero it comes back on its own, chimes, buzzes
 // (on devices with a vibration motor), and sends a system notification if the tab is hidden.
@@ -12539,7 +12578,8 @@ function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
   useEffect(() => {
     if (!open) return;
     const away = () => setTimer(t => !t ? t : t.status === "done" ? null : { ...t, visible: false });
-    const onDown = (e) => { if (cardRef.current && !cardRef.current.contains(e.target)) away(); };
+    // The top-bar timer button toggles the card itself, so a press on it isn't "outside".
+    const onDown = (e) => { if (cardRef.current && !cardRef.current.contains(e.target) && !e.target.closest?.("[data-timer-chip]")) away(); };
     const onKey = (e) => { if (e.key === "Escape") away(); };
     const id = setTimeout(() => {
       document.addEventListener("pointerdown", onDown, true);
@@ -12671,12 +12711,12 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
   // silence, which background noise kept resetting, so it sent sometimes and not others.
   // Now only NEW finalized words are appended, and the live (not yet final) words sit at the
   // end as a suffix that's swapped out on the next result. Typed edits are never touched.
-  // Sending: a short pause in speech (just under a second) sends what's in the box, as asked.
+  // Sending: a short pause in speech (about 1.4s) sends what's in the box.
   // The pause restarts on every word heard, and touching the keyboard cancels it, so a student
   // fixing a word by hand is never sent out from under them; they finish and press Enter.
   const dictConsumedRef = useRef(0); // how much of this session's final transcript is already in the box
   const dictInterimRef = useRef(""); // the live-words suffix currently shown at the end of the box
-  const AUTO_SEND_MS = 850;
+  const AUTO_SEND_MS = 1400;
   const autoSendTimerRef = useRef(null);
   const sendRef = useRef(null);
   const resetDictationText = () => { dictConsumedRef.current = 0; dictInterimRef.current = ""; };
@@ -12726,7 +12766,9 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
     resetDictationText();
     // A beat so the wake listener has fully let go of the mic first.
     clearTimeout(wakeTimerRef.current);
-    wakeTimerRef.current = setTimeout(() => { beginDictation(); inputRef.current && inputRef.current.focus(); }, 350);
+    // Kept short: every ms here is dead air after the student says the name. useDictation
+    // retries on its own if the mic isn't free yet.
+    wakeTimerRef.current = setTimeout(() => { beginDictation(); inputRef.current && inputRef.current.focus(); }, 60);
   }, [wakeRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => clearTimeout(wakeTimerRef.current), []);
   // `100vh` resolves against the LAYOUT viewport, which iOS Safari never shrinks when the
