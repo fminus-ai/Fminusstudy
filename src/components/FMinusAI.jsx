@@ -283,6 +283,18 @@ function parseTimerRequest(text) {
   return { action: "start", seconds: secs, label };
 }
 
+// Pulls one standalone <svg>…</svg> out of the Tutor's <draw_svg> tag (or a bare/fenced SVG it
+// wrote without the tag). It's shown through an <img> data URL, where scripts and external
+// loads never run, so no further sanitizing is needed; just make sure it's a real SVG.
+function extractSvg(raw) {
+  const t = String(raw || "").replace(/```(?:svg|xml|html)?/gi, "");
+  const a = t.search(/<svg[\s>]/i), b = t.toLowerCase().lastIndexOf("</svg>");
+  if (a < 0 || b < a) return null;
+  let svg = t.slice(a, b + 6);
+  if (!/xmlns=/.test(svg.slice(0, 300))) svg = svg.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  return svg;
+}
+
 function parseAiJson(raw) {
   const text = String(raw || "").replace(/```json|```/g, "").trim();
   try { return JSON.parse(text); } catch { /* fall through to salvage */ }
@@ -13192,7 +13204,9 @@ Note format: lines starting with "## " are headings, "• " are bullets, and "  
 Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
 For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
 
-Images: when the student asks you to draw, diagram, visualize, generate, or make a picture/image/art of something — whether that's a labeled educational diagram or just a picture of something ("draw me a cat", "generate an image of a volcano erupting") — NEVER draw it yourself as an SVG or describe it in words; the app generates a real image (via Pollinations' FLUX model — free, no key needed). Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a full, vivid, self-contained description of exactly what the image should show</generate_image>. The image model only produces a good result from a genuinely rich prompt — a short, vague one reliably looks flat and generic. So write like you're briefing a professional illustrator, not naming a subject: describe the specific composition and camera angle, the lighting (e.g. "soft golden-hour light from the left," "bright even studio lighting"), the exact color palette, the level of detail and texture, and a concrete art style (e.g. "photorealistic," "detailed digital painting," "clean flat vector illustration," "watercolor") — pick whichever style actually fits what they asked for. For a diagram, still describe it this way: a clean, well-lit, high-detail educational diagram with clearly readable labels and a sensible layout, not just a list of what to label. Always describe it as high quality, detailed, and sharply in focus. Do this immediately, don't ask for confirmation first. You have no visibility into whether image generation will succeed — that happens after your reply, outside this conversation — so NEVER claim you can't generate images, describe one in words instead, or invent a reason like a rate limit, quota, or technical restriction; that is not something you can know and the app will show its own honest error if generation actually fails. Always emit the tag. EXCEPTION: an actual graph/plot of a math function or equation ("graph y=x^2", "plot sin(x)") is NOT an image-generation request — a diffusion model can only paint something that LOOKS like a graph, not compute a real, accurate one. Use <generate_interactive> for that instead — see below.
+Diagrams and drawings (you draw these yourself): when the student asks for a diagram, chart, labeled figure, flowchart, cycle, process, timeline, concept map, Venn diagram, geometry figure, circuit, number line, cell/organ/atom structure, a simple sketch or line drawing, or anything else where clarity and correct labels matter more than color and artistry, DRAW it yourself as an SVG. Reply with ONE short sentence, then end with this exact tag: <draw_svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 W H">...</svg></draw_svg>. Rules: one complete standalone <svg> with a viewBox (around 600-800 wide) and NO fixed width/height; a white or transparent background with dark (#1f2937-ish) strokes and text, and at most a few soft accent colors where they genuinely help (e.g. to tell parts apart); every label as real <text> (font-family="Arial, sans-serif", 14-18px), placed so nothing overlaps or runs off the edge; clean straight lines, arrows via a <marker>, simple shapes; no <script>, no <foreignObject>, no external images, links, or fonts. Lay it out carefully and get the science/math right, since students study from it. Do this immediately, don't ask first, and never claim you can't draw.
+
+Images (colorful artwork only): use <generate_image> ONLY when the student wants actual colorful artwork, a painting, a realistic or stylized scene, an illustration, or "a picture of" something as art ("draw me a cat", "generate an image of a volcano erupting", "make art of a dragon"). Anything that's really a diagram goes in <draw_svg> above instead; if unsure, a study-type request ("diagram of", "label the", "show the parts of", "how does X work") is a diagram. For artwork, the app generates a real image (via Pollinations' FLUX model). Reply with ONE short confirming sentence, then end with this exact tag: <generate_image>a full, vivid, self-contained description of exactly what the image should show</generate_image>. The image model only produces a good result from a genuinely rich prompt — a short, vague one reliably looks flat and generic. So write like you're briefing a professional illustrator, not naming a subject: describe the specific composition and camera angle, the lighting (e.g. "soft golden-hour light from the left," "bright even studio lighting"), the exact color palette, the level of detail and texture, and a concrete art style (e.g. "photorealistic," "detailed digital painting," "clean flat vector illustration," "watercolor") — pick whichever style actually fits what they asked for. Always describe it as high quality, detailed, and sharply in focus. Do this immediately, don't ask for confirmation first. You have no visibility into whether image generation will succeed — that happens after your reply, outside this conversation — so NEVER claim you can't generate images, describe one in words instead, or invent a reason like a rate limit, quota, or technical restriction; that is not something you can know and the app will show its own honest error if generation actually fails. Always emit the tag. EXCEPTION: an actual graph/plot of a math function or equation ("graph y=x^2", "plot sin(x)") is NOT an image-generation request — a diffusion model can only paint something that LOOKS like a graph, not compute a real, accurate one. Use <generate_interactive> for that instead — see below.
 
 Real photos: <generate_image> makes AI art — good for anything imagined, stylized, or not literally real, but a generated "photo" of a specific real person, place, species, historical event, flag, or object can just be wrong, which matters for a study app. When the student wants an ACTUAL photo of something real and identifiable — "a real picture of the Eiffel Tower," "an actual photo of a blue whale," "a stock photo of a classroom," a specific historical figure or event, anything where visual accuracy is the point — reply with ONE short confirming sentence and end with this exact tag instead: <find_image>a specific, searchable name or description of the real subject</find_image> (e.g. "Eiffel Tower," "blue whale," "students studying in a library"). If genuinely unsure which they want, prefer <find_image> for anything factual/encyclopedic (a real person, place, animal, object) and <generate_image> for anything explicitly creative or imaginary. Never emit both tags for the same request. Same rule as images: do this immediately, and never claim you can't — the app reports its own error if no real photo is found.
 
@@ -13469,6 +13483,16 @@ Formatting rules (important):
         const im = reply.match(/<generate_interactive>([\s\S]*?)<\/generate_interactive>/);
         if (im && im[1].trim()) { interactiveHtml = im[1].trim(); reply = reply.replace(im[0], "").trim(); }
       }
+      // A diagram the Tutor drew itself (see the "Diagrams and drawings" rule), or a bare SVG
+      // it wrote without the tag. Shown as its own message, like a generated image.
+      let drawnSvg = null;
+      if (reply && reply.includes("<draw_svg>")) {
+        const dsv = reply.match(/<draw_svg>([\s\S]*?)(<\/draw_svg>|$)/);
+        if (dsv) { drawnSvg = extractSvg(dsv[1]); reply = reply.replace(dsv[0], "").trim(); }
+      } else if (reply && /<svg[\s>]/i.test(reply)) {
+        const bare = reply.match(/(?:```(?:svg|xml|html)?\s*)?<svg[\s>][\s\S]*?<\/svg>\s*(?:```)?/i);
+        if (bare) { drawnSvg = extractSvg(bare[0]); reply = reply.replace(bare[0], "").trim(); }
+      }
       let shouldFlipCard = false;
       if (reply && reply.includes("<flip_card>")) {
         const flm = reply.match(/<flip_card>\s*<\/flip_card>/);
@@ -13572,6 +13596,7 @@ Formatting rules (important):
         if (imagePrompt) said.push("Generating that image now.");
         if (findImageQuery) said.push("Finding a real photo of that now.");
         if (interactiveHtml) said.push("Here you go.");
+        if (drawnSvg) said.push("Here's the diagram.");
         if (shouldFlipCard) said.push("Flipped it!");
         if (appResult && appResult.done.length) said.push(`Done — ${appResult.done.join("; ")}.`);
         if (said.length) reply = said.join(" ");
@@ -13604,6 +13629,7 @@ Formatting rules (important):
       if (imagePrompt) generateImage(imagePrompt);
       if (findImageQuery) findRealImage(findImageQuery);
       if (interactiveHtml) setMessages(prev => [...prev, { role: "ai", text: "", interactiveHtml }]);
+      if (drawnSvg) { setMessages(prev => [...prev, { role: "ai", text: "", svg: drawnSvg }]); earnBadge && earnBadge("b45"); }
       if (shouldFlipCard) onFlipCard && onFlipCard();
       if (learningToLog) onLogLearning && onLogLearning(learningToLog);
     } catch (e) {
@@ -14395,6 +14421,12 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                       <img src={m.realImage.url} alt={m.realImage.attribution} style={{ maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
                     </a>
                     <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 5 }}>{m.realImage.attribution}</div>
+                  </div>
+                ) : m.svg ? (
+                  // Always on a white card: the drawing uses dark ink, which would vanish on a
+                  // dark-mode bubble. As an <img>, nothing inside the SVG can run or load.
+                  <div style={{ background: "#fff", borderRadius: 10, padding: 10, border: `1px solid ${T.border}`, animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }}>
+                    <img src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(m.svg)} alt="Diagram" style={{ width: "100%", maxWidth: 640, display: "block", margin: "0 auto" }} />
                   </div>
                 ) : m.interactiveHtml ? (
                   <InteractiveWidget html={m.interactiveHtml} />
