@@ -286,6 +286,20 @@ function parseTimerRequest(text) {
 // Pulls one standalone <svg>…</svg> out of the Tutor's <draw_svg> tag (or a bare/fenced SVG it
 // wrote without the tag). It's shown through an <img> data URL, where scripts and external
 // loads never run, so no further sanitizing is needed; just make sure it's a real SVG.
+// CSS-style cubic-bezier timing function (x1, y1, x2, y2) → ease(p), for JS-driven animations.
+function cubicBezierEase(x1, y1, x2, y2) {
+  const bx = (t) => 3 * x1 * t * (1 - t) ** 2 + 3 * x2 * t * t * (1 - t) + t ** 3;
+  const by = (t) => 3 * y1 * t * (1 - t) ** 2 + 3 * y2 * t * t * (1 - t) + t ** 3;
+  const dbx = (t) => 3 * x1 * (1 - t) ** 2 + 6 * (x2 - x1) * t * (1 - t) + 3 * (1 - x2) * t * t;
+  return (p) => {
+    if (p <= 0) return 0;
+    if (p >= 1) return 1;
+    let t = p;
+    for (let i = 0; i < 8; i++) { const d = dbx(t); if (Math.abs(d) < 1e-6) break; t -= (bx(t) - p) / d; t = Math.min(1, Math.max(0, t)); }
+    return by(t);
+  };
+}
+
 function extractSvg(raw) {
   const t = String(raw || "").replace(/```(?:svg|xml|html)?/gi, "");
   const a = t.search(/<svg[\s>]/i), b = t.toLowerCase().lastIndexOf("</svg>");
@@ -2331,20 +2345,49 @@ function useDictation(onResult, onError) {
 function useWakeWord({ enabled, name, paused, onWake, onError }) {
   const onWakeRef = useRef(onWake); onWakeRef.current = onWake;
   const onErrorRef = useRef(onError); onErrorRef.current = onError;
-  const [hidden, setHidden] = useState(typeof document !== "undefined" ? document.hidden : false);
+  // Only listen while F-minus is the window actually in use (visible AND focused). Chrome's
+  // speech recognition opens the mic in macOS "voice processing" mode, and macOS ducks all
+  // other audio (music, videos) for as long as that's on. Native apps like Zoom can tell macOS
+  // not to; a web page can't. So instead of ducking the student's music all day, the wake word
+  // steps aside the moment they switch to another app or tab, and comes back when they return.
+  const [inUse, setInUse] = useState(() => typeof document === "undefined" ? true : !document.hidden && document.hasFocus());
   useEffect(() => {
-    const h = () => setHidden(document.hidden);
+    const h = () => setInUse(!document.hidden && document.hasFocus());
     document.addEventListener("visibilitychange", h);
-    return () => document.removeEventListener("visibilitychange", h);
+    window.addEventListener("focus", h);
+    window.addEventListener("blur", h);
+    return () => { document.removeEventListener("visibilitychange", h); window.removeEventListener("focus", h); window.removeEventListener("blur", h); };
   }, []);
   const cleanName = String(name || "").trim();
-  const active = enabled && !paused && !hidden && cleanName.length >= 2;
+  const active = enabled && !paused && inUse && cleanName.length >= 2;
   useEffect(() => {
     if (!active || typeof window === "undefined") return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR || window.isSecureContext === false) return;
-    const esc = cleanName.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-    const re = new RegExp(`(?:^|\\b)(?:hey|hi|okay|ok|yo)?[\\s,]*${esc}\\b[\\s,.!?]*(.*)$`, "i");
+    // Speech recognition often hears a name slightly wrong ("Sacha", "Sasha's", "Sasa"), and an
+    // exact match missed those, which is a big part of why it felt worse than Siri. Each word
+    // is compared letters-only, allowing one letter of difference for names of 4+ letters.
+    const nameWords = cleanName.toLowerCase().split(/\s+/).map(w => w.replace(/[^a-z0-9]/g, "")).filter(Boolean);
+    const lev = (a, b) => {
+      if (Math.abs(a.length - b.length) > 1) return 2;
+      const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+      for (let j = 1; j <= b.length; j++) d[0][j] = j;
+      for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      return d[a.length][b.length];
+    };
+    const wordMatches = (heard, want) => {
+      const h = heard.toLowerCase().replace(/'s$/, "").replace(/[^a-z0-9]/g, "");
+      if (!h) return false;
+      return h === want || (want.length >= 4 && lev(h, want) <= 1);
+    };
+    // Returns whatever was said after the name, or null if the name wasn't said.
+    const matchWake = (transcript) => {
+      const words = transcript.trim().split(/\s+/);
+      for (let i = 0; i + nameWords.length <= words.length; i++) {
+        if (nameWords.every((w, k) => wordMatches(words[i + k], w))) return words.slice(i + nameWords.length).join(" ").replace(/^[\s,.!?]+/, "");
+      }
+      return null;
+    };
     let stopped = false, rec = null, quickEnds = 0, startedAt = 0, timer = null;
     const launch = () => {
       if (stopped) return;
@@ -2358,11 +2401,12 @@ function useWakeWord({ enabled, name, paused, onWake, onError }) {
       rec.onresult = (e) => {
         quickEnds = 0;
         for (let i = e.resultIndex; i < e.results.length; i++) {
-          const m = e.results[i][0].transcript.match(re);
-          if (m) {
+          const after = matchWake(e.results[i][0].transcript);
+          if (after != null) {
             stopped = true;
             try { rec.abort(); } catch {}
-            onWakeRef.current((m[1] || "").trim());
+            if (speechCoord.wakeRec === rec) speechCoord.wakeRec = null; // free the mic for dictation right away
+            onWakeRef.current(after.trim());
             return;
           }
         }
@@ -2383,13 +2427,13 @@ function useWakeWord({ enabled, name, paused, onWake, onError }) {
         if (stopped) return;
         quickEnds = Date.now() - startedAt < 1500 ? quickEnds + 1 : 0;
         // A broken speech service ends instantly over and over — back off instead of spinning.
-        timer = setTimeout(launch, quickEnds >= 5 ? 15000 : 250);
+        timer = setTimeout(launch, quickEnds >= 5 ? 15000 : 40); // restart fast: any gap is time the name can be missed
       };
       try { rec.start(); } catch { timer = setTimeout(launch, 1000); }
     };
     // A short beat before (re)starting, so the Tutor's own dictation has fully released the
     // mic when this resumes right after it.
-    timer = setTimeout(launch, 600);
+    timer = setTimeout(launch, 250);
     return () => { stopped = true; clearTimeout(timer); if (speechCoord.wakeRec === rec) speechCoord.wakeRec = null; try { rec && rec.abort(); } catch {} };
   }, [active, cleanName]);
   return { listening: active };
@@ -12886,12 +12930,15 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
   // once, without needing a reset anywhere.
   const sentPrompt = useRef(null);
 
-  // Scroll to the newest message with the browser's own smooth scroll (quick start, gentle
-  // stop). The floating panel keeps its original scrollIntoView call, which looked right.
-  // The full page calls the same smooth scroll on the message box itself instead:
-  // scrollIntoView also tries to scroll every scrollable ancestor, and on the full page the
-  // chat sits inside <main>'s own scroll area. That's the likeliest reason a long chat there
-  // looked like it teleported instead of gliding.
+  // Scroll to the newest message with our own animation, same in the sidebar and the full page.
+  // Asked for: "goes a bit faster while being smooth, then slows down until it gets to the
+  // bottom." The browser's built-in smooth scroll was too quick for that, so this uses a
+  // cubic-bezier(.3, 0, .1, 1) curve: an easy start that builds speed, then a long, gentle
+  // slow-down into the bottom. The duration grows with the distance (about 0.6s for a short
+  // hop, up to about 2s for a long chat) so a long chat visibly scrolls through instead of
+  // jumping. Each frame advances by at most ~1.5 frames of time, so a heavy frame while a long
+  // chat renders slows it down instead of making it skip. The target is re-read every frame,
+  // so text still streaming in extends the glide instead of restarting it.
   //
   // Follow-the-reply only while the student is at the bottom (like ChatGPT/Claude): the moment
   // they scroll UP at all (wheel, trackpad, touch drag, scrollbar drag, or keys), auto-scroll
@@ -12902,11 +12949,32 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
   const scrollBoxRef = useRef(null);
   const stickRef = useRef(true);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const scrollAnimRef = useRef(null);
   const scrollToLatest = () => {
-    if (inPanel) { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); return; }
     const el = scrollBoxRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (!el || scrollAnimRef.current) return; // already gliding: it follows the live bottom
+    const bottom = () => el.scrollHeight - el.clientHeight;
+    if (bottom() - el.scrollTop <= 1) return;
+    const prevBehavior = el.style.scrollBehavior;
+    el.style.scrollBehavior = "auto"; // the global smooth rule would fight every per-frame write
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { el.scrollTop = bottom(); el.style.scrollBehavior = prevBehavior; return; }
+    const start = el.scrollTop;
+    const duration = Math.min(2000, 600 + Math.sqrt(bottom() - start) * 9);
+    const ease = cubicBezierEase(0.3, 0, 0.1, 1);
+    let raf = 0, last = 0, elapsed = 0;
+    const stop = () => { cancelAnimationFrame(raf); el.style.scrollBehavior = prevBehavior; scrollAnimRef.current = null; };
+    const step = (now) => {
+      if (!stickRef.current) { stop(); return; } // the student scrolled up: let go immediately
+      elapsed += last ? Math.min(now - last, 25) : 0;
+      last = now;
+      const p = Math.min(1, elapsed / duration);
+      el.scrollTop = start + (bottom() - start) * ease(p);
+      if (p < 1) raf = requestAnimationFrame(step); else stop();
+    };
+    scrollAnimRef.current = stop;
+    raf = requestAnimationFrame(step);
   };
+  useEffect(() => () => { scrollAnimRef.current && scrollAnimRef.current(); }, []);
   const jumpToLatest = () => { stickRef.current = true; setAwayFromBottom(false); scrollToLatest(); };
   useEffect(() => {
     const last = messages[messages.length - 1];
