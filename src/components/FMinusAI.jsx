@@ -240,6 +240,49 @@ function normalizeEventDate(raw) {
 const APP_CHANGE_INTENT = /\b(rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
 const CALENDAR_ADD_INTENT = /\b(add|put|schedule|create|make|set( up)?|log|save)\b[^.?!]*\b(calendar|event|reminder|schedule)\b|\bremind me\b|\bon my calendar\b/i;
 
+// "Set a 25 minute timer", "pomodoro", "pause my timer" — read straight from the student's
+// message. The Tutor model (a fast flash-lite) often answers a timer request in words without
+// the <timer> tag, so TutorPage falls back to this whenever the tag is missing. Returns a
+// timer command ({ action, seconds?, label? }) or null when the message isn't a timer request.
+const TIMER_WORD_NUMS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, "twenty-five": 25, "twenty five": 25, thirty: 30, "forty-five": 45, "forty five": 45, forty: 40, fifty: 50, sixty: 60, ninety: 90 };
+function parseTimerDuration(t) {
+  let total = 0, found = false;
+  if (/\bhalf an? hour\b/.test(t)) { total += 1800; found = true; t = t.replace(/\bhalf an? hour\b/g, " "); }
+  const numRe = "(\\d+(?:\\.\\d+)?|twenty[- ]five|forty[- ]five|" + Object.keys(TIMER_WORD_NUMS).filter(k => !k.includes(" ") && !k.includes("-")).join("|") + ")";
+  const re = new RegExp("\\b" + numRe + "\\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\\b", "g");
+  let m;
+  while ((m = re.exec(t))) {
+    const n = /^\d/.test(m[1]) ? parseFloat(m[1]) : TIMER_WORD_NUMS[m[1].replace(" ", "-")] ?? TIMER_WORD_NUMS[m[1]];
+    if (!n) continue;
+    const u = m[2][0];
+    total += n * (u === "h" ? 3600 : u === "m" ? 60 : 1);
+    found = true;
+  }
+  return found ? Math.round(total) : 0;
+}
+function parseTimerRequest(text) {
+  const t = String(text || "").toLowerCase();
+  const mentionsTimer = /\b(timer|countdown|count down|pomodoro)\b/.test(t);
+  if (mentionsTimer) {
+    if (/\b(cancel|stop|end|clear|delete|remove|kill|turn off|get rid of)\b/.test(t)) return { action: "cancel" };
+    if (/\b(resume|unpause|un-pause|continue|restart)\b/.test(t)) return { action: "resume" };
+    if (/\bpause\b/.test(t)) return { action: "pause" };
+    const addM = /\b(add|plus|extend|another|more)\b/.test(t) && !/\b(set|start|make|new)\b/.test(t);
+    if (addM) { const secs = parseTimerDuration(t); if (secs) return { action: "add", seconds: /\b(take off|subtract|remove|minus|less)\b/.test(t) ? -secs : secs }; }
+    if (/\b(show|bring (it |back)|where('s| is))\b/.test(t) && !parseTimerDuration(t)) return { action: "show" };
+  }
+  const wantsStart = mentionsTimer || /\bremind me in\b/.test(t) || /\b(set|start)\b[^.?!]*\b(alarm)\b/.test(t);
+  if (!wantsStart) return null;
+  // "how long is left on my timer?" is a question for the Tutor to answer, not a new timer.
+  if (/\b(how (long|much)|left on|remaining)\b/.test(t) && !/\b(set|start|make)\b/.test(t)) return null;
+  let secs = parseTimerDuration(t);
+  if (!secs && /\bpomodoro\b/.test(t)) secs = 1500;
+  if (!secs) return null;
+  const labelM = t.match(/\b(pomodoro|break|study|studying|focus|homework|nap|reading|review|practice|quiz|test|exercise|workout|essay)\b/);
+  const label = labelM ? labelM[1][0].toUpperCase() + labelM[1].slice(1) : "";
+  return { action: "start", seconds: secs, label };
+}
+
 function parseAiJson(raw) {
   const text = String(raw || "").replace(/```json|```/g, "").trim();
   try { return JSON.parse(text); } catch { /* fall through to salvage */ }
@@ -496,6 +539,8 @@ const playSound = (type) => {
       chime:    [{ f: 1047, t: 0, d: 0.14, w: "sine", v: 0.16 }, { f: 1568, t: 0.12, d: 0.24, w: "sine", v: 0.16 }],
       toggle:   [{ f: 560, t: 0, d: 0.05, w: "square", v: 0.09 }, { f: 840, t: 0.05, d: 0.05, w: "square", v: 0.08 }],
       start:    [{ f: 392, t: 0, d: 0.08, w: "triangle", v: 0.16 }, { f: 587, t: 0.08, d: 0.10, w: "triangle", v: 0.16 }, { f: 784, t: 0.18, d: 0.14, w: "sine", v: 0.18 }],
+      // Timer finished: a soft three-note "radar"-style ping, repeated by TimerPopup.
+      timer:    [{ f: 1175, t: 0, d: 0.16, w: "sine", v: 0.20 }, { f: 1568, t: 0.14, d: 0.16, w: "sine", v: 0.18 }, { f: 1175, t: 0.30, d: 0.16, w: "sine", v: 0.20 }, { f: 1568, t: 0.44, d: 0.34, w: "sine", v: 0.18 }],
     };
     const seq = S[type] || S.click;
     seq.forEach(n => {
@@ -2208,6 +2253,9 @@ function useDictation(onResult, onError) {
     let quickEnds = 0, startedAt = 0;
     rec.onstart = () => { startedAt = Date.now(); };
     rec.onresult = (e) => {
+      // A stopped session (sent, or mic toggled off) can still deliver one last batch; drop it,
+      // or text that was just sent reappears in the emptied box.
+      if (sess.stopped || sessionRef.current !== sess) return;
       quickEnds = 0;
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -3178,6 +3226,44 @@ export default function FMinusAI() {
   // breadcrumb segment: clicking it while a note is open needs to actually close that note,
   // not just navigate(id), which would be a no-op since we're already on that page.
   const [closeActiveNoteSignal, setCloseActiveNoteSignal] = useState(0);
+  // Countdown timer the Tutor can set ("set a 25 minute timer"), shown as a Siri-on-Mac style
+  // card in the top-right corner (see TimerPopup). Shape: { id, label, durationMs, status:
+  // "running"|"paused"|"done", endAt (running), remainingMs (paused), visible }. Kept by its
+  // end timestamp rather than a ticking counter, so it stays accurate in a background tab and
+  // survives a reload; one that ran out while the app was closed comes back already "done".
+  const [timer, setTimer] = useState(() => {
+    try {
+      const t = JSON.parse(localStorage.getItem("fminus:timer") || "null");
+      if (!t || !t.id) return null;
+      if (t.status === "running" && t.endAt <= Date.now()) return { ...t, status: "done", visible: true };
+      return t;
+    } catch { return null; }
+  });
+  useEffect(() => {
+    try { timer ? localStorage.setItem("fminus:timer", JSON.stringify(timer)) : localStorage.removeItem("fminus:timer"); } catch {}
+  }, [timer]);
+  const timerFromTutor = (cmd) => {
+    const c = cmd && typeof cmd === "object" ? cmd : {};
+    const action = String(c.action || "start").toLowerCase();
+    const secs = Math.round(Number(c.seconds) || 0);
+    if (action === "start") {
+      if (secs <= 0) return;
+      const ms = Math.min(secs, 24 * 3600) * 1000;
+      setTimer({ id: "t" + Date.now(), label: String(c.label || "").trim().slice(0, 40), durationMs: ms, status: "running", endAt: Date.now() + ms, visible: true });
+      // Asked up front so the "time's up" can reach the student even from another tab.
+      try { if (window.Notification && Notification.permission === "default") Promise.resolve(Notification.requestPermission()).catch(() => {}); } catch {}
+    } else if (action === "cancel" || action === "stop") setTimer(null);
+    else if (action === "pause") setTimer(t => t && t.status === "running" ? { ...t, status: "paused", remainingMs: Math.max(0, t.endAt - Date.now()), visible: true } : t);
+    else if (action === "resume") setTimer(t => t && t.status === "paused" ? { ...t, status: "running", endAt: Date.now() + t.remainingMs, visible: true } : t);
+    else if (action === "show") setTimer(t => t && { ...t, visible: true });
+    else if (action === "add" && secs) setTimer(t => {
+      if (!t || t.status === "done") return t;
+      const ms = secs * 1000;
+      return t.status === "paused"
+        ? { ...t, remainingMs: Math.max(1000, t.remainingMs + ms), durationMs: Math.max(1000, t.durationMs + ms), visible: true }
+        : { ...t, endAt: Math.max(Date.now() + 1000, t.endAt + ms), durationMs: Math.max(1000, t.durationMs + ms), visible: true };
+    });
+  };
   const [tutorOpen, setTutorOpen] = useState(false); // quick-access panel; the full Tutor page is separate
   // Position + size of the floating tutor panel — null means "docked to the default" (the
   // `top/right/bottom: 16, width: min(400px, ...)` placement below); once the user drags or
@@ -4652,7 +4738,7 @@ export default function FMinusAI() {
     }, 2500);
     return () => clearTimeout(t);
   }, [account, wakeWordOn, micMuted, micReady]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sharedProps = { onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
+  const sharedProps = { timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -5278,6 +5364,7 @@ export default function FMinusAI() {
           </button>
         )}
 
+        <TimerPopup timer={timer} setTimer={setTimer} top={isTablet ? 12 : 68} right={isMobile ? 16 : 20 + 42 + 12} col={col} T={T} isDark={isDark} />
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
@@ -5702,8 +5789,21 @@ function MicMuteButton({ muted, setMuted, live, waiting, onResume, inline, top =
 }
 
 // A small to-do list behind a round floating button at the top right, just under the top bar
-// (not in it). Click an item to cross it out (with a little confetti), click again to bring
-// it back; × removes it for good.
+// (not in it). Styled as a sheet of ruled notepad paper (warm paper, faint blue rules, a red
+// margin line, a hint of grain) — grown-up stationery, not a cartoon. Click an item to cross it
+// out (with a little confetti), click again to bring it back; × removes it for good.
+// Urgency: the marks in the left margin cycle none → ! → !! → !!! (like jotting it in the
+// margin), and "Sort by urgency" floats the most urgent to the top. Items can also be dragged
+// into any order by their grip (pointer events, so it works with touch too).
+// Item shape: { id, text, done, urgency?: 0-3 }.
+const CHECKLIST_URGENCY = [
+  { label: "Set urgency", marks: "!", color: null },
+  { label: "Low urgency", marks: "!", color: "#c08a1e" },
+  { label: "Medium urgency", marks: "!!", color: "#d9661f" },
+  { label: "Urgent", marks: "!!!", color: "#d02f2f" },
+];
+const PAPER_GRAIN = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0.45  0 0 0 0 0.38  0 0 0 0 0.28  0 0 0 0.09 0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>')}")`;
+const PAPER_SERIF = "'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif";
 function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, soundOn }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -5722,10 +5822,11 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
   const [pendingDone, setPendingDone] = useState({});
   const list = (items || []).map(i => (i.id in pendingDone ? { ...i, done: pendingDone[i.id] } : i));
   const remaining = list.filter(i => !i.done).length;
+  const anyUrgent = list.some(i => !i.done && (i.urgency || 0) === 3);
   const add = () => {
     const text = draft.trim();
     if (!text) return;
-    setItems(prev => [...(prev || []), { id: "ck" + Date.now(), text, done: false }]);
+    setItems(prev => [...(prev || []), { id: "ck" + Date.now(), text, done: false, urgency: 0 }]);
     setDraft("");
   };
   const toggle = (item, e) => {
@@ -5743,7 +5844,66 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
     }, done ? 1100 : 0);
   };
   const remove = (id) => setItems(prev => prev.filter(i => i.id !== id));
+  const cycleUrgency = (id) => {
+    if (soundOn) playSound("tab");
+    setItems(prev => prev.map(i => i.id === id ? { ...i, urgency: ((i.urgency || 0) + 1) % 4 } : i));
+  };
+  // Most urgent first, crossed-out items sink to the bottom; ties keep their current order.
+  const sortByUrgency = () => {
+    if (soundOn) playSound("toggle");
+    setItems(prev => prev.map((it, idx) => ({ it, idx }))
+      .sort((a, b) => (a.it.done - b.it.done) || ((b.it.urgency || 0) - (a.it.urgency || 0)) || (a.idx - b.idx))
+      .map(x => x.it));
+  };
+
+  // Drag to reorder. Row midpoints are measured once when the drag starts; while dragging, the
+  // grabbed row follows the pointer and the rows it passes slide one row-height out of its way.
+  // The real reorder is committed on release.
+  const [drag, setDrag] = useState(null); // { id, from, to, startY, dy, mids, h }
+  const rowRefs = useRef({});
+  const startDrag = (e, id, index) => {
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const rects = list.map(it => rowRefs.current[it.id]?.getBoundingClientRect());
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+    setDrag({ id, from: index, to: index, startY: e.clientY, dy: 0, mids: rects.map(r => r ? r.top + r.height / 2 : 0), h: rects[index]?.height || 46 });
+  };
+  const moveDrag = (e) => {
+    if (!drag) return;
+    const dy = e.clientY - drag.startY;
+    const y = drag.mids[drag.from] + dy;
+    let to = 0;
+    drag.mids.forEach((m, k) => { if (k !== drag.from && m < y) to++; });
+    setDrag(d => d && ({ ...d, dy, to }));
+  };
+  const endDrag = () => {
+    if (!drag) return;
+    const { from, to } = drag;
+    setDrag(null);
+    if (from === to) return;
+    if (soundOn) playSound("tab");
+    setItems(prev => { const arr = [...prev]; const [it] = arr.splice(from, 1); arr.splice(to, 0, it); return arr; });
+  };
+  const shiftFor = (k) => {
+    if (!drag) return 0;
+    const { from, to, h } = drag;
+    if (from < to && k > from && k <= to) return -h;
+    if (from > to && k >= to && k < from) return h;
+    return 0;
+  };
+
+  // Paper palette — warm, a little muted, and still clearly paper in dark mode.
+  const paper = isDark ? "#262420" : "#fffdf6";
+  const paperBack = isDark ? "#201e1b" : "#f6f1e4";
+  const rule = isDark ? "rgba(255,255,255,0.07)" : "rgba(70,120,190,0.17)";
+  const marginLine = isDark ? "rgba(248,113,113,0.33)" : "rgba(214,60,60,0.38)";
+  const ink = isDark ? "#ece7dc" : "#2b2824";
+  const inkMuted = isDark ? "#9b958a" : "#8a8377";
+  const MARGIN_W = 46;
+  const ROW_H = 46;
   const BTN = inline ? 34 : 42;
+  const canSort = list.length > 1 && list.some(i => (i.urgency || 0) > 0);
+
   return (
     <div ref={ref} style={inline ? { position: "relative" } : { position: "fixed", top, right: 20, zIndex: 150 }}>
       {/* Opening the panel warms up the audio engine, so the first confetti sound doesn't
@@ -5758,37 +5918,103 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
           <path d="M10 5.5h7" /><path d="M10 10.5h7" /><path d="M10 15.5h7" />
         </svg>
         {remaining > 0 && (
-          <span style={{ position: "absolute", top: -3, right: -3, minWidth: 17, height: 17, padding: "0 4px", borderRadius: 9, background: "#ef4444", color: "#fff", fontSize: 10, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", border: `2px solid ${T.surface}` }}>{remaining}</span>
+          <span title={anyUrgent ? "Something urgent is on your list" : undefined} style={{ position: "absolute", top: -3, right: -3, minWidth: 17, height: 17, padding: "0 4px", borderRadius: 9, background: anyUrgent ? "#d02f2f" : "#ef4444", color: "#fff", fontSize: 10, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", border: `2px solid ${T.surface}` }}>{anyUrgent ? "!" : remaining}</span>
         )}
       </button>
       {rendered && (
-        <div style={{ position: "absolute", right: inline ? -48 : 0, top: BTN + (inline ? 14 : 10), zIndex: 200, width: 310, maxWidth: "calc(100vw - 24px)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, boxShadow: "0 10px 34px rgba(0,0,0,0.2)", overflow: "hidden", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
-          <div style={{ padding: "14px 18px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", userSelect: "none", WebkitUserSelect: "none" }}>
-            <span style={{ fontWeight: 700, fontSize: 14.5, color: T.text }}>Checklist</span>
-            {list.some(i => i.done) && (
-              <button onClick={() => setItems(prev => prev.filter(i => !(i.id in pendingDone ? pendingDone[i.id] : i.done)))} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12 }}>Clear crossed out</button>
-            )}
+        <div style={{ position: "absolute", right: inline ? -48 : 0, top: BTN + (inline ? 14 : 10), zIndex: 200, width: 380, maxWidth: "calc(100vw - 24px)", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
+          {/* A second sheet peeking out underneath — reads as a pad of paper, not a flat card. */}
+          <div aria-hidden style={{ position: "absolute", inset: 0, background: paperBack, borderRadius: 8, border: `1px solid ${T.border}`, transform: "rotate(1.4deg) translate(3px, 5px)", boxShadow: "0 8px 22px rgba(0,0,0,0.10)" }} />
+          <div style={{
+            position: "relative", borderRadius: 8, overflow: "hidden", border: `1px solid ${isDark ? "rgba(255,255,255,0.08)" : "rgba(80,60,30,0.14)"}`,
+            background: `${PAPER_GRAIN}, ${paper}`, color: ink,
+            boxShadow: isDark ? "0 1px 0 rgba(255,255,255,0.04) inset, 0 16px 40px rgba(0,0,0,0.45)" : "0 1px 0 rgba(255,255,255,0.8) inset, 0 16px 40px rgba(60,45,20,0.18), 0 2px 6px rgba(60,45,20,0.08)",
+          }}>
+            {/* The red margin line runs the full height of the sheet. */}
+            <div aria-hidden style={{ position: "absolute", top: 0, bottom: 0, left: MARGIN_W, width: 1.5, background: marginLine, pointerEvents: "none", zIndex: 1 }} />
+            <div style={{ padding: `16px 16px 12px ${MARGIN_W + 14}px`, borderBottom: `3px double ${marginLine}`, display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, userSelect: "none", WebkitUserSelect: "none" }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 9, minWidth: 0 }}>
+                <span style={{ fontFamily: PAPER_SERIF, fontWeight: 700, fontSize: 20, letterSpacing: "-0.01em", color: ink }}>Checklist</span>
+                {list.length > 0 && <span style={{ fontFamily: PAPER_SERIF, fontStyle: "italic", fontSize: 13, color: inkMuted, whiteSpace: "nowrap" }}>{remaining ? `${remaining} to go` : "all done"}</span>}
+              </div>
+              <div style={{ display: "flex", gap: 12, flexShrink: 0 }}>
+                {canSort && <button onClick={sortByUrgency} title="Most urgent first" style={{ background: "none", border: "none", cursor: "pointer", color: inkMuted, fontSize: 12, padding: 0, fontWeight: 600 }}>Sort by urgency</button>}
+                {list.some(i => i.done) && (
+                  <button onClick={() => setItems(prev => prev.filter(i => !(i.id in pendingDone ? pendingDone[i.id] : i.done)))} style={{ background: "none", border: "none", cursor: "pointer", color: inkMuted, fontSize: 12, padding: 0 }}>Clear crossed out</button>
+                )}
+              </div>
+            </div>
+            <div style={{ maxHeight: 440, overflowY: drag ? "hidden" : "auto", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", position: "relative" }}>
+              {list.length === 0
+                ? <div style={{ height: ROW_H * 2, display: "flex", alignItems: "center", padding: `0 18px 0 ${MARGIN_W + 14}px`, color: inkMuted, fontFamily: PAPER_SERIF, fontStyle: "italic", fontSize: 15, borderBottom: `1px solid ${rule}` }}>Nothing yet — jot something down below.</div>
+                : list.map((i, k) => {
+                  const u = CHECKLIST_URGENCY[i.urgency || 0];
+                  const dragging = drag && drag.id === i.id;
+                  return (
+                    <div
+                      key={i.id}
+                      ref={el => { if (el) rowRefs.current[i.id] = el; else delete rowRefs.current[i.id]; }}
+                      className="ck-row"
+                      onClick={e => { if (!drag) toggle(i, e); }}
+                      style={{
+                        minHeight: ROW_H, borderBottom: `1px solid ${rule}`, display: "flex", alignItems: "center", cursor: "pointer", fontSize: 15,
+                        position: "relative", zIndex: dragging ? 3 : 0,
+                        background: dragging ? paper : "transparent",
+                        boxShadow: dragging ? "0 10px 24px rgba(40,30,10,0.18)" : "none",
+                        transform: `translateY(${dragging ? drag.dy : shiftFor(k)}px)${dragging ? " scale(1.015)" : ""}`,
+                        transition: dragging ? "box-shadow .15s" : "transform .18s cubic-bezier(.2,.7,.3,1)",
+                      }}
+                    >
+                      {/* Urgency, written in the margin. Faint "!" until set, so it's findable. */}
+                      <button
+                        onClick={e => { e.stopPropagation(); cycleUrgency(i.id); }}
+                        title={`${u.label} — click to change`}
+                        aria-label={u.label}
+                        className={u.color ? "" : "ck-urg-empty"}
+                        style={{
+                          width: MARGIN_W, alignSelf: "stretch", flexShrink: 0, background: "none", border: "none", cursor: "pointer", padding: 0,
+                          fontFamily: PAPER_SERIF, fontWeight: 800, fontStyle: "italic", fontSize: u.marks.length === 3 ? 16 : 17, letterSpacing: "-0.04em",
+                          color: u.color || inkMuted, opacity: u.color ? (i.done ? 0.45 : 1) : 0.28, transition: "opacity .15s, transform .12s",
+                        }}
+                      >{u.marks}</button>
+                      <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 11, padding: "10px 6px 10px 14px" }}>
+                        <span data-ck-box style={{ width: 18, height: 18, borderRadius: 4, flexShrink: 0, border: `1.6px solid ${i.done ? col.primary : (isDark ? "rgba(255,255,255,0.35)" : "rgba(43,40,36,0.45)")}`, background: i.done ? col.primary : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.15s, border-color 0.15s" }}>
+                          {i.done && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
+                        </span>
+                        <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", lineHeight: 1.35, color: i.done ? inkMuted : ink, textDecoration: i.done ? "line-through" : "none", textDecorationColor: i.done ? marginLine : undefined, textDecorationThickness: 1.5 }}>{i.text}</span>
+                      </div>
+                      <div
+                        onPointerDown={e => startDrag(e, i.id, k)}
+                        onPointerMove={moveDrag}
+                        onPointerUp={endDrag}
+                        onPointerCancel={endDrag}
+                        onClick={e => e.stopPropagation()}
+                        title="Drag to reorder"
+                        className="ck-grip"
+                        style={{ alignSelf: "stretch", width: 26, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", cursor: dragging ? "grabbing" : "grab", touchAction: "none", color: inkMuted }}
+                      >
+                        <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor"><circle cx="3" cy="3" r="1.3" /><circle cx="7" cy="3" r="1.3" /><circle cx="3" cy="8" r="1.3" /><circle cx="7" cy="8" r="1.3" /><circle cx="3" cy="13" r="1.3" /><circle cx="7" cy="13" r="1.3" /></svg>
+                      </div>
+                      <button onClick={e => { e.stopPropagation(); remove(i.id); }} title="Remove" className="ck-x" style={{ background: "none", border: "none", cursor: "pointer", color: inkMuted, fontSize: 18, lineHeight: 1, padding: "0 12px 0 4px", flexShrink: 0, alignSelf: "stretch" }}>×</button>
+                    </div>
+                  );
+                })
+              }
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: `8px 12px 12px ${MARGIN_W + 14}px`, minHeight: ROW_H }}>
+              <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter") add(); }}
+                placeholder="Add an item…"
+                style={{ flex: 1, minWidth: 0, fontSize: 15, padding: "8px 2px", border: "none", borderBottom: `1px solid ${rule}`, borderRadius: 0, background: "transparent", color: ink, outline: "none" }} />
+              <button onClick={add} disabled={!draft.trim()} style={{ background: draft.trim() ? col.primary : "transparent", color: draft.trim() ? "#fff" : inkMuted, border: `1px solid ${draft.trim() ? col.primary : rule}`, borderRadius: 6, padding: "7px 14px", fontSize: 13.5, fontWeight: 600, cursor: draft.trim() ? "pointer" : "default", transition: "background .15s, color .15s" }}>Add</button>
+            </div>
           </div>
-          <div style={{ maxHeight: 320, overflowY: "auto", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}>
-            {list.length === 0
-              ? <div style={{ padding: "22px 18px", textAlign: "center", color: T.textMuted, fontSize: 13.5 }}>Nothing yet — add something below.</div>
-              : list.map(i => (
-                <div key={i.id} onClick={e => toggle(i, e)} style={{ padding: "11px 14px 11px 18px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 11, cursor: "pointer", fontSize: 14 }}>
-                  <span data-ck-box style={{ width: 18, height: 18, borderRadius: 6, flexShrink: 0, border: `1.5px solid ${i.done ? col.primary : T.border}`, background: i.done ? col.primary : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.15s, border-color 0.15s" }}>
-                    {i.done && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.3l2.6 2.6L9.5 3.6" /></svg>}
-                  </span>
-                  <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", color: i.done ? T.textMuted : T.text, textDecoration: i.done ? "line-through" : "none" }}>{i.text}</span>
-                  <button onClick={e => { e.stopPropagation(); remove(i.id); }} title="Remove" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 16, lineHeight: 1, padding: "0 2px", flexShrink: 0 }}>×</button>
-                </div>
-              ))
-            }
-          </div>
-          <div style={{ display: "flex", gap: 7, padding: 12 }}>
-            <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter") add(); }}
-              placeholder="Add an item..."
-              style={{ flex: 1, minWidth: 0, fontSize: 14, padding: "9px 11px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.text, outline: "none" }} />
-            <button onClick={add} style={{ background: col.primary, color: "#fff", border: "none", borderRadius: 9, padding: "0 14px", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>Add</button>
-          </div>
+          <style>{`
+            .ck-row .ck-grip, .ck-row .ck-x { opacity: 0.35; transition: opacity .15s; }
+            .ck-row:hover .ck-grip, .ck-row:hover .ck-x { opacity: 1; }
+            .ck-row:hover .ck-urg-empty { opacity: 0.5 !important; }
+            .ck-row button:active { transform: scale(0.94); }
+            @media (hover: none) { .ck-row .ck-grip, .ck-row .ck-x { opacity: 0.6; } }
+          `}</style>
         </div>
       )}
     </div>
@@ -11340,18 +11566,12 @@ For each event return an object: {"title": short label (see above), "date": the 
           {days.map((d, i) => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em", borderLeft: i === 0 ? "none" : `1px solid ${T.border}` }}>{d}</div>)}
         </div>
         <div ref={calGridRef} style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
-          {/* card-md's own border is deliberately transparent (a resting shadow, not an outline —
-              see the .card-md rule), so this grid can't rely on the card's edge to close off its
-              own outer boundary — every single cell (blank filler or real day) draws its own
-              complete border on all four sides instead. Adjacent cells would then double up their
-              shared edge into a 2px line, so every cell except the first in its row/column pulls
-              in by 1px (negative margin) to land exactly on top of its neighbor's line — one crisp
-              1px line at every boundary, and a guaranteed, always-drawn line around the outside. */}
+          {/* Only the lines BETWEEN cells are drawn (a right edge on every column but the last,
+              a top edge on every row but the first); the card's own rounded edge and shadow are
+              the outside. Each cell used to draw a full box and overlap its neighbors by -1px,
+              which left uneven slivers between the outermost cells and the rounded card edge. */}
           {Array.from({ length: firstDay }).map((_, i) => (
-            <div key={"e" + i} style={{
-              height: cellH, border: `1px solid ${T.border}`,
-              marginLeft: i % 7 === 0 ? 0 : -1, marginTop: i < 7 ? 0 : -1,
-            }} />
+            <div key={"e" + i} style={{ height: cellH, borderRight: `1px solid ${T.border}` }} />
           ))}
           {Array.from({ length: daysInMonth }, (_, i) => {
             const day = i + 1;
@@ -11385,8 +11605,10 @@ For each event return an object: {"title": short label (see above), "date": the 
                   // uniformity is what keeps every row the same height instead of the row with
                   // the busiest day stretching taller than the rest.
                   padding: minimal ? "6px 4px" : "10px 6px", height: cellH, minWidth: 0, overflow: "hidden", cursor: "pointer",
-                  border: dragOverDate === dateStr ? `2px dashed ${col.primary}` : `1px solid ${T.border}`,
-                  marginLeft: col0 === 0 ? 0 : -1, marginTop: flatPos < 7 ? 0 : -1,
+                  borderRight: col0 === 6 ? "none" : `1px solid ${T.border}`,
+                  borderTop: flatPos < 7 ? "none" : `1px solid ${T.border}`,
+                  // Drawn inside the cell so it never shifts the grid lines.
+                  outline: dragOverDate === dateStr ? `2px dashed ${col.primary}` : "none", outlineOffset: -2,
                   background: dragOverDate === dateStr ? (isDark ? col.primary + "22" : col.light) : isToday ? (minimal ? T.surface2 : (isDark ? col.primary + "14" : col.light)) : (isWeekend ? (isDark ? "#ffffff08" : "#00000004") : "transparent"),
                   boxShadow: isPressed ? `inset 0 0 0 999px ${isDark ? "#ffffff14" : "#00000010"}` : "none",
                   transition: "background 0.15s, box-shadow 0.08s ease",
@@ -11443,6 +11665,10 @@ For each event return an object: {"title": short label (see above), "date": the 
               </div>
             );
           })}
+          {/* Blank cells finishing the last week, so its lines run all the way across. */}
+          {Array.from({ length: (7 - ((firstDay + daysInMonth) % 7)) % 7 }).map((_, i, arr) => (
+            <div key={"t" + i} style={{ height: cellH, borderTop: `1px solid ${T.border}`, borderRight: i === arr.length - 1 ? "none" : `1px solid ${T.border}` }} />
+          ))}
         </div>
       </div>
       </div>
@@ -12236,7 +12462,170 @@ function withNoteContent(n, newContent) {
   return { ...n, content: newContent, tabs };
 }
 
-function TutorPage({ onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
+// ============================================================
+// TIMER (set by the Tutor; Siri-on-Mac style card, top right)
+// ============================================================
+const formatTimerDuration = (ms) => {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  const parts = [];
+  if (h) parts.push(`${h} hour${h === 1 ? "" : "s"}`);
+  if (m) parts.push(`${m} minute${m === 1 ? "" : "s"}`);
+  if (s || !parts.length) parts.push(`${s} second${s === 1 ? "" : "s"}`);
+  return parts.join(" ");
+};
+const formatTimerClock = (ms) => {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+};
+const timerRemainingMs = (t, now = Date.now()) => !t ? 0 : t.status === "running" ? Math.max(0, t.endAt - now) : t.status === "paused" ? t.remainingMs : 0;
+// One line for the Tutor's context, so "how long is left?" and "pause it" just work.
+const describeTimer = (t) => {
+  if (!t) return "none";
+  const label = t.label ? ` ("${t.label}")` : "";
+  if (t.status === "done") return `finished${label}, ringing until dismissed`;
+  const left = formatTimerDuration(timerRemainingMs(t));
+  return `${t.status === "paused" ? "paused" : "running"}${label}, ${left} left of ${formatTimerDuration(t.durationMs)}${t.visible ? "" : " (hidden; still counting down)"}`;
+};
+
+// Pops in at the top right. Clicking/tapping anywhere outside it (or Esc) fades it away while it
+// keeps counting in the background; when it hits zero it comes back on its own, chimes, buzzes
+// (on devices with a vibration motor), and sends a system notification if the tab is hidden.
+// Stays mounted whenever a timer exists, hidden or not, so the countdown never stops.
+function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
+  const open = !!timer && timer.visible;
+  const { rendered, closing } = useExitAnimation(open, 240);
+  const lastTimer = useRef(timer);
+  if (timer) lastTimer.current = timer;
+  const shown = timer || lastTimer.current; // still drawn while fading out after a cancel
+  const cardRef = useRef(null);
+  const [now, setNow] = useState(() => Date.now());
+  const running = timer?.status === "running";
+  const done = timer?.status === "done";
+
+  // Tick (4x a second, so the seconds digit never visibly lags) and flip to "done" at zero.
+  useEffect(() => {
+    if (!running) return;
+    const tick = () => {
+      const n = Date.now();
+      setNow(n);
+      if (n >= timer.endAt) setTimer(t => t && t.status === "running" && Date.now() >= t.endAt ? { ...t, status: "done", visible: true } : t);
+    };
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [running, timer?.endAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Time's up: chime a few times (until dismissed), buzz, and notify if they're in another tab.
+  useEffect(() => {
+    if (!done) return;
+    let rings = 0;
+    const ring = () => { playSound("timer"); rings++; };
+    ring();
+    const id = setInterval(() => { if (rings >= 6) clearInterval(id); else ring(); }, 1700);
+    try { navigator.vibrate && navigator.vibrate([220, 120, 220, 120, 360]); } catch {}
+    try {
+      if (document.hidden && window.Notification && Notification.permission === "granted") {
+        new Notification("Timer done", { body: shown?.label ? `${shown.label}: time's up.` : "Time's up.", tag: "fminus-timer" });
+      }
+    } catch {}
+    return () => clearInterval(id);
+  }, [done, timer?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Click/tap anywhere else (or Esc): a running/paused timer fades into the background, a
+  // finished one is dismissed for good.
+  useEffect(() => {
+    if (!open) return;
+    const away = () => setTimer(t => !t ? t : t.status === "done" ? null : { ...t, visible: false });
+    const onDown = (e) => { if (cardRef.current && !cardRef.current.contains(e.target)) away(); };
+    const onKey = (e) => { if (e.key === "Escape") away(); };
+    const id = setTimeout(() => {
+      document.addEventListener("pointerdown", onDown, true);
+      document.addEventListener("keydown", onKey);
+    }, 0);
+    return () => { clearTimeout(id); document.removeEventListener("pointerdown", onDown, true); document.removeEventListener("keydown", onKey); };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!rendered || !shown) return null;
+  const remaining = timerRemainingMs(shown, now);
+  const frac = shown.status === "done" ? 0 : Math.max(0, Math.min(1, remaining / (shown.durationMs || 1)));
+  const R = 20, C = 2 * Math.PI * R;
+  const isDone = shown.status === "done";
+  const paused = shown.status === "paused";
+  const accent = col.primary;
+  const roundBtn = (bg, fg) => ({ width: 34, height: 34, borderRadius: "50%", border: "none", background: bg, color: fg, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, transition: "transform .15s ease, filter .15s ease" });
+
+  return (
+    <div
+      ref={cardRef}
+      role="timer"
+      aria-live={isDone ? "assertive" : "off"}
+      style={{
+        position: "fixed", top, right, zIndex: 2000, width: "min(300px, calc(100vw - 32px))",
+        display: "flex", alignItems: "center", gap: 12, padding: "12px 14px",
+        background: isDark ? "rgba(30,32,38,0.86)" : "rgba(255,255,255,0.88)",
+        backdropFilter: "blur(18px) saturate(1.6)", WebkitBackdropFilter: "blur(18px) saturate(1.6)",
+        border: `1px solid ${T.border}`, borderRadius: 18, boxShadow: "0 18px 44px rgba(15,23,42,0.22)",
+        color: T.text, transformOrigin: "top right",
+        animation: closing
+          ? "fmTimerOut .24s cubic-bezier(.4,0,1,1) both"
+          : `fmTimerIn .42s cubic-bezier(.2,1.25,.35,1) both${isDone ? ", fmTimerRing 1.7s ease-out .42s infinite" : ""}`,
+      }}
+    >
+      <style>{`
+        @keyframes fmTimerIn { from { opacity: 0; transform: translateY(-12px) scale(.92); } to { opacity: 1; transform: none; } }
+        @keyframes fmTimerOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-6px) scale(.96); } }
+        @keyframes fmTimerRing { 0% { box-shadow: 0 18px 44px rgba(15,23,42,0.22), 0 0 0 0 ${accent}66; } 70%, 100% { box-shadow: 0 18px 44px rgba(15,23,42,0.22), 0 0 0 12px ${accent}00; } }
+        @media (prefers-reduced-motion: reduce) { [role="timer"] { animation-duration: .01s !important; } }
+      `}</style>
+      {/* Progress ring — drains as time runs out, like Siri's. */}
+      <svg width="48" height="48" viewBox="0 0 48 48" style={{ flexShrink: 0 }}>
+        <circle cx="24" cy="24" r={R} fill="none" stroke={T.border} strokeWidth="4" />
+        <circle cx="24" cy="24" r={R} fill="none" stroke={accent} strokeWidth="4" strokeLinecap="round"
+          strokeDasharray={C} strokeDashoffset={C * (1 - frac)} transform="rotate(-90 24 24)"
+          style={{ transition: "stroke-dashoffset .25s linear", opacity: paused ? 0.5 : 1 }} />
+        {/* stopwatch glyph */}
+        <g stroke={accent} strokeWidth="2" fill="none" strokeLinecap="round">
+          <circle cx="24" cy="26" r="7" />
+          <path d="M24 26 L24 22.5 M22 17 L26 17" />
+        </g>
+      </svg>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: isDone ? accent : T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {isDone ? (shown.label ? `${shown.label}: done` : "Timer done") : (shown.label || "Timer")}{paused ? " · paused" : ""}
+        </div>
+        <div className="stat-num" style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1, color: isDone ? accent : T.text }}>
+          {formatTimerClock(remaining)}
+        </div>
+      </div>
+      {isDone ? (
+        <button onClick={() => setTimer(null)} style={{ ...roundBtn(accent, "#fff"), width: "auto", borderRadius: 999, padding: "0 16px", fontWeight: 700, fontSize: 13 }}>Stop</button>
+      ) : (
+        <>
+          <button
+            title={paused ? "Resume" : "Pause"}
+            aria-label={paused ? "Resume timer" : "Pause timer"}
+            onClick={() => setTimer(t => !t ? t : t.status === "running"
+              ? { ...t, status: "paused", remainingMs: Math.max(0, t.endAt - Date.now()) }
+              : { ...t, status: "running", endAt: Date.now() + t.remainingMs })}
+            style={roundBtn(accent + "22", accent)}
+          >
+            {paused
+              ? <svg width="14" height="14" viewBox="0 0 14 14"><path d="M3.5 2 L12 7 L3.5 12 Z" fill="currentColor" /></svg>
+              : <svg width="14" height="14" viewBox="0 0 14 14"><rect x="3" y="2" width="3" height="10" rx="1" fill="currentColor" /><rect x="8" y="2" width="3" height="10" rx="1" fill="currentColor" /></svg>}
+          </button>
+          <button title="Cancel timer" aria-label="Cancel timer" onClick={() => setTimer(null)} style={roundBtn(T.border, T.textMuted)}>
+            <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -12275,27 +12664,50 @@ function TutorPage({ onAppActions, micMuted, tutorName = "Tutor", wakeRequest, c
     }
   }, [attachedNoteId]);
   const [input, setInput] = useState("");
-  // Dictation appends onto whatever was already typed — dictationBase snapshots that text the
-  // moment listening starts, so live results (final + interim) always compose onto it correctly
-  // rather than either overwriting it or double-appending on every partial result.
-  const dictationBase = useRef("");
-  // Hands-free sending: once you've said something, a few seconds of silence sends it — the
-  // timer restarts on every word (interim results included), so it only fires after a real pause.
-  const AUTO_SEND_MS = 2500;
+  // Dictation is just another keyboard: spoken words are added at the end of whatever is in the
+  // box, and nothing is sent until the student sends it (Send button or Enter), exactly like
+  // typed text. It used to (a) rebuild the whole box from a snapshot taken when dictation
+  // started, wiping anything typed or fixed mid-dictation, and (b) auto-send after 2.5s of
+  // silence, which background noise kept resetting, so it sent sometimes and not others.
+  // Now only NEW finalized words are appended, and the live (not yet final) words sit at the
+  // end as a suffix that's swapped out on the next result. Typed edits are never touched.
+  // Sending: a short pause in speech (just under a second) sends what's in the box, as asked.
+  // The pause restarts on every word heard, and touching the keyboard cancels it, so a student
+  // fixing a word by hand is never sent out from under them; they finish and press Enter.
+  const dictConsumedRef = useRef(0); // how much of this session's final transcript is already in the box
+  const dictInterimRef = useRef(""); // the live-words suffix currently shown at the end of the box
+  const AUTO_SEND_MS = 850;
   const autoSendTimerRef = useRef(null);
   const sendRef = useRef(null);
+  const resetDictationText = () => { dictConsumedRef.current = 0; dictInterimRef.current = ""; };
+  const appendWords = (text, words) => {
+    const w = (words || "").trim();
+    if (!w) return text;
+    return (text && !/\s$/.test(text) ? text + " " : text) + w;
+  };
   const { listening: dictating, supported: dictationSupported, toggle: toggleDictation, start: beginDictation, stop: stopDictation } = useDictation((finalText, interim) => {
-    setInput((dictationBase.current + " " + finalText + interim).trim());
+    const newFinal = finalText.slice(dictConsumedRef.current);
+    dictConsumedRef.current = finalText.length;
+    setInput(prev => {
+      let base = prev;
+      const shown = dictInterimRef.current;
+      if (shown && base.endsWith(shown)) base = base.slice(0, base.length - shown.length);
+      base = appendWords(base, newFinal);
+      const next = appendWords(base, interim);
+      dictInterimRef.current = next.slice(base.length);
+      return next;
+    });
     clearTimeout(autoSendTimerRef.current);
     if ((finalText + interim).trim()) autoSendTimerRef.current = setTimeout(() => { sendRef.current && sendRef.current(); }, AUTO_SEND_MS);
   }, (msg) => addNotification(msg));
-  useEffect(() => { if (!dictating) clearTimeout(autoSendTimerRef.current); }, [dictating]);
+  useEffect(() => { if (!dictating) { clearTimeout(autoSendTimerRef.current); dictInterimRef.current = ""; } }, [dictating]);
   useEffect(() => () => clearTimeout(autoSendTimerRef.current), []);
   // Muting the mic mid-dictation stops it on the spot.
   useEffect(() => { if (micMuted && dictating) stopDictation(); }, [micMuted]); // eslint-disable-line react-hooks/exhaustive-deps
   const startDictation = () => {
     if (micMuted && !dictating) { addNotification("Your microphone is muted — unmute it (the mic button at the top right) to dictate."); return; }
-    dictationBase.current = input; toggleDictation(); earnBadge && earnBadge("b44");
+    if (!dictating) resetDictationText();
+    toggleDictation(); earnBadge && earnBadge("b44");
   };
   // Tells the app when dictation is live, so the background wake word steps aside (a browser
   // runs one speech recognizer at a time) and comes back once this one stops.
@@ -12311,7 +12723,7 @@ function TutorPage({ onAppActions, micMuted, tutorName = "Tutor", wakeRequest, c
     clearWakeRequest && clearWakeRequest();
     const said = wakeRequest.text || "";
     setInput(said);
-    dictationBase.current = said;
+    resetDictationText();
     // A beat so the wake listener has fully let go of the mic first.
     clearTimeout(wakeTimerRef.current);
     wakeTimerRef.current = setTimeout(() => { beginDictation(); inputRef.current && inputRef.current.focus(); }, 350);
@@ -12420,7 +12832,72 @@ function TutorPage({ onAppActions, micMuted, tutorName = "Tutor", wakeRequest, c
   // once, without needing a reset anywhere.
   const sentPrompt = useRef(null);
 
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+  // Scroll to the newest message with the browser's own smooth scroll (quick start, gentle
+  // stop). The floating panel keeps its original scrollIntoView call, which looked right.
+  // The full page calls the same smooth scroll on the message box itself instead:
+  // scrollIntoView also tries to scroll every scrollable ancestor, and on the full page the
+  // chat sits inside <main>'s own scroll area. That's the likeliest reason a long chat there
+  // looked like it teleported instead of gliding.
+  //
+  // Follow-the-reply only while the student is at the bottom (like ChatGPT/Claude): the moment
+  // they scroll UP at all (wheel, trackpad, touch drag, scrollbar drag, or keys), auto-scroll
+  // lets go and leaves them where they are while the reply keeps writing. It picks back up when
+  // they scroll back down to the bottom, press the "jump to latest" button, send a message, or
+  // switch chats. Only real user input can let go: the smooth scroll's own scroll events
+  // never do, so a glide in progress can't unstick itself.
+  const scrollBoxRef = useRef(null);
+  const stickRef = useRef(true);
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const scrollToLatest = () => {
+    if (inPanel) { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); return; }
+    const el = scrollBoxRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+  const jumpToLatest = () => { stickRef.current = true; setAwayFromBottom(false); scrollToLatest(); };
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    if (last && last.role === "user") stickRef.current = true; // they just sent something
+    if (!stickRef.current) return;
+    scrollToLatest();
+  }, [messages]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { stickRef.current = true; setAwayFromBottom(false); }, [activeChatId]);
+  useEffect(() => {
+    const el = scrollBoxRef.current;
+    if (!el) return;
+    const distance = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+    const letGo = () => { stickRef.current = false; };
+    let touchY = null, draggingBar = false;
+    const onWheel = (e) => { if (e.deltaY < 0) letGo(); };
+    const onTouchStart = (e) => { touchY = e.touches[0]?.clientY ?? null; };
+    const onTouchMove = (e) => { const y = e.touches[0]?.clientY; if (touchY != null && y != null && y > touchY + 2) letGo(); touchY = y ?? touchY; };
+    const onKey = (e) => { if (["ArrowUp", "PageUp", "Home"].includes(e.key)) letGo(); };
+    // Pressing on the box itself (not a message inside it) is a grab of its scrollbar.
+    const onPointerDown = (e) => { if (e.target === el) draggingBar = true; };
+    const onPointerUp = () => { draggingBar = false; };
+    const onScroll = () => {
+      const d = distance();
+      if (draggingBar && d > 40) stickRef.current = false;
+      if (d < 30) stickRef.current = true; // back at the bottom: follow again
+      setAwayFromBottom(prev => { const away = !stickRef.current && d > 120; return prev === away ? prev : away; });
+    };
+    el.addEventListener("wheel", onWheel, { passive: true });
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
+    el.addEventListener("keydown", onKey);
+    el.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerup", onPointerUp);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("keydown", onKey);
+      el.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerup", onPointerUp);
+      el.removeEventListener("scroll", onScroll);
+    };
+    // Re-attached whenever the message box itself mounts (it replaces the empty-chat screen).
+  }, [messages.length <= 1, activeChatId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A highlight from Notes, or the current flashcard/question from a study session, arrived —
   // send it once as an explain or diagram request. Generic wording since the source varies
@@ -12608,6 +13085,7 @@ Full app context — you can see everything the student has in F-Minus, not just
 - Name: ${userName || "Student"}
 - Today's date: ${todayWeekdayForChat}, ${localDateStr()} — use this to resolve relative dates like "today" or "tomorrow". For a bare weekday name with no date attached ("next Friday", "due Monday", "this Tuesday"), do NOT calculate the date yourself — look it up in this table of the next two weeks instead: ${upcomingWeekdaysForChat}. Match the exact weekday name to its date there (the nearest/soonest one, unless context is clearly about a past week).
 - Currently on: ${currentContext || "Home"}
+- Timer: ${describeTimer(timer)}
 - Level ${level}, ${xp} XP, ${streak || 0}-day streak (${streakFreezes || 0} Streak Freeze${streakFreezes === 1 ? "" : "s"} in reserve)
 - Badges earned (${earnedBadgeNames.length}/${BADGES.length}): ${earnedBadgeNames.join(", ") || "none yet"}
 - Weak cards: ${weakCards.map(c => c.term).join(", ") || "none"}
@@ -12680,6 +13158,8 @@ Interactives: when the student asks for something interactive — a clickable/la
 Graphing a function or equation (a real, Desmos-style plot — "graph y=x^2", "plot sin(x) from -10 to 10", "show me what this parabola looks like"): this is also <generate_interactive>, not <generate_image> — build a genuine computed graph, not AI art of one. In the document's <script>, actually evaluate the function in real JS (e.g. Math.sin, Math.pow, or plain arithmetic — translate their notation into valid JS yourself, don't try to eval their original text) and draw it on a <canvas> the honest way: draw light gridlines, draw the x and y axes (through the origin if it's in view, otherwise along whichever edge is closest, with a small arrow or line marking it), label a handful of evenly-spaced tick values on each axis, then plot the curve by evaluating the function at many closely-spaced x pixel-columns and connecting them — start a new path segment (don't draw a connecting line) wherever the result is NaN, Infinity, or jumps by an enormous amount (an asymptote), rather than drawing a bogus vertical line straight across the canvas. Pick a sensible default viewing window (roughly -10 to 10 on each axis, or whatever actually fits the function's interesting behavior) unless they gave one. Multiple functions in one request get distinct colors plus a small legend. If it's genuinely useful, add draggable/zoomable panning, but a correct static plot matters far more than that being interactive. This renders inside a chat bubble of unpredictable, often narrow width — give the canvas a CSS size (100% width, a fixed height like 320-380px), never a hardcoded wide pixel size like 600, and size+draw it with a ResizeObserver on the canvas element itself: \`new ResizeObserver(() => { canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight; draw(); }).observe(canvas)\`, with your actual drawing code inside that \`draw()\` function — NOT a plain \`draw()\` call at the top level and NOT a window "load"/"resize" listener. Both of those read clientWidth/clientHeight as 0 here (this sandbox's canvas isn't necessarily laid out yet when your script first runs), which silently produces a totally blank canvas — ResizeObserver is the one thing that reliably fires once the real size is actually available, and again on every real resize after that.
 
 Tables: when the answer is genuinely tabular — a comparison, a timeline, verb conjugations, pros vs cons, formulas with meanings, or any grid of parallel facts — format it as a GitHub-style markdown table (a header row, then a |---|---| separator row, then the data rows); the app renders these as real tables. Keep them tight (ideally 2-4 columns) and put a heading line above the table. Use a table ONLY when the content is actually a grid — normal explanations, steps, and single lists should stay as prose or bullets, not tables.
+
+Timers: when the student asks you to set or start a timer or countdown from right now ("set a 25 minute timer", "timer for my 5 min break", "start a pomodoro", "remind me in 10 minutes"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <timer>{"action":"start","seconds":1500,"label":"Focus"}</timer> — seconds is the total length as a whole number (5 min = 300, 25 min = 1500, 1h30m = 5400; a "pomodoro" is 25 minutes unless they say otherwise), and label is 1-3 words for what it's for, or "" if they didn't say. Starting a new timer replaces the current one. To control the current timer (the "Timer" line above), use the same tag with {"action":"pause"}, {"action":"resume"}, {"action":"cancel"}, {"action":"show"} (bring it back on screen), or {"action":"add","seconds":N} (add time; a negative N takes time off). For "how long is left on my timer", just answer from the Timer line above, with no tag. A timer only counts down from now: something due on a future date still goes on the calendar instead. Do it immediately, don't ask for confirmation first. Saying you set a timer does nothing by itself; only the tag starts it.
 
 Flipping a flashcard: when "Currently on" above shows an active flashcard (starts with "Studying ... (flashcards mode) — currently showing: Flashcard — ...") and the student asks you to flip it, flip the card, turn it over, or show the answer/definition/back — do it yourself rather than just telling them to click it. Reply with ONE short confirming sentence and end with this exact tag: <flip_card></flip_card>. Do this immediately, don't ask for confirmation first. If they're not currently looking at a flashcard (a different page, a different study mode, or between cards), don't emit the tag — just tell them there's no card open to flip right now.
 
@@ -12867,6 +13347,24 @@ Formatting rules (important):
           reply = reply.replace(csm[0], "").trim();
         }
       }
+      let timerCmd = null;
+      if (reply && reply.includes("<timer>")) {
+        const tim = reply.match(/<timer>\s*([\s\S]*?)\s*<\/timer>/);
+        if (tim) {
+          try { timerCmd = parseAiJson(tim[1].trim()); } catch { timerCmd = null; }
+          reply = reply.replace(tim[0], "").trim();
+        }
+      }
+      // The model often skips the <timer> tag (see parseTimerRequest), so a timer request in
+      // the student's own words starts the timer anyway. If the reply only said it can't set
+      // timers (or was a short "sure!" that'd now be misleading), it's replaced by what happened.
+      if (!timerCmd) {
+        const local = parseTimerRequest(raw);
+        if (local) {
+          timerCmd = local;
+          if (/\b(can't|cannot|can not|unable|not able|don't have|do not have|no way to)\b/i.test(reply) || reply.length < 220) reply = "";
+        }
+      }
       let testToMake = null;
       if (reply && reply.includes("<make_test>")) {
         const tm = reply.match(/<make_test>\s*([\s\S]*?)\s*<\/make_test>/);
@@ -13025,6 +13523,7 @@ Formatting rules (important):
         if (setToDelete && setToDelete.title) said.push(`Deleted "${setToDelete.title}".`);
         if (noteToDelete && noteToDelete.title) said.push(`Deleted "${noteToDelete.title}".`);
         if (settingsToChange) said.push("Updated your settings.");
+        if (timerCmd) said.push(!timerCmd.action || timerCmd.action === "start" ? `Timer set for ${formatTimerDuration((Number(timerCmd.seconds) || 0) * 1000)}.` : "Done.");
         if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
         if (notesToMake) said.push(`Writing notes${notesToMake.topic ? ` on "${notesToMake.topic}"` : ""} now.`);
         if (worksheetToMake) said.push("Made your worksheet — it's open now.");
@@ -13056,6 +13555,7 @@ Formatting rules (important):
       if (setToDelete && setToDelete.title) onDeleteSet && onDeleteSet(setToDelete.title);
       if (noteToDelete && noteToDelete.title) onDeleteNote && onDeleteNote(noteToDelete.title);
       if (settingsToChange) onChangeSettings && onChangeSettings(settingsToChange);
+      if (timerCmd) onTimer && onTimer(timerCmd);
       if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count, testToMake.folder, testToMake.studyMode);
       if (notesToMake) makeNotesFromTutor(notesToMake.topic, notesToMake.folder);
       if (worksheetToMake) buildWorksheet(worksheetToMake);
@@ -13536,7 +14036,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         data-tour="tutor"
         value={input}
         onChange={e => setInput(e.target.value)}
-        onKeyDown={e => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())}
+        onKeyDown={e => { clearTimeout(autoSendTimerRef.current); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
         onPaste={onInputPaste}
         placeholder={mobile ? "Ask anything…" : "Ask anything, paste a screenshot, or attach a file..."}
         rows={1}
@@ -13787,7 +14287,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         </div>
       ) : (<>
       {/* Messages */}
-      <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 3 }}>
+      <div ref={scrollBoxRef} style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 3 }}>
         {messages.map((m, i) => {
           // Grouped like a real chat app: consecutive messages from the same speaker sit close
           // together with no repeated avatar; a speaker change gets a bigger gap. Your OWN
@@ -13960,6 +14460,17 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
               ))}
               {loadingLabel && <span style={{ marginLeft: 6, fontSize: 13, color: T.textMuted }}>{loadingLabel}</span>}
             </div>
+          </div>
+        )}
+        {/* Shown once they've scrolled up away from a reply: one tap back to the newest line. */}
+        {awayFromBottom && (
+          <div style={{ position: "sticky", bottom: 4, display: "flex", justifyContent: "center", pointerEvents: "none", zIndex: 5, marginTop: -40, height: 40, alignItems: "flex-end" }}>
+            <button onClick={jumpToLatest} title="Jump to latest" aria-label="Jump to latest message" style={{
+              pointerEvents: "auto", width: 36, height: 36, borderRadius: "50%", border: `1px solid ${T.border}`, background: T.surface, color: T.text,
+              boxShadow: "var(--sh-md)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", animation: "rise .18s ease both",
+            }}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3v10M3.5 8.5L8 13l4.5-4.5" /></svg>
+            </button>
           </div>
         )}
         <div ref={bottomRef} />
@@ -18179,7 +18690,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
                 <BadgeIcon id={hidden ? "mystery" : b.id} color="currentColor" size={22} />
               </div>
               <div style={{ fontWeight: 600, fontSize: 12, color: T.text }}>{hidden ? "???" : b.name}</div>
-              <div style={{ fontSize: 10, color: T.textMuted, marginTop: 2, lineHeight: 1.3 }}>{hidden ? "Hidden — unlock to reveal" : b.desc}</div>
+              <div title={hidden ? undefined : b.desc} style={{ fontSize: 10, color: T.textMuted, marginTop: 2, lineHeight: 1.3, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", }}>{hidden ? "Hidden — unlock to reveal" : b.desc}</div>
               <div style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}>
                 <span style={{ width: 5, height: 5, borderRadius: "50%", background: earned ? col.primary : T.textMuted }} />
                 <span style={{ fontSize: 10, color: T.textMuted }}>{hidden ? "+??? XP" : `+${b.xp} XP`}</span>
@@ -18188,7 +18699,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
             </div>
           </div>
           {canFlip && (
-            <div className="flip-face flip-back" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", alignItems: "flex-start", position: "static", gridRow: 1, gridColumn: 1 }}>
+            <div className="flip-face flip-back" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", alignItems: "flex-start", overflow: "hidden" }}>
               <div>
                 <div style={{ width: 40, height: 40, borderRadius: "50%", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: col.light, color: col.primary }}>
                   <BadgeIcon id={b.id} color="currentColor" size={20} />
@@ -18197,7 +18708,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
                 <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>Earned on</div>
                 <div className="stat-num" style={{ fontWeight: 700, fontSize: 13, color: T.text, marginTop: 2 }}>{earnedDate || "—"}</div>
                 {nextTierBadge && (
-                  <div style={{ marginTop: 10, fontSize: 10, color: T.textMuted, lineHeight: 1.4 }}>
+                  <div style={{ marginTop: 10, fontSize: 10, color: T.textMuted, lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", }}>
                     Next tier: <strong style={{ color: T.text }}>{nextTierBadge.name}</strong> — {nextTierBadge.desc}
                   </div>
                 )}
@@ -18243,7 +18754,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
               <BadgeIcon id={hidden ? "mystery" : b.id} color="currentColor" size={24} />
             </div>
             <div style={{ fontWeight: 700, fontSize: 12, color: T.text }}>{hidden ? "???" : b.name}</div>
-            <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2, lineHeight: 1.3 }}>{hidden ? "Hidden — unlock to reveal" : b.desc}</div>
+            <div title={hidden ? undefined : b.desc} style={{ fontSize: 11, color: T.textMuted, marginTop: 2, lineHeight: 1.3, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", }}>{hidden ? "Hidden — unlock to reveal" : b.desc}</div>
             <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, color: rc, textTransform: "uppercase", letterSpacing: "0.04em" }}>{b.rarity}</div>
             <div style={{ fontSize: 11, color: col.primary }}>{hidden ? "+??? XP" : `+${b.xp} XP`}</div>
             {canFlip && <div style={{ marginTop: 3, fontSize: 11, color: "#16a34a", fontWeight: 700 }}>Earned — tap to flip</div>}
@@ -18253,7 +18764,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
         {canFlip && (
           <div className="flip-face flip-back card" style={{
             background: `linear-gradient(135deg, ${rc}22, ${rc}0d)`, borderRadius: 16, padding: 16, textAlign: "center", alignItems: "flex-start",
-            position: "static", gridRow: 1, gridColumn: 1,
+            overflow: "hidden",
           }}>
             <div>
               <div style={{ width: 44, height: 44, borderRadius: "50%", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: rc + "22", color: rc }}>
@@ -18263,7 +18774,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
               <div style={{ fontSize: 11, color: T.textMuted, marginTop: 6 }}>Earned on</div>
               <div className="stat-num" style={{ fontWeight: 700, fontSize: 13, color: rc, marginTop: 2 }}>{earnedDate || "—"}</div>
               {nextTierBadge && (
-                <div style={{ marginTop: 10, fontSize: 11, color: T.textMuted, lineHeight: 1.4 }}>
+                <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted, lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", }}>
                   Next tier: <strong style={{ color: T.text }}>{nextTierBadge.name}</strong> — {nextTierBadge.desc}
                 </div>
               )}
