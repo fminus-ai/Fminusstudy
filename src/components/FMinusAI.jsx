@@ -11458,7 +11458,8 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
         ))}
       </div>
       {/* Hour grid */}
-      <div ref={scrollRef} style={{ height: bodyH, overflowY: "auto", position: "relative" }}>
+      <style>{`.fm-week-scroll{scrollbar-width:none;-ms-overflow-style:none}.fm-week-scroll::-webkit-scrollbar{display:none}`}</style>
+      <div ref={scrollRef} className="fm-week-scroll" style={{ height: bodyH, overflowY: "auto", position: "relative" }}>
         <div style={{ display: "grid", gridTemplateColumns: `${GUTTER}px 1fr`, height: 24 * WEEK_HOUR_H, position: "relative" }}>
           <div style={{ position: "relative" }}>
             {Array.from({ length: 24 }, (_, h) => (
@@ -11583,8 +11584,23 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   // A multi-day event (endDate set, e.g. a week-long vacation) shows up on EVERY day it spans,
   // not just its start date — so it appears on the month grid and in the day view for any day
   // in range, the same as a real all-day event on any other calendar.
+  // Whatever the open Add/Edit form currently says, shown on the calendar live while you fill
+  // it in — a highlighted slot turns into a real-looking event right away and follows every
+  // change (title, time, color…), instead of only appearing once you hit Add. Nothing is
+  // saved until Add/Save; Cancel just makes the preview disappear.
+  const DRAFT_ID = "__draft__";
+  const draftPreview = showAdd && newEvent.date ? (() => {
+    const endDate = newEvent.endDate && newEvent.endDate > newEvent.date ? newEvent.endDate : "";
+    const time = !endDate && /^\d{2}:\d{2}$/.test(newEvent.time || "") ? newEvent.time : "";
+    const endTime = time && /^\d{2}:\d{2}$/.test(newEvent.endTime || "") && newEvent.endTime > time ? newEvent.endTime : "";
+    const type = newEvent.type === "other" ? (newEvent.customType.trim() || "other") : newEvent.type;
+    return { title: newEvent.title.trim() || "(No title)", date: newEvent.date, time, endTime, endDate, description: newEvent.description, color: newEvent.color, type };
+  })() : null;
+  const shownEvents = !draftPreview ? testEvents
+    : newEvent.id ? testEvents.map(x => x.id === newEvent.id ? { ...x, ...draftPreview } : x)
+    : [...testEvents, { ...draftPreview, id: DRAFT_ID }];
   const eventsMap = {};
-  testEvents.forEach(e => {
+  shownEvents.forEach(e => {
     const span = e.endDate && e.endDate > e.date ? datesInRange(e.date, e.endDate) : [e.date];
     span.forEach(d => { eventsMap[d] = [...(eventsMap[d] || []), e]; });
   });
@@ -11975,12 +11991,17 @@ For each event return an object: {"title": short label (see above), "date": the 
       {!mobile && <div style={{ position: "absolute", right: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{nextBtn}</div>}
       {calView === "week" ? (
         <CalendarWeekView
-          weekStart={weekStart} events={testEvents}
+          weekStart={weekStart} events={shownEvents}
           col={col} isDark={isDark} T={T} mobile={mobile} desktopZoomScale={desktopZoomScale}
           onOpenDay={openDay}
-          onEditEvent={startEditEvent}
+          onEditEvent={(e) => { if (e.id !== DRAFT_ID) startEditEvent(e); }}
           onCreateRange={(date, time, endTime) => startAddEvent(date, { time, endTime })}
-          onUpdateEvent={(id, patch) => setTestEvents(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x))}
+          // Dragging the event that's open in the form (or the new one being made) moves the
+          // form's own values, so the form and the block stay in sync until you save.
+          onUpdateEvent={(id, patch) => {
+            if (showAdd && (id === DRAFT_ID || id === newEvent.id)) setNewEvent(p => ({ ...p, ...patch }));
+            else setTestEvents(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x));
+          }}
         />
       ) : (
       <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden" }}>
@@ -12151,9 +12172,13 @@ For each event return an object: {"title": short label (see above), "date": the 
         ));
       })()}
 
-      {showAdd && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div style={{ background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 16, padding: 24, maxWidth: 400, width: "100%", border: `1px solid ${T.border}` }}>
+      {showAdd && (() => {
+        // On the week view the form docks to the right without dimming or blocking the grid,
+        // so you can watch the event update (and even drag it) while you edit it.
+        const docked = calView === "week" && !mobile;
+        return (
+        <div style={{ position: "fixed", inset: 0, background: docked ? "transparent" : "rgba(0,0,0,0.6)", pointerEvents: docked ? "none" : "auto", zIndex: 300, display: "flex", alignItems: "center", justifyContent: docked ? "flex-end" : "center", padding: 20 }}>
+          <div style={{ pointerEvents: "auto", background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 16, padding: 24, maxWidth: 400, width: "100%", maxHeight: "calc(100vh - 40px)", overflowY: "auto", border: `1px solid ${T.border}`, boxShadow: docked ? "0 12px 40px rgba(0,0,0,0.22)" : "none" }}>
             <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 14, color: T.text }}>{newEvent.id ? "Edit Event" : "Add Event"}</div>
             <Input T={T} value={newEvent.title} onChange={e => setNewEvent(p => ({ ...p, title: e.target.value }))} placeholder="Event title" style={{ width: "100%", marginBottom: 10 }} />
             <input type="date" value={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, date: e.target.value, endDate: p.endDate && p.endDate < e.target.value ? e.target.value : p.endDate }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} />
@@ -12204,12 +12229,29 @@ For each event return an object: {"title": short label (see above), "date": the 
               ))}
             </div>
             <div style={{ display: "flex", gap: 10 }}>
+              {newEvent.id && (
+                <Btn col={col} variant="secondary" title="Delete this event" onClick={() => {
+                  const ev = testEvents.find(x => x.id === newEvent.id);
+                  requestConfirm({
+                    title: "Delete this event?",
+                    message: `"${ev ? ev.title : newEvent.title}" will be removed from your calendar.`,
+                    confirmLabel: "Delete",
+                    kind: "delete-calendar-event",
+                    onConfirm: () => {
+                      setTestEvents(prev => prev.filter(x => x.id !== newEvent.id));
+                      setShowAdd(false); setNewEvent(blankEvent);
+                      addNotification(`Removed "${ev ? ev.title : newEvent.title}" from your calendar`);
+                    },
+                  });
+                }} style={{ color: "#ef4444", borderColor: "#ef4444" }}>Delete</Btn>
+              )}
               <Btn col={col} variant="ghost" onClick={() => { setShowAdd(false); setNewEvent(blankEvent); }} style={{ flex: 1 }}>Cancel</Btn>
               <Btn col={col} onClick={saveEvent} style={{ flex: 1 }}>{newEvent.id ? "Save" : "Add"}</Btn>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Styled like a Notion day page: a quiet header (no boxy title bar), events as plain
           rows separated by hairlines rather than colored card blocks, a small dot for color
