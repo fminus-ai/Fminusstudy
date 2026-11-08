@@ -232,6 +232,21 @@ function normalizeEventDate(raw) {
   }
   return "";
 }
+// Same idea for a clock time — the model sends "14:30" almost always, but "9:00" or "2:30 PM"
+// shouldn't silently drop the time. Returns 24h "HH:MM" or "" if it can't be read.
+function normalizeEventTime(raw) {
+  const t = String(raw || "").trim().toLowerCase();
+  const m = t.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$/);
+  if (!m) return "";
+  let h = Number(m[1]);
+  const min = m[2] ? Number(m[2]) : 0;
+  const ap = m[3] ? m[3][0] : "";
+  if (!m[2] && !ap) return "";
+  if (ap === "p" && h < 12) h += 12;
+  if (ap === "a" && h === 12) h = 0;
+  if (h > 23 || min > 59) return "";
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
 // "Add a test to my calendar for Friday", "remind me to bring my book tomorrow" — a plain
 // request to put something on the calendar. Used only to decide whether a reply that came
 // back WITHOUT a <create_event> tag deserves a focused second try (see TutorPage).
@@ -3045,6 +3060,9 @@ export default function FMinusAI() {
   // clicking an event to actually land on that event's day, not just the calendar's default
   // (today's) month — the Calendar reads and clears this once, same pattern as openFolderRequest.
   const [calendarFocusDate, setCalendarFocusDate] = useState(null);
+  // Set when the Tutor adds/changes an event with a real time (or is asked to show the week) —
+  // the Calendar flips to its week view on that date's week, reads it once, then clears it.
+  const [calendarWeekRequest, setCalendarWeekRequest] = useState(null);
   // The single most recent Tutor-driven action, kept just long enough to undo it — typing
   // "undo" in the chat reverses whichever of the four actions below fired last.
   const [lastTutorAction, setLastTutorAction] = useState(null);
@@ -3859,6 +3877,8 @@ export default function FMinusAI() {
   // offered in the system prompt, since this string comes straight from the model's reply.
   const navigateFromTutor = (pageId) => {
     const valid = ["home", "library", "bin", "calendar", "explore", "notes", "progress", "badges", "settings"];
+    // "calendar_week" = the Calendar, opened straight onto this week's time grid.
+    if (pageId === "calendar_week") { setCalendarWeekRequest(localDateStr()); pageId = "calendar"; }
     if (!valid.includes(pageId)) return;
     setLastTutorAction({ type: "navigate", fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     navigate(pageId);
@@ -3881,8 +3901,19 @@ export default function FMinusAI() {
         // invented label falls back to "other" exactly like a file import already does,
         // instead of silently keeping something outside the list.
         type: EVENT_TYPES.includes(evt?.type) ? evt.type : "other",
+        // Optional start/end clock times, so the Tutor can book a real block of time ("study
+        // session 4–5:30pm") that shows up at the right height on the week view.
+        time: normalizeEventTime(evt?.time),
+        endTime: normalizeEventTime(evt?.endTime),
+        endDate: normalizeEventDate(evt?.endDate),
       }))
-      .filter(e => e.title && /^\d{4}-\d{2}-\d{2}$/.test(e.date));
+      .filter(e => e.title && /^\d{4}-\d{2}-\d{2}$/.test(e.date))
+      .map(e => {
+        const endDate = e.endDate && e.endDate > e.date ? e.endDate : "";
+        const time = endDate ? "" : e.time;
+        const endTime = time && e.endTime > time ? e.endTime : "";
+        return { ...e, endDate, time, endTime };
+      });
     if (!valid.length) return null;
     const stamp = Date.now();
     // Color now follows the event's own type (a plain reminder reads differently from an
@@ -3893,6 +3924,8 @@ export default function FMinusAI() {
     if (testEvents.length + created.length >= 5) earnBadge("b11"); // Planner — 5 events total
     addNotification(created.length === 1 ? `${created[0].title} added to calendar!` : `${created.length} events added to calendar!`);
     setLastTutorAction({ type: "create_event", eventIds: created.map(e => e.id), title: created.length === 1 ? created[0].title : `${created.length} events`, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+    const timed = created.find(e => e.time);
+    if (timed) setCalendarWeekRequest(timed.date);
     const goToCalendar = () => { navigate("calendar"); setTutorOpen(true); };
     if (deferNavigate) return goToCalendar;
     goToCalendar();
@@ -3910,8 +3943,26 @@ export default function FMinusAI() {
     if (evt.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(evt.date)) patch.date = evt.date;
     if (evt.description !== undefined) patch.description = String(evt.description).trim();
     if (evt.type !== undefined && EVENT_TYPES.includes(evt.type)) { patch.type = evt.type; patch.color = colorForEventType(evt.type); }
+    // Times: "" (or null) clears one back to all-day; anything else has to read as a time.
+    if (evt.time !== undefined) { const t = normalizeEventTime(evt.time); if (t || !evt.time) patch.time = t; }
+    if (evt.endTime !== undefined) { const t = normalizeEventTime(evt.endTime); if (t || !evt.endTime) patch.endTime = t; }
+    if (evt.endDate !== undefined) { const d = normalizeEventDate(evt.endDate); if (d || !evt.endDate) patch.endDate = d; }
     if (!Object.keys(patch).length) return;
-    setTestEvents(prev => prev.map(e => e.id === id ? { ...e, ...patch } : e));
+    // Keep the merged event consistent the same way the Calendar's own form does: a multi-day
+    // event has no clock time, an end time only counts after the start, and moving the start
+    // later without saying how long keeps the original length.
+    const merged = { ...existing, ...patch };
+    if (patch.time && patch.endTime === undefined && existing.time && existing.endTime) {
+      const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+      const len = toMin(existing.endTime) - toMin(existing.time);
+      const end = Math.min(toMin(patch.time) + len, 23 * 60 + 59);
+      merged.endTime = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+    }
+    if (merged.endDate && !(merged.endDate > merged.date)) merged.endDate = "";
+    if (merged.endDate) { merged.time = ""; merged.endTime = ""; }
+    if (!merged.time || !(merged.endTime > merged.time)) merged.endTime = "";
+    setTestEvents(prev => prev.map(e => e.id === id ? merged : e));
+    if (merged.time) setCalendarWeekRequest(merged.date);
     addNotification(`Updated "${existing.title}" on your calendar.`);
     setLastTutorAction({ type: "edit_event", eventId: id, previous: existing, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     navigate("calendar");
@@ -4896,7 +4947,7 @@ export default function FMinusAI() {
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
-    calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} {...sharedProps} />,
+    calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
     notes:    <NotesPage onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
@@ -11193,12 +11244,293 @@ function colorForEventType(type) {
   return "#60a5fa"; // blue — academic default (test/quiz/exam/assignment/deadline/etc.), unchanged from before
 }
 
-function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, startJob, finishJob, desktopZoomScale = 1 }) {
+// ── Week view (Teams/Outlook-style) ─────────────────────────────────────────────────────
+// Hours run down the side and a timed event is a block exactly as tall as it lasts. Drag on
+// an empty stretch to block out a new event of that length, drag a block to move it (to
+// another time or another day), drag its bottom edge to make it longer/shorter, click it to
+// edit. Untimed and multi-day events sit in the "All day" strip above the hours. Everything
+// reads/writes the same testEvents the Month grid and the Tutor use — an event's optional
+// `endTime` ("HH:MM") is the only thing this view adds; without one a block shows as 1 hour.
+const WEEK_HOUR_H = 48;      // px per hour
+const WEEK_SNAP = 15;        // minutes everything snaps to
+const WEEK_DEFAULT_LEN = 60; // minutes shown for a timed event with no end time
+const weekMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const weekHHMM = (m) => {
+  const v = Math.max(0, Math.min(23 * 60 + 59, Math.round(m)));
+  return `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
+};
+const weekRange = (e) => {
+  const start = weekMin(e.time);
+  const end = e.endTime && e.endTime > e.time ? weekMin(e.endTime) : Math.min(start + WEEK_DEFAULT_LEN, 24 * 60);
+  return { start, end: Math.max(end, start + WEEK_SNAP) };
+};
+// Side-by-side lanes for overlapping blocks, like any real calendar — each run of mutually
+// overlapping events splits the column width between however many lanes it needs.
+function layoutWeekDay(list) {
+  const items = list.map(e => ({ e, ...weekRange(e) })).sort((a, b) => a.start - b.start || b.end - a.end);
+  const out = [];
+  let cluster = [], laneEnds = [], clusterEnd = -1;
+  const flush = () => { cluster.forEach(it => { it.lanes = laneEnds.length; }); out.push(...cluster); cluster = []; laneEnds = []; };
+  items.forEach(it => {
+    if (it.start >= clusterEnd && cluster.length) flush();
+    let lane = laneEnds.findIndex(end => end <= it.start);
+    if (lane === -1) { lane = laneEnds.length; laneEnds.push(it.end); } else laneEnds[lane] = it.end;
+    it.lane = lane;
+    cluster.push(it);
+    clusterEnd = Math.max(clusterEnd, it.end);
+  });
+  if (cluster.length) flush();
+  return out;
+}
+
+function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZoomScale = 1, onOpenDay, onEditEvent, onCreateRange, onUpdateEvent }) {
+  const GUTTER = mobile ? 40 : 56;
+  const dates = Array.from({ length: 7 }, (_, i) => new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i));
+  const dateStrs = dates.map(d => localDateStr(d));
+  const todayStr = localDateStr();
+  const holidayMap = {};
+  [...new Set(dates.map(d => d.getFullYear()))].forEach(y => getHolidays(y).forEach(h => { holidayMap[h.date] = h.name; }));
+
+  const isTimed = (e) => /^\d{2}:\d{2}$/.test(e.time || "") && !(e.endDate && e.endDate > e.date);
+  const allDayByDay = dateStrs.map(ds => events.filter(e => !isTimed(e) && (e.endDate && e.endDate > e.date ? e.date <= ds && ds <= e.endDate : e.date === ds)));
+  const timedByDay = dateStrs.map(ds => layoutWeekDay(events.filter(e => isTimed(e) && e.date === ds)));
+
+  // The hour grid gets whatever height is left on screen, like the month grid does.
+  const scrollRef = useRef(null);
+  const bodyRef = useRef(null);
+  const [bodyH, setBodyH] = useState(560);
+  useEffect(() => {
+    const fit = () => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const avail = (window.innerHeight - el.getBoundingClientRect().top - 28) / desktopZoomScale;
+      setBodyH(Math.max(320, Math.min(1000, Math.floor(avail))));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [desktopZoomScale]);
+  // Open scrolled to the start of the school day (or earlier if something this week starts
+  // earlier), not midnight.
+  const weekKey = dateStrs[0];
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const earliest = Math.min(7 * 60, ...timedByDay.flat().map(it => it.start));
+    el.scrollTop = Math.max(0, (earliest / 60) * WEEK_HOUR_H - 12);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weekKey]);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t); }, []);
+
+  // ── Mouse dragging (create / move / resize) ──
+  // Touch keeps the page scrollable: a tap on an empty slot opens "Add Event" for that hour,
+  // a tap on a block opens it — handled by onClick below, which ignores mouse clicks because
+  // the pointer handlers already took care of those.
+  const [drag, setDrag] = useState(null);
+  const dragRef = useRef(null);
+  const lastPointerRef = useRef("mouse");
+  const pointAt = (clientX, clientY) => {
+    const r = bodyRef.current.getBoundingClientRect();
+    const dayIdx = Math.max(0, Math.min(6, Math.floor(((clientX - r.left) / r.width) * 7)));
+    const minute = Math.max(0, Math.min(24 * 60, ((clientY - r.top) / r.height) * 24 * 60));
+    return { dayIdx, minute };
+  };
+  const snap = (m) => Math.round(m / WEEK_SNAP) * WEEK_SNAP;
+  const beginDrag = (d, ev) => {
+    lastPointerRef.current = ev.pointerType;
+    if (ev.pointerType !== "mouse" || ev.button !== 0) return;
+    ev.preventDefault();
+    const next = { ...d, x0: ev.clientX, y0: ev.clientY, moved: false };
+    dragRef.current = next;
+    setDrag(next);
+  };
+  useEffect(() => {
+    if (!drag) return;
+    const onMove = (ev) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const moved = d.moved || Math.abs(ev.clientX - d.x0) + Math.abs(ev.clientY - d.y0) > 4;
+      const { dayIdx, minute } = pointAt(ev.clientX, ev.clientY);
+      let upd = { ...d, moved };
+      if (d.kind === "create") {
+        const cur = snap(minute);
+        const lo = Math.min(d.anchor, cur), hi = Math.max(d.anchor + WEEK_SNAP, cur);
+        upd = { ...upd, start: lo, end: Math.min(hi, 24 * 60) };
+      } else if (d.kind === "move") {
+        const start = Math.max(0, Math.min(24 * 60 - d.len, snap(minute - d.grab)));
+        upd = { ...upd, dayIdx, start, end: start + d.len };
+      } else if (d.kind === "resize") {
+        upd = { ...upd, end: Math.max(d.start + WEEK_SNAP, Math.min(24 * 60, snap(minute))) };
+      }
+      dragRef.current = upd;
+      setDrag(upd);
+    };
+    const onUp = () => {
+      const d = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      if (!d) return;
+      if (d.kind === "create") {
+        const start = d.moved ? d.start : d.anchor;
+        const end = d.moved ? d.end : Math.min(d.anchor + WEEK_DEFAULT_LEN, 24 * 60);
+        onCreateRange(dateStrs[d.dayIdx], weekHHMM(start), weekHHMM(end));
+      } else if (d.kind === "move") {
+        if (!d.moved) { onEditEvent(d.event); return; }
+        const patch = { date: dateStrs[d.dayIdx], time: weekHHMM(d.start) };
+        if (d.event.endTime) patch.endTime = weekHHMM(d.end);
+        onUpdateEvent(d.event.id, patch);
+      } else if (d.kind === "resize") {
+        if (d.moved) onUpdateEvent(d.event.id, { endTime: weekHHMM(d.end) });
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!drag]);
+
+  const fmtRange = (s, e) => `${formatEventTime(weekHHMM(s))} – ${formatEventTime(weekHHMM(e))}`;
+  const hourLabel = (h) => h === 0 ? "" : formatEventTime(`${String(h).padStart(2, "0")}:00`).replace(":00", "");
+  const lineColor = T.border;
+  const halfLine = isDark ? "#ffffff0d" : "#0000000a";
+  const draggingId = drag && drag.kind !== "create" ? drag.event.id : null;
+
+  const block = (e, start, end, leftPct, widthPct, { ghost = false, key } = {}) => {
+    const top = (start / 60) * WEEK_HOUR_H;
+    const height = Math.max(((end - start) / 60) * WEEK_HOUR_H - 2, 16);
+    const roomy = height >= 34;
+    return (
+      <div key={key || e.id}
+        onPointerDown={ghost ? undefined : (ev) => { ev.stopPropagation(); const { minute } = pointAt(ev.clientX, ev.clientY); const r = weekRange(e); beginDrag({ kind: "move", event: e, dayIdx: dateStrs.indexOf(e.date), start: r.start, end: r.end, len: r.end - r.start, grab: minute - r.start }, ev); }}
+        onClick={ghost ? undefined : (ev) => { ev.stopPropagation(); if (lastPointerRef.current !== "mouse") onEditEvent(e); }}
+        title={`${e.title} · ${fmtRange(start, end)}${e.description ? `\n${e.description}` : ""}`}
+        style={{
+          position: "absolute", top: top + 1, height, left: `calc(${leftPct}% + 2px)`, width: `calc(${widthPct}% - 4px)`,
+          background: isDark ? e.color + "4d" : e.color + "2e", borderLeft: `3px solid ${e.color}`, borderRadius: 6,
+          padding: roomy ? "3px 6px" : "0 6px", overflow: "hidden", cursor: ghost ? "grabbing" : "grab", color: T.text,
+          boxShadow: ghost ? "0 6px 16px rgba(0,0,0,0.18)" : "none", opacity: !ghost && draggingId === e.id && drag?.moved ? 0.35 : 1,
+          zIndex: ghost ? 5 : 2, userSelect: "none", touchAction: "auto",
+          display: "flex", flexDirection: roomy ? "column" : "row", gap: roomy ? 1 : 6, alignItems: roomy ? "stretch" : "center",
+        }}>
+        <div style={{ fontSize: 11.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", lineHeight: 1.25 }}>{e.title}</div>
+        {!mobile && <div style={{ fontSize: 10.5, color: T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.25 }}>{fmtRange(start, end)}</div>}
+        {!ghost && (
+          <div onPointerDown={(ev) => { ev.stopPropagation(); const r = weekRange(e); beginDrag({ kind: "resize", event: e, dayIdx: dateStrs.indexOf(e.date), start: r.start, end: r.end }, ev); }}
+            onClick={ev => ev.stopPropagation()}
+            title="Drag to change how long it lasts"
+            style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 7, cursor: "ns-resize" }} />
+        )}
+      </div>
+    );
+  };
+
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  return (
+    <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", userSelect: drag ? "none" : undefined }}>
+      {/* Day headers */}
+      <div style={{ display: "grid", gridTemplateColumns: `${GUTTER}px repeat(7, 1fr)`, borderBottom: `1px solid ${lineColor}` }}>
+        <div />
+        {dates.map((d, i) => {
+          const ds = dateStrs[i], isToday = ds === todayStr;
+          return (
+            <button key={ds} onClick={() => onOpenDay(ds)} title={holidayMap[ds] || "Open this day"}
+              style={{ background: "none", border: "none", borderLeft: `1px solid ${lineColor}`, padding: mobile ? "6px 0" : "8px 4px", cursor: "pointer", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, color: T.text }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: isToday ? col.primary : T.textMuted, letterSpacing: "0.03em" }}>{d.toLocaleDateString("default", { weekday: "short" })}</span>
+              <span style={{ width: mobile ? 24 : 30, height: mobile ? 24 : 30, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: isToday ? col.primary : "transparent", color: isToday ? "#fff" : T.text, fontWeight: isToday ? 800 : 600, fontSize: mobile ? 12 : 15 }}>{d.getDate()}</span>
+              {holidayMap[ds] && !mobile && <span style={{ fontSize: 9.5, color: col.primary, fontStyle: "italic", fontWeight: 600, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "0 4px" }}>{holidayMap[ds]}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {/* All-day strip */}
+      <div style={{ display: "grid", gridTemplateColumns: `${GUTTER}px repeat(7, 1fr)`, borderBottom: `1px solid ${lineColor}` }}>
+        <div style={{ fontSize: 10, color: T.textMuted, padding: "6px 4px", textAlign: "right", alignSelf: "center" }}>All day</div>
+        {allDayByDay.map((list, i) => (
+          <div key={dateStrs[i]} onClick={() => onCreateRange(dateStrs[i], "", "")} title="Add an all-day event"
+            style={{ borderLeft: `1px solid ${lineColor}`, padding: 3, minHeight: 30, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, cursor: "pointer" }}>
+            {list.slice(0, 3).map(e => (
+              <div key={e.id} onClick={ev => { ev.stopPropagation(); onEditEvent(e); }} title={e.title}
+                style={{ background: e.color, color: "#fff", borderRadius: 5, fontSize: 10.5, fontWeight: 600, padding: "2px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer" }}>{e.title}</div>
+            ))}
+            {list.length > 3 && <div onClick={ev => { ev.stopPropagation(); onOpenDay(dateStrs[i]); }} style={{ fontSize: 10, color: T.textMuted, textAlign: "center" }}>+{list.length - 3} more</div>}
+          </div>
+        ))}
+      </div>
+      {/* Hour grid */}
+      <div ref={scrollRef} style={{ height: bodyH, overflowY: "auto", position: "relative" }}>
+        <div style={{ display: "grid", gridTemplateColumns: `${GUTTER}px 1fr`, height: 24 * WEEK_HOUR_H, position: "relative" }}>
+          <div style={{ position: "relative" }}>
+            {Array.from({ length: 24 }, (_, h) => (
+              <div key={h} style={{ position: "absolute", top: h * WEEK_HOUR_H - 7, right: 6, fontSize: 10.5, color: T.textMuted, whiteSpace: "nowrap" }}>{hourLabel(h)}</div>
+            ))}
+          </div>
+          <div ref={bodyRef} style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", position: "relative",
+            backgroundImage: `repeating-linear-gradient(to bottom, ${lineColor} 0, ${lineColor} 1px, transparent 1px, transparent ${WEEK_HOUR_H / 2}px, ${halfLine} ${WEEK_HOUR_H / 2}px, ${halfLine} ${WEEK_HOUR_H / 2 + 1}px, transparent ${WEEK_HOUR_H / 2 + 1}px, transparent ${WEEK_HOUR_H}px)` }}>
+            {dateStrs.map((ds, i) => {
+              const isToday = ds === todayStr;
+              const isWeekend = i === 0 || i === 6;
+              return (
+                <div key={ds}
+                  onPointerDown={(ev) => { const { minute } = pointAt(ev.clientX, ev.clientY); const a = Math.floor(minute / 30) * 30; beginDrag({ kind: "create", dayIdx: i, anchor: a, start: a, end: a + 30 }, ev); }}
+                  onClick={(ev) => { if (lastPointerRef.current === "mouse") return; const { minute } = pointAt(ev.clientX, ev.clientY); const a = Math.floor(minute / 30) * 30; onCreateRange(ds, weekHHMM(a), weekHHMM(Math.min(a + WEEK_DEFAULT_LEN, 24 * 60))); }}
+                  style={{ position: "relative", borderLeft: `1px solid ${lineColor}`, minWidth: 0, cursor: "crosshair",
+                    background: isToday ? (isDark ? col.primary + "10" : col.light + "88") : isWeekend ? (isDark ? "#ffffff05" : "#00000003") : "transparent" }}>
+                  {timedByDay[i].map(it => block(it.e, it.start, it.end, (it.lane / it.lanes) * 100, 100 / it.lanes))}
+                  {isToday && (
+                    <div style={{ position: "absolute", left: 0, right: 0, top: (nowMin / 60) * WEEK_HOUR_H, height: 2, background: "#ef4444", zIndex: 4, pointerEvents: "none" }}>
+                      <div style={{ position: "absolute", left: -5, top: -4, width: 10, height: 10, borderRadius: "50%", background: "#ef4444" }} />
+                    </div>
+                  )}
+                  {drag && drag.kind === "create" && drag.dayIdx === i && (
+                    <div style={{ position: "absolute", left: 2, right: 2, top: (drag.start / 60) * WEEK_HOUR_H + 1, height: Math.max(((drag.end - drag.start) / 60) * WEEK_HOUR_H - 2, 12), background: col.primary + "33", border: `2px solid ${col.primary}`, borderRadius: 6, zIndex: 5, pointerEvents: "none", fontSize: 10.5, fontWeight: 700, color: T.text, padding: "2px 6px", overflow: "hidden", whiteSpace: "nowrap" }}>
+                      {fmtRange(drag.start, drag.end)}
+                    </div>
+                  )}
+                  {drag && drag.kind !== "create" && drag.moved && drag.dayIdx === i && block(drag.event, drag.start, drag.end, 0, 100, { ghost: true, key: "ghost" })}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, weekRequest, clearWeekRequest, startJob, finishJob, desktopZoomScale = 1 }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [currentDate, setCurrentDate] = useState(new Date());
+  // Month grid (the classic view) or a Teams-style Week view with hours down the side, where
+  // events are blocks as long as they actually last. Remembered per browser.
+  const [calView, setCalViewState] = useState(() => {
+    try { return localStorage.getItem("fminus-cal-view") === "week" ? "week" : "month"; } catch { return "month"; }
+  });
+  const setCalView = (v) => {
+    setCalViewState(v);
+    try { localStorage.setItem("fminus-cal-view", v); } catch { /* storage blocked — fine */ }
+  };
+  // Flipping Month → Week lands on today's week if it's in the month on screen, otherwise
+  // the month's first week, instead of jumping somewhere unrelated.
+  const switchView = (v) => {
+    if (v === calView) return;
+    if (v === "week") {
+      const now = new Date();
+      if (!(now.getFullYear() === currentDate.getFullYear() && now.getMonth() === currentDate.getMonth())) setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1));
+      else setCurrentDate(now);
+    }
+    setCalView(v);
+  };
+  useEffect(() => {
+    if (!weekRequest) return;
+    setCalView("week");
+    setCurrentDate(new Date(weekRequest + "T00:00:00"));
+    clearWeekRequest && clearWeekRequest();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weekRequest]);
   const [showAdd, setShowAdd] = useState(false);
-  const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", time: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" });
+  const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", time: "", endTime: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" });
   const [dayView, setDayView] = useState(null); // dateStr whose "Day" detail modal is open
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [plan, setPlan] = useState("");
@@ -11259,11 +11591,11 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const holidayMap = {};
   getHolidays(year).forEach(h => { holidayMap[h.date] = h.name; });
 
-  const blankEvent = { id: null, title: "", date: "", time: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" };
-  const startAddEvent = (dateStr) => { setNewEvent({ ...blankEvent, date: dateStr }); setShowAdd(true); };
+  const blankEvent = { id: null, title: "", date: "", time: "", endTime: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" };
+  const startAddEvent = (dateStr, extra = {}) => { setNewEvent({ ...blankEvent, date: dateStr, ...extra }); setShowAdd(true); };
   const startEditEvent = (event) => {
     setNewEvent({
-      id: event.id, title: event.title, date: event.date, time: event.time || "", endDate: event.endDate || "", description: event.description || "", color: event.color,
+      id: event.id, title: event.title, date: event.date, time: event.time || "", endTime: event.endTime || "", endDate: event.endDate || "", description: event.description || "", color: event.color,
       type: EVENT_TYPES.includes(event.type) ? event.type : "other",
       customType: EVENT_TYPES.includes(event.type) ? "" : event.type,
     });
@@ -11279,11 +11611,13 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     // spanning a week) is dropped back to all-day, same as the time input itself being hidden
     // for one.
     const time = !endDate && /^\d{2}:\d{2}$/.test(newEvent.time || "") ? newEvent.time : "";
+    // End time only means something with a start time, and only if it's actually later.
+    const endTime = time && /^\d{2}:\d{2}$/.test(newEvent.endTime || "") && newEvent.endTime > time ? newEvent.endTime : "";
     if (newEvent.id) {
-      setTestEvents(prev => prev.map(x => x.id === newEvent.id ? { ...x, title: newEvent.title, date: newEvent.date, time, endDate, description: newEvent.description, color: newEvent.color, type } : x));
+      setTestEvents(prev => prev.map(x => x.id === newEvent.id ? { ...x, title: newEvent.title, date: newEvent.date, time, endTime, endDate, description: newEvent.description, color: newEvent.color, type } : x));
       addNotification(`${newEvent.title} updated`);
     } else {
-      setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, time, endDate, description: newEvent.description, color: newEvent.color, type, id: "e" + Date.now() }]);
+      setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, time, endTime, endDate, description: newEvent.description, color: newEvent.color, type, id: "e" + Date.now() }]);
       if (testEvents.length >= 4) earnBadge("b11"); // Planner — 5 events (this is the 5th once added)
       addNotification(`${newEvent.title} added to calendar!`);
     }
@@ -11557,22 +11891,39 @@ For each event return an object: {"title": short label (see above), "date": the 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusDate, clearFocusDate]);
 
+  // Week view: Sunday-first like the month grid.
+  const addDaysTo = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const weekStart = addDaysTo(currentDate, -currentDate.getDay());
+  const weekEnd = addDaysTo(weekStart, 6);
+  const isCurrentWeek = localDateStr(addDaysTo(new Date(), -new Date().getDay())) === localDateStr(weekStart);
+  const weekLabel = weekStart.getMonth() === weekEnd.getMonth()
+    ? `${weekStart.toLocaleString("default", { month: "short" })} ${weekStart.getDate()} – ${weekEnd.getDate()}, ${weekEnd.getFullYear()}`
+    : `${weekStart.toLocaleString("default", { month: "short" })} ${weekStart.getDate()} – ${weekEnd.toLocaleString("default", { month: "short" })} ${weekEnd.getDate()}, ${weekEnd.getFullYear()}`;
+  const viewToggle = (
+    <div role="tablist" aria-label="Calendar view" style={{ display: "inline-flex", padding: 3, borderRadius: 10, background: T.surface2 || (isDark ? "#ffffff10" : "#0000000a"), border: `1px solid ${T.border}`, flexShrink: 0 }}>
+      {[["month", "Month"], ["week", "Week"]].map(([v, label]) => (
+        <button key={v} role="tab" aria-selected={calView === v} onClick={() => switchView(v)}
+          style={{ padding: "5px 12px", borderRadius: 7, border: "none", cursor: "pointer", fontSize: 12.5, fontWeight: 700,
+            background: calView === v ? col.primary : "transparent", color: calView === v ? "#fff" : T.textMuted, transition: "background 0.15s, color 0.15s" }}>{label}</button>
+      ))}
+    </div>
+  );
   const navBtn = { width: mobile ? 34 : 38, height: mobile ? 34 : 38, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: mobile ? "none" : "var(--sh-sm, 0 2px 6px rgba(0,0,0,0.08))" };
   const CAL_SIDE = 52; // room reserved on each side of the grid for its arrows (desktop)
   const prevBtn = (
-    <button onClick={() => setCurrentDate(new Date(year, month - 1, 1))} title="Previous month" style={navBtn}>
+    <button onClick={() => calView === "week" ? setCurrentDate(addDaysTo(weekStart, -7)) : setCurrentDate(new Date(year, month - 1, 1))} title={calView === "week" ? "Previous week" : "Previous month"} style={navBtn}>
       <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l-5 5 5 5" /></svg>
     </button>
   );
   const nextBtn = (
-    <button onClick={() => setCurrentDate(new Date(year, month + 1, 1))} title="Next month" style={navBtn}>
+    <button onClick={() => calView === "week" ? setCurrentDate(addDaysTo(weekStart, 7)) : setCurrentDate(new Date(year, month + 1, 1))} title={calView === "week" ? "Next week" : "Next month"} style={navBtn}>
       <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5.5 2.5l5 5-5 5" /></svg>
     </button>
   );
   const monthLabel = (
     <div style={{ display: "flex", alignItems: "baseline", gap: 10, justifyContent: "center", whiteSpace: "nowrap", position: "relative", top: mobile ? 0 : 10 }}>
-      <div style={{ fontWeight: 800, fontSize: 22, color: T.text }}>{monthName} {year}</div>
-      {!isCurrentMonth && (
+      <div style={{ fontWeight: 800, fontSize: 22, color: T.text }}>{calView === "week" ? weekLabel : `${monthName} ${year}`}</div>
+      {(calView === "week" ? !isCurrentWeek : !isCurrentMonth) && (
         <button onClick={() => setCurrentDate(new Date())} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 700 }}>Today</button>
       )}
     </div>
@@ -11584,7 +11935,10 @@ For each event return an object: {"title": short label (see above), "date": the 
           the calendar's own left/right edges (below), which frees a whole row of height for the
           grid itself. Phones keep the separate month row — there's no room beside the grid. */}
       <div style={{ display: mobile ? "flex" : "grid", gridTemplateColumns: "1fr auto 1fr", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: mobile ? 20 : 16 }}>
-        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", minWidth: 0 }}>
+          <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
+          {viewToggle}
+        </div>
         {!mobile && monthLabel}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           {/* Only worth showing once there's actually something to clear — an empty calendar
@@ -11619,6 +11973,16 @@ For each event return an object: {"title": short label (see above), "date": the 
       <div style={{ position: "relative", margin: mobile ? "0 0 24px" : `0 ${CAL_SIDE}px 24px` }}>
       {!mobile && <div style={{ position: "absolute", left: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{prevBtn}</div>}
       {!mobile && <div style={{ position: "absolute", right: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{nextBtn}</div>}
+      {calView === "week" ? (
+        <CalendarWeekView
+          weekStart={weekStart} events={testEvents}
+          col={col} isDark={isDark} T={T} mobile={mobile} desktopZoomScale={desktopZoomScale}
+          onOpenDay={openDay}
+          onEditEvent={startEditEvent}
+          onCreateRange={(date, time, endTime) => startAddEvent(date, { time, endTime })}
+          onUpdateEvent={(id, patch) => setTestEvents(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x))}
+        />
+      ) : (
       <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden" }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${T.border}` }}>
           {days.map((d, i) => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em", borderLeft: i === 0 ? "none" : `1px solid ${T.border}` }}>{d}</div>)}
@@ -11729,6 +12093,7 @@ For each event return an object: {"title": short label (see above), "date": the 
           ))}
         </div>
       </div>
+      )}
       </div>
 
       <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: T.text }}>All Events</div>
@@ -11756,7 +12121,7 @@ For each event return an object: {"title": short label (see above), "date": the 
                   <div key={e.id} className="card" onClick={() => jumpToEvent(e.date)} title="View on calendar" style={{ background: T.surface, borderLeft: `4px solid ${overdue ? "#94a3b8" : e.color}`, borderRadius: 12, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, opacity: overdue ? 0.85 : 1, cursor: "pointer" }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{e.title}</div>
-                      <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, textTransform: "capitalize" }}>{e.date}{e.endDate ? ` → ${e.endDate}` : e.time ? ` at ${formatEventTime(e.time)}` : ""} — {e.type}</div>
+                      <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, textTransform: "capitalize" }}>{e.date}{e.endDate ? ` → ${e.endDate}` : e.time ? ` at ${formatEventTime(e.time)}${e.endTime ? `–${formatEventTime(e.endTime)}` : ""}` : ""} — {e.type}</div>
                     </div>
                     {overdue ? (
                       confirmId === e.id ? (
@@ -11798,8 +12163,24 @@ For each event return an object: {"title": short label (see above), "date": the 
                 minutes/hours instead of just flagging "today". */}
             {!newEvent.endDate && (
               <div style={{ marginBottom: 10 }}>
-                <input type="time" value={newEvent.time} onChange={e => setNewEvent(p => ({ ...p, time: e.target.value }))} style={{ ...selStyle, width: "100%" }} />
-                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 4 }}>Optional — leave blank for an all-day event. Setting a time gets you closer reminders (1 hour, 30 and 10 minutes before).</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <input type="time" value={newEvent.time} title="Start time" onChange={e => setNewEvent(p => {
+                    // Moving the start keeps the event's length, like Teams/Outlook do.
+                    const v = e.target.value;
+                    const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+                    if (!v) return { ...p, time: "", endTime: "" };
+                    if (p.time && p.endTime && p.endTime > p.time) {
+                      const end = Math.min(toMin(v) + toMin(p.endTime) - toMin(p.time), 23 * 60 + 59);
+                      return { ...p, time: v, endTime: `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}` };
+                    }
+                    return { ...p, time: v };
+                  })} style={{ ...selStyle, flex: 1, minWidth: 0 }} />
+                  {newEvent.time && <>
+                    <span style={{ fontSize: 12, color: T.textMuted }}>to</span>
+                    <input type="time" value={newEvent.endTime} title="End time" min={newEvent.time} onChange={e => setNewEvent(p => ({ ...p, endTime: e.target.value }))} style={{ ...selStyle, flex: 1, minWidth: 0 }} />
+                  </>}
+                </div>
+                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 4 }}>Optional — leave blank for an all-day event. Add an end time to block out how long it lasts on the Week view.</div>
               </div>
             )}
             <label style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: newEvent.endDate ? 8 : 10, fontSize: 12.5, color: T.textMuted, cursor: "pointer" }}>
@@ -11863,7 +12244,7 @@ For each event return an object: {"title": short label (see above), "date": the 
                             <div style={{ fontWeight: 600, fontSize: 14.5, color: T.text }}>{e.title}</div>
                             <div style={{ fontSize: 10.5, fontWeight: 600, color: T.textMuted, textTransform: "capitalize", background: T.surface2, borderRadius: 20, padding: "2px 8px" }}>{e.type}</div>
                           </div>
-                          {e.endDate ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{e.date} → {e.endDate}</div> : e.time ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{formatEventTime(e.time)}</div> : null}
+                          {e.endDate ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{e.date} → {e.endDate}</div> : e.time ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{formatEventTime(e.time)}{e.endTime ? ` – ${formatEventTime(e.endTime)}` : ""}</div> : null}
                           {e.description && <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 5, lineHeight: 1.55 }}>{e.description}</div>}
                           <button onClick={() => generatePlan(e)} style={{ marginTop: 7, background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11.5, fontWeight: 700, padding: 0 }}>{e.plan ? "View study plan →" : "Generate a study plan →"}</button>
                         </div>
@@ -13212,7 +13593,7 @@ Full app context — you can see everything the student has in F-Minus, not just
 - Badges earned (${earnedBadgeNames.length}/${BADGES.length}): ${earnedBadgeNames.join(", ") || "none yet"}
 - Weak cards: ${weakCards.map(c => c.term).join(", ") || "none"}
 - Upcoming tests (next 7 days): ${upcoming.map(e => e.description ? `${e.title} (${e.description})` : e.title).join(", ") || "none"}
-- All calendar events (with their id, for editing/deleting one — see below): ${testEvents.length ? testEvents.map(e => `[id:${e.id}] ${e.title} on ${e.date}${e.description ? ` (${e.description})` : ""}`).join("; ") : "none"}
+- All calendar events (with their id, for editing/deleting one — see below): ${testEvents.length ? testEvents.map(e => `[id:${e.id}] ${e.title} on ${e.date}${e.endDate ? ` through ${e.endDate}` : ""}${e.time ? ` at ${e.time}${e.endTime ? `–${e.endTime}` : ""}` : " (all day)"}${e.description ? ` (${e.description})` : ""}`).join("; ") : "none"}
 - Study sets: ${sets.length ? sets.map(s => `"${s.title}" (${s.subject}, ${s.cards.length} cards${s.folder ? `, in folder "${s.folder}"` : ""})`).join("; ") : "none"}
 - Folders: ${folderSummary || "none"}${unfiledCount ? ` — plus ${unfiledCount} set${unfiledCount === 1 ? "" : "s"} not in any folder` : ""}
 - Notes: ${notes.length ? notes.map(n => `"${n.title}"`).join(", ") : "none"}
@@ -13224,18 +13605,18 @@ You can see the names AND colors of the student's folders, plus their sets, note
 
 Opening a folder: when the student asks you to open, show, go to, or take them to a folder — by its exact name ("open my Biology folder") or by color ("open the green thing", "show me the green folder") — resolve which folder they mean using the Folders list above (matching name or color), then reply with ONE short confirming sentence and end your reply with this exact tag using the folder's real name: <open_folder>ExactFolderName</open_folder>. Only do this once you're confident which folder they mean — if the color matches more than one folder and their message doesn't make it obvious which, ask which one instead of guessing.
 
-Navigating the app: when the student asks you to go to, open, show, or take them to a page or tab of the app, reply with ONE short confirming sentence and end with this exact tag, where pageId is EXACTLY one of: home, library, bin, calendar, explore, notes, progress, badges, settings — <navigate>pageId</navigate>. Match what they say to the closest page: "sets"/"flashcards"/"my sets" → library, "resource bin"/"files"/"bin" → bin, "calendar"/"schedule" → calendar, "explore"/"premade sets" → explore, "notes" → notes, "progress"/"stats"/"analytics" → progress, "badges"/"achievements" → badges, "settings" → settings. Do this immediately when they ask — don't ask for confirmation first. EXCEPTION: if what they're asking for is really "start studying" (see the next rule below), use that instead — don't just navigate to the Library and stop there.
+Navigating the app: when the student asks you to go to, open, show, or take them to a page or tab of the app, reply with ONE short confirming sentence and end with this exact tag, where pageId is EXACTLY one of: home, library, bin, calendar, calendar_week, explore, notes, progress, badges, settings — <navigate>pageId</navigate>. Use calendar_week when they want to see their week / this week's schedule / the week view (the Calendar has a Month view and a Teams-style Week view with hours down the side). Match what they say to the closest page: "sets"/"flashcards"/"my sets" → library, "resource bin"/"files"/"bin" → bin, "calendar"/"schedule" → calendar, "explore"/"premade sets" → explore, "notes" → notes, "progress"/"stats"/"analytics" → progress, "badges"/"achievements" → badges, "settings" → settings. Do this immediately when they ask — don't ask for confirmation first. EXCEPTION: if what they're asking for is really "start studying" (see the next rule below), use that instead — don't just navigate to the Library and stop there.
 
 Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. First check whether any REAL set in the Study sets list above is actually, genuinely about what they mean — matched by title, or by subject/topic overlap, not just "the most recent one exists so I'll use that." If one truly fits, reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn".
 If NOTHING in the Study sets list is actually about what they asked for — e.g. they were just discussing a topic (check the conversation above — the specifics they already gave you belong in the set, don't regenerate generic ones from scratch) and then said "start a learn on this," "quiz me on that," "make flashcards out of what we just talked about" — do NOT force-pick an existing set just because one exists; there is no unrelated set that "fits" here. Instead use the make_test tag below to build a brand-new set on that exact topic AND add "studyMode":"flashcards"|"test"|"match"|"learn" to its JSON (whichever they asked for) — that single tag creates the set AND drops them straight into studying it, which is exactly what's needed here; do not also emit <start_study> in the same reply when you do this. Only ask which set they mean when it's genuinely ambiguous BETWEEN two or more real candidates — never as a way to avoid deciding between "use a real set" and "make a new one."
 Do this immediately, don't ask for confirmation first.
 When they instead ask to be quizzed/studied/reviewed on just what they don't know — "quiz me on what I don't know," "study my weak cards," "review the ones I got wrong," "test me on my hard ones," anything scoped to WEAKNESS rather than a named set/subject — do NOT pick a real set at all (that's the wrong scope, even if a set seems related). Use <start_study>{"weakCards":true,"mode":"flashcards"}</start_study> instead — this pools every card across every one of their sets sitting below mastery (see "Weak cards" below) into one session, same mode rule as above.
 
-Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this. IMPORTANT: saying in words that you added/scheduled/put something on the calendar does NOT actually add anything by itself — the event ONLY gets created if this exact tag is present in your reply, so never claim you added an event unless you also emit the tag in that same reply. When the student directly asks you to add something and gives (or implies) a date, always emit the tag on the first try — don't just acknowledge it.
+Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. Optional extra fields on any event: "time":"HH:MM" (24-hour start time) and "endTime":"HH:MM" (24-hour end time) when the student gives a time or a length — "study session 4 to 5:30" → "time":"16:00","endTime":"17:30"; "a 2 hour study block at 3pm" → "time":"15:00","endTime":"17:00"; just "at 9am" → "time":"09:00" with no endTime. Timed events show up as blocks of that length on the Calendar's Week view. For something spanning several whole days (a trip), use "endDate":"YYYY-MM-DD" instead and no times. Leave times out entirely when none was given — never invent one. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this. IMPORTANT: saying in words that you added/scheduled/put something on the calendar does NOT actually add anything by itself — the event ONLY gets created if this exact tag is present in your reply, so never claim you added an event unless you also emit the tag in that same reply. When the student directly asks you to add something and gives (or implies) a date, always emit the tag on the first try — don't just acknowledge it.
 
 Reading a schedule, planner, or syllabus for events: when what the student pasted, typed, or attached reads like a schedule of any kind — a planner page, a syllabus, a weekly agenda, a list of due dates, even a messy handwritten-style one — don't just wait for an explicit "add these" request; actively read through the WHOLE thing yourself and pull out every distinct dated item you find, the same as above. Students write these in their own shorthand, not full sentences — "hw" is homework, "q" or "quiz" is a quiz, "proj" a project, "ch" or "pg" a chapter/page reference, "due" or "@" marking when something's due, "w/" meaning "with", and plenty of other abbreviations you'll never find in a fixed list — read it the way a person skimming a classmate's planner would, using real context (what subject, what section of the page, what the surrounding items look like) to figure out what a clipped word or stray line actually means, not by only matching it against the literal full word. A test, quiz, or exam mentioned anywhere in material like this is always a real event, no matter how abbreviated the line is. Push yourself to actually infer rather than playing it safe and skipping anything that isn't spelled out in full — genuine reasoning about what's clearly implied is the goal here, you don't have to be perfect. The one line you don't cross is inventing specifics that aren't actually there: still only create an event for something with a date you can genuinely resolve (an explicit date, a weekday, "tomorrow", "in 3 days", and the like) — a line too vague to place on a calendar at all, or that's obviously just a topic heading with nothing due, gets skipped rather than guessed at. A single planner line often crams several separate things together behind their own shorthand labels — "IC: group activity. HW: return PR, IC: Test 3 on Wed" is actually three distinct items (an in-class activity, a homework hand-in, and a test), not one blob — read it as those three separate pieces, each with its own meaning, instead of merging them; only the piece that's actually graded/formally due gets an event, same rule as always. And whenever the material itself gives you a real date anywhere — a header, a dated column, a date written on the page, a photo of a planner that's organized by date — that's the ground truth for what day an entry actually belongs to; use it directly rather than recalculating from a bare weekday name, which is only ever a fallback for when nothing on the page actually says what date it is. Getting the actual date right matters far more than getting the weekday label right — a mismatched weekday name next to a correct date is just a labeling slip, but a wrong date is a wrong event entirely, so when the two genuinely conflict, trust the real date. The due date always wins over the page/section it's written on, too — a planner or journal is often organized by the day something was written down, not the day it's actually due (an entry under "Monday" that itself says "test due Friday" belongs on Friday, not Monday) — whenever an item states its own date that differs from the date of the page/section/day it's filed under, use THAT item's own stated date, never the surrounding section's.
 
-Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
+Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","time":"HH:MM","endTime":"HH:MM","endDate":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — "time"/"endTime" are 24-hour start/end times (use them to move an event to another time or make it longer/shorter; "" makes it all-day again), "endDate" is the last day of a multi-day event; include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
 
 Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag: <delete_event>{"id":"..."}</delete_event>. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
@@ -13594,7 +13975,7 @@ Formatting rules (important):
           || sets.find(s => s.title.toLowerCase().includes(String(modelStudy.setTitle).toLowerCase()));
         if (match) studyToStart = { setId: match.id, mode: modelStudy.mode };
       }
-      const pageToOpen = detectNavigateIntent(raw) || modelPage;
+      const pageToOpen = modelPage === "calendar_week" ? modelPage : (detectNavigateIntent(raw) || modelPage);
       // The student clearly asked for something on the calendar, but the reply came back with
       // no usable event (tag skipped, or JSON too broken to read) — which is exactly when
       // they used to have to ask again and again. Instead, make one small, focused follow-up
@@ -13606,7 +13987,7 @@ Formatting rules (important):
         try {
           const recent = history.slice(-6).map(m => `${m.role === "user" ? "Student" : "Tutor"}: ${typeof m.content === "string" ? m.content : ""}`).join("\n");
           const extracted = await callAI(
-            `You turn a student's request into calendar events. Today is ${todayWeekdayForChat}, ${localDateStr()}. Resolve relative dates ("tomorrow", "Friday", "in 3 days") to exact dates. Reply with ONLY a JSON array, no other text: [{"title":"short specific title","date":"YYYY-MM-DD","description":"","type":"one of ${EVENT_TYPES.join("/")}"}]. A plain task or errand is "reminder". If no date can be resolved at all, reply with [].`,
+            `You turn a student's request into calendar events. Today is ${todayWeekdayForChat}, ${localDateStr()}. Resolve relative dates ("tomorrow", "Friday", "in 3 days") to exact dates. Reply with ONLY a JSON array, no other text: [{"title":"short specific title","date":"YYYY-MM-DD","time":"HH:MM 24-hour start, only if a time was given, else omit","endTime":"HH:MM 24-hour end, only if an end time or length was given, else omit","description":"","type":"one of ${EVENT_TYPES.join("/")}"}]. A plain task or errand is "reminder". If no date can be resolved at all, reply with [].`,
             `${recent ? recent + "\n" : ""}Student: ${raw}`,
             600
           );
@@ -13647,7 +14028,7 @@ Formatting rules (important):
           const modeLabel = { flashcards: "flashcards", test: "a test", match: "a match game", learn: "learn mode" }[studyToStart.mode] || "a study session";
           said.push(`Started ${modeLabel}${target ? ` for "${target.title}"` : ""}.`);
         } else if (pageToOpen) {
-          const pageLabel = { home: "Home", library: "your Sets", bin: "the Resource Bin", calendar: "the Calendar", explore: "Explore", notes: "Notes", progress: "Progress", badges: "Badges", settings: "Settings" }[pageToOpen] || pageToOpen;
+          const pageLabel = { home: "Home", library: "your Sets", bin: "the Resource Bin", calendar: "the Calendar", calendar_week: "this week on the Calendar", explore: "Explore", notes: "Notes", progress: "Progress", badges: "Badges", settings: "Settings" }[pageToOpen] || pageToOpen;
           said.push(`Opened ${pageLabel} for you.`);
         }
         if (eventsToCreate && eventsToCreate.length === 1) said.push(`Added "${eventsToCreate[0].title}" to your calendar for ${eventsToCreate[0].date}.`);
