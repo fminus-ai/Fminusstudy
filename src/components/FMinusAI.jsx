@@ -2217,6 +2217,132 @@ async function ensureMicAccess() {
   }
 }
 
+// ── Recorded dictation (Opera, Brave, Arc, Firefox) ─────────────────────────────────────
+// Those browsers either lack the Web Speech API or ship one that never works (Opera has
+// webkitSpeechRecognition but no Google speech service behind it, so it just errors/ends).
+// Instead we listen to the mic ourselves: each spoken phrase (cut at a short pause, or every
+// 15s of nonstop talking) becomes a small 16kHz WAV that the app's own AI transcribes.
+function recordedDictationSupported() {
+  if (typeof window === "undefined") return false;
+  return !detectBrowser().speechOk && !!navigator.mediaDevices?.getUserMedia && !!(window.AudioContext || window.webkitAudioContext);
+}
+function encodeWav16k(chunks, inRate) {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const all = new Float32Array(total);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const outRate = 16000, ratio = inRate / outRate;
+  const outLen = Math.floor(total / ratio);
+  const pcm = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    // Average the input samples that fall in this output sample (a cheap low-pass).
+    const a = Math.floor(i * ratio), b = Math.min(total, Math.floor((i + 1) * ratio));
+    let sum = 0; for (let j = a; j < b; j++) sum += all[j];
+    const v = Math.max(-1, Math.min(1, sum / Math.max(1, b - a)));
+    pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  const buf = new ArrayBuffer(44 + pcm.length * 2);
+  const dv = new DataView(buf);
+  const str = (off, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, outRate, true); dv.setUint32(28, outRate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  str(36, "data"); dv.setUint32(40, pcm.length * 2, true);
+  new Int16Array(buf, 44).set(pcm);
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+async function transcribeDictationClip(base64) {
+  const data = await postAI({
+    model: "claude-sonnet-4-6", max_tokens: 800,
+    system: `You transcribe a short voice-dictation clip for a student typing into a chat box (their language setting: ${navigator.language || "en-US"}). Output ONLY the exact words spoken, with normal punctuation and capitalization — no quotes, labels, timestamps, or commentary. If there is no intelligible speech (silence, breathing, background noise), output nothing at all.`,
+    messages: [{ role: "user", content: [{ type: "media", source: { type: "base64", media_type: "audio/wav", data: base64 } }, { type: "text", text: "Transcribe this." }] }],
+  });
+  let t = String(data?.content?.[0]?.text || "").trim().replace(/^["“]|["”]$/g, "").trim();
+  if (/^[([]?\s*(no (intelligible )?speech|silence|inaudible|no audio|nothing)[^a-z]*$/i.test(t)) t = "";
+  return t;
+}
+// Starts a recorded-dictation session. `emit(finalText, interim)` matches the Web Speech
+// callback shape; interim is "…" while a phrase is being heard or transcribed. Returns
+// { finish, cancel }: finish() keeps the last phrase and transcribes it, cancel() drops
+// everything still in flight (used after a send so old words can't reappear).
+async function startRecordedDictation({ emit, fail, onAudioEnded }) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const mute = ctx.createGain(); mute.gain.value = 0; // the processor only runs while connected to an output
+  src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  const rate = ctx.sampleRate;
+  const PAUSE_MS = 650, MAX_SEG_MS = 15000, MIN_VOICE_MS = 180, PREROLL = 4;
+  let chunks = [], voicedMs = 0, silentMs = 0, segMs = 0, floor = 0.01, speaking = false;
+  let inflight = 0, cancelled = false, audioStopped = false, failedOnce = false;
+  const results = []; // per phrase, in order: undefined = still transcribing, "" = nothing said
+  const send = () => {
+    if (cancelled) return;
+    const parts = [];
+    for (const r of results) { if (r === undefined) break; if (r) parts.push(r); }
+    // Once the mic is off, the last phrase lands without a "…" placeholder and without
+    // triggering the chat's auto-send — the student turned it off to look/edit first.
+    emit(parts.length ? parts.join(" ") + " " : "", !audioStopped && (speaking || inflight > 0) ? "…" : "", { noAutoSend: audioStopped });
+  };
+  const cut = () => {
+    const segChunks = chunks;
+    const hadVoice = voicedMs >= MIN_VOICE_MS;
+    chunks = []; voicedMs = 0; silentMs = 0; segMs = 0; speaking = false;
+    if (!hadVoice) return;
+    const idx = results.length;
+    results.push(undefined);
+    inflight++;
+    const wav = encodeWav16k(segChunks, rate);
+    transcribeDictationClip(wav)
+      .then(t => { results[idx] = t; })
+      .catch(() => {
+        results[idx] = "";
+        if (!failedOnce && !cancelled) { failedOnce = true; fail("Couldn't turn that into text — check your connection and try again."); }
+      })
+      .finally(() => { inflight--; send(); });
+  };
+  proc.onaudioprocess = (e) => {
+    if (audioStopped) return;
+    const data = e.inputBuffer.getChannelData(0);
+    const copy = new Float32Array(data);
+    let sum = 0; for (let i = 0; i < copy.length; i++) sum += copy[i] * copy[i];
+    const rms = Math.sqrt(sum / copy.length);
+    const ms = (copy.length / rate) * 1000;
+    // Background-noise level: falls fast, rises slowly, so speech doesn't become "the floor".
+    floor = rms < floor ? floor * 0.8 + rms * 0.2 : floor * 0.995 + rms * 0.005;
+    const voiced = rms > Math.max(0.012, floor * 2.5);
+    chunks.push(copy); segMs += ms;
+    if (voiced) {
+      voicedMs += ms; silentMs = 0;
+      if (!speaking) { speaking = true; send(); }
+    } else {
+      silentMs += ms;
+      if (voicedMs === 0) { if (chunks.length > PREROLL) chunks.shift(); segMs = chunks.length * ms; return; }
+    }
+    if (silentMs >= PAUSE_MS || segMs >= MAX_SEG_MS) { cut(); send(); }
+  };
+  // Keep the "…" fresh (and the chat's auto-send waiting) while talking or transcribing.
+  const ping = setInterval(() => { if (!cancelled && (speaking || inflight > 0)) send(); }, 500);
+  const stopAudio = () => {
+    if (audioStopped) return;
+    audioStopped = true;
+    try { proc.disconnect(); src.disconnect(); mute.disconnect(); } catch {}
+    stream.getTracks().forEach(t => t.stop());
+    try { ctx.close(); } catch {}
+    onAudioEnded && onAudioEnded();
+  };
+  // The mic being unplugged / revoked mid-session ends it like a normal stop.
+  stream.getTracks().forEach(t => { t.onended = () => { if (!audioStopped) { cut(); stopAudio(); send(); } }; });
+  return {
+    finish: () => { if (!audioStopped) { if (voicedMs > 0) cut(); stopAudio(); } send(); const wait = setInterval(() => { if (cancelled || inflight === 0) { clearInterval(wait); clearInterval(ping); } }, 300); },
+    cancel: () => { cancelled = true; clearInterval(ping); stopAudio(); },
+  };
+}
+
 function useDictation(onResult, onError) {
   const [listening, setListening] = useState(false);
   // The live session: { rec, stopped }. `stopped` is per session (not one shared flag) so a
@@ -2227,8 +2353,11 @@ function useDictation(onResult, onError) {
   // Always call the latest callbacks, not whichever ones existed when dictation started.
   const onResultRef = useRef(onResult); onResultRef.current = onResult;
   const onErrorRef = useRef(onError); onErrorRef.current = onError;
-  const supported = typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  // Opera/Brave/Arc/Firefox: record + transcribe instead of the browser's speech service.
+  const [recordMode] = useState(() => recordedDictationSupported());
+  const supported = recordMode || (typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition));
   const fail = (msg) => { onErrorRef.current && onErrorRef.current(msg); };
+  const finishingRef = useRef(null); // a recorded session that's stopped listening but still transcribing its last phrase
 
   // Every failure mode used to fall into an empty `catch {}`/`onerror = () => setListening(false)`
   // — permission denial, no secure context, no mic, whatever — so the button just silently did
@@ -2254,16 +2383,53 @@ function useDictation(onResult, onError) {
 
   const stop = () => {
     pendingRef.current = null;
+    if (finishingRef.current) { finishingRef.current.cancel(); finishingRef.current = null; }
     const sess = sessionRef.current;
     if (!sess) { speechCoord.dictating = false; setListening(false); return; }
     sess.stopped = true;
+    if (sess.recorded) { sess.recorded.cancel(); sessionRef.current = null; speechCoord.dictating = false; setListening(false); return; }
     try { sess.rec.stop(); } catch {}
     sessionRef.current = null;
     speechCoord.dictating = false;
     setListening(false);
   };
 
+  const startRecorded = async () => {
+    if (sessionRef.current || finishingRef.current) stop();
+    speechCoord.dictating = true;
+    if (speechCoord.wakeRec) { try { speechCoord.wakeRec.abort(); } catch {} speechCoord.wakeRec = null; }
+    const sess = { stopped: false, recorded: null };
+    sessionRef.current = sess;
+    setListening(true);
+    try {
+      const recorded = await startRecordedDictation({
+        emit: (fin, interim, opts) => onResultRef.current(fin, interim, opts),
+        fail,
+        onAudioEnded: () => { if (sessionRef.current === sess) { sessionRef.current = null; speechCoord.dictating = false; setListening(false); } },
+      });
+      if (sess.stopped || sessionRef.current !== sess) { recorded.cancel(); return; }
+      sess.recorded = recorded;
+    } catch (e) {
+      if (sessionRef.current === sess) sessionRef.current = null;
+      speechCoord.dictating = false; setListening(false);
+      if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) fail("No microphone found — check that one is connected.");
+      else { fail(blockedMsg()); watchForMicGrant(); }
+    }
+  };
+  // Clicking the mic off: a recorded session keeps (and transcribes) the last phrase.
+  const finishRecorded = () => {
+    const sess = sessionRef.current;
+    if (!sess || !sess.recorded) { stop(); return; }
+    sess.stopped = true;
+    sessionRef.current = null;
+    finishingRef.current = sess.recorded;
+    sess.recorded.finish();
+    speechCoord.dictating = false;
+    setListening(false);
+  };
+
   const start = async () => {
+    if (recordMode) { startRecorded(); return; }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { fail(`Dictation isn't available in ${detectBrowser().name} — try Chrome, Edge, or Safari.`); return; }
     if (sessionRef.current) stop();
@@ -2344,10 +2510,15 @@ function useDictation(onResult, onError) {
     catch { sessionRef.current = null; speechCoord.dictating = false; setListening(false); fail("Couldn't start dictation — try again."); }
   };
 
-  const toggle = () => { if (sessionRef.current || listening) stop(); else start(); };
+  const toggle = () => { if (sessionRef.current || listening) { if (recordMode) finishRecorded(); else stop(); } else start(); };
 
   // Stop listening if the component using this unmounts mid-dictation (e.g. navigating away).
-  useEffect(() => () => { const sess = sessionRef.current; if (sess) { sess.stopped = true; try { sess.rec.stop(); } catch {} } }, []);
+  useEffect(() => () => {
+    if (finishingRef.current) finishingRef.current.cancel();
+    const sess = sessionRef.current;
+    if (sess) { sess.stopped = true; if (sess.recorded) sess.recorded.cancel(); else try { sess.rec.stop(); } catch {} }
+    speechCoord.dictating = false;
+  }, []);
 
   return { listening, supported, toggle, start, stop };
 }
@@ -13253,7 +13424,7 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
     if (!w) return text;
     return (text && !/\s$/.test(text) ? text + " " : text) + w;
   };
-  const { listening: dictating, supported: dictationSupported, toggle: toggleDictation, start: beginDictation, stop: stopDictation } = useDictation((finalText, interim) => {
+  const { listening: dictating, supported: dictationSupported, toggle: toggleDictation, start: beginDictation, stop: stopDictation } = useDictation((finalText, interim, opts) => {
     const newFinal = finalText.slice(dictConsumedRef.current);
     dictConsumedRef.current = finalText.length;
     setInput(prev => {
@@ -13266,7 +13437,7 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
       return next;
     });
     clearTimeout(autoSendTimerRef.current);
-    if ((finalText + interim).trim()) autoSendTimerRef.current = setTimeout(() => { sendRef.current && sendRef.current(); }, AUTO_SEND_MS);
+    if ((finalText + interim).trim() && !opts?.noAutoSend) autoSendTimerRef.current = setTimeout(() => { sendRef.current && sendRef.current(); }, AUTO_SEND_MS);
   }, (msg) => addNotification(msg));
   useEffect(() => { if (!dictating) { clearTimeout(autoSendTimerRef.current); dictInterimRef.current = ""; } }, [dictating]);
   useEffect(() => () => clearTimeout(autoSendTimerRef.current), []);
@@ -19930,7 +20101,9 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>
         You're using <b style={{ color: T.text }}>{browser.name}</b>. {speechSupported && browser.speechOk
           ? "Dictation and the wake word should work here."
-          : `Voice dictation doesn't work in ${browser.name} — use Chrome, Edge, or Safari for it.`}
+          : recordedDictationSupported()
+            ? `Dictation works here — ${browser.name} records what you say and F-Minus turns it into text after each pause (a second or two behind). The "Hey ${tutorName}" wake word needs Chrome, Edge, or Safari.`
+            : `Voice dictation doesn't work in ${browser.name} — use Chrome, Edge, or Safari for it.`}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <button onClick={runTest} style={{ padding: "9px 16px", borderRadius: 9, border: `1px solid ${col.primary}`, cursor: "pointer", background: test.state === "listening" ? col.primary : "transparent", color: test.state === "listening" ? "#fff" : col.primary, fontSize: 13, fontWeight: 700 }}>
