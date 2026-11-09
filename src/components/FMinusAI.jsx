@@ -3493,11 +3493,31 @@ export default function FMinusAI() {
   const timerFromTutor = (cmd) => {
     const c = cmd && typeof cmd === "object" ? cmd : {};
     const action = String(c.action || "start").toLowerCase();
-    const secs = Math.round(Number(c.seconds) || 0);
+    let secs = Math.round(Number(c.seconds) || 0);
+    let label = String(c.label || "").trim();
+    // A countdown to a moment instead of a length: a calendar event ("until Physics Quest")
+    // or a clock time ("until 3pm").
+    let untilTarget = 0;
+    if (c.eventId || c.event || c.untilEvent) {
+      const ev = testEvents.find(e => e.id === String(c.eventId || "")) || findEventByName(testEvents, String(c.event || c.untilEvent || c.eventId || ""));
+      if (!ev) { addNotification("Couldn't find that event on your calendar."); return; }
+      untilTarget = eventDateTime(ev).getTime();
+      if (untilTarget <= Date.now()) { addNotification(`"${ev.title}" has already started.`); return; }
+      if (!label) label = ev.title;
+    } else if (c.untilTime) {
+      const tt = normalizeEventTime(c.untilTime);
+      if (tt) {
+        const d = new Date(); d.setHours(Number(tt.slice(0, 2)), Number(tt.slice(3)), 0, 0);
+        if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+        untilTarget = d.getTime();
+        if (!label) label = "Until " + formatEventTime(tt);
+      }
+    }
+    if (untilTarget) secs = Math.round((untilTarget - Date.now()) / 1000);
     if (action === "start") {
       if (secs <= 0) return;
-      const ms = Math.min(secs, 24 * 3600) * 1000;
-      setTimer({ id: "t" + Date.now(), label: String(c.label || "").trim().slice(0, 40), durationMs: ms, status: "running", endAt: Date.now() + ms, visible: true });
+      const ms = Math.min(secs, (untilTarget ? 14 * 24 : 24) * 3600) * 1000;
+      setTimer({ id: "t" + Date.now(), label: label.slice(0, 40), durationMs: ms, status: "running", endAt: Date.now() + ms, visible: true });
       // Asked up front so the "time's up" can reach the student even from another tab.
       try { if (window.Notification && Notification.permission === "default") Promise.resolve(Notification.requestPermission()).catch(() => {}); } catch {}
     } else if (action === "cancel" || action === "stop") setTimer(null);
@@ -3723,15 +3743,27 @@ export default function FMinusAI() {
       testEvents.forEach(e => {
         if (!e.date || dismissedTestReminders.includes(e.id)) return;
         const hasTime = /^\d{2}:\d{2}$/.test(e.time || "");
-        let key, msg;
+        const remind = normalizeRemind(e.remind);
+        if (remind === "off") return;
+        let key, msg, urgent = false;
         if (hasTime) {
           // A real clock time — count down in minutes/hours, right up to the close-in
-          // warnings (1hr/30min/10min) a bare date alone could never give.
+          // warnings (1hr/30min/10min) a bare date alone could never give. An event with its
+          // own "Remind me" choice gets just that one heads-up plus one when it starts.
           const minutesAway = (eventDateTime(e).getTime() - now) / 60000;
-          const hit = TIMED_REMINDER_THRESHOLDS.find(t => minutesAway > t.lower && minutesAway <= t.upper);
-          if (!hit) return;
-          key = `${e.id}:${hit.key}`;
-          msg = `"${e.title}" is ${formatMinutesAway(minutesAway)}`;
+          let hitKey = null;
+          if (typeof remind === "number") {
+            if (minutesAway <= 0 && minutesAway > -10) hitKey = "start";
+            else if (remind > 0 && minutesAway > 0 && minutesAway <= remind) hitKey = "r" + remind;
+          } else {
+            const hit = TIMED_REMINDER_THRESHOLDS.find(t => minutesAway > t.lower && minutesAway <= t.upper);
+            hitKey = hit && hit.key;
+          }
+          if (!hitKey) return;
+          key = `${e.id}:${hitKey}`;
+          const at = formatEventTime(e.time);
+          msg = minutesAway <= 0 ? `"${e.title}" is starting now (${at})` : `"${e.title}" is ${formatMinutesAway(minutesAway)} (${at})`;
+          urgent = typeof remind === "number" || minutesAway <= 60;
         } else {
           // All-day — there's no clock to count down to, so this stays day-granularity, the
           // same "today/tomorrow/in 3 days" the old Tutor-only banner used.
@@ -3742,7 +3774,7 @@ export default function FMinusAI() {
           msg = `"${e.title}" is ${hit === "today" ? "today" : hit === "1d" ? "tomorrow" : "in 3 days"}`;
         }
         if (firedReminders.includes(key)) return;
-        toFire.push({ key, msg });
+        toFire.push({ key, msg, urgent });
       });
       if (!toFire.length) return;
       setFiredReminders(prev => {
@@ -3751,11 +3783,23 @@ export default function FMinusAI() {
         return next;
       });
       toFire.forEach(f => addNotification(f.msg));
+      // Close-in ones (within the hour, or the event's own reminder) also chime and pop a
+      // system notification, so they reach you from another tab or app too.
+      const urgent = toFire.filter(f => f.urgent);
+      if (urgent.length) {
+        if (soundOn) playSound("timer");
+        try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
+        try {
+          if (window.Notification && Notification.permission === "granted" && (document.hidden || !document.hasFocus())) {
+            urgent.forEach(f => new Notification("F-minus reminder", { body: f.msg.replace(/"/g, ""), tag: "fminus-" + f.key }));
+          }
+        } catch {}
+      }
     };
     checkReminders();
-    const id = setInterval(checkReminders, 30000);
+    const id = setInterval(checkReminders, 20000);
     return () => clearInterval(id);
-  }, [testEvents, dismissedTestReminders, firedReminders]);
+  }, [testEvents, dismissedTestReminders, firedReminders, soundOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Opening a set's share link lands here with ?importSet=<base64> in the URL — decode it and
   // drop a copy straight into this browser's Library, no account or backend involved. Runs once
@@ -4080,6 +4124,7 @@ export default function FMinusAI() {
         time: normalizeEventTime(evt?.time),
         endTime: normalizeEventTime(evt?.endTime),
         endDate: normalizeEventDate(evt?.endDate),
+        ...(normalizeRemind(evt?.remind) !== undefined ? { remind: normalizeRemind(evt.remind) } : {}),
       }))
       .filter(e => e.title && /^\d{4}-\d{2}-\d{2}$/.test(e.date))
       .map(e => {
@@ -4100,6 +4145,7 @@ export default function FMinusAI() {
     setLastTutorAction({ type: "create_event", eventIds: created.map(e => e.id), title: created.length === 1 ? created[0].title : `${created.length} events`, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     const timed = created.find(e => e.time);
     if (timed) setCalendarWeekRequest(timed.date);
+    if (timed) { try { if (window.Notification && Notification.permission === "default") Promise.resolve(Notification.requestPermission()).catch(() => {}); } catch {} }
     const goToCalendar = () => { navigate("calendar"); setTutorOpen(true); };
     if (deferNavigate) return goToCalendar;
     goToCalendar();
@@ -4121,6 +4167,7 @@ export default function FMinusAI() {
     if (evt.time !== undefined) { const t = normalizeEventTime(evt.time); if (t || !evt.time) patch.time = t; }
     if (evt.endTime !== undefined) { const t = normalizeEventTime(evt.endTime); if (t || !evt.endTime) patch.endTime = t; }
     if (evt.endDate !== undefined) { const d = normalizeEventDate(evt.endDate); if (d || !evt.endDate) patch.endDate = d; }
+    if (evt.remind !== undefined) patch.remind = normalizeRemind(evt.remind) ?? "";
     if (!Object.keys(patch).length) return;
     // Keep the merged event consistent the same way the Calendar's own form does: a multi-day
     // event has no clock time, an end time only counts after the start, and moving the start
@@ -11401,6 +11448,71 @@ function formatMinutesAway(minutesAway) {
   const d = Math.round(h / 24);
   return `in ${d} day${d === 1 ? "" : "s"}`;
 }
+// An event's own "Remind me" choice: undefined = the default ladder above, "off" = no
+// reminders at all, or a number = exactly N minutes before (plus one at the start time).
+const REMIND_OPTIONS = [
+  { value: "", label: "Default (1 hr, 30 min & 10 min before)" },
+  { value: "0", label: "When it starts" },
+  { value: "5", label: "5 minutes before" },
+  { value: "10", label: "10 minutes before" },
+  { value: "15", label: "15 minutes before" },
+  { value: "30", label: "30 minutes before" },
+  { value: "60", label: "1 hour before" },
+  { value: "120", label: "2 hours before" },
+  { value: "1440", label: "1 day before" },
+  { value: "off", label: "No reminder" },
+];
+function normalizeRemind(v) {
+  if (v === "off" || v === false) return "off";
+  if (v === "" || v === null || v === undefined) return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n), 10080) : undefined;
+}
+function describeRemind(v) {
+  const r = normalizeRemind(v);
+  if (r === undefined) return "";
+  if (r === "off") return "no reminder";
+  if (r === 0) return "reminder when it starts";
+  return `reminder ${formatMinutesAway(r).replace(/^in /, "")} before`;
+}
+// "physics quest", "my amc" → the calendar event the student means, by title. Prefers the
+// next one still ahead of now when several match (a weekly quiz).
+function findEventByName(events, text) {
+  const t = " " + String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ";
+  const now = Date.now();
+  let best = null, bestScore = 0;
+  (events || []).forEach(e => {
+    const title = String(e.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (!title) return;
+    let score = 0;
+    if (t.includes(" " + title + " ")) score = 2;
+    else {
+      const words = title.split(" ").filter(w => w.length >= 3 || /\d/.test(w));
+      if (!words.length) return;
+      const hits = words.filter(w => t.includes(" " + w + " ")).length;
+      if (hits / words.length >= 0.6) score = hits / words.length;
+    }
+    if (!score) return;
+    const at = eventDateTime(e).getTime();
+    score += at > now ? 0.5 - Math.min(0.4, (at - now) / (86400000 * 365)) : 0;
+    if (score > bestScore) { best = e; bestScore = score; }
+  });
+  return best;
+}
+// "set a timer until physics quest" / "countdown to 3pm" — a timer that ends at a moment
+// instead of after a length. Fallback for when the Tutor skips the <timer> tag.
+function parseTimerUntil(text, events) {
+  const t = String(text || "").toLowerCase();
+  if (!/\b(timer|countdown|count down|count-down)\b/.test(t)) return null;
+  if (!/\b(until|till|til|to|for|before|till?l)\b/.test(t) || parseTimerDuration(t)) return null;
+  const tm = t.match(/\b(?:until|till|til|to)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?!\s*(?:min|hour|sec|hr))\b/);
+  if (tm && (tm[3] || tm[2])) {
+    let h = Number(tm[1]) % 12; if (tm[3] && tm[3][0] === "p") h += 12; if (!tm[3]) h = Number(tm[1]);
+    if (h < 24) return { action: "start", untilTime: `${String(h).padStart(2, "0")}:${tm[2] || "00"}` };
+  }
+  const ev = findEventByName(events, t);
+  return ev ? { action: "start", eventId: ev.id } : null;
+}
 // Module-level (not just local to CalendarPage) so the Tutor's own <create_event> prompt can
 // classify against the exact same list a file import does, instead of the two silently
 // drifting apart. "reminder" is the one addition to what was here before — a plain task/
@@ -11808,11 +11920,12 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const holidayMap = {};
   getHolidays(year).forEach(h => { holidayMap[h.date] = h.name; });
 
-  const blankEvent = { id: null, title: "", date: "", time: "", endTime: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" };
+  const blankEvent = { id: null, title: "", date: "", time: "", endTime: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "", remind: "" };
   const startAddEvent = (dateStr, extra = {}) => { setNewEvent({ ...blankEvent, date: dateStr, ...extra }); setShowAdd(true); };
   const startEditEvent = (event) => {
     setNewEvent({
       id: event.id, title: event.title, date: event.date, time: event.time || "", endTime: event.endTime || "", endDate: event.endDate || "", description: event.description || "", color: event.color,
+      remind: normalizeRemind(event.remind) === undefined ? "" : String(normalizeRemind(event.remind)),
       type: EVENT_TYPES.includes(event.type) ? event.type : "other",
       customType: EVENT_TYPES.includes(event.type) ? "" : event.type,
     });
@@ -11830,11 +11943,15 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     const time = !endDate && /^\d{2}:\d{2}$/.test(newEvent.time || "") ? newEvent.time : "";
     // End time only means something with a start time, and only if it's actually later.
     const endTime = time && /^\d{2}:\d{2}$/.test(newEvent.endTime || "") && newEvent.endTime > time ? newEvent.endTime : "";
+    const remind = normalizeRemind(newEvent.remind);
+    // Ask for notification permission now, while there's a real click to attach it to, so the
+    // reminder can reach them from another tab or app.
+    if (time && remind !== "off") { try { if (window.Notification && Notification.permission === "default") Promise.resolve(Notification.requestPermission()).catch(() => {}); } catch {} }
     if (newEvent.id) {
-      setTestEvents(prev => prev.map(x => x.id === newEvent.id ? { ...x, title: newEvent.title, date: newEvent.date, time, endTime, endDate, description: newEvent.description, color: newEvent.color, type } : x));
+      setTestEvents(prev => prev.map(x => x.id === newEvent.id ? { ...x, title: newEvent.title, date: newEvent.date, time, endTime, endDate, description: newEvent.description, color: newEvent.color, type, remind } : x));
       addNotification(`${newEvent.title} updated`);
     } else {
-      setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, time, endTime, endDate, description: newEvent.description, color: newEvent.color, type, id: "e" + Date.now() }]);
+      setTestEvents(prev => [...prev, { title: newEvent.title, date: newEvent.date, time, endTime, endDate, description: newEvent.description, color: newEvent.color, type, ...(remind !== undefined ? { remind } : {}), id: "e" + Date.now() }]);
       if (testEvents.length >= 4) earnBadge("b11"); // Planner — 5 events (this is the 5th once added)
       addNotification(`${newEvent.title} added to calendar!`);
     }
@@ -12426,6 +12543,14 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
                   </>}
                 </div>
                 <div style={{ fontSize: 11, color: T.textMuted, marginTop: 4 }}>Optional — leave blank for an all-day event. Add an end time to block out how long it lasts on the Week view.</div>
+                {newEvent.time && (
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, fontSize: 12.5, color: T.textMuted }}>
+                    <span style={{ flexShrink: 0 }}>Remind me</span>
+                    <select value={newEvent.remind || ""} onChange={e => setNewEvent(p => ({ ...p, remind: e.target.value }))} style={{ ...selStyle, flex: 1, minWidth: 0 }}>
+                      {REMIND_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  </label>
+                )}
               </div>
             )}
             <label style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: newEvent.endDate ? 8 : 10, fontSize: 12.5, color: T.textMuted, cursor: "pointer" }}>
@@ -13855,7 +13980,7 @@ Full app context — you can see everything the student has in F-Minus, not just
 - Badges earned (${earnedBadgeNames.length}/${BADGES.length}): ${earnedBadgeNames.join(", ") || "none yet"}
 - Weak cards: ${weakCards.map(c => c.term).join(", ") || "none"}
 - Upcoming tests (next 7 days): ${upcoming.map(e => e.description ? `${e.title} (${e.description})` : e.title).join(", ") || "none"}
-- All calendar events (with their id, for editing/deleting one — see below): ${testEvents.length ? testEvents.map(e => `[id:${e.id}] ${e.title} on ${e.date}${e.endDate ? ` through ${e.endDate}` : ""}${e.time ? ` at ${e.time}${e.endTime ? `–${e.endTime}` : ""}` : " (all day)"}${e.description ? ` (${e.description})` : ""}`).join("; ") : "none"}
+- All calendar events (with their id, for editing/deleting one — see below): ${testEvents.length ? testEvents.map(e => `[id:${e.id}] ${e.title} on ${e.date}${e.endDate ? ` through ${e.endDate}` : ""}${e.time ? ` at ${e.time}${e.endTime ? `–${e.endTime}` : ""}` : " (all day)"}${describeRemind(e.remind) ? `, ${describeRemind(e.remind)}` : ""}${e.description ? ` (${e.description})` : ""}`).join("; ") : "none"}
 - Study sets: ${sets.length ? sets.map(s => `"${s.title}" (${s.subject}, ${s.cards.length} cards${s.folder ? `, in folder "${s.folder}"` : ""})`).join("; ") : "none"}
 - Folders: ${folderSummary || "none"}${unfiledCount ? ` — plus ${unfiledCount} set${unfiledCount === 1 ? "" : "s"} not in any folder` : ""}
 - Notes: ${notes.length ? notes.map(n => `"${n.title}"`).join(", ") : "none"}
@@ -13875,11 +14000,11 @@ If NOTHING in the Study sets list is actually about what they asked for — e.g.
 Do this immediately, don't ask for confirmation first.
 When they instead ask to be quizzed/studied/reviewed on just what they don't know — "quiz me on what I don't know," "study my weak cards," "review the ones I got wrong," "test me on my hard ones," anything scoped to WEAKNESS rather than a named set/subject — do NOT pick a real set at all (that's the wrong scope, even if a set seems related). Use <start_study>{"weakCards":true,"mode":"flashcards"}</start_study> instead — this pools every card across every one of their sets sitting below mastery (see "Weak cards" below) into one session, same mode rule as above.
 
-Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. Optional extra fields on any event: "time":"HH:MM" (24-hour start time) and "endTime":"HH:MM" (24-hour end time) when the student gives a time or a length — "study session 4 to 5:30" → "time":"16:00","endTime":"17:30"; "a 2 hour study block at 3pm" → "time":"15:00","endTime":"17:00"; just "at 9am" → "time":"09:00" with no endTime. Timed events show up as blocks of that length on the Calendar's Week view. For something spanning several whole days (a trip), use "endDate":"YYYY-MM-DD" instead and no times. Leave times out entirely when none was given — never invent one. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this. IMPORTANT: saying in words that you added/scheduled/put something on the calendar does NOT actually add anything by itself — the event ONLY gets created if this exact tag is present in your reply, so never claim you added an event unless you also emit the tag in that same reply. When the student directly asks you to add something and gives (or implies) a date, always emit the tag on the first try — don't just acknowledge it.
+Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. Optional extra fields on any event: "time":"HH:MM" (24-hour start time) and "endTime":"HH:MM" (24-hour end time) when the student gives a time or a length — "study session 4 to 5:30" → "time":"16:00","endTime":"17:30"; "a 2 hour study block at 3pm" → "time":"15:00","endTime":"17:00"; just "at 9am" → "time":"09:00" with no endTime. Timed events show up as blocks of that length on the Calendar's Week view. For something spanning several whole days (a trip), use "endDate":"YYYY-MM-DD" instead and no times. Leave times out entirely when none was given — never invent one. When they ask to be reminded a certain time before a timed event ("remind me 15 minutes before"), add "remind":15 (minutes before; 0 = when it starts, "off" = no reminder) — the app then pops a notification and chimes at that time. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this. IMPORTANT: saying in words that you added/scheduled/put something on the calendar does NOT actually add anything by itself — the event ONLY gets created if this exact tag is present in your reply, so never claim you added an event unless you also emit the tag in that same reply. When the student directly asks you to add something and gives (or implies) a date, always emit the tag on the first try — don't just acknowledge it.
 
 Reading a schedule, planner, or syllabus for events: when what the student pasted, typed, or attached reads like a schedule of any kind — a planner page, a syllabus, a weekly agenda, a list of due dates, even a messy handwritten-style one — don't just wait for an explicit "add these" request; actively read through the WHOLE thing yourself and pull out every distinct dated item you find, the same as above. Students write these in their own shorthand, not full sentences — "hw" is homework, "q" or "quiz" is a quiz, "proj" a project, "ch" or "pg" a chapter/page reference, "due" or "@" marking when something's due, "w/" meaning "with", and plenty of other abbreviations you'll never find in a fixed list — read it the way a person skimming a classmate's planner would, using real context (what subject, what section of the page, what the surrounding items look like) to figure out what a clipped word or stray line actually means, not by only matching it against the literal full word. A test, quiz, or exam mentioned anywhere in material like this is always a real event, no matter how abbreviated the line is. Push yourself to actually infer rather than playing it safe and skipping anything that isn't spelled out in full — genuine reasoning about what's clearly implied is the goal here, you don't have to be perfect. The one line you don't cross is inventing specifics that aren't actually there: still only create an event for something with a date you can genuinely resolve (an explicit date, a weekday, "tomorrow", "in 3 days", and the like) — a line too vague to place on a calendar at all, or that's obviously just a topic heading with nothing due, gets skipped rather than guessed at. A single planner line often crams several separate things together behind their own shorthand labels — "IC: group activity. HW: return PR, IC: Test 3 on Wed" is actually three distinct items (an in-class activity, a homework hand-in, and a test), not one blob — read it as those three separate pieces, each with its own meaning, instead of merging them; only the piece that's actually graded/formally due gets an event, same rule as always. And whenever the material itself gives you a real date anywhere — a header, a dated column, a date written on the page, a photo of a planner that's organized by date — that's the ground truth for what day an entry actually belongs to; use it directly rather than recalculating from a bare weekday name, which is only ever a fallback for when nothing on the page actually says what date it is. Getting the actual date right matters far more than getting the weekday label right — a mismatched weekday name next to a correct date is just a labeling slip, but a wrong date is a wrong event entirely, so when the two genuinely conflict, trust the real date. The due date always wins over the page/section it's written on, too — a planner or journal is often organized by the day something was written down, not the day it's actually due (an entry under "Monday" that itself says "test due Friday" belongs on Friday, not Monday) — whenever an item states its own date that differs from the date of the page/section/day it's filed under, use THAT item's own stated date, never the surrounding section's.
 
-Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","time":"HH:MM","endTime":"HH:MM","endDate":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — "time"/"endTime" are 24-hour start/end times (use them to move an event to another time or make it longer/shorter; "" makes it all-day again), "endDate" is the last day of a multi-day event; include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
+Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","time":"HH:MM","endTime":"HH:MM","endDate":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — "time"/"endTime" are 24-hour start/end times (use them to move an event to another time or make it longer/shorter; "" makes it all-day again), "endDate" is the last day of a multi-day event, "remind" is minutes before to notify them (0 = at the start, "off" = none, "" = default); include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
 
 Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag: <delete_event>{"id":"..."}</delete_event>. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
@@ -13927,7 +14052,7 @@ Graphing a function or equation (a real, Desmos-style plot — "graph y=x^2", "p
 
 Tables: when the answer is genuinely tabular — a comparison, a timeline, verb conjugations, pros vs cons, formulas with meanings, or any grid of parallel facts — format it as a GitHub-style markdown table (a header row, then a |---|---| separator row, then the data rows); the app renders these as real tables. Keep them tight (ideally 2-4 columns) and put a heading line above the table. Use a table ONLY when the content is actually a grid — normal explanations, steps, and single lists should stay as prose or bullets, not tables.
 
-Timers: when the student asks you to set or start a timer or countdown from right now ("set a 25 minute timer", "timer for my 5 min break", "start a pomodoro", "remind me in 10 minutes"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <timer>{"action":"start","seconds":1500,"label":"Focus"}</timer> — seconds is the total length as a whole number (5 min = 300, 25 min = 1500, 1h30m = 5400; a "pomodoro" is 25 minutes unless they say otherwise), and label is 1-3 words for what it's for, or "" if they didn't say. Starting a new timer replaces the current one. To control the current timer (the "Timer" line above), use the same tag with {"action":"pause"}, {"action":"resume"}, {"action":"cancel"}, {"action":"show"} (bring it back on screen), or {"action":"add","seconds":N} (add time; a negative N takes time off). For "how long is left on my timer", just answer from the Timer line above, with no tag. A timer only counts down from now: something due on a future date still goes on the calendar instead. Do it immediately, don't ask for confirmation first. Saying you set a timer does nothing by itself; only the tag starts it.
+Timers: when the student asks you to set or start a timer or countdown from right now ("set a 25 minute timer", "timer for my 5 min break", "start a pomodoro", "remind me in 10 minutes"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <timer>{"action":"start","seconds":1500,"label":"Focus"}</timer> — seconds is the total length as a whole number (5 min = 300, 25 min = 1500, 1h30m = 5400; a "pomodoro" is 25 minutes unless they say otherwise), and label is 1-3 words for what it's for, or "" if they didn't say. Starting a new timer replaces the current one. To control the current timer (the "Timer" line above), use the same tag with {"action":"pause"}, {"action":"resume"}, {"action":"cancel"}, {"action":"show"} (bring it back on screen), or {"action":"add","seconds":N} (add time; a negative N takes time off). For "how long is left on my timer", just answer from the Timer line above, with no tag. To count down to a calendar event ("set a timer until Physics Quest", "how long until my AMC, start a countdown"), use {"action":"start","eventId":"<that event's id from the calendar list>"} with no seconds — the app works out the time left; to count down to a clock time today ("timer until 3pm"), use {"action":"start","untilTime":"15:00"}. Otherwise a timer only counts down from now: something due on a future date still goes on the calendar instead. Do it immediately, don't ask for confirmation first. Saying you set a timer does nothing by itself; only the tag starts it.
 
 Flipping a flashcard: when "Currently on" above shows an active flashcard (starts with "Studying ... (flashcards mode) — currently showing: Flashcard — ...") and the student asks you to flip it, flip the card, turn it over, or show the answer/definition/back — do it yourself rather than just telling them to click it. Reply with ONE short confirming sentence and end with this exact tag: <flip_card></flip_card>. Do this immediately, don't ask for confirmation first. If they're not currently looking at a flashcard (a different page, a different study mode, or between cards), don't emit the tag — just tell them there's no card open to flip right now.
 
@@ -14127,7 +14252,7 @@ Formatting rules (important):
       // the student's own words starts the timer anyway. If the reply only said it can't set
       // timers (or was a short "sure!" that'd now be misleading), it's replaced by what happened.
       if (!timerCmd) {
-        const local = parseTimerRequest(raw);
+        const local = parseTimerUntil(raw, testEvents) || parseTimerRequest(raw);
         if (local) {
           timerCmd = local;
           if (/\b(can't|cannot|can not|unable|not able|don't have|do not have|no way to)\b/i.test(reply) || reply.length < 220) reply = "";
