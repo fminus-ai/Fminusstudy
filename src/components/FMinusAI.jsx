@@ -11330,11 +11330,19 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
   const [drag, setDrag] = useState(null);
   const dragRef = useRef(null);
   const lastPointerRef = useRef("mouse");
+  const allDayRef = useRef(null);
+  // A drag that ends over an All day cell would also fire that cell's click ("add event") —
+  // this swallows that one click.
+  const justDraggedRef = useRef(false);
   const pointAt = (clientX, clientY) => {
     const r = bodyRef.current.getBoundingClientRect();
     const dayIdx = Math.max(0, Math.min(6, Math.floor(((clientX - r.left) / r.width) * 7)));
     const minute = Math.max(0, Math.min(24 * 60, ((clientY - r.top) / r.height) * 24 * 60));
-    return { dayIdx, minute };
+    // Over the "All day" strip (or anywhere above the hour grid) a dragged event becomes
+    // all-day; below it, it gets a time.
+    const a = allDayRef.current && allDayRef.current.getBoundingClientRect();
+    const zone = a && clientY <= a.bottom ? "allday" : "grid";
+    return { dayIdx, minute, zone };
   };
   const snap = (m) => Math.round(m / WEEK_SNAP) * WEEK_SNAP;
   const beginDrag = (d, ev) => {
@@ -11351,7 +11359,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
       const d = dragRef.current;
       if (!d) return;
       const moved = d.moved || Math.abs(ev.clientX - d.x0) + Math.abs(ev.clientY - d.y0) > 4;
-      const { dayIdx, minute } = pointAt(ev.clientX, ev.clientY);
+      const { dayIdx, minute, zone } = pointAt(ev.clientX, ev.clientY);
       let upd = { ...d, moved };
       if (d.kind === "create") {
         const cur = snap(minute);
@@ -11359,7 +11367,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
         upd = { ...upd, start: lo, end: Math.min(hi, 24 * 60) };
       } else if (d.kind === "move") {
         const start = Math.max(0, Math.min(24 * 60 - d.len, snap(minute - d.grab)));
-        upd = { ...upd, dayIdx, start, end: start + d.len };
+        upd = { ...upd, dayIdx, start, end: start + d.len, zone };
       } else if (d.kind === "resize") {
         upd = { ...upd, end: Math.max(d.start + WEEK_SNAP, Math.min(24 * 60, snap(minute))) };
       }
@@ -11371,14 +11379,22 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
       dragRef.current = null;
       setDrag(null);
       if (!d) return;
+      if (d.moved) { justDraggedRef.current = true; setTimeout(() => { justDraggedRef.current = false; }, 0); }
       if (d.kind === "create") {
         const start = d.moved ? d.start : d.anchor;
         const end = d.moved ? d.end : Math.min(d.anchor + WEEK_DEFAULT_LEN, 24 * 60);
         onCreateRange(dateStrs[d.dayIdx], weekHHMM(start), weekHHMM(end));
       } else if (d.kind === "move") {
         if (!d.moved) { onEditEvent(d.event); return; }
+        if (d.zone === "allday") {
+          // Dropped on the All day strip: keep it on that day with no time.
+          onUpdateEvent(d.event.id, { date: dateStrs[d.dayIdx], time: "", endTime: "" });
+          return;
+        }
         const patch = { date: dateStrs[d.dayIdx], time: weekHHMM(d.start) };
-        if (d.event.endTime) patch.endTime = weekHHMM(d.end);
+        // An all-day event dragged into the hours becomes a 1-hour block (resize it after);
+        // a timed one keeps its length.
+        if (d.event.endTime || d.fromAllDay) patch.endTime = weekHHMM(d.end);
         onUpdateEvent(d.event.id, patch);
       } else if (d.kind === "resize") {
         if (d.moved) onUpdateEvent(d.event.id, { endTime: weekHHMM(d.end) });
@@ -11395,6 +11411,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
   const lineColor = T.border;
   const halfLine = isDark ? "#ffffff0d" : "#0000000a";
   const draggingId = drag && drag.kind !== "create" ? drag.event.id : null;
+  const dropAllDayIdx = drag && drag.kind === "move" && drag.moved && drag.zone === "allday" ? drag.dayIdx : -1;
 
   const block = (e, start, end, leftPct, widthPct, { ghost = false, key } = {}) => {
     const top = (start / 60) * WEEK_HOUR_H;
@@ -11402,7 +11419,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
     const roomy = height >= 34;
     return (
       <div key={key || e.id}
-        onPointerDown={ghost ? undefined : (ev) => { ev.stopPropagation(); const { minute } = pointAt(ev.clientX, ev.clientY); const r = weekRange(e); beginDrag({ kind: "move", event: e, dayIdx: dateStrs.indexOf(e.date), start: r.start, end: r.end, len: r.end - r.start, grab: minute - r.start }, ev); }}
+        onPointerDown={ghost ? undefined : (ev) => { ev.stopPropagation(); const { minute } = pointAt(ev.clientX, ev.clientY); const r = weekRange(e); beginDrag({ kind: "move", event: e, dayIdx: dateStrs.indexOf(e.date), start: r.start, end: r.end, len: r.end - r.start, grab: minute - r.start, zone: "grid" }, ev); }}
         onClick={ghost ? undefined : (ev) => { ev.stopPropagation(); if (lastPointerRef.current !== "mouse") onEditEvent(e); }}
         title={`${e.title} · ${fmtRange(start, end)}${e.description ? `\n${e.description}` : ""}`}
         style={{
@@ -11444,15 +11461,24 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
         })}
       </div>
       {/* All-day strip */}
-      <div style={{ display: "grid", gridTemplateColumns: `${GUTTER}px repeat(7, 1fr)`, borderBottom: `1px solid ${lineColor}` }}>
+      <div ref={allDayRef} style={{ display: "grid", gridTemplateColumns: `${GUTTER}px repeat(7, 1fr)`, borderBottom: `1px solid ${lineColor}` }}>
         <div style={{ fontSize: 10, color: T.textMuted, padding: "6px 4px", textAlign: "right", alignSelf: "center" }}>All day</div>
         {allDayByDay.map((list, i) => (
-          <div key={dateStrs[i]} onClick={() => onCreateRange(dateStrs[i], "", "")} title="Add an all-day event"
-            style={{ borderLeft: `1px solid ${lineColor}`, padding: 3, minHeight: 30, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, cursor: "pointer" }}>
-            {list.slice(0, 3).map(e => (
-              <div key={e.id} onClick={ev => { ev.stopPropagation(); onEditEvent(e); }} title={e.title}
-                style={{ background: e.color, color: "#fff", borderRadius: 5, fontSize: 10.5, fontWeight: 600, padding: "2px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer" }}>{e.title}</div>
-            ))}
+          <div key={dateStrs[i]} onClick={() => { if (!justDraggedRef.current) onCreateRange(dateStrs[i], "", ""); }} title="Add an all-day event"
+            style={{ borderLeft: `1px solid ${lineColor}`, padding: 3, minHeight: 30, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, cursor: "pointer",
+              outline: dropAllDayIdx === i ? `2px dashed ${col.primary}` : "none", outlineOffset: -2, background: dropAllDayIdx === i ? col.primary + "22" : "transparent" }}>
+            {list.slice(0, 3).map(e => {
+              // Single-day all-day events can be dragged down into the hours to give them a
+              // time (or to another day's strip). Multi-day ones just open on click.
+              const draggable = !(e.endDate && e.endDate > e.date);
+              return (
+              <div key={e.id}
+                onPointerDown={draggable ? (ev) => { ev.stopPropagation(); beginDrag({ kind: "move", event: e, fromAllDay: true, dayIdx: i, start: 9 * 60, end: 10 * 60, len: WEEK_DEFAULT_LEN, grab: 15, zone: "allday" }, ev); } : undefined}
+                onClick={ev => { ev.stopPropagation(); if (!draggable || lastPointerRef.current !== "mouse") onEditEvent(e); }}
+                title={draggable ? `${e.title} — drag into the hours to give it a time` : e.title}
+                style={{ background: e.color, color: "#fff", borderRadius: 5, fontSize: 10.5, fontWeight: 600, padding: "2px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: draggable ? "grab" : "pointer", userSelect: "none", opacity: draggingId === e.id && drag?.moved ? 0.35 : 1 }}>{e.title}</div>
+              );
+            })}
             {list.length > 3 && <div onClick={ev => { ev.stopPropagation(); onOpenDay(dateStrs[i]); }} style={{ fontSize: 10, color: T.textMuted, textAlign: "center" }}>+{list.length - 3} more</div>}
           </div>
         ))}
@@ -11488,7 +11514,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
                       {fmtRange(drag.start, drag.end)}
                     </div>
                   )}
-                  {drag && drag.kind !== "create" && drag.moved && drag.dayIdx === i && block(drag.event, drag.start, drag.end, 0, 100, { ghost: true, key: "ghost" })}
+                  {drag && drag.kind !== "create" && drag.moved && drag.zone !== "allday" && drag.dayIdx === i && block(drag.event, drag.start, drag.end, 0, 100, { ghost: true, key: "ghost" })}
                 </div>
               );
             })}
@@ -11692,7 +11718,10 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     const jobId = startJob(`Reading "${file.name}"…`);
     try {
       const kind = fileKind(file);
-      const schema = `You extract calendar events from a student's uploaded material (a syllabus, itinerary, schedule, planner page, screenshot, etc.). Find every item tied to a specific day — tests, assignments due, trips, appointments, deadlines, meetings, holidays, anything dated. If a photo or scanned page looks rotated or sideways, mentally reorient it and read it correctly anyway — never return no events just because of its orientation.
+      // On the Week view the import also reads clock times, so a class schedule or a photo of
+      // a timetable lands as blocks at the right hours; the Month view stays day-level.
+      const weekMode = calView === "week";
+      const schemaBase = `You extract calendar events from a student's uploaded material (a syllabus, itinerary, schedule, planner page, screenshot, etc.). Find every item tied to a specific day — tests, assignments due, trips, appointments, deadlines, meetings, holidays, anything dated. If a photo or scanned page looks rotated or sideways, mentally reorient it and read it correctly anyway — never return no events just because of its orientation.
 
 If the material is organized by SUBJECT or CLASS (a class schedule, weekly planner, or agenda listing Math, Science, English, etc., each with something due or happening on a given day): create exactly ONE event per subject per date, never more than one, even if that subject has several things listed for the same day (a test AND reading pages, for example). Set "title" to JUST the subject/class name (e.g. "Math" — never "Math Test", "Math Homework", or any other suffix on the title). Everything about what's actually due or happening — a test, quiz, project, reading, page numbers, or genuinely-homework — goes in "description" instead, even for something that isn't literally homework. If that subject has more than one thing listed for that same day, combine all of them into that one event's description (e.g. "Test on ch. 4; bring calculator") rather than creating a second event for it.
 
@@ -11705,6 +11734,9 @@ The DUE date always wins over the page/section it's written on. A planner page, 
 Resolving dates: today is ${todayWeekdayForImport}, ${todayStrForImport}. For a bare weekday NAME with no date number attached ("due Friday," a page just headed "Monday," "the following Tuesday") — do NOT calculate the date yourself; look it up in this table of the next two weeks instead, which already has today marked: ${upcomingWeekdaysForImport}. Match the exact weekday name to its date in that list — the nearest/soonest occurrence, unless the material is clearly about a past week (then use the most recent one instead). For a date with an actual month/day like "March 5" and no year given, use ${new Date().getFullYear()} — or ${new Date().getFullYear() + 1} if that month/day has already passed this year — never an earlier year than that; a school schedule is never referring to some past year like ${new Date().getFullYear() - 3}.
 
 For each event return an object: {"title": short label (see above), "date": the actual calendar date in YYYY-MM-DD, resolved per "Resolving dates" above (but if a date is instead described relative to ANOTHER dated item in this same material — "test 2 days after the review session," "due the following Monday," "quiz the week after" — resolve it relative to THAT other item's actual resolved date instead, not to today), "endDate": YYYY-MM-DD only if it genuinely spans multiple days (e.g. a vacation), otherwise "", "description": the task/detail described above, or any other extra detail actually in the source (room, what to bring, chapters covered), or "" if there's genuinely nothing more, "type": the closest match from [${EVENT_TYPES.join(", ")}] — a plain task, errand, or thing to remember/bring/prepare (e.g. "bring your calculator," "sign the field trip form," "pack your uniform") is "reminder", never "test"/"assignment"/"deadline"; those are only for something actually being assessed, graded, or formally due, or a short one-or-two-word type of your own if truly nothing fits}. ` + NO_HALLUCINATION_RULE + ` Return ONLY a JSON array of these objects, no markdown, no extra text. If the material genuinely has no dated events in it, return [].`;
+      const schema = schemaBase + (weekMode ? `
+
+TIMES: also add "time" and "endTime" to each object — the start and end clock time in 24-hour "HH:MM" (e.g. 2:30 PM → "14:30") — whenever the material shows them (a class period "9:10–10:00", a game "at 4pm", an appointment slot). If only a start time is given, set "time" and leave "endTime" as "". If no time at all is shown for an item, use "" for both — never invent a time. When items on the same day have DIFFERENT times (e.g. a timetable with several periods, or two classes of the same subject at different times), they are separate events — the one-per-subject-per-date rule above only merges items at the same time or with no time.` : "");
       let events = [];
       const tooLarge = mediaTooLargeReason(file, kind);
       if (tooLarge) { addNotification(tooLarge); return; }
@@ -11737,7 +11769,7 @@ For each event return an object: {"title": short label (see above), "date": the 
       const mergedIndex = new Map(); // "title|date" -> index in merged
       for (const e of events) {
         if (!e || !e.title || !e.date) continue;
-        const key = String(e.title).trim().toLowerCase() + "|" + e.date;
+        const key = String(e.title).trim().toLowerCase() + "|" + e.date + (weekMode ? "|" + normalizeEventTime(e.time) : "");
         const existingIdx = mergedIndex.get(key);
         if (existingIdx === undefined) {
           mergedIndex.set(key, merged.length);
@@ -11765,6 +11797,12 @@ For each event return an object: {"title": short label (see above), "date": the 
           title: String(e.title).trim(),
           date: e.date,
           endDate: e.endDate && e.endDate > e.date ? e.endDate : "",
+          ...(() => {
+            if (!weekMode || (e.endDate && e.endDate > e.date)) return {};
+            const time = normalizeEventTime(e.time);
+            const endTime = normalizeEventTime(e.endTime);
+            return time ? { time, endTime: endTime > time ? endTime : "" } : {};
+          })(),
           description: e.description ? String(e.description).trim() : "",
           color: IMPORT_COLORS[i % IMPORT_COLORS.length],
           type: EVENT_TYPES.includes(e.type) ? e.type : (e.type || "other"),
@@ -11801,11 +11839,13 @@ For each event return an object: {"title": short label (see above), "date": the 
             if (consumed.has(i)) continue;
             const e = next[i];
             if (e.title.trim().toLowerCase() !== c.title.trim().toLowerCase()) continue;
+            // Two timed entries of the same class at different times are different events.
+            if (c.time && e.time && e.time !== c.time) continue;
             const diff = Math.abs(new Date(e.date + "T00:00:00").getTime() - newDateMs);
             if (diff <= NEARBY_DAYS * 86400000 && diff < bestDiff) { idx = i; bestDiff = diff; }
           }
           if (idx !== -1) {
-            next[idx] = { ...next[idx], date: c.date, endDate: c.endDate, description: c.description, type: c.type };
+            next[idx] = { ...next[idx], date: c.date, endDate: c.endDate, description: c.description, type: c.type, ...(c.time ? { time: c.time, endTime: c.endTime || "" } : {}) };
             consumed.add(idx);
             updatedCount++;
           } else {
@@ -11823,6 +11863,11 @@ For each event return an object: {"title": short label (see above), "date": the 
       if (updatedCount) parts.push(`updated ${updatedCount} event${updatedCount === 1 ? "" : "s"} whose date had changed`);
       const summary = parts.join(" and ");
       addNotification(`${summary.charAt(0).toUpperCase()}${summary.slice(1)} on your calendar from "${file.name}".`);
+      // Show the week the imported times landed in.
+      if (weekMode) {
+        const firstTimed = created.filter(c => c.time).map(c => c.date).sort()[0];
+        if (firstTimed) setCurrentDate(new Date(firstTimed + "T00:00:00"));
+      }
     } catch {
       addNotification(`Couldn't read "${file.name}" — try a clearer photo or a different file.`);
     } finally {
