@@ -3084,6 +3084,9 @@ export default function FMinusAI() {
   const [learningItems, setLearningItems] = useState([]);
   // The header's quick checklist — a scratch to-do list: [{ id, text, done }].
   const [checklist, setChecklist] = useState([]);
+  // Progress's "Test Scores" gradebook — subjects, each with its tests and what to work on:
+  // [{ id, name, color, tests: [{ id, name, date, score, outOf, focus: [{ id, text, done }], notes }] }]
+  const [testScores, setTestScores] = useState([]);
   // What the student calls their Tutor (Settings) — used in its replies, the Ask button, and
   // as the wake word. Saved with the account.
   const [tutorName, setTutorName] = useState("Tutor");
@@ -4518,7 +4521,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], tutorName: "Tutor",
+    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], testScores: [], tutorName: "Tutor",
     avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
@@ -4550,6 +4553,7 @@ export default function FMinusAI() {
     setTestEvents(Array.isArray(d.testEvents) ? d.testEvents : []);
     setLearningItems(Array.isArray(d.learningItems) ? d.learningItems : []);
     setChecklist(Array.isArray(d.checklist) ? d.checklist : []);
+    setTestScores(Array.isArray(d.testScores) ? d.testScores : []);
     setTutorName(typeof d.tutorName === "string" && d.tutorName.trim() ? d.tutorName : "Tutor");
     // Reconstruct a real, usable File from each file's persisted data: URI — without this a
     // reload would restore the Resource Bin's rows but leave every file dead (unreadable,
@@ -4688,7 +4692,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -4702,7 +4706,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Bring in changes saved from another tab/device: when this tab comes back into view or gets
   // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
@@ -4845,7 +4849,7 @@ export default function FMinusAI() {
     }, 2500);
     return () => clearTimeout(t);
   }, [account, wakeWordOn, micMuted, micReady]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sharedProps = { timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
+  const sharedProps = { timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -13189,7 +13193,7 @@ function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
   );
 }
 
-function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, onLogLearning, startJob, finishJob }) {
+function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -13687,6 +13691,7 @@ Full app context — you can see everything the student has in F-Minus, not just
 - Files the student uploaded to their Resource Bin: ${binFiles.length ? binFiles.map(f => `"${f.name}"`).join(", ") : "none"}
 - Things to Learn (topics/skills the student is still working on — see the log_learning tag below): ${toLearnList.length ? toLearnList.join(", ") : "none yet"}
 - Learned (topics/skills already checked off): ${learnedList.length ? learnedList.join(", ") : "none yet"}
+- Test scores the student logged on the Progress page (use these to know where they're struggling): ${describeTestScores(testScores)}
 
 You can see the names AND colors of the student's folders, plus their sets, notes, and Resource Bin files (listed above) — when they mention "my [folder] folder", "my green folder", a set or note by name, or ask what's in a folder or what color it is, you already know, so answer directly instead of saying you can't see it. You cannot see the inside contents of a Bin file or a set's individual flashcards beyond what's listed above, unless the student pastes the text, attaches it, or it's the set/note currently open with you. When the student mentions "my file", "my notes", "my PowerPoint", "my worksheet", or asks what they should study, refer to these by name, help them decide which to focus on, and remind them they can turn any file into flashcards, a quiz, or notes from the Resource Bin.
 
@@ -18970,7 +18975,194 @@ function SubjectMasteryChart({ rows, col, T }) {
     </svg>
   );
 }
-function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T, learningItems, setLearningItems }) {
+// ── Show-more lists ─────────────────────────────────────────────────────────────────────
+// Long lists on Progress show 3, then 6, then everything — one "See more" tap at a time —
+// so a big list doesn't take over the page. `step` 0 → 3 items, 1 → 6, 2 → all.
+function showMoreLimit(step, len) { return step === 0 ? 3 : step === 1 ? 6 : len; }
+function ShowMoreButton({ step, setStep, len, T, col }) {
+  if (len <= 3) return null;
+  const limit = showMoreLimit(step, len);
+  const btn = { marginTop: 8, alignSelf: "flex-start", background: "none", border: "none", padding: "4px 2px", cursor: "pointer", fontSize: 12, fontWeight: 700, color: col.primary };
+  if (limit >= len) return <button onClick={() => setStep(0)} style={{ ...btn, color: T.textMuted }}>Show less</button>;
+  return <button onClick={() => setStep(step + 1)} style={btn}>See more ({len - limit} more)</button>;
+}
+
+// ── Test Scores (Progress) ──────────────────────────────────────────────────────────────
+// A gradebook the student fills in themselves: subjects, each with its tests (score out of
+// whatever the test was out of), notes, and a "what to work on" checklist per test. The
+// Tutor sees a summary of it (describeTestScores) so it knows where they're struggling.
+const SCORE_SUBJECT_COLORS = ["#60a5fa", "#f97316", "#a855f7", "#22c55e", "#ef4444", "#eab308", "#14b8a6", "#ec4899"];
+const testPct = (t) => {
+  const s = Number(t.score), o = Number(t.outOf);
+  return t.score !== "" && t.score != null && isFinite(s) && isFinite(o) && o > 0 ? Math.round((s / o) * 100) : null;
+};
+const subjectAvg = (subj) => {
+  const ps = (subj.tests || []).map(testPct).filter(p => p !== null);
+  return ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) : null;
+};
+const scoreColor = (p) => p === null ? "#94a3b8" : p >= 90 ? "#16a34a" : p >= 80 ? "#65a30d" : p >= 70 ? "#ca8a04" : p >= 60 ? "#ea580c" : "#dc2626";
+function describeTestScores(subjects) {
+  if (!Array.isArray(subjects) || !subjects.length) return "none logged yet";
+  return subjects.map(s => {
+    const avg = subjectAvg(s);
+    const tests = (s.tests || []).map(t => {
+      const p = testPct(t);
+      const open = (t.focus || []).filter(f => !f.done).map(f => f.text);
+      return `${t.name || "Test"}${t.date ? ` (${t.date})` : ""}: ${p === null ? "no score yet" : `${t.score}/${t.outOf} = ${p}%`}${open.length ? `; still needs to work on: ${open.join(", ")}` : ""}${t.notes ? `; notes: ${t.notes}` : ""}`;
+    });
+    return `${s.name}${avg !== null ? ` (average ${avg}%)` : ""} — ${tests.length ? tests.join(" | ") : "no tests yet"}`;
+  }).join("; ");
+}
+
+function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDark, T }) {
+  const [newSubject, setNewSubject] = useState("");
+  const [openSubjectId, setOpenSubjectId] = useState(null);
+  const [openTestId, setOpenTestId] = useState(null);
+  const [testStep, setTestStep] = useState(0);
+  const [adding, setAdding] = useState(null); // { subjectId, name, date, score, outOf }
+  const [focusDraft, setFocusDraft] = useState("");
+  const field = { padding: "8px 10px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, outline: "none", minWidth: 0, fontFamily: "inherit" };
+  const soft = isDark ? "#ffffff0a" : "#f8fafc";
+
+  const updateSubject = (id, fn) => setSubjects(prev => (prev || []).map(s => s.id === id ? fn(s) : s));
+  const updateTest = (sid, tid, patch) => updateSubject(sid, s => ({ ...s, tests: s.tests.map(t => t.id === tid ? { ...t, ...(typeof patch === "function" ? patch(t) : patch) } : t) }));
+  const addSubject = () => {
+    const name = newSubject.trim();
+    if (!name) return;
+    if ((subjects || []).some(s => s.name.toLowerCase() === name.toLowerCase())) { setNewSubject(""); return; }
+    const id = "sub" + Date.now();
+    setSubjects(prev => [...(prev || []), { id, name, color: SCORE_SUBJECT_COLORS[(prev || []).length % SCORE_SUBJECT_COLORS.length], tests: [] }]);
+    setNewSubject(""); setOpenSubjectId(id); setTestStep(0);
+  };
+  const saveNewTest = () => {
+    if (!adding || !adding.name.trim()) return;
+    const id = "tst" + Date.now();
+    updateSubject(adding.subjectId, s => ({ ...s, tests: [{ id, name: adding.name.trim(), date: adding.date, score: adding.score, outOf: adding.outOf || "100", focus: [], notes: "" }, ...s.tests] }));
+    setAdding(null); setOpenTestId(id);
+  };
+
+  return (
+    <div className="card rise" style={panel}>
+      <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>Test Scores</div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Log your scores by subject and write down what to work on for each test — the Tutor can see these too.</div>
+      <div style={{ display: "flex", gap: 8, marginBottom: subjects.length ? 14 : 0 }}>
+        <input value={newSubject} onChange={e => setNewSubject(e.target.value)} onKeyDown={e => { if (e.key === "Enter") addSubject(); }} placeholder="Add a subject (e.g. Biology)..." style={{ ...field, flex: 1, padding: "9px 12px", borderRadius: 10 }} />
+        <button onClick={addSubject} style={{ padding: "9px 16px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>Add</button>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {subjects.map(s => {
+          const avg = subjectAvg(s);
+          const isOpen = openSubjectId === s.id;
+          const tests = s.tests || [];
+          const shownTests = tests.slice(0, showMoreLimit(testStep, tests.length));
+          return (
+            <div key={s.id} style={{ background: soft, borderRadius: 12, borderLeft: `4px solid ${s.color}`, overflow: "hidden" }}>
+              <div onClick={() => { setOpenSubjectId(isOpen ? null : s.id); setOpenTestId(null); setAdding(null); setTestStep(0); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", cursor: "pointer" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</div>
+                  <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 1 }}>{tests.length} test{tests.length === 1 ? "" : "s"}{tests.length ? ` · latest: ${tests[0].name}` : ""}</div>
+                </div>
+                <div className="stat-num" style={{ fontWeight: 800, fontSize: 18, color: scoreColor(avg), flexShrink: 0 }}>{avg === null ? "—" : `${avg}%`}</div>
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ transform: isOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s", flexShrink: 0 }}><path d="M2 4l4 4 4-4" /></svg>
+              </div>
+
+              {isOpen && (
+                <div style={{ padding: "0 12px 12px" }}>
+                  <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+                    {!adding && <button onClick={() => setAdding({ subjectId: s.id, name: "", date: localDateStr(), score: "", outOf: "100" })} style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>+ Add test</button>}
+                    <div style={{ flex: 1 }} />
+                    <button onClick={() => { const n = prompt("Rename subject", s.name); if (n && n.trim()) updateSubject(s.id, x => ({ ...x, name: n.trim() })); }} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>Rename</button>
+                    <button onClick={() => { if (confirm(`Delete ${s.name} and all its tests?`)) { setSubjects(prev => prev.filter(x => x.id !== s.id)); setOpenSubjectId(null); } }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 12, fontWeight: 600 }}>Delete subject</button>
+                  </div>
+
+                  {adding && adding.subjectId === s.id && (
+                    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 6, marginBottom: 10, alignItems: "center" }}>
+                      <input autoFocus value={adding.name} onChange={e => setAdding(a => ({ ...a, name: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") saveNewTest(); }} placeholder="Test name (e.g. Unit 3 Test)" style={field} />
+                      <input type="date" value={adding.date} onChange={e => setAdding(a => ({ ...a, date: e.target.value }))} style={field} />
+                      <input type="number" value={adding.score} onChange={e => setAdding(a => ({ ...a, score: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") saveNewTest(); }} placeholder="Score" style={field} />
+                      <input type="number" value={adding.outOf} onChange={e => setAdding(a => ({ ...a, outOf: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") saveNewTest(); }} placeholder="Out of" title="Out of" style={field} />
+                      <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                        <button onClick={() => setAdding(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>Cancel</button>
+                        <button onClick={saveNewTest} style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>Save test</button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!tests.length && !adding && <div style={{ fontSize: 12, color: T.textMuted }}>No tests yet — add your first one.</div>}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {shownTests.map(t => {
+                      const p = testPct(t);
+                      const tOpen = openTestId === t.id;
+                      const focus = t.focus || [];
+                      const openFocus = focus.filter(f => !f.done).length;
+                      return (
+                        <div key={t.id} style={{ background: T.surface, borderRadius: 10, border: `1px solid ${T.border}` }}>
+                          <div onClick={() => { setOpenTestId(tOpen ? null : t.id); setFocusDraft(""); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", cursor: "pointer" }}>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: 13, fontWeight: 600, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</div>
+                              <div style={{ fontSize: 11, color: T.textMuted, marginTop: 1 }}>
+                                {t.date ? new Date(t.date + "T00:00:00").toLocaleDateString("default", { month: "short", day: "numeric", year: "numeric" }) : "No date"}
+                                {openFocus ? ` · ${openFocus} to work on` : ""}
+                              </div>
+                            </div>
+                            <div style={{ fontSize: 12, color: T.textMuted, flexShrink: 0 }}>{t.score !== "" && t.score != null ? `${t.score}/${t.outOf}` : ""}</div>
+                            <div style={{ minWidth: 46, textAlign: "center", padding: "3px 8px", borderRadius: 20, background: scoreColor(p) + "22", color: scoreColor(p), fontWeight: 800, fontSize: 12, flexShrink: 0 }}>{p === null ? "—" : `${p}%`}</div>
+                          </div>
+                          {tOpen && (
+                            <div style={{ padding: "4px 10px 10px", borderTop: `1px solid ${T.border}` }}>
+                              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 6, margin: "8px 0" }}>
+                                <input value={t.name} onChange={e => updateTest(s.id, t.id, { name: e.target.value })} placeholder="Test name" style={field} />
+                                <input type="date" value={t.date || ""} onChange={e => updateTest(s.id, t.id, { date: e.target.value })} style={field} />
+                                <input type="number" value={t.score ?? ""} onChange={e => updateTest(s.id, t.id, { score: e.target.value })} placeholder="Score" style={field} />
+                                <input type="number" value={t.outOf ?? ""} onChange={e => updateTest(s.id, t.id, { outOf: e.target.value })} placeholder="Out of" title="Out of" style={field} />
+                              </div>
+                              <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.04em", margin: "10px 0 6px" }}>What to work on</div>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 6 }}>
+                                {focus.map(f => (
+                                  <div key={f.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <button onClick={() => updateTest(s.id, t.id, x => ({ focus: x.focus.map(y => y.id === f.id ? { ...y, done: !y.done } : y) }))} title={f.done ? "Mark not done" : "Mark done"}
+                                      style={{ width: 18, height: 18, borderRadius: "50%", border: f.done ? "none" : `2px solid ${col.primary}`, background: f.done ? "#16a34a" : "none", color: "#fff", cursor: "pointer", flexShrink: 0, fontSize: 10, display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>{f.done ? "✓" : ""}</button>
+                                    <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: T.text, textDecoration: f.done ? "line-through" : "none", opacity: f.done ? 0.65 : 1, overflowWrap: "anywhere" }}>{f.text}</span>
+                                    <button onClick={() => updateTest(s.id, t.id, x => ({ focus: x.focus.filter(y => y.id !== f.id) }))} title="Remove" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, padding: 0 }}>×</button>
+                                  </div>
+                                ))}
+                              </div>
+                              <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                                <input value={focusDraft} onChange={e => setFocusDraft(e.target.value)} onKeyDown={e => {
+                                  if (e.key === "Enter" && focusDraft.trim()) { const text = focusDraft.trim(); updateTest(s.id, t.id, x => ({ focus: [...(x.focus || []), { id: "fc" + Date.now(), text, done: false }] })); setFocusDraft(""); }
+                                }} placeholder="Add something to work on, then press Enter" style={{ ...field, flex: 1 }} />
+                              </div>
+                              <textarea value={t.notes || ""} onChange={e => updateTest(s.id, t.id, { notes: e.target.value })} placeholder="Notes — what went wrong, what was on it, anything to remember" rows={2}
+                                style={{ ...field, width: "100%", resize: "vertical", marginBottom: 8 }} />
+                              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                                {sendToTutor && (
+                                  <button onClick={() => {
+                                    const todo = focus.filter(f => !f.done).map(f => f.text);
+                                    sendToTutor(`I got ${p === null ? "a score I haven't entered yet" : `${t.score}/${t.outOf} (${p}%)`} on my ${s.name} test "${t.name}".${todo.length ? ` I need to work on: ${todo.join(", ")}.` : ""}${t.notes ? ` Notes: ${t.notes}.` : ""} Help me improve on this.`, "explain");
+                                  }} style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: col.primary + "1f", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 700 }}>Ask Tutor to help</button>
+                                )}
+                                <div style={{ flex: 1 }} />
+                                <button onClick={() => { updateSubject(s.id, x => ({ ...x, tests: x.tests.filter(y => y.id !== t.id) })); setOpenTestId(null); }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 12, fontWeight: 600 }}>Delete test</button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <ShowMoreButton step={testStep} setStep={setTestStep} len={tests.length} T={T} col={col} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T, learningItems, setLearningItems, testScores, setTestScores }) {
   const minimal = useContext(MinimalModeContext);
   const [xpRange, setXpRange] = useState("month"); // "week" | "month" | "year" — how far back XPTrendChart plots
   const XP_RANGE_DAYS = { week: 7, month: 30, year: 365 };
@@ -19029,6 +19221,11 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
       : li));
   };
   const deleteLearningItem = (id) => setLearningItems(prev => prev.filter(li => li.id !== id));
+  // Each list shows 3, then 6, then all (see ShowMoreButton).
+  const [learnStep, setLearnStep] = useState(0);
+  const [learnedStep, setLearnedStep] = useState(0);
+  const [needsStep, setNeedsStep] = useState(0);
+  const [improvedStep, setImprovedStep] = useState(0);
 
   const bySubject = {};
   sets.forEach(s => {
@@ -19077,6 +19274,8 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
         ))}
       </div>
 
+      <TestScoresPanel subjects={testScores || []} setSubjects={setTestScores} sets={sets} sendToTutor={sendToTutor} panel={panel} col={col} isDark={isDark} T={T} />
+
       {/* Things to Learn — any topic, not just flashcards; the Tutor adds to this on its own
           mid-conversation (see TutorPage's log_learning), and it can be edited by hand here too. */}
       <div className="card rise" style={panel}>
@@ -19094,7 +19293,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
         </div>
         {toLearnItems.length ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: learnedItems.length ? 16 : 0 }}>
-            {toLearnItems.map(li => (
+            {toLearnItems.slice(0, showMoreLimit(learnStep, toLearnItems.length)).map(li => (
               <div key={li.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", background: isDark ? "#ffffff0a" : "#f8fafc", borderRadius: 10 }}>
                 <button onClick={() => toggleLearningItem(li.id)} title="Mark as learned" style={{ width: 20, height: 20, borderRadius: "50%", border: `2px solid ${col.primary}`, background: "none", cursor: "pointer", flexShrink: 0 }} />
                 <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: T.text, overflowWrap: "anywhere" }}>{li.text}</span>
@@ -19102,13 +19301,14 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
                 <button onClick={() => deleteLearningItem(li.id)} title="Remove" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 15, lineHeight: 1, flexShrink: 0, padding: 0 }}>×</button>
               </div>
             ))}
+            <ShowMoreButton step={learnStep} setStep={setLearnStep} len={toLearnItems.length} T={T} col={col} />
           </div>
         ) : !learnedItems.length && <div style={{ fontSize: 12, color: T.textMuted }}>Nothing on your list yet — ask the Tutor about a topic, or add one above.</div>}
         {learnedItems.length > 0 && (
           <div>
             <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.04em" }}>Learned ({learnedItems.length})</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {learnedItems.map(li => (
+              {learnedItems.slice(0, showMoreLimit(learnedStep, learnedItems.length)).map(li => (
                 <div key={li.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", background: isDark ? "#16a34a14" : "#f0fdf4", borderRadius: 10 }}>
                   <button onClick={() => toggleLearningItem(li.id)} title="Move back to Things to Learn" style={{ width: 20, height: 20, borderRadius: "50%", border: "none", background: "#16a34a", color: "#fff", cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11 }}>✓</button>
                   <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: T.text, textDecoration: "line-through", opacity: 0.75, overflowWrap: "anywhere" }}>{li.text}</span>
@@ -19116,6 +19316,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
                 </div>
               ))}
             </div>
+            <ShowMoreButton step={learnedStep} setStep={setLearnedStep} len={learnedItems.length} T={T} col={col} />
           </div>
         )}
       </div>
@@ -19168,7 +19369,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
       </div>
 
       {/* What to work on vs. what's improved */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, alignItems: "start" }}>
         <div className="card rise" style={{ ...panel, marginBottom: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 8 }}>
             <div style={{ fontWeight: 700, fontSize: 14, color: "#ef4444" }}>Needs Work</div>
@@ -19177,8 +19378,8 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
             )}
           </div>
           {needsWork.length ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflowY: "auto" }}>
-              {needsWork.map(c => (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {needsWork.slice(0, showMoreLimit(needsStep, needsWork.length)).map(c => (
                 <div key={c.id} onClick={() => practiceOneCard(c)} title="Click to practice this card" className="lift" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: isDark ? "#ef444414" : "#fef2f2", borderRadius: 10, cursor: "pointer" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}><MathText>{c.term}</MathText></div>
@@ -19189,6 +19390,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
                   </button>
                 </div>
               ))}
+              <ShowMoreButton step={needsStep} setStep={setNeedsStep} len={needsWork.length} T={T} col={col} />
             </div>
           ) : <div style={{ fontSize: 12, color: T.textMuted }}>Nothing flagged — nice work! Cards you mark &quot;Didn&apos;t know&quot; while studying show up here.</div>}
         </div>
@@ -19196,12 +19398,13 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
           <div style={{ fontWeight: 700, fontSize: 14, color: "#16a34a", marginBottom: 10 }}>Improved / Mastered</div>
           {improved.length ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {improved.map(c => (
+              {improved.slice(0, showMoreLimit(improvedStep, improved.length)).map(c => (
                 <div key={c.id} style={{ padding: "8px 10px", background: isDark ? "#16a34a14" : "#f0fdf4", borderRadius: 10 }}>
                   <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{c.term}</div>
                   <div style={{ fontSize: 11, color: T.textMuted, marginTop: 1 }}>{c.setTitle}</div>
                 </div>
               ))}
+              <ShowMoreButton step={improvedStep} setStep={setImprovedStep} len={improved.length} T={T} col={col} />
             </div>
           ) : <div style={{ fontSize: 12, color: T.textMuted }}>Study a set and mark cards &quot;Got it&quot; to build this list.</div>}
         </div>
