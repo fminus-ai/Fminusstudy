@@ -6036,7 +6036,19 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
   // the Resource Bin's "Generate" menu, see that comment) escapes the trap entirely.
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const wrapRef = useRef(null);
+  // Hover intent: closing waits a beat and ANY mouse-over on the badge or the popover cancels
+  // it. Without this, approaching from below/SE/SW broke it — the popover's dropIn starts 18px
+  // higher, so for a moment it covers the badge's bottom edge, sliding in UNDER a cursor that
+  // came from below and then back out from under it. React treated that as "left the popover"
+  // (and never as re-entering the badge's wrapper, which the cursor technically never left),
+  // so it closed instantly. Approaching from above was fine — the top half is never covered.
+  const closeTimer = useRef(null);
+  const cancelClose = () => { clearTimeout(closeTimer.current); closeTimer.current = null; };
+  const scheduleClose = () => { cancelClose(); closeTimer.current = setTimeout(() => setOpen(false), 140); };
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
   const openDropdown = () => {
+    cancelClose();
+    if (open) return;
     const r = wrapRef.current?.getBoundingClientRect();
     if (r) setPos({ top: r.bottom, left: r.left + r.width / 2 });
     setOpen(true);
@@ -6056,12 +6068,12 @@ function RarestBadge({ earnedBadges, navigate, col, T }) {
   const rarest = sorted[0];
   const rc = RARITY_COLORS[rarest.rarity] || col.primary;
   return (
-    <div ref={wrapRef} style={{ position: "relative", justifySelf: "center", flexShrink: 0 }} onMouseEnter={openDropdown} onMouseLeave={() => setOpen(false)}>
+    <div ref={wrapRef} style={{ position: "relative", justifySelf: "center", flexShrink: 0 }} onMouseEnter={openDropdown} onMouseOver={openDropdown} onMouseLeave={scheduleClose}>
       <button onClick={() => navigate("badges")} title={`Rarest: ${rarest.name} · ${rarest.rarity}. Hover to see all.`} style={{ width: 36, height: 36, borderRadius: "50%", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, border: `2px solid ${rc}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: rc, padding: 0 }}>
         <BadgeIcon id={rarest.id} color="currentColor" size={20} />
       </button>
       {rendered && createPortal(
-        <div onMouseEnter={openDropdown} onMouseLeave={() => setOpen(false)} style={{ position: "fixed", top: pos.top, left: pos.left, transform: "translateX(-50%)", zIndex: 9999, width: 236, paddingTop: 8 }}>
+        <div onMouseEnter={openDropdown} onMouseLeave={scheduleClose} style={{ position: "fixed", top: pos.top, left: pos.left, transform: "translateX(-50%)", zIndex: 9999, width: 236, paddingTop: 8, pointerEvents: closing ? "none" : "auto" }}>
           <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.22)", transformOrigin: "top center", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both`, userSelect: "none", WebkitUserSelect: "none" }}>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textMuted, marginBottom: 9 }}>Your badges · {earned.length}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 9 }}>
