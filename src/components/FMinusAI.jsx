@@ -37,6 +37,17 @@ function localDateStr(d = new Date()) {
   return `${y}-${m}-${day}`;
 }
 
+// Whole calendar days from today until a "YYYY-MM-DD" event date (0 = today, 1 = tomorrow).
+// NEVER use new Date("2026-11-10") for this: a bare date string is parsed as midnight UTC,
+// which in the US is the PREVIOUS evening local time — so late at night, an event set for
+// tomorrow came out as "today". Both sides are compared as local midnights instead.
+function daysUntil(dateStr) {
+  const [y, m, d] = String(dateStr || "").slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return NaN;
+  const now = new Date();
+  return Math.round((new Date(y, m - 1, d) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+}
+
 // Where AI requests go. In the Next.js app this should point at a backend proxy
 // route (e.g. /api/ai) that holds the Anthropic API key server-side.
 // NEVER put an Anthropic API key in front-end code.
@@ -6956,11 +6967,6 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
   // Best-effort "in progress" signal — a set with at least one card that's been touched
   // but not yet mastered. No per-set "last studied" timestamp exists to do this precisely.
   const inProgress = sets.find(s => s.cards.some(c => (c.confidence || 0) > 0 && (c.confidence || 0) < 2));
-  const daysUntil = (dateStr) => {
-    const d = new Date(dateStr); d.setHours(0, 0, 0, 0);
-    const now = new Date(); now.setHours(0, 0, 0, 0);
-    return Math.round((d - now) / 86400000);
-  };
   const future = testEvents
     .map(e => ({ ...e, days: daysUntil(e.date) }))
     .filter(e => e.days >= 0)
@@ -12234,7 +12240,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
   const runPlan = async () => {
     const event = selectedEvent;
     setLoadingPlan(true);
-    const days = Math.ceil((new Date(event.date) - new Date()) / 86400000);
+    const days = daysUntil(event.date);
     try {
       // Ground the plan in the student's own material for this subject — without this, the AI
       // has nothing but a short title to go on, and every plan converges on the same generic
@@ -12522,7 +12528,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {g.events.map(e => {
-                const daysLeft = Math.ceil((new Date(e.date) - new Date()) / 86400000);
+                const daysLeft = daysUntil(e.date);
                 const overdue = daysLeft < 0;
                 return (
                   <div key={e.id} className="card" onClick={() => jumpToEvent(e.date)} title="View on calendar" style={{ background: T.surface, borderLeft: `4px solid ${overdue ? "#94a3b8" : e.color}`, borderRadius: 12, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, opacity: overdue ? 0.85 : 1, cursor: "pointer" }}>
@@ -13717,7 +13723,7 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
   // reply: shown once per test until thumbs-upped, then it's gone for good (dismissedTestReminders).
   const soonestTest = testEvents
     .filter(e => !dismissedTestReminders.includes(e.id))
-    .map(e => ({ ...e, daysAway: Math.ceil((new Date(e.date) - new Date()) / 86400000) }))
+    .map(e => ({ ...e, daysAway: daysUntil(e.date) }))
     .filter(e => e.daysAway >= 0 && e.daysAway <= 7)
     .sort((a, b) => a.daysAway - b.daysAway)[0];
   const [quizzing, setQuizzing] = useState(false);
@@ -13963,7 +13969,7 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
     const explicitEditNote = anote || namedEditNote;
 
     const weakCards = sets.flatMap(s => s.cards.filter(c => (c.confidence || 0) < 2)); // "Almost" counts as weak too, not just "Didn't know"
-    const upcoming = testEvents.filter(e => Math.ceil((new Date(e.date) - new Date()) / 86400000) <= 7);
+    const upcoming = testEvents.filter(e => daysUntil(e.date) <= 7);
     // Every set or note already carries its own folder name — group here just to describe it,
     // same logic the Library and Notes pages themselves use to show folders (including empty
     // ones from `folders`). Color is included too — the search boxes double as color filters,
