@@ -158,7 +158,10 @@ async function track(eventName, metadata, context) {
 const CARD_NOTATION_RULE = "Exact notation: write every scientific, chemical, and math term in its correct standard form, exactly as it's normally written — keep charges, signs, subscripts, superscripts, and capitalization (NAD+, NADH, FADH2, Fe2+, Cl-, H2O, CO2, ATP, pH, mRNA, DNA, x^2). Never drop a + or -, never change letter case in an abbreviation, and never add stray characters or words that aren't part of the term.";
 const CARD_CONTEXT_RULE = "Self-contained fronts: the front of every card is read ALONE, so it must make sense on its own. Default to the plain, standard name of the term with NO parentheses (\"Condensation reaction\", \"Law of conservation of energy\", \"Glycolysis\"). Only when a word is genuinely ambiguous by itself, make the front a clear descriptive phrase instead — \"Rate of a chemical reaction\" rather than \"Rate\", \"Function of the mitochondria\" rather than \"Function\". NEVER tack a topic, subject, or unrelated abbreviation onto a term in parentheses — \"Condensation reaction (ATP)\", \"Law of Conservation of Energy (Energy)\", \"Mitosis (Biology)\" are all wrong. The only parentheses allowed are a term's own standard abbreviation, e.g. \"Adenosine triphosphate (ATP)\".";
 const CARD_TYPE_RULE = "Card types must match their front: a \"def\" card's front is a term or concept name and its back is the definition; a \"q\" card's front is a complete question ending in \"?\"; a \"tf\" card's front is ALWAYS a full declarative sentence that makes a specific true-or-false claim (e.g. \"Glycolysis produces a net gain of 2 ATP.\") — never a bare term or title.";
-const CARD_CLARITY_RULE = CARD_NOTATION_RULE + " " + CARD_CONTEXT_RULE + " " + CARD_TYPE_RULE;
+// Brevity: a student's Spanish-chart deck came back with backs like "The feminine plural
+// demonstrative pronoun meaning 'these'." for "Estas" — a flashcard, not a dictionary entry.
+const CARD_BREVITY_RULE = "Short backs: size each back to what's actually being learned — a flashcard is not a dictionary entry. For vocabulary, translations, a chart or table of forms, symbols, abbreviations, dates, or simple terms, the back is just the answer with a compact label, NOT a sentence: \"Estas\" -> \"Demonstrative pronoun: 'these' (f. pl.)\", \"Na\" -> \"Sodium\", \"1492\" -> \"Columbus reaches the Americas\" — never \"The feminine plural demonstrative pronoun meaning 'these'.\" No filler openers (\"This term refers to\", \"The word for\", \"A ___ that\", \"This is\"), and never restate the front on the back. Use a full 1-2 sentence explanation ONLY when the idea genuinely needs one to be understood — a process, a cause and effect, a mechanism, a concept like cellular respiration — and even then cut every word that doesn't help the student recall it.";
+const CARD_CLARITY_RULE = CARD_NOTATION_RULE + " " + CARD_CONTEXT_RULE + " " + CARD_TYPE_RULE + " " + CARD_BREVITY_RULE;
 
 // Backstop for the prompt rules above, applied to every AI-made card (and once to saved sets
 // on load): drops a tacked-on 1-2 word parenthetical that isn't the term's own abbreviation
@@ -4780,6 +4783,17 @@ export default function FMinusAI() {
       if (!f.dataUrl) return f; // no content was ever captured/synced (e.g. offline local mirror) — keep the row, not usable until re-uploaded
       return { ...f, file: dataUrlToFile(f.dataUrl, f.name, f.type), url: f.dataUrl };
     }) : []);
+    // Files uploaded before images were shrunk on upload (see shrinkImageForBin) — shrink the
+    // big ones once in the background so old 3 MB screenshots stop eating storage too.
+    (Array.isArray(d.binFiles) ? d.binFiles : []).forEach(f => {
+      if (!f.dataUrl || !/^image\//i.test(f.type || "") || (f.size || 0) <= BIN_IMAGE_SHRINK_OVER) return;
+      const orig = dataUrlToFile(f.dataUrl, f.name, f.type);
+      if (!orig) return;
+      prepareBinFile(orig).then(({ dataUrl, ...shrunk }) => {
+        if (!shrunk.file) return;
+        setBinFiles(prev => prev.map(x => x.id === f.id ? { ...x, ...shrunk, dataUrl, url: dataUrl } : x));
+      }).catch(() => {});
+    });
     setAvatar(d.avatar || "bob");
     setTheme(d.theme || "teal");
     setBgKey(d.bgKey || "cream");
@@ -7920,8 +7934,8 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       setBinFiles(prev => [{ id, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: new Date().toLocaleDateString() }, ...prev]);
       // Fills in the persistable content in the background so this file is still in the bin
       // (readable, not just listed) after a reload — see fileToDataUrl's comment for why.
-      fileToDataUrl(f).then(dataUrl => {
-        setBinFiles(prev => prev.map(x => x.id === id ? { ...x, dataUrl } : x));
+      prepareBinFile(f).then(({ dataUrl, ...shrunk }) => {
+        setBinFiles(prev => prev.map(x => x.id === id ? { ...x, ...shrunk, dataUrl } : x));
       }).catch(() => {});
     }
   };
@@ -7934,8 +7948,8 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     const newFiles = files.map((f, i) => ({ id: "f" + Date.now() + i, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: "", added: stamp }));
     setBinFiles(prev => [...newFiles, ...prev]);
     newFiles.forEach(nf => {
-      fileToDataUrl(nf.file).then(dataUrl => {
-        setBinFiles(prev => prev.map(x => x.id === nf.id ? { ...x, dataUrl } : x));
+      prepareBinFile(nf.file).then(({ dataUrl, ...shrunk }) => {
+        setBinFiles(prev => prev.map(x => x.id === nf.id ? { ...x, ...shrunk, dataUrl } : x));
       }).catch(() => {});
     });
   };
@@ -9335,6 +9349,41 @@ function fileToDataUrl(file) {
   });
 }
 
+// Screenshots are the big offender here: a Mac/retina screenshot is a lossless PNG at 2x-3x
+// resolution, so one textbook page easily lands at 3 MB — bigger than a whole slide deck (a
+// .pptx is zipped, mostly text). Storing that raw in the Resource Bin (and syncing it as a
+// base64 data: URI, ~33% bigger still) is pure waste: nothing needs more than ~2000px to read
+// a page. So big images are re-encoded as a JPEG on a white background (screenshots can have
+// transparency) before they're persisted, and only kept if that's actually smaller.
+const BIN_IMAGE_SHRINK_OVER = 400 * 1024;
+async function shrinkImageForBin(file, maxDim = 2000, quality = 0.85) {
+  try {
+    if (!file || !/^image\/(png|jpeg|jpg|webp|bmp|heic|heif|tiff)$/i.test(file.type) || file.size <= BIN_IMAGE_SHRINK_OVER) return file;
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    bitmap.close();
+    const blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", quality));
+    if (!blob || blob.size >= file.size) return file;
+    const name = /\.[a-z0-9]+$/i.test(file.name) ? file.name.replace(/\.[a-z0-9]+$/i, ".jpg") : file.name + ".jpg";
+    return new File([blob], name, { type: "image/jpeg" });
+  } catch { return file; }
+}
+// What every Resource Bin upload persists: the (possibly shrunk) file, its data: URI, and the
+// real size/type/name so the bin shows what's actually stored.
+async function prepareBinFile(file) {
+  const small = await shrinkImageForBin(file);
+  const dataUrl = await fileToDataUrl(small);
+  return small === file ? { dataUrl } : { dataUrl, file: small, size: small.size, type: small.type, name: small.name };
+}
+
 // The inverse: turns a persisted data: URI back into a real File once a reload restores it, so
 // every existing file-reading code path (extractFileText, vision base64, PDF/PPTX parsing) keeps
 // working on a file that's been through a save/load cycle exactly like a freshly-uploaded one.
@@ -10329,8 +10378,8 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     // are already usable immediately above; this just fills in what a save actually needs so
     // the file survives a reload instead of quietly disappearing next time you sign in.
     newFiles.forEach(nf => {
-      fileToDataUrl(nf.file).then(dataUrl => {
-        setBinFiles(prev => prev.map(f => f.id === nf.id ? { ...f, dataUrl } : f));
+      prepareBinFile(nf.file).then(({ dataUrl, ...shrunk }) => {
+        setBinFiles(prev => prev.map(f => f.id === nf.id ? { ...f, ...shrunk, dataUrl } : f));
       }).catch(() => {});
     });
     return newFiles;
@@ -10436,7 +10485,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     // warns against: true/false statements invented just to hit the mix, not because the
     // source said anything genuinely true/false-able.
     const quizSchema = CARD_CLARITY_RULE + " Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Use whichever mix of \"q\"/\"tf\" the material actually supports — a \"tf\" item only when there's a real, specific fact worth testing that way, never invented just to hit some ratio. If the material describes a process, sequence, cycle, or set of ordered steps (e.g. the stages of a cycle, the steps of a procedure), give EACH individual step its own item, in order — never compress a multi-step process into one vague item, and never skip straight from an overview to a summary without actually covering what happens in between. Cover the material thoroughly and completely: there is no maximum — thin material may only need a handful of items, but dense, detailed material can easily need 40, 80, 150, or more, and that's exactly how many you make. Never stop early, never pad to hit a round number, and never stop just because you've already made \"a lot\" — stop only once the material is actually, genuinely covered. The question/term itself must never reveal or hint at its own answer. No markdown, no extra text. " + MATH_LATEX_RULE;
-    const flashSchema = CARD_CLARITY_RULE + " Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a 1-2 sentence definition) — that's the one every single key term/concept/fact gets. A \"tf\" or \"q\" item is a bonus where it genuinely fits (an actual testable claim for tf, a real question worth asking for q), never a quota to fill — don't invent a true/false statement or a question just because the deck doesn't have enough of them yet. If the material describes a process, sequence, cycle, or set of ordered steps (e.g. the stages of a cycle, the steps of a procedure), give EACH individual step its own \"def\" card, in order — never compress a multi-step process into one vague card, and never skip from an overview straight to a summary without actually covering what happens in between; that's the single most common way a deck ends up missing the actual content the material was about. Cover EVERY key term, concept, date, formula, name, and fact in the material — the small details too, not just headlines. There is no maximum: thin material may only need a handful of cards, but dense, detailed material (a full lecture, a long chapter, a detailed slide deck) can easily need 40, 80, 150, or more, and that's exactly how many you make — never stop early, never pad to hit a round number, and never stop just because you've already made \"a lot.\" The term/question on one side must never reveal or hint at its own definition/answer on the other. No markdown, no extra text. " + MATH_LATEX_RULE;
+    const flashSchema = CARD_CLARITY_RULE + " Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a back only as long as it needs to be — see Short backs) — that's the one every single key term/concept/fact gets. A \"tf\" or \"q\" item is a bonus where it genuinely fits (an actual testable claim for tf, a real question worth asking for q), never a quota to fill — don't invent a true/false statement or a question just because the deck doesn't have enough of them yet. If the material describes a process, sequence, cycle, or set of ordered steps (e.g. the stages of a cycle, the steps of a procedure), give EACH individual step its own \"def\" card, in order — never compress a multi-step process into one vague card, and never skip from an overview straight to a summary without actually covering what happens in between; that's the single most common way a deck ends up missing the actual content the material was about. Cover EVERY key term, concept, date, formula, name, and fact in the material — the small details too, not just headlines. There is no maximum: thin material may only need a handful of cards, but dense, detailed material (a full lecture, a long chapter, a detailed slide deck) can easily need 40, 80, 150, or more, and that's exactly how many you make — never stop early, never pad to hit a round number, and never stop just because you've already made \"a lot.\" The term/question on one side must never reveal or hint at its own definition/answer on the other. No markdown, no extra text. " + MATH_LATEX_RULE;
     const title = materialTitle(files);
     const sourceNoun = files.length === 1 ? (fileKind(files[0]).image ? "photo" : fileKind(files[0]).audio ? "audio recording" : fileKind(files[0]).video ? "video" : null) : null;
     try {
@@ -17810,8 +17859,8 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       // Fills in each file's persistable content in the background — see fileToDataUrl's
       // comment for why this is what actually keeps it in the bin across a reload.
       newFiles.forEach(nf => {
-        fileToDataUrl(nf.file).then(dataUrl => {
-          setBinFiles(prev => prev.map(x => x.id === nf.id ? { ...x, dataUrl } : x));
+        prepareBinFile(nf.file).then(({ dataUrl, ...shrunk }) => {
+          setBinFiles(prev => prev.map(x => x.id === nf.id ? { ...x, ...shrunk, dataUrl } : x));
         }).catch(() => {});
       });
     }
@@ -18406,7 +18455,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       // more than one reply's worth of room, and this keeps asking for the rest instead of
       // capping the deck at whatever fit in one call.
       let cards = await generateJsonArrayUntilDone(
-        `You turn a student's notes into a single flashcard deck${multi ? " covering ALL of the notes provided together, labeled Note 1, 2, ..." : ""}. ${CARD_CLARITY_RULE} Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. If the notes describe a process, sequence, cycle, or set of ordered steps, give EACH individual step its own card, in order. There is no maximum: short notes may yield only a few cards, but dense, detailed notes can easily need 40, 80, or more — that's exactly how many you make. Do not pad to a number, do not force a fixed count, and do not stop early just because you've already made "a lot." Each definition is 1-2 clear sentences based on the notes. The term must never reveal or hint at its own definition. ` + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text. " + MATH_LATEX_RULE,
+        `You turn a student's notes into a single flashcard deck${multi ? " covering ALL of the notes provided together, labeled Note 1, 2, ..." : ""}. ${CARD_CLARITY_RULE} Make as many cards as the notes actually warrant — one for each distinct term, fact, definition, date, formula, or concept in the notes. If the notes describe a process, sequence, cycle, or set of ordered steps, give EACH individual step its own card, in order. There is no maximum: short notes may yield only a few cards, but dense, detailed notes can easily need 40, 80, or more — that's exactly how many you make. Do not pad to a number, do not force a fixed count, and do not stop early just because you've already made "a lot." Each back is based on the notes and only as long as it needs to be (see Short backs). The term must never reveal or hint at its own definition. ` + NO_HALLUCINATION_RULE + " Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text. " + MATH_LATEX_RULE,
         `${material}\n\nTurn ${multi ? "these notes" : "these notes"} into an appropriately sized flashcard deck.`,
         multi ? 3000 : 2000, signal
       );
