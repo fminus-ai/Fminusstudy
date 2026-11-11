@@ -3443,12 +3443,10 @@ export default function FMinusAI() {
   useEffect(() => { if (!isMobile && !isTablet) setMobileNavOpen(false); }, [isMobile, isTablet]);
   // See DESKTOP_ZOOM_SCALE's own comment — only on a real desktop screen, never phone/tablet,
   // which already size themselves for their own screen rather than a shrunken desktop layout.
-  // Phones get the same bump too — without it, every page was ~15-20% smaller on a phone than
-  // on a computer, which is backwards on a small screen. Capped so the zoomed page never ends
-  // up narrower than ~340 CSS px (an iPhone SE-sized layout every page already handles),
-  // so nothing gets squeezed or scrolls sideways on a narrow phone.
-  const phoneZoomCap = isMobile && typeof window !== "undefined" ? Math.max(1, window.innerWidth / 340) : Infinity;
-  const desktopZoomScale = isTablet ? 1 : Math.min(DESKTOP_ZOOM_SCALE, phoneZoomCap);
+  // Desktop only. A phone version of this zoom was tried (2026-11-11) and made mobile worse:
+  // zoom shrinks the layout width, so folder names got cut off and header buttons wrapped.
+  // Make specific mobile elements bigger instead of zooming whole pages.
+  const desktopZoomScale = (!isMobile && !isTablet) ? DESKTOP_ZOOM_SCALE : 1;
   // Without this, dropping a file anywhere the current page doesn't specifically handle it
   // (blank space, a spot outside a page's own upload zone) falls through to the browser's
   // native default: it navigates away and just displays the raw file. This blanket
@@ -5821,7 +5819,7 @@ export default function FMinusAI() {
           {/* The wrapper itself stays put while Bin/Notes toggle their zoom off (file viewer or
               note editor open) — swapping it out would remount the page and lose its state. */}
           {desktopZoomScale !== 1 && ZOOM_SAFE_PAGES.has(page) ? (
-            <div style={{ zoom: (page === "notes" && notesEditorOpen) ? undefined : Math.min(PAGE_ZOOM_SCALE[page] || desktopZoomScale, phoneZoomCap) }}>
+            <div style={{ zoom: (page === "notes" && notesEditorOpen) ? undefined : PAGE_ZOOM_SCALE[page] || desktopZoomScale }}>
               {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
             </div>
           ) : (
@@ -8658,6 +8656,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
       if (done) return;
       const tag = (e.target?.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
+      if (e.key === "a" || e.key === "A") { if (flipped) speakSide(backText, defFirst); else speakSide(frontText, !defFirst); return; }
       if (fs) {
         if (e.key === " " || e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); toggleFlip(); }
         else if (e.key === "ArrowRight") { e.preventDefault(); swipeOut(true); }
@@ -8734,102 +8733,121 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
   const backLabel = defFirst ? "Term" : (card.type === "tf" || card.type === "q" ? "Answer" : "Definition");
   const backText = defFirst ? card.term : card.def;
 
+  // ---- Look: a clean white card (not the page's beige, and no tinted back), big text, a quiet
+  // side label top-left and a speaker top-right. Shared by the normal and fullscreen views.
+  const cardBg = isDark ? "#1d2430" : "#ffffff";
+  const cardBorder = isDark ? "#ffffff14" : "#e7e2d8";
+  const iconBtn = (size) => ({ width: size, height: size, borderRadius: 14, border: `1px solid ${cardBorder}`, background: cardBg, color: T.text, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 2px 8px rgba(30,25,15,0.06)", flexShrink: 0 });
+  const langHint = setLanguageHint(set);
+  const speakSide = (text, isTerm) => speakCardText(text, isTerm ? langHint : null);
+  const cardFace = ({ side, label, text, size, big }) => {
+    const isBack = side === "back";
+    const isTermSide = isBack ? defFirst : !defFirst;
+    const tf = isBack && card.type === "tf" && !defFirst;
+    const lang = speechLangFor(text, isTermSide ? langHint : null);
+    return (
+      <div className={`flip-face${isBack ? " flip-back" : ""}`} style={{ background: cardBg, border: `1px solid ${cardBorder}`, borderRadius: big ? 28 : 22, boxShadow: isDark ? "0 12px 36px rgba(0,0,0,0.35)" : "0 12px 36px rgba(40,32,18,0.10)", padding: big ? "72px 48px" : "60px 32px", overflow: "auto" }}>
+        <div style={{ position: "absolute", top: big ? 22 : 16, left: big ? 26 : 20, fontSize: big ? 14 : 12, fontWeight: 700, color: isBack ? col.primary : T.textMuted, letterSpacing: "0.02em" }}>{label}</div>
+        <button
+          onPointerDown={e => e.stopPropagation()}
+          onClick={e => { e.stopPropagation(); speakSide(text, isTermSide); }}
+          title="Read aloud (A)" aria-label="Read aloud"
+          style={{ position: "absolute", top: big ? 14 : 10, right: big ? 16 : 12, width: big ? 48 : 40, height: big ? 48 : 40, borderRadius: "50%", border: "none", background: "transparent", color: T.textMuted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <svg width={big ? 24 : 20} height={big ? 24 : 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></svg>
+        </button>
+        <div style={{ textAlign: "center", width: "100%" }}>
+          {!isBack && card.image && <img src={card.image} alt="" draggable={false} style={{ maxWidth: "100%", maxHeight: big ? "35vh" : 160, borderRadius: 14, display: "block", margin: "0 auto 18px", objectFit: "contain" }} />}
+          <div lang={lang} style={{ fontFamily: CJK_FONTS[lang.slice(0, 2)] || undefined, fontSize: size, fontWeight: isBack ? 500 : 600, lineHeight: 1.35, color: tf ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text, overflowWrap: "anywhere" }}><MathText>{text}</MathText></div>
+          {isBack && card.note && <div style={{ fontSize: big ? 20 : 14, color: T.textMuted, marginTop: 14, lineHeight: 1.5 }}><MathText>{card.note}</MathText></div>}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div>
       {/* Quick controls (keyboard shortcuts) + term/definition-first setting */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 8 }}>
         <QuickControls T={T} items={[
           { keys: ["Space"], label: "Flip card" },
           { keys: ["←", "→"], label: "Previous / next" },
           { keys: ["1", "2", "3"], label: "Rate the card" },
+          { keys: ["A"], label: "Read the card aloud" },
           { keys: ["S"], label: "Shuffle" },
           { keys: ["F"], label: "Fullscreen (swipe/←→ to sort)" },
         ]} />
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <button onClick={openFs} title="Fullscreen (F)" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, border: `1px solid ${T.border}`, background: T.surface, color: T.text, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
-          Fullscreen
-        </button>
         <div style={{ display: "flex", background: T.surface2, borderRadius: 20, padding: 3, gap: 2 }}>
-          <button onClick={() => setFrontSide("term")} style={{ padding: "4px 10px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: frontSide === "term" ? col.primary : "transparent", color: frontSide === "term" ? "#fff" : T.textMuted }}>Term first</button>
-          <button onClick={() => setFrontSide("def")} style={{ padding: "4px 10px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: frontSide === "def" ? col.primary : "transparent", color: frontSide === "def" ? "#fff" : T.textMuted }}>Definition first</button>
-        </div>
+          <button onClick={() => setFrontSide("term")} style={{ padding: "5px 12px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: frontSide === "term" ? col.primary : "transparent", color: frontSide === "term" ? "#fff" : T.textMuted }}>Term first</button>
+          <button onClick={() => setFrontSide("def")} style={{ padding: "5px 12px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: frontSide === "def" ? col.primary : "transparent", color: frontSide === "def" ? "#fff" : T.textMuted }}>Definition first</button>
         </div>
       </div>
 
-      <div style={{ background: T.border, borderRadius: 6, height: 4, marginBottom: 16 }}>
-        <div style={{ width: `${(idx / shuffled.length) * 100}%`, background: col.primary, height: 4, borderRadius: 6, transition: "width 0.3s" }} />
-      </div>
-      <div style={{ fontSize: 12, color: T.textMuted, textAlign: "center", marginBottom: 16 }}>{idx + 1} / {shuffled.length}</div>
-
-      {/* True 3D flip */}
-      <div className="flip-scene" style={{ marginBottom: 16, position: "relative" }}>
+      {/* Clean white card, big text, label + speaker tucked in the corners */}
+      <div className="flip-scene" style={{ marginBottom: 18, position: "relative" }}>
         {feedback && (
           <div key={feedback.id} style={{ position: "absolute", top: -8, left: "50%", transform: "translateX(-50%)", zIndex: 20, pointerEvents: "none", background: feedback.color, color: "#fff", fontWeight: 800, fontSize: 13, padding: "6px 16px", borderRadius: 20, boxShadow: `0 6px 18px ${feedback.color}55`, animation: "cardFeedback 0.9s ease forwards", whiteSpace: "nowrap" }}>
             {feedback.text}
           </div>
         )}
         <div className={`flip-card${flipped ? " is-flipped" : ""}`} onClick={toggleFlip}
-          style={{ minHeight: card.image ? 440 : 360, cursor: "pointer" }}>
-          {/* Front — prompt */}
-          <div className="flip-face" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 24, padding: "48px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${set.color || col.primary}` }}>
-            <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 10, color: card.type === "tf" ? "#d97706" : T.textMuted, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{frontLabel}</div>
-              {card.image && <img src={card.image} alt="" style={{ maxWidth: "100%", maxHeight: 140, borderRadius: 12, display: "block", margin: "0 auto 14px", objectFit: "cover" }} />}
-              <div style={{ fontSize: cardFontSize(frontText, 34), fontWeight: 700, lineHeight: 1.35, color: T.text }}>{<MathText>{frontText}</MathText>}</div>
-              <div style={{ fontSize: 12, color: T.textMuted, marginTop: 16 }}>Tap to flip</div>
-            </div>
-          </div>
-          {/* Back — answer */}
-          <div className="flip-face flip-back" style={{ background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${T.border}`, borderRadius: 24, padding: "44px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${col.primary}` }}>
-            <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 10, color: col.primary, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{backLabel}</div>
-              <div style={{ fontSize: card.type === "tf" && !defFirst ? 30 : cardFontSize(backText, 24), fontWeight: card.type === "tf" && !defFirst ? 800 : 600, lineHeight: 1.5, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}>{<MathText>{backText}</MathText>}</div>
-              {card.note && <div style={{ fontSize: 13, color: T.textMuted, marginTop: 12, lineHeight: 1.5 }}>{<MathText>{card.note}</MathText>}</div>}
-            </div>
-          </div>
+          style={{ minHeight: card.image ? 460 : (isMobileWidth() ? 320 : 400), cursor: "pointer" }}>
+          {cardFace({ side: "front", label: frontLabel, text: frontText, size: cardFontSize(frontText, 48), big: false })}
+          {cardFace({ side: "back", label: backLabel, text: backText, size: card.type === "tf" && !defFirst ? 34 : cardFontSize(backText, 30), big: false })}
         </div>
       </div>
 
-      <div style={{ textAlign: "center", marginBottom: 12, display: "flex", gap: 16, justifyContent: "center", flexWrap: "wrap" }}>
-        {!flipped && (
-          <button onClick={getHint} disabled={hintLoading} style={{ background: "none", border: "none", cursor: hintLoading ? "default" : "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5, opacity: hintLoading ? 0.6 : 1 }}>
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 1.5a4 4 0 0 0-2.2 7.3c.4.3.7.8.7 1.3v.4h3v-.4c0-.5.3-1 .7-1.3A4 4 0 0 0 8 1.5z" /><path d="M6.5 13h3M7 14.5h2" /></svg>
+      {flipped ? (
+        <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
+          {[
+            { label: "Didn't know", confidence: 0, color: "#ef4444", key: "1" },
+            { label: "Almost",      confidence: 1, color: "#ca8a04", key: "2" },
+            { label: "Got it",      confidence: 2, color: "#16a34a", key: "3" },
+          ].map(opt => (
+            <button key={opt.label} onClick={() => mark(opt.confidence)} style={{ flex: 1, padding: "13px 10px", background: cardBg, color: opt.color, border: `1.5px solid ${opt.color}55`, borderRadius: 14, cursor: "pointer", fontWeight: 800, fontSize: 14, boxShadow: "0 2px 8px rgba(30,25,15,0.06)" }}>{opt.label}</button>
+          ))}
+        </div>
+      ) : (
+        <div style={{ textAlign: "center", marginBottom: 14, display: "flex", gap: 18, justifyContent: "center", flexWrap: "wrap", minHeight: 20 }}>
+          <button onClick={getHint} disabled={hintLoading} style={{ background: "none", border: "none", cursor: hintLoading ? "default" : "pointer", color: col.primary, fontSize: 13, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 5, opacity: hintLoading ? 0.6 : 1 }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 1.5a4 4 0 0 0-2.2 7.3c.4.3.7.8.7 1.3v.4h3v-.4c0-.5.3-1 .7-1.3A4 4 0 0 0 8 1.5z" /><path d="M6.5 13h3M7 14.5h2" /></svg>
             {hintLoading ? <>Thinking<Dots /></> : hints.length ? "Get another hint" : "Get a hint"}
           </button>
-        )}
-        <button onClick={() => sendToTutor && sendToTutor(`Flashcard —\nTerm: "${card.term}"\nDefinition: "${card.def}"`, "explain")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
-          <svg width="13" height="13" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
-          Ask Tutor about this
-        </button>
-      </div>
+          <button onClick={() => sendToTutor && sendToTutor(`Flashcard —\nTerm: "${card.term}"\nDefinition: "${card.def}"`, "explain")} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 13, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 5 }}>
+            <svg width="14" height="14" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
+            Ask Tutor about this
+          </button>
+        </div>
+      )}
 
       {hints.length > 0 && !flipped && (
-        <div style={{ background: isDark ? col.primary + "12" : col.light, border: `1px solid ${isDark ? col.primary + "33" : col.primary + "22"}`, borderRadius: 12, padding: "10px 14px", marginBottom: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ background: isDark ? col.primary + "12" : col.light, border: `1px solid ${isDark ? col.primary + "33" : col.primary + "22"}`, borderRadius: 12, padding: "10px 14px", marginBottom: 14, display: "flex", flexDirection: "column", gap: 6 }}>
           {hints.map((h, i) => (
-            <div key={i} style={{ fontSize: 12.5, color: T.text, lineHeight: 1.5 }}><span style={{ fontWeight: 700, color: col.primary }}>Hint {i + 1}: </span><MathText>{h}</MathText></div>
+            <div key={i} style={{ fontSize: 13, color: T.text, lineHeight: 1.5 }}><span style={{ fontWeight: 700, color: col.primary }}>Hint {i + 1}: </span><MathText>{h}</MathText></div>
           ))}
         </div>
       )}
 
-      {flipped && (
-        <div style={{ display: "flex", gap: 8 }}>
-          {[
-            { label: "Didn't know", confidence: 0, bg: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444" },
-            { label: "Almost",      confidence: 1, bg: isDark ? "#ca8a0422" : "#fefce8", color: "#ca8a04" },
-            { label: "Got it",      confidence: 2, bg: isDark ? "#16a34a22" : "#f0fdf4", color: "#16a34a" },
-          ].map(opt => (
-            <button key={opt.label} onClick={() => mark(opt.confidence)} style={{ flex: 1, padding: 14, background: opt.bg, color: opt.color, border: "none", borderRadius: 14, cursor: "pointer", fontWeight: 700, fontSize: 13, boxShadow: "var(--sh-sm)" }}>{opt.label}</button>
-          ))}
+      {/* Bottom bar: shuffle · ← count → · fullscreen */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <button onClick={() => { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); addNotification("Cards shuffled!"); }} title="Shuffle (S)" aria-label="Shuffle" style={iconBtn(44)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></svg>
+        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <button onClick={() => { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }} disabled={idx === 0} title="Previous (←)" aria-label="Previous card" style={{ ...iconBtn(52), borderRadius: "50%", opacity: idx === 0 ? 0.4 : 1 }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
+          </button>
+          <div style={{ fontSize: 15, fontWeight: 800, color: T.text, minWidth: 64, textAlign: "center" }}>{idx + 1} / {shuffled.length}</div>
+          <button onClick={() => mark(2, { skipped: true })} title="Next (→)" aria-label="Next card" style={{ ...iconBtn(52), borderRadius: "50%" }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+          </button>
         </div>
-      )}
-
-      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-        <button onClick={() => { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Prev</button>
-        <button onClick={() => { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); addNotification("Cards shuffled!"); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Shuffle</button>
-        <button onClick={() => mark(2, { skipped: true })} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Next</button>
+        <button onClick={openFs} title="Fullscreen (F)" aria-label="Fullscreen" style={iconBtn(44)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        </button>
       </div>
-
+      <div style={{ height: 4, background: T.border, borderRadius: 4, marginTop: 16 }}>
+        <div style={{ width: `${((idx + 1) / shuffled.length) * 100}%`, height: 4, background: col.primary, borderRadius: 4, transition: "width 0.3s" }} />
+      </div>
       {fs && createPortal((() => {
         const tilt = drag.dx / 22;
         const lean = Math.max(-1, Math.min(1, drag.dx / 160)); // -1 (still learning) .. 1 (know)
@@ -8873,24 +8891,12 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
                   onPointerCancel={() => { dragStart.current = null; setDrag({ dx: 0, dy: 0, active: false, out: false }); }}
                   style={{ width: "100%", height: "100%", cursor: drag.active ? "grabbing" : "pointer", transformStyle: "preserve-3d", transform: `translate(${drag.dx}px, ${drag.dy}px) rotate(${tilt}deg)`, transition: drag.active ? "none" : "transform 0.25s ease", opacity: drag.out && Math.abs(drag.dx) > window.innerWidth ? 0.6 : 1 }}>
                   <div key={card.id} className={`flip-card${flipped ? " is-flipped" : ""}`} style={{ width: "100%", height: "100%", minHeight: 0 }}>
-                    <div className="flip-face" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 28, boxShadow: "var(--sh-lg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "40px 36px", overflow: "auto" }}>
-                      <div style={{ textAlign: "center", width: "100%" }}>
-                        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 16, textTransform: "uppercase", letterSpacing: "0.14em", fontWeight: 700 }}>{frontLabel}</div>
-                        {card.image && <img src={card.image} alt="" draggable={false} style={{ maxWidth: "100%", maxHeight: "35vh", borderRadius: 14, display: "block", margin: "0 auto 18px", objectFit: "contain" }} />}
-                        <div style={{ fontSize: cardFontSize(frontText, 64, true), fontWeight: 700, lineHeight: 1.3, color: T.text }}><MathText>{frontText}</MathText></div>
-                      </div>
-                    </div>
-                    <div className="flip-face flip-back" style={{ background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${T.border}`, borderRadius: 28, boxShadow: "var(--sh-lg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "40px 36px", overflow: "auto" }}>
-                      <div style={{ textAlign: "center", width: "100%" }}>
-                        <div style={{ fontSize: 12, color: col.primary, marginBottom: 16, textTransform: "uppercase", letterSpacing: "0.14em", fontWeight: 700 }}>{backLabel}</div>
-                        <div style={{ fontSize: cardFontSize(backText, 44, true), fontWeight: 600, lineHeight: 1.4, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}><MathText>{backText}</MathText></div>
-                        {card.note && <div style={{ fontSize: 18, color: T.textMuted, marginTop: 16, lineHeight: 1.5 }}><MathText>{card.note}</MathText></div>}
-                      </div>
-                    </div>
+                    {cardFace({ side: "front", label: frontLabel, text: frontText, size: cardFontSize(frontText, 110, true), big: true })}
+                    {cardFace({ side: "back", label: backLabel, text: backText, size: card.type === "tf" && !defFirst ? 64 : cardFontSize(backText, 56, true), big: true })}
                   </div>
                   {/* KNOW / STILL LEARNING stamp while dragging */}
                   {Math.abs(lean) > 0.15 && (
-                    <div style={{ position: "absolute", top: 26, [lean > 0 ? "left" : "right"]: 26, padding: "6px 16px", borderRadius: 10, border: `3px solid ${lean > 0 ? "#16a34a" : "#ef4444"}`, color: lean > 0 ? "#16a34a" : "#ef4444", fontWeight: 900, fontSize: 18, letterSpacing: "0.08em", opacity: Math.abs(lean), transform: `rotate(${lean > 0 ? -10 : 10}deg)`, background: T.surface, pointerEvents: "none" }}>
+                    <div style={{ position: "absolute", top: 80, [lean > 0 ? "left" : "right"]: 40, padding: "6px 16px", borderRadius: 10, border: `3px solid ${lean > 0 ? "#16a34a" : "#ef4444"}`, color: lean > 0 ? "#16a34a" : "#ef4444", fontWeight: 900, fontSize: 18, letterSpacing: "0.08em", opacity: Math.abs(lean), transform: `rotate(${lean > 0 ? -10 : 10}deg)`, background: T.surface, pointerEvents: "none" }}>
                       {lean > 0 ? "KNOW" : "STILL LEARNING"}
                     </div>
                   )}
@@ -8910,6 +8916,61 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
       })(), document.body)}
     </div>
   );
+}
+
+// ---- Read-aloud for flashcards: the browser's own text-to-speech (the same Google voices
+// Chrome uses, or the system voices in Safari/Opera) — free, no API key, works offline for
+// system voices. The language is picked from the text's script (Chinese, Japanese, Korean,
+// Russian, Arabic, Hindi, Thai, Greek...), and for Latin-script terms from the set's title/
+// subject ("Spanish 2 Vocab" -> Spanish voice), since "estas" alone could be anything.
+const SET_LANG_WORDS = [
+  [/spanish|español|espanol/i, "es-ES"], [/french|français|francais/i, "fr-FR"], [/german|deutsch/i, "de-DE"],
+  [/italian|italiano/i, "it-IT"], [/portuguese|português/i, "pt-BR"], [/chinese|mandarin|中文|汉语|漢語/i, "zh-CN"],
+  [/japanese|日本語/i, "ja-JP"], [/korean|한국어/i, "ko-KR"], [/russian|русский/i, "ru-RU"], [/arabic|العربية/i, "ar-SA"],
+  [/hindi|हिन्दी/i, "hi-IN"], [/dutch/i, "nl-NL"], [/vietnamese/i, "vi-VN"], [/turkish/i, "tr-TR"], [/polish/i, "pl-PL"], [/greek/i, "el-GR"],
+];
+// Han characters have different standard shapes per language (喝 is drawn differently in
+// Chinese vs Japanese fonts) — without naming a Chinese font, a Mac happily picks a Japanese
+// one, so Chinese decks showed Japanese-style characters.
+const CJK_FONTS = {
+  zh: "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Source Han Sans SC', sans-serif",
+  ja: "'Inter', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans JP', sans-serif",
+  ko: "'Inter', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif",
+};
+function setLanguageHint(set) {
+  const hay = `${set?.title || ""} ${set?.subject || ""} ${set?.folder || ""}`;
+  for (const [re, lang] of SET_LANG_WORDS) if (re.test(hay)) return lang;
+  return null;
+}
+function speechLangFor(text, hint) {
+  const t = String(text || "");
+  if (/[\u3040-\u30ff]/.test(t)) return "ja-JP";
+  if (/[\uac00-\ud7af]/.test(t)) return "ko-KR";
+  if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(t)) return hint && hint.startsWith("ja") ? "ja-JP" : "zh-CN";
+  if (/[\u0400-\u04ff]/.test(t)) return "ru-RU";
+  if (/[\u0600-\u06ff]/.test(t)) return "ar-SA";
+  if (/[\u0900-\u097f]/.test(t)) return "hi-IN";
+  if (/[\u0e00-\u0e7f]/.test(t)) return "th-TH";
+  if (/[\u0370-\u03ff]/.test(t)) return "el-GR";
+  return hint || "en-US";
+}
+function speakCardText(text, hint) {
+  if (typeof window === "undefined" || !window.speechSynthesis) return;
+  const clean = String(text || "").replace(/\$+/g, "").replace(/[*_#`]/g, "").replace(/\s*\/\s*/g, ". ").trim();
+  if (!clean) return;
+  const lang = speechLangFor(clean, hint);
+  const synth = window.speechSynthesis;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(clean);
+  u.lang = lang;
+  u.rate = /^(zh|ja|ko)/.test(lang) ? 0.8 : 0.92;
+  const voices = synth.getVoices();
+  const base = lang.split("-")[0];
+  const match = voices.filter(v => v.lang && v.lang.replace("_", "-").toLowerCase().startsWith(base));
+  // Prefer Google's natural voices (Chrome), then an exact region match, then anything in that language.
+  const voice = match.find(v => /google/i.test(v.name) && v.lang.replace("_", "-") === lang) || match.find(v => /google/i.test(v.name)) || match.find(v => v.lang.replace("_", "-") === lang) || match[0];
+  if (voice) u.voice = voice;
+  synth.speak(u);
 }
 
 // Big text for short terms (a single Chinese character, a word), stepping down as it gets
