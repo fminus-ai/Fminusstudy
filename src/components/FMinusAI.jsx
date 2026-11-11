@@ -3647,6 +3647,11 @@ export default function FMinusAI() {
   const [saveErrorDetail, setSaveErrorDetail] = useState(""); // the actual error, for diagnosing a save that keeps failing "no matter what"
   const [retryingSave, setRetryingSave] = useState(false); // true only while a manually-triggered Retry is actually in flight
   const trimmedForCloudRef = useRef(false); // fires the "your biggest files stayed local-only" notice once, not on every save
+  // Bin file contents uploaded to the "bin-files" Storage bucket this session (keyed id:length so
+  // a shrunk/changed file uploads again), and whether the bucket exists at all — see
+  // supabase/storage.sql. Until it's set up, files fall back to the old in-blob storage.
+  const storageUploadedRef = useRef(new Set());
+  const storageUnavailableRef = useRef(false);
   const deviceSavedFileIdsRef = useRef(new Set()); // Bin file ids already copied into IndexedDB this session (see fileDbPut)
   const [loadFailed, setLoadFailed] = useState(false); // couldn't read cloud AND no local mirror — must reload, never overwrite
   // Blocks autosave when we couldn't establish a trustworthy baseline (cloud unreachable AND no
@@ -4902,6 +4907,23 @@ export default function FMinusAI() {
     const missing = files.filter(f => !f.dataUrl && !f.linkUrl);
     const found = {};
     await Promise.all(missing.map(async f => { const d = await fileDbGet(prefix + f.id); if (d) found[f.id] = d; }));
+    // Anything not on this device but uploaded to Storage gets downloaded from there.
+    await Promise.all(missing.filter(f => !found[f.id] && f.storagePath).map(async f => {
+      try {
+        const { data, error } = await supabase.storage.from(BIN_BUCKET).download(f.storagePath);
+        if (!error && data) found[f.id] = await fileToDataUrl(new File([data], f.name, { type: f.type || data.type }));
+      } catch { /* offline — try again next load */ }
+    }));
+    // Files deleted from the Bin get deleted from Storage too — but never when the list came
+    // back empty (a glitchy load must not wipe everything), and only objects over 15 minutes
+    // old, so a file another device JUST uploaded (before its account save landed) is safe.
+    if (files.length) supabase.storage.from(BIN_BUCKET).list(userId, { limit: 1000 }).then(({ data }) => {
+      const cutoff = Date.now() - 15 * 60 * 1000;
+      const dead = (data || [])
+        .filter(o => !liveIds.has(o.name) && new Date(o.created_at || o.updated_at || 0).getTime() < cutoff)
+        .map(o => userId + "/" + o.name);
+      if (dead.length) supabase.storage.from(BIN_BUCKET).remove(dead);
+    }).catch(() => {});
     if (!Object.keys(found).length) return;
     setBinFiles(prev => prev.map(f => found[f.id] && !f.dataUrl
       ? { ...f, dataUrl: found[f.id], file: dataUrlToFile(found[f.id], f.name, f.type), url: found[f.id] }
@@ -4949,9 +4971,36 @@ export default function FMinusAI() {
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
-      binFiles: binFiles.map(({ file, url, ...f }) => f),
+      // Files already in Storage don't need their bytes in the account blob at all — that's
+      // what was filling the ~2.5 MB cap after just a few files.
+      binFiles: binFiles.map(({ file, url, ...f }) => {
+        if (!f.storagePath) return f;
+        const { dataUrl, ...rest } = f; // eslint-disable-line no-unused-vars
+        return rest;
+      }),
     };
     lastBlobRef.current = blob;
+    if (!storageUnavailableRef.current) {
+      binFiles.forEach(f => {
+        if (!f.dataUrl || f.linkUrl) return;
+        const key = f.id + ":" + f.dataUrl.length;
+        if (storageUploadedRef.current.has(key)) return;
+        storageUploadedRef.current.add(key);
+        const path = account.id + "/" + f.id;
+        const body = dataUrlToFile(f.dataUrl, f.name, f.type);
+        if (!body) return;
+        supabase.storage.from(BIN_BUCKET).upload(path, body, { upsert: true, contentType: f.type || "application/octet-stream" })
+          .then(({ error }) => {
+            if (error) {
+              storageUploadedRef.current.delete(key);
+              if (/bucket not found|not found/i.test(error.message || "")) storageUnavailableRef.current = true;
+              return;
+            }
+            if (f.storagePath !== path) setBinFiles(prev => prev.map(x => x.id === f.id ? { ...x, storagePath: path } : x));
+          })
+          .catch(() => storageUploadedRef.current.delete(key));
+      });
+    }
     binFiles.forEach(f => {
       const key = f.id + ":" + (f.dataUrl ? f.dataUrl.length : 0);
       if (!f.dataUrl || deviceSavedFileIdsRef.current.has(key)) return;
@@ -9388,6 +9437,7 @@ function fileToDataUrl(file) {
 // a page. So big images are re-encoded as a JPEG on a white background (screenshots can have
 // transparency) before they're persisted, and only kept if that's actually smaller.
 const BIN_IMAGE_SHRINK_OVER = 400 * 1024;
+const BIN_BUCKET = "bin-files"; // see supabase/storage.sql
 async function shrinkImageForBin(file, maxDim = 2000, quality = 0.85) {
   try {
     if (!file || !/^image\/(png|jpeg|jpg|webp|bmp|heic|heif|tiff)$/i.test(file.type) || file.size <= BIN_IMAGE_SHRINK_OVER) return file;
