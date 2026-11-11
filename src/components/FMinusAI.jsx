@@ -223,6 +223,28 @@ function prettyFileTitle(name) {
   if (!/\s/.test(t)) t = t.replace(/[+_]+/g, " ");
   return t.replace(/\s+/g, " ").trim() || String(name || "");
 }
+// Names a set/note/test after what it's actually about. Keeps the file's own name when it's
+// already a clean, relevant title ("Cell Organelles Review"); replaces junk like
+// "study+happy+histry", "IMG_2034", "image", "Screenshot 2026-11-09 at 5.46.18 PM" or
+// "notes-FINAL(2)". Falls back to the tidied filename if the AI call fails.
+function cardsSample(cards) {
+  return (cards || []).slice(0, 30).map(c => `${c.term} — ${c.def}`).join("\n");
+}
+async function smartTitle(fileName, contentSample, what = "flashcard set", signal) {
+  const fallback = prettyFileTitle(fileName);
+  try {
+    const out = await callAI(
+      `You name a student's ${what}. You get its original filename and a sample of what's actually in it. If the filename (ignoring the extension) is ALREADY a clean, correctly spelled, readable title that accurately describes this content — e.g. "Cell Organelles Review", "Chapter 5 Vocabulary", "WW2 Causes" — keep it, only tidied (spaces instead of + _ -, Title Case, no extension). Otherwise — mashed-together or misspelled words, codes, version tags like FINAL(2) or v1_0, camera/screenshot names like IMG_2034 or "Screenshot 2026-11-09 at 5.46.18 PM", generic names like image, document, scan, notes, untitled, or anything that doesn't match the content — write a new title, 2 to 6 words, Title Case, based on what the content is actually about. Write it in English, even for a foreign-language deck (e.g. "Spanish Demonstrative Pronouns", "Chinese Verbs: Eating and Drinking"). Output ONLY the title: no quotes, no extension, no trailing punctuation.`,
+      `Filename: "${fileName}"\n\nContent sample:\n${String(contentSample || "").slice(0, 1500)}`,
+      30, [], signal
+    );
+    const t = String(out || "").split("\n")[0].trim().replace(/^["'“”]+|["'“”.]+$/g, "").replace(/\.[a-z0-9]{2,4}$/i, "").slice(0, 80).trim();
+    return t || fallback;
+  } catch (e) {
+    if (isAbortError(e)) throw e;
+    return fallback;
+  }
+}
 const NO_HALLUCINATION_RULE = "Follow the source material EXACTLY. Do not add, invent, infer, or supplement with any fact, example, context, or detail that isn't explicitly present in what was given — even if it's commonly known, even if it seems obviously true, even to fill in what feels like an incomplete detail. Zero tolerance for going beyond exactly what's provided. If the material doesn't cover something, leave it out entirely rather than filling the gap. The one exception: for vocabulary in a language being learned, you MAY add each word's standard pronunciation/romanization, its dictionary meaning, and one short common example word or phrase, even if the source only lists the word itself — but only real, standard usage you're sure of, never a made-up example.";
 
 // Same reasoning as NO_HALLUCINATION_RULE — one canonical wording appended wherever generated
@@ -8154,6 +8176,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       // "come back and click Save" step required, so leaving this page (or the app) mid-
       // generation doesn't lose it. Still fills the review draft below too, for whoever's
       // still watching and wants to tweak it before it's used.
+      if (!titleAtStart && uploadedFile) derivedTitle = await smartTitle(uploadedFile.name, cardsSample(built), "flashcard set", signal);
       const finalTitle = titleAtStart || derivedTitle || (topic.trim() ? topic.trim() : "Untitled Set");
       if (folderAtStart.trim()) createFolder(folderAtStart, { silent: true, tab: "library" });
       const newSet = {
@@ -10568,7 +10591,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     // source said anything genuinely true/false-able.
     const quizSchema = CARD_CLARITY_RULE + " Return ONLY a JSON array. Each item is an object {\"type\":\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. For \"q\": term is a clear quiz question, def is the correct SHORT answer. For \"tf\": term is a factual statement (make some statements true and some deliberately false), def is exactly \"True\" or \"False\", and note briefly explains why. Use whichever mix of \"q\"/\"tf\" the material actually supports — a \"tf\" item only when there's a real, specific fact worth testing that way, never invented just to hit some ratio. If the material describes a process, sequence, cycle, or set of ordered steps (e.g. the stages of a cycle, the steps of a procedure), give EACH individual step its own item, in order — never compress a multi-step process into one vague item, and never skip straight from an overview to a summary without actually covering what happens in between. Cover the material thoroughly and completely: there is no maximum — thin material may only need a handful of items, but dense, detailed material can easily need 40, 80, 150, or more, and that's exactly how many you make. Never stop early, never pad to hit a round number, and never stop just because you've already made \"a lot\" — stop only once the material is actually, genuinely covered. The question/term itself must never reveal or hint at its own answer. No markdown, no extra text. " + MATH_LATEX_RULE;
     const flashSchema = CARD_CLARITY_RULE + " Return ONLY a JSON array. Each item is an object {\"type\":\"def\"|\"q\"|\"tf\", \"term\":\"...\", \"def\":\"...\", \"note\":\"...\"}. Most items are \"def\" (term + a back only as long as it needs to be — see Short backs) — that's the one every single key term/concept/fact gets. A \"tf\" or \"q\" item is a bonus where it genuinely fits (an actual testable claim for tf, a real question worth asking for q), never a quota to fill — don't invent a true/false statement or a question just because the deck doesn't have enough of them yet. If the material describes a process, sequence, cycle, or set of ordered steps (e.g. the stages of a cycle, the steps of a procedure), give EACH individual step its own \"def\" card, in order — never compress a multi-step process into one vague card, and never skip from an overview straight to a summary without actually covering what happens in between; that's the single most common way a deck ends up missing the actual content the material was about. Cover EVERY key term, concept, date, formula, name, and fact in the material — the small details too, not just headlines. There is no maximum: thin material may only need a handful of cards, but dense, detailed material (a full lecture, a long chapter, a detailed slide deck) can easily need 40, 80, 150, or more, and that's exactly how many you make — never stop early, never pad to hit a round number, and never stop just because you've already made \"a lot.\" The term/question on one side must never reveal or hint at its own definition/answer on the other. No markdown, no extra text. " + MATH_LATEX_RULE;
-    const title = materialTitle(files);
+    let title = materialTitle(files);
     const sourceNoun = files.length === 1 ? (fileKind(files[0]).image ? "photo" : fileKind(files[0]).audio ? "audio recording" : fileKind(files[0]).video ? "video" : null) : null;
     try {
       const { blocks, readableNames, skippedNames } = await buildMaterialBlocks(files);
@@ -10613,6 +10636,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       // ever lived in `review`, a piece of state that vanishes the instant this page unmounts.
       // Still opens the same editable review below for whoever's still watching — saving there
       // now just updates this same set instead of creating a duplicate (see saveReview).
+      if (files.length === 1 && !fileKind(files[0]).link) title = await smartTitle(files[0].name, cardsSample(cards), isQuiz ? "quiz" : "flashcard set", signal);
       const savedSet = {
         id: "s" + Date.now(), title: title.trim() || "New Set", subject: "Other", folder: "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
         cards: tidyCards(cards).map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
@@ -14800,7 +14824,7 @@ Formatting rules (important):
       if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : source.media ? { media: source.media, mediaType: source.mediaType, kind: source.mediaKind } : { text: source.text });
       cards = tidyCards((cards || []).filter(c => c && c.term && c.def)).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
-      const title = source ? `Test: ${prettyFileTitle(source.name)}` : `Test: ${topic || "Review"}`;
+      const title = source ? `Test: ${await smartTitle(source.name, cardsSample(cards), "quiz")}` : `Test: ${topic || "Review"}`;
       const setFolder = matchExistingFolder(folder) || "From Tutor";
       const set = { id: "s" + Date.now(), title, subject: "Other", folder: setFolder, color: "#a78bfa", cards };
       setSets(prev => [set, ...prev]);
@@ -18000,12 +18024,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
         // phone or a download actually names a file, not what a person would call the note. Ask
         // for a short, clean title from what the content is actually about instead, falling
         // back to the cleaned-up filename only if that call fails for some reason.
-        const cleanTitle = await callAI(
-          "You write short, clean titles for study notes — 2 to 6 words, Title Case, based on what the content is actually about. Never reuse the raw filename (which is often just mashed-together words with underscores, dashes, or version numbers, not a real title) and never include a file extension. Output ONLY the title, nothing else — no quotes, no punctuation at the end.",
-          `Filename: "${file.name}"\n\nContent:\n${content.slice(0, 1500)}`,
-          30
-        ).catch(() => "");
-        const finalTitle = (cleanTitle && cleanTitle.trim().replace(/^["']|["']$/g, "").slice(0, 80)) || title;
+        const finalTitle = await smartTitle(file.name, content, "study note");
         const note = { id: "n" + Date.now() + made, title: finalTitle, content, updated: new Date().toLocaleDateString() };
         setNotes(prev => [note, ...prev]);
         trackEvent("note_created", { source: "notes_transcribe" });
