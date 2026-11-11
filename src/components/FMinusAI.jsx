@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment, useDeferredValue } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment, useDeferredValue } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
@@ -3268,6 +3268,14 @@ const ZOOM_SAFE_PAGES = new Set(["home", "calendar", "progress", "badges", "sett
 const PAGE_ZOOM_SCALE = { library: 1.1, bin: 1.1, notes: 1.1, progress: 1.1, badges: 1.15 };
 export default function FMinusAI() {
   const [page, setPage] = useState("home");
+  // Every tab opens at its top. <main> is the one shared scroll box for all pages, so without
+  // this, scrolling halfway down Notes and switching to the Resource Bin left the Bin scrolled
+  // halfway down too. Layout effect so the new page never paints at the old position.
+  const mainScrollRef = useRef(null);
+  useLayoutEffect(() => {
+    if (mainScrollRef.current) mainScrollRef.current.scrollTop = 0;
+    if (typeof window !== "undefined" && window.scrollY) window.scrollTo(0, 0);
+  }, [page]);
   const [sets, setSets] = useState(INITIAL_SETS);
   // Folders are user-defined labels for sorting sets (by subject or however they like) —
   // kept as their own list so a folder can exist (and be renamed) even with zero sets in it.
@@ -5868,7 +5876,7 @@ export default function FMinusAI() {
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
-        <main className="fm-main" style={{ flex: 1, overflowY: "auto", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
+        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
           {/* See DESKTOP_ZOOM_SCALE's own comment — a plain CSS zoom around just the current
               page's content, scoped to pages confirmed to have nothing that computes its own
               on-screen pixel position. Sits inside <main>'s own overflow-y:auto, which is why
