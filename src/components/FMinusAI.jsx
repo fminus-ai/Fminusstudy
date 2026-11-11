@@ -3443,7 +3443,12 @@ export default function FMinusAI() {
   useEffect(() => { if (!isMobile && !isTablet) setMobileNavOpen(false); }, [isMobile, isTablet]);
   // See DESKTOP_ZOOM_SCALE's own comment — only on a real desktop screen, never phone/tablet,
   // which already size themselves for their own screen rather than a shrunken desktop layout.
-  const desktopZoomScale = (!isMobile && !isTablet) ? DESKTOP_ZOOM_SCALE : 1;
+  // Phones get the same bump too — without it, every page was ~15-20% smaller on a phone than
+  // on a computer, which is backwards on a small screen. Capped so the zoomed page never ends
+  // up narrower than ~340 CSS px (an iPhone SE-sized layout every page already handles),
+  // so nothing gets squeezed or scrolls sideways on a narrow phone.
+  const phoneZoomCap = isMobile && typeof window !== "undefined" ? Math.max(1, window.innerWidth / 340) : Infinity;
+  const desktopZoomScale = isTablet ? 1 : Math.min(DESKTOP_ZOOM_SCALE, phoneZoomCap);
   // Without this, dropping a file anywhere the current page doesn't specifically handle it
   // (blank space, a spot outside a page's own upload zone) falls through to the browser's
   // native default: it navigates away and just displays the raw file. This blanket
@@ -5816,7 +5821,7 @@ export default function FMinusAI() {
           {/* The wrapper itself stays put while Bin/Notes toggle their zoom off (file viewer or
               note editor open) — swapping it out would remount the page and lose its state. */}
           {desktopZoomScale !== 1 && ZOOM_SAFE_PAGES.has(page) ? (
-            <div style={{ zoom: (page === "notes" && notesEditorOpen) ? undefined : (PAGE_ZOOM_SCALE[page] || desktopZoomScale) }}>
+            <div style={{ zoom: (page === "notes" && notesEditorOpen) ? undefined : Math.min(PAGE_ZOOM_SCALE[page] || desktopZoomScale, phoneZoomCap) }}>
               {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
             </div>
           ) : (
