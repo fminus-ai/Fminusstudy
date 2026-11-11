@@ -172,7 +172,11 @@ const CARD_TYPE_RULE = "Card types must match their front: a \"def\" card's fron
 // Brevity: a student's Spanish-chart deck came back with backs like "The feminine plural
 // demonstrative pronoun meaning 'these'." for "Estas" — a flashcard, not a dictionary entry.
 const CARD_BREVITY_RULE = "Short backs: size each back to what's actually being learned — a flashcard is not a dictionary entry. For vocabulary, translations, a chart or table of forms, symbols, abbreviations, dates, or simple terms, the back is just the answer with a compact label, NOT a sentence: \"Estas\" -> \"Demonstrative pronoun: 'these' (f. pl.)\", \"Na\" -> \"Sodium\", \"1492\" -> \"Columbus reaches the Americas\" — never \"The feminine plural demonstrative pronoun meaning 'these'.\" No filler openers (\"This term refers to\", \"The word for\", \"A ___ that\", \"This is\"), and never restate the front on the back. Use a full 1-2 sentence explanation ONLY when the idea genuinely needs one to be understood — a process, a cause and effect, a mechanism, a concept like cellular respiration — and even then cut every word that doesn't help the student recall it.";
-const CARD_CLARITY_RULE = CARD_NOTATION_RULE + " " + CARD_CONTEXT_RULE + " " + CARD_TYPE_RULE + " " + CARD_BREVITY_RULE;
+// Any language: vocab decks in Chinese, Japanese, Korean, Arabic, Russian, etc. need the word
+// kept in its own script on the front and a pronunciation + example on the back — e.g. a
+// student's Chinese deck wanted 喝 -> "hē 喝酒 / hè 喝道".
+const CARD_LANGUAGE_RULE = "Any language: when the material is words or phrases in a language being learned (Chinese, Japanese, Korean, Spanish, French, Arabic, Russian, Hindi, or any other), the front is the word EXACTLY as written in its own script — never translated, romanized, or simplified/traditional-converted. The back gives, in this order: the pronunciation in its standard romanization when the script isn't Latin (pinyin WITH tone marks for Chinese, kana reading + romaji for Japanese kanji, Revised Romanization for Korean, standard transliteration for others), the meaning in the student's language, and one short common example word or phrase that uses it. When a character or word has more than one reading, list EACH reading with its own example, separated by \" / \" — e.g. \"喝\" -> \"hē (to drink) 喝酒 / hè (to shout) 喝道\". Keep it this compact; no sentences. For a Latin-script language, skip the romanization (just meaning + example). Never drop accents, tone marks, or diacritics (é, ñ, ü, ā, ǎ).";
+const CARD_CLARITY_RULE = CARD_NOTATION_RULE + " " + CARD_CONTEXT_RULE + " " + CARD_TYPE_RULE + " " + CARD_BREVITY_RULE + " " + CARD_LANGUAGE_RULE;
 
 // Backstop for the prompt rules above, applied to every AI-made card (and once to saved sets
 // on load): drops a tacked-on 1-2 word parenthetical that isn't the term's own abbreviation
@@ -193,6 +197,7 @@ function tidyCardTerm(term) {
   if (!m) return t;
   const [, base, inner] = m;
   const innerT = inner.trim();
+  if (/[^\u0000-\u024F\s\d\p{P}]/u.test(base)) return t; // non-Latin script — the parenthetical is a reading/meaning, keep it
   if (/^[A-Z0-9][A-Za-z0-9+\-]{1,9}$/.test(innerT) && innerT !== innerT.toLowerCase() && /[A-Z]{2}/.test(innerT) && isAbbreviationOf(base, innerT)) return t;
   if (base.toLowerCase().includes(innerT.toLowerCase())) return base;
   if (/^(of|in|for|during|from|as|at|on|to|by|within|between|vs\.?|when|while)\b/i.test(innerT)) return t;
@@ -218,7 +223,7 @@ function prettyFileTitle(name) {
   if (!/\s/.test(t)) t = t.replace(/[+_]+/g, " ");
   return t.replace(/\s+/g, " ").trim() || String(name || "");
 }
-const NO_HALLUCINATION_RULE = "Follow the source material EXACTLY. Do not add, invent, infer, or supplement with any fact, example, context, or detail that isn't explicitly present in what was given — even if it's commonly known, even if it seems obviously true, even to fill in what feels like an incomplete detail. Zero tolerance for going beyond exactly what's provided. If the material doesn't cover something, leave it out entirely rather than filling the gap.";
+const NO_HALLUCINATION_RULE = "Follow the source material EXACTLY. Do not add, invent, infer, or supplement with any fact, example, context, or detail that isn't explicitly present in what was given — even if it's commonly known, even if it seems obviously true, even to fill in what feels like an incomplete detail. Zero tolerance for going beyond exactly what's provided. If the material doesn't cover something, leave it out entirely rather than filling the gap. The one exception: for vocabulary in a language being learned, you MAY add each word's standard pronunciation/romanization, its dictionary meaning, and one short common example word or phrase, even if the source only lists the word itself — but only real, standard usage you're sure of, never a made-up example.";
 
 // Same reasoning as NO_HALLUCINATION_RULE — one canonical wording appended wherever generated
 // text might contain math, so a formula in a flashcard/quiz/note renders as real typeset
@@ -9218,7 +9223,7 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
       // generates, not which model it is. One short sentence instead of "one to two" cuts
       // real output tokens, which is the actual lever here.
       const raw = await callAI(
-        "You grade a student's study answer fairly, accepting paraphrases, synonyms, and minor typos. Respond with ONLY a JSON object, nothing else: {\"verdict\":\"correct\"|\"close\"|\"incorrect\",\"feedback\":\"ONE short encouraging sentence explaining why\"}. Use \"close\" for mostly-right-but-incomplete answers. Keep feedback brief — a single short sentence, never more.",
+        "You grade a student's study answer fairly, accepting paraphrases, synonyms, and minor typos. For a foreign-language vocab card, accept the word in its own script OR its romanization (pinyin with tone marks, tone numbers, or no tones; romaji; etc.), and accept any one correct meaning. Respond with ONLY a JSON object, nothing else: {\"verdict\":\"correct\"|\"close\"|\"incorrect\",\"feedback\":\"ONE short encouraging sentence explaining why\"}. Use \"close\" for mostly-right-but-incomplete answers. Keep feedback brief — a single short sentence, never more.",
         `Question: ${q.prompt}\nExpected answer: ${q.answer}\nStudent's answer: ${ans}`,
         100
       );
@@ -9228,7 +9233,10 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
     } catch {
       // Fallback: lenient keyword match if the grader is unavailable
       const a = ans.toLowerCase(), exp = String(q.answer).toLowerCase();
-      const hit = q.kind === "blank" ? (a.includes(exp) || exp.includes(a)) : exp.split(" ").filter(w => w.length > 3).some(w => a.includes(w));
+      // Languages written without spaces (Chinese, Japanese, Thai...) have no "words" to split,
+      // so any non-Latin answer is matched as a whole instead.
+      const nonLatin = /[^\u0000-\u024F]/.test(exp + a);
+      const hit = (q.kind === "blank" || nonLatin) ? (a.includes(exp) || exp.includes(a)) : exp.split(" ").filter(w => w.length > 3).some(w => a.includes(w));
       applyResult(hit ? "correct" : "incorrect", hit ? "Nice — that matches the key idea." : `The expected answer was: ${q.answer}`);
     }
     setChecking(false);
