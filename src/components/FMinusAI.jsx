@@ -8511,7 +8511,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
     setTimeout(() => setFeedback(f => (f && f.id === fid ? null : f)), 900);
     setFlipped(false);
     setTimeout(() => {
-      if (idx + 1 >= shuffled.length) { setDone(true); if (soundOn) playSound("complete"); }
+      if (idx + 1 >= shuffled.length) { setDone(true); closeFs(); if (soundOn) playSound("complete"); }
       else setIdx(i => i + 1);
       marking.current = false;
     }, 180);
@@ -8563,6 +8563,71 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
     setActiveSet(modePicker); setStudyMode(mode); navigate("study"); setModePicker(null);
   };
 
+  // ---- Fullscreen mode: one huge card. Swipe right (or →, or the right-hand button) = know,
+  // swipe left (or ←, or the left-hand button) = still learning; tap/Space flips. The card
+  // follows the finger/mouse while dragging and flies off the side it was swiped to.
+  const [fs, setFs] = useState(false);
+  const [drag, setDrag] = useState({ dx: 0, dy: 0, active: false, out: false });
+  const dragStart = useRef(null);
+  const openFs = () => {
+    setFs(true);
+    try { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); } catch { /* not supported (iOS) — the overlay alone still fills the screen */ }
+  };
+  const closeFs = () => {
+    setFs(false);
+    setDrag({ dx: 0, dy: 0, active: false, out: false });
+    try { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); } catch { /* ignore */ }
+  };
+  // Leaving the browser's own fullscreen (Esc) closes the overlay too, so the two never disagree.
+  useEffect(() => {
+    const onFsChange = () => { if (!document.fullscreenElement) setFs(false); };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+  // Lock page scroll behind the overlay (and stop iOS rubber-banding while swiping).
+  useEffect(() => {
+    if (!fs) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [fs]);
+  const swipeOut = (know) => {
+    if (drag.out || marking.current) return;
+    setDrag({ dx: (know ? 1 : -1) * (window.innerWidth + 200), dy: drag.dy, active: false, out: true });
+    setTimeout(() => {
+      mark(know ? 2 : 0);
+      // mark() advances after 180ms; bring the next card in centered once it has.
+      setTimeout(() => setDrag({ dx: 0, dy: 0, active: false, out: false }), 200);
+    }, 230);
+  };
+  const undoCard = () => {
+    if (idx === 0 || marking.current) return;
+    setIdx(i => Math.max(0, i - 1)); setFlipped(false);
+  };
+  const onCardPointerDown = (e) => {
+    if (drag.out) return;
+    dragStart.current = { x: e.clientX, y: e.clientY, moved: false };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const onCardPointerMove = (e) => {
+    const st = dragStart.current;
+    if (!st) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!st.moved && Math.hypot(dx, dy) < 8) return;
+    st.moved = true;
+    setDrag({ dx, dy: dy * 0.3, active: true, out: false });
+  };
+  const onCardPointerUp = (e) => {
+    const st = dragStart.current;
+    dragStart.current = null;
+    if (!st) return;
+    if (!st.moved) { toggleFlip(); return; }
+    const dx = e.clientX - st.x;
+    const threshold = Math.min(140, window.innerWidth * 0.22);
+    if (Math.abs(dx) > threshold) swipeOut(dx > 0);
+    else setDrag({ dx: 0, dy: 0, active: false, out: false });
+  };
+
   const sessionMarksArr = Object.values(sessionMarks);
   const gotIt = sessionMarksArr.filter(c => c === 2).length;
   const almost = sessionMarksArr.filter(c => c === 1).length;
@@ -8588,6 +8653,15 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
       if (done) return;
       const tag = (e.target?.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
+      if (fs) {
+        if (e.key === " " || e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); toggleFlip(); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); swipeOut(true); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); swipeOut(false); }
+        else if (e.key === "Escape") closeFs();
+        else if (e.key === "z" || e.key === "Z" || e.key === "Backspace") { e.preventDefault(); undoCard(); }
+        return;
+      }
+      if (e.key === "f" || e.key === "F") { openFs(); return; }
       if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggleFlip(); }
       else if (e.key === "ArrowRight") { mark(2, { skipped: true }); }
       else if (e.key === "ArrowLeft") { setIdx(i => Math.max(0, i - 1)); setFlipped(false); }
@@ -8597,7 +8671,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flipped, done, idx, card, shuffled.length, soundOn]);
+  }, [flipped, done, idx, card, shuffled.length, soundOn, fs, drag.out]);
 
   if (done) {
     const hardCount = almost + didntKnow;
@@ -8664,10 +8738,17 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
           { keys: ["←", "→"], label: "Previous / next" },
           { keys: ["1", "2", "3"], label: "Rate the card" },
           { keys: ["S"], label: "Shuffle" },
+          { keys: ["F"], label: "Fullscreen (swipe/←→ to sort)" },
         ]} />
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <button onClick={openFs} title="Fullscreen (F)" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 12px", borderRadius: 20, border: `1px solid ${T.border}`, background: T.surface, color: T.text, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+          Fullscreen
+        </button>
         <div style={{ display: "flex", background: T.surface2, borderRadius: 20, padding: 3, gap: 2 }}>
           <button onClick={() => setFrontSide("term")} style={{ padding: "4px 10px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: frontSide === "term" ? col.primary : "transparent", color: frontSide === "term" ? "#fff" : T.textMuted }}>Term first</button>
           <button onClick={() => setFrontSide("def")} style={{ padding: "4px 10px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: frontSide === "def" ? col.primary : "transparent", color: frontSide === "def" ? "#fff" : T.textMuted }}>Definition first</button>
+        </div>
         </div>
       </div>
 
@@ -8684,13 +8765,13 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
           </div>
         )}
         <div className={`flip-card${flipped ? " is-flipped" : ""}`} onClick={toggleFlip}
-          style={{ minHeight: card.image ? 380 : 240, cursor: "pointer" }}>
+          style={{ minHeight: card.image ? 440 : 360, cursor: "pointer" }}>
           {/* Front — prompt */}
           <div className="flip-face" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 24, padding: "48px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${set.color || col.primary}` }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 10, color: card.type === "tf" ? "#d97706" : T.textMuted, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{frontLabel}</div>
               {card.image && <img src={card.image} alt="" style={{ maxWidth: "100%", maxHeight: 140, borderRadius: 12, display: "block", margin: "0 auto 14px", objectFit: "cover" }} />}
-              <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.4, color: T.text }}>{<MathText>{frontText}</MathText>}</div>
+              <div style={{ fontSize: cardFontSize(frontText, 34), fontWeight: 700, lineHeight: 1.35, color: T.text }}>{<MathText>{frontText}</MathText>}</div>
               <div style={{ fontSize: 12, color: T.textMuted, marginTop: 16 }}>Tap to flip</div>
             </div>
           </div>
@@ -8698,7 +8779,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
           <div className="flip-face flip-back" style={{ background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${T.border}`, borderRadius: 24, padding: "44px 32px", boxShadow: "var(--sh-lg)", borderTop: `4px solid ${col.primary}` }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 10, color: col.primary, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>{backLabel}</div>
-              <div style={{ fontSize: card.type === "tf" && !defFirst ? 26 : 19, fontWeight: card.type === "tf" && !defFirst ? 800 : 600, lineHeight: 1.5, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}>{<MathText>{backText}</MathText>}</div>
+              <div style={{ fontSize: card.type === "tf" && !defFirst ? 30 : cardFontSize(backText, 24), fontWeight: card.type === "tf" && !defFirst ? 800 : 600, lineHeight: 1.5, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}>{<MathText>{backText}</MathText>}</div>
               {card.note && <div style={{ fontSize: 13, color: T.textMuted, marginTop: 12, lineHeight: 1.5 }}>{<MathText>{card.note}</MathText>}</div>}
             </div>
           </div>
@@ -8743,8 +8824,99 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
         <button onClick={() => { setShuffled(arr => [...arr].sort(() => Math.random() - 0.5)); setIdx(0); setFlipped(false); addNotification("Cards shuffled!"); }} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Shuffle</button>
         <button onClick={() => mark(2, { skipped: true })} style={{ flex: 1, padding: 11, background: T.surface2, border: "none", borderRadius: 10, cursor: "pointer", color: T.text, fontSize: 13, fontWeight: 600, boxShadow: "var(--sh-sm)" }}>Next</button>
       </div>
+
+      {fs && createPortal((() => {
+        const tilt = drag.dx / 22;
+        const lean = Math.max(-1, Math.min(1, drag.dx / 160)); // -1 (still learning) .. 1 (know)
+        const knowCount = sessionMarksArr.filter(c => c === 2).length;
+        const learningCount = sessionMarksArr.filter(c => c < 2).length;
+        const sideBtn = (know) => (
+          <button onClick={() => swipeOut(know)} aria-label={know ? "Know" : "Still learning"} title={know ? "Know (→)" : "Still learning (←)"}
+            style={{ width: 64, height: 64, borderRadius: "50%", flexShrink: 0, border: `2px solid ${know ? "#16a34a" : "#ef4444"}`, background: (know ? lean > 0 : lean < 0) ? (know ? "#16a34a" : "#ef4444") : T.surface, color: (know ? lean > 0 : lean < 0) ? "#fff" : (know ? "#16a34a" : "#ef4444"), cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "var(--sh-sm)", transition: "background 0.15s, color 0.15s" }}>
+            {know
+              ? <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+              : <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>}
+          </button>
+        );
+        return (
+          <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: T.bg || (isDark ? "#0f141c" : "#f6f3ea"), display: "flex", flexDirection: "column", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
+            {/* Top bar */}
+            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 18px" }}>
+              <button onClick={closeFs} aria-label="Exit fullscreen" title="Exit (Esc)" style={{ width: 40, height: 40, borderRadius: 12, border: `1px solid ${T.border}`, background: T.surface, color: T.text, cursor: "pointer", fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>
+              <div style={{ flex: 1, minWidth: 0, textAlign: "center" }}>
+                <div style={{ fontSize: 15, fontWeight: 800, color: T.text }}>{idx + 1} / {shuffled.length}</div>
+                <div style={{ fontSize: 12, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{set.title}</div>
+              </div>
+              <button onClick={undoCard} disabled={idx === 0} aria-label="Undo" title="Back one card (Z)" style={{ width: 40, height: 40, borderRadius: 12, border: `1px solid ${T.border}`, background: T.surface, color: T.text, cursor: idx === 0 ? "default" : "pointer", opacity: idx === 0 ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></svg>
+              </button>
+            </div>
+            <div style={{ height: 4, background: T.border, margin: "0 18px", borderRadius: 4 }}>
+              <div style={{ width: `${(idx / shuffled.length) * 100}%`, height: 4, background: col.primary, borderRadius: 4, transition: "width 0.3s" }} />
+            </div>
+            {/* Running tallies */}
+            <div style={{ display: "flex", justifyContent: "space-between", padding: "12px 22px 0", fontSize: 13, fontWeight: 800 }}>
+              <span style={{ color: "#ef4444", border: "1.5px solid #ef4444", borderRadius: 20, padding: "3px 12px", minWidth: 36, textAlign: "center" }}>{learningCount}</span>
+              <span style={{ color: "#16a34a", border: "1.5px solid #16a34a", borderRadius: 20, padding: "3px 12px", minWidth: 36, textAlign: "center" }}>{knowCount}</span>
+            </div>
+            {/* The card */}
+            <div style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 20, padding: "14px 18px" }}>
+              {!isMobileWidth() && sideBtn(false)}
+              <div className="flip-scene" style={{ position: "relative", width: "min(1100px, 100%)", height: "100%", maxHeight: 720 }}>
+                <div
+                  onPointerDown={onCardPointerDown} onPointerMove={onCardPointerMove} onPointerUp={onCardPointerUp}
+                  onPointerCancel={() => { dragStart.current = null; setDrag({ dx: 0, dy: 0, active: false, out: false }); }}
+                  style={{ width: "100%", height: "100%", cursor: drag.active ? "grabbing" : "pointer", transformStyle: "preserve-3d", transform: `translate(${drag.dx}px, ${drag.dy}px) rotate(${tilt}deg)`, transition: drag.active ? "none" : "transform 0.25s ease", opacity: drag.out && Math.abs(drag.dx) > window.innerWidth ? 0.6 : 1 }}>
+                  <div key={card.id} className={`flip-card${flipped ? " is-flipped" : ""}`} style={{ width: "100%", height: "100%", minHeight: 0 }}>
+                    <div className="flip-face" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 28, boxShadow: "var(--sh-lg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "40px 36px", overflow: "auto" }}>
+                      <div style={{ textAlign: "center", width: "100%" }}>
+                        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 16, textTransform: "uppercase", letterSpacing: "0.14em", fontWeight: 700 }}>{frontLabel}</div>
+                        {card.image && <img src={card.image} alt="" draggable={false} style={{ maxWidth: "100%", maxHeight: "35vh", borderRadius: 14, display: "block", margin: "0 auto 18px", objectFit: "contain" }} />}
+                        <div style={{ fontSize: cardFontSize(frontText, 64, true), fontWeight: 700, lineHeight: 1.3, color: T.text }}><MathText>{frontText}</MathText></div>
+                      </div>
+                    </div>
+                    <div className="flip-face flip-back" style={{ background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${T.border}`, borderRadius: 28, boxShadow: "var(--sh-lg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "40px 36px", overflow: "auto" }}>
+                      <div style={{ textAlign: "center", width: "100%" }}>
+                        <div style={{ fontSize: 12, color: col.primary, marginBottom: 16, textTransform: "uppercase", letterSpacing: "0.14em", fontWeight: 700 }}>{backLabel}</div>
+                        <div style={{ fontSize: cardFontSize(backText, 44, true), fontWeight: 600, lineHeight: 1.4, color: card.type === "tf" && !defFirst ? (/^\s*t/i.test(card.def) ? "#16a34a" : "#ef4444") : T.text }}><MathText>{backText}</MathText></div>
+                        {card.note && <div style={{ fontSize: 18, color: T.textMuted, marginTop: 16, lineHeight: 1.5 }}><MathText>{card.note}</MathText></div>}
+                      </div>
+                    </div>
+                  </div>
+                  {/* KNOW / STILL LEARNING stamp while dragging */}
+                  {Math.abs(lean) > 0.15 && (
+                    <div style={{ position: "absolute", top: 26, [lean > 0 ? "left" : "right"]: 26, padding: "6px 16px", borderRadius: 10, border: `3px solid ${lean > 0 ? "#16a34a" : "#ef4444"}`, color: lean > 0 ? "#16a34a" : "#ef4444", fontWeight: 900, fontSize: 18, letterSpacing: "0.08em", opacity: Math.abs(lean), transform: `rotate(${lean > 0 ? -10 : 10}deg)`, background: T.surface, pointerEvents: "none" }}>
+                      {lean > 0 ? "KNOW" : "STILL LEARNING"}
+                    </div>
+                  )}
+                </div>
+              </div>
+              {!isMobileWidth() && sideBtn(true)}
+            </div>
+            {/* Bottom: buttons on phones, a hint line everywhere */}
+            {isMobileWidth() && (
+              <div style={{ display: "flex", justifyContent: "space-around", padding: "4px 18px 8px" }}>{sideBtn(false)}{sideBtn(true)}</div>
+            )}
+            <div style={{ textAlign: "center", fontSize: 12, color: T.textMuted, padding: "6px 18px 18px" }}>
+              {isMobileWidth() ? "Tap to flip · swipe right if you know it, left if you don't" : "Click or Space to flip · → / swipe right = know · ← / swipe left = still learning · Z to undo · Esc to exit"}
+            </div>
+          </div>
+        );
+      })(), document.body)}
     </div>
   );
+}
+
+// Big text for short terms (a single Chinese character, a word), stepping down as it gets
+// longer so a full sentence still fits on the card.
+function cardFontSize(text, max, big = false) {
+  const n = String(text || "").length;
+  const steps = big ? [[4, 1], [12, 0.8], [40, 0.6], [100, 0.48], [200, 0.4]] : [[4, 1.3], [12, 1], [40, 0.8], [100, 0.66], [200, 0.58]];
+  for (const [len, k] of steps) if (n <= len) return Math.round(max * k);
+  return Math.round(max * (big ? 0.34 : 0.5));
+}
+function isMobileWidth() {
+  return typeof window !== "undefined" && window.innerWidth < 700;
 }
 
 function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange, col, isDark, T, soundOn, addNotification }) {
