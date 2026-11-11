@@ -1697,6 +1697,37 @@ function folderLeafName(name) {
   const i = name.lastIndexOf("/");
   return i === -1 ? name : name.slice(i + 1);
 }
+// Files a newly generated set/note into the student's own folder for that topic — a Spanish
+// deck lands in "Spanish", not the catch-all "From Bin". Checks the texts in priority order
+// (title first, then filename, then a content sample) for an existing folder's name as a whole
+// word, preferring the longest (most specific) match; then, for non-Latin scripts (Chinese,
+// Japanese, Korean, Russian...), a folder named after that language. Returns "" if nothing fits.
+const GENERIC_FOLDER_NAMES = new Set(["from bin", "from tutor", "from notes", "notes", "sets", "misc", "other", "school", "homework", "stuff", "new folder", "untitled"]);
+function pickTopicFolder(folders, texts) {
+  const cands = (folders || []).filter(f => {
+    const leaf = folderLeafName(String(f || "")).trim().toLowerCase();
+    return leaf.length >= 3 && !GENERIC_FOLDER_NAMES.has(leaf);
+  });
+  if (!cands.length) return "";
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const t of texts) {
+    const hay = String(t || "").toLowerCase();
+    if (!hay.trim()) continue;
+    let best = null;
+    for (const f of cands) {
+      const leaf = folderLeafName(f).trim().toLowerCase();
+      const re = new RegExp(`(^|[^\\p{L}\\p{N}])${esc(leaf)}([^\\p{L}\\p{N}]|$)`, "u");
+      if (re.test(hay) && (!best || leaf.length > folderLeafName(best).length)) best = f;
+    }
+    if (best) return best;
+  }
+  const lang = speechLangFor(texts.join(" "), null);
+  if (lang !== "en-US") {
+    const entry = SET_LANG_WORDS.find(([, code]) => code.slice(0, 2) === lang.slice(0, 2));
+    if (entry) { const hit = cands.find(f => entry[0].test(folderLeafName(f))); if (hit) return hit; }
+  }
+  return "";
+}
 function isFolderDescendant(name, ancestor) {
   return name === ancestor || name.startsWith(ancestor + "/");
 }
@@ -3289,6 +3320,21 @@ export default function FMinusAI() {
     { id: "e2", title: "Algebra Quiz",    date: localDateStr(new Date(Date.now() + 12 * 86400000)), color: "#60a5fa" },
   ]);
   const [notes, setNotes] = useState([]);
+  // Right after a set or note is made, the folder it was filed into opens once (the next time
+  // Sets/Notes is shown) so it's one click away; after that, folders go back to starting closed.
+  // Watches for ids that weren't there before rather than hooking every creation path (Create
+  // Set, Resource Bin, Tutor, Notes, imports...). A load/sync resets the baseline in applyData.
+  const knownItemIds = useRef(null);
+  useEffect(() => {
+    const ids = new Set([...sets.map(x => x.id), ...notes.map(x => x.id)]);
+    const prev = knownItemIds.current;
+    knownItemIds.current = ids;
+    if (!prev) return;
+    const newSet = sets.find(x => !prev.has(x.id) && (x.folder || "").trim());
+    const newNote = notes.find(x => !prev.has(x.id) && (x.folder || "").trim());
+    if (newSet) setOpenFolderRequest(newSet.folder.trim());
+    if (newNote) setOpenNotesFolderRequest(newNote.folder.trim());
+  }, [sets, notes]);
   // Progress's "Things to Learn" list — a running checklist of specific topics/skills, not tied
   // to any flashcard set. { id, text, status: "to_learn"|"learned", source: "tutor"|"manual",
   // createdAt, learnedAt }. Anything can end up here: a topic the Tutor was just asked about, a
@@ -4798,6 +4844,7 @@ export default function FMinusAI() {
 
   // Push a saved (or fresh) data blob into the live app state.
   const applyData = (d) => {
+    knownItemIds.current = null; // a load/sync, not a creation — don't pop folders open for it
     // Also repairs titles saved from URL-encoded file names ("Bio+8+Cell+Energetics+2026").
     const fixTitle = (t) => (typeof t === "string" && !/\s/.test(t) && (t.match(/[A-Za-z0-9]\+[A-Za-z0-9]/g) || []).length >= 2) ? prettyFileTitle(t) : t;
     setSets(Array.isArray(d.sets) ? d.sets.map(st => (st && Array.isArray(st.cards) ? { ...st, title: fixTitle(st.title), cards: tidyCards(st.cards) } : st)) : INITIAL_SETS);
@@ -8193,9 +8240,10 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       // still watching and wants to tweak it before it's used.
       if (!titleAtStart && uploadedFile) derivedTitle = await smartTitle(uploadedFile.name, cardsSample(built), "flashcard set", signal);
       const finalTitle = titleAtStart || derivedTitle || (topic.trim() ? topic.trim() : "Untitled Set");
-      if (folderAtStart.trim()) createFolder(folderAtStart, { silent: true, tab: "library" });
+      const setFolder = folderAtStart.trim() ? folderAtStart : pickTopicFolder(folders, [finalTitle, topic, uploadedFile?.name, subjectAtStart, cardsSample(built)]);
+      if (setFolder.trim()) createFolder(setFolder, { silent: true, tab: "library" });
       const newSet = {
-        id: "s" + Date.now(), title: finalTitle, subject: subjectAtStart, folder: folderAtStart, color: colorAtStart,
+        id: "s" + Date.now(), title: finalTitle, subject: subjectAtStart, folder: setFolder, color: colorAtStart,
         cards: tidyCards(built).map((c, i) => ({ term: c.term, def: c.def, image: null, id: "c" + Date.now() + i, confidence: 0 })),
       };
       setSets(prev => [newSet, ...prev]);
@@ -10916,14 +10964,14 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       // now just updates this same set instead of creating a duplicate (see saveReview).
       if (files.length === 1 && !fileKind(files[0]).link) title = await smartTitle(files[0].name, cardsSample(cards), isQuiz ? "quiz" : "flashcard set", signal);
       const savedSet = {
-        id: "s" + Date.now(), title: title.trim() || "New Set", subject: "Other", folder: "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
+        id: "s" + Date.now(), title: title.trim() || "New Set", subject: "Other", folder: pickTopicFolder(folders, [title, files.map(f => f.name).join(" "), cardsSample(cards)]) || "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
         cards: tidyCards(cards).map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
       };
       setSets(prev => [savedSet, ...prev]);
       trackEvent("set_created", { source: "bin_generate", cardCount: savedSet.cards.length, isQuiz });
       addXP(25);
       addNotification(`"${savedSet.title}" is ready — ${cards.length} ${isQuiz ? "questions" : "cards"} saved to Sets.${skippedNames.length ? ` Couldn't read "${skippedNames.join('", "')}".` : ""}`);
-      setReview({ title, cards, sourceNoun, mode, fileId: files[0].id, savedSetId: savedSet.id });
+      setReview({ title, cards, sourceNoun, mode, fileId: files[0].id, savedSetId: savedSet.id, folder: savedSet.folder });
     } catch (e) {
       if (isAbortError(e)) {
         addNotification(`Generation stopped — nothing saved from "${title}".`);
@@ -11004,14 +11052,14 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       // leaving this page mid-generation shouldn't lose a result that already finished. Still
       // opens the same editable review below for whoever's still watching — saving there now
       // just updates these same notes instead of creating duplicates (see saveNoteReview).
-      const noteFolder = "From Bin";
+      const noteFolder = pickTopicFolder(folders, [drafts.map(d => d.title).join(" "), files.map(f => f.name).join(" "), drafts.map(d => d.content).join("\n").slice(0, 3000)]) || "From Bin";
       const stamp = Date.now();
       const savedNotes = drafts.map((d, i) => ({ id: `n${stamp}${i}`, title: d.title.trim() || "New Note", content: d.content.trim(), subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() }));
       setNotes(prev => [...savedNotes, ...prev]);
       trackEvent("note_created", { source: "bin_generate", count: savedNotes.length });
       addXP(20 * savedNotes.length); earnBadge("b16");
       addNotification((savedNotes.length === 1 ? `"${savedNotes[0].title}" saved to your Notes tab.` : `${savedNotes.length} notes saved to your Notes tab.`) + (skippedNames.length ? ` Couldn't read "${skippedNames.join('", "')}".` : ""));
-      setNoteReview({ fileId: files[0].id, drafts, index: 0, savedNoteIds: savedNotes.map(n => n.id) });
+      setNoteReview({ fileId: files[0].id, drafts, index: 0, savedNoteIds: savedNotes.map(n => n.id), folder: noteFolder });
     } catch (e) {
       if (isAbortError(e)) addNotification(`Generation stopped — nothing saved from "${fallbackTitle}".`);
       else addNotification("Couldn't generate notes from that file — try another one.");
@@ -11022,7 +11070,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
   };
 
   const saveNoteReview = () => {
-    const noteFolder = "From Bin";
+    const noteFolder = noteReview.folder || pickTopicFolder(folders, [noteReview.drafts.map(d => d.title).join(" "), noteReview.drafts.map(d => d.content).join("\n").slice(0, 3000)]) || "From Bin";
     const stamp = Date.now();
     const savedIds = noteReview.savedNoteIds || [];
     // Paired with each draft's ORIGINAL index (before dropping empties) so an already-saved
@@ -11067,7 +11115,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
     const isQuiz = review.mode === "quiz";
     const setId = review.savedSetId || "s" + Date.now();
     const set = {
-      id: setId, title: review.title.trim() || "New Set", subject: "Other", folder: "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
+      id: setId, title: review.title.trim() || "New Set", subject: "Other", folder: review.folder || pickTopicFolder(folders, [review.title, cardsSample(cards)]) || "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
       cards: tidyCards(cards).map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
     };
     // If generation already auto-saved this (see makeCards), this just updates that same set
@@ -15103,7 +15151,7 @@ Formatting rules (important):
       cards = tidyCards((cards || []).filter(c => c && c.term && c.def)).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (!cards.length) throw new Error("empty");
       const title = source ? `Test: ${await smartTitle(source.name, cardsSample(cards), "quiz")}` : `Test: ${topic || "Review"}`;
-      const setFolder = matchExistingFolder(folder) || "From Tutor";
+      const setFolder = matchExistingFolder(folder) || pickTopicFolder(folders, [title, topic, cardsSample(cards)]) || "From Tutor";
       const set = { id: "s" + Date.now(), title, subject: "Other", folder: setFolder, color: "#a78bfa", cards };
       setSets(prev => [set, ...prev]);
       trackEvent("set_created", { source: "tutor_make_test", cardCount: cards.length });
@@ -15163,7 +15211,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       // used for, which have no bold concept at all — wrong here, where it silently throws
       // the bolding away instead of actually applying it).
       content = cleanTutor(convertStrayMarkdownBold(content));
-      const noteFolder = matchExistingFolder(folder) || "From Tutor";
+      const noteFolder = matchExistingFolder(folder) || pickTopicFolder(folders, [title, topic, String(content || "").slice(0, 3000)]) || "From Tutor";
       const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
       setNotes(prev => [note, ...prev]);
       trackEvent("note_created", { source: "tutor_make_notes" });
@@ -18303,7 +18351,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
         // for a short, clean title from what the content is actually about instead, falling
         // back to the cleaned-up filename only if that call fails for some reason.
         const finalTitle = await smartTitle(file.name, content, "study note");
-        const note = { id: "n" + Date.now() + made, title: finalTitle, content, updated: new Date().toLocaleDateString() };
+        const note = { id: "n" + Date.now() + made, title: finalTitle, content, folder: pickTopicFolder(folders, [finalTitle, file.name, content.slice(0, 3000)]), updated: new Date().toLocaleDateString() };
         setNotes(prev => [note, ...prev]);
         trackEvent("note_created", { source: "notes_transcribe" });
         made++;
@@ -18856,7 +18904,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       if (!cards.length) throw new Error("no cards");
       const title = multi ? `${group.length} Notes` : primary.title;
       const set = {
-        id: "s" + Date.now(), title, subject: "Other", folder: "From Notes", color: "#a78bfa",
+        id: "s" + Date.now(), title, subject: "Other", folder: (primary.folder || "").trim() || pickTopicFolder(folders, [title, material.slice(0, 3000)]) || "From Notes", color: "#a78bfa",
         cards: tidyCards(cards).map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, confidence: 0 })),
       };
       setSets(prev => [set, ...prev]);
