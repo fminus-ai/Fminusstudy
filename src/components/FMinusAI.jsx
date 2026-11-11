@@ -4801,15 +4801,7 @@ export default function FMinusAI() {
     }) : []);
     // Files uploaded before images were shrunk on upload (see shrinkImageForBin) — shrink the
     // big ones once in the background so old 3 MB screenshots stop eating storage too.
-    (Array.isArray(d.binFiles) ? d.binFiles : []).forEach(f => {
-      if (!f.dataUrl || !/^image\//i.test(f.type || "") || (f.size || 0) <= BIN_IMAGE_SHRINK_OVER) return;
-      const orig = dataUrlToFile(f.dataUrl, f.name, f.type);
-      if (!orig) return;
-      prepareBinFile(orig).then(({ dataUrl, ...shrunk }) => {
-        if (!shrunk.file) return;
-        setBinFiles(prev => prev.map(x => x.id === f.id ? { ...x, ...shrunk, dataUrl, url: dataUrl } : x));
-      }).catch(() => {});
-    });
+    shrinkBigBinImages(Array.isArray(d.binFiles) ? d.binFiles : []);
     setAvatar(d.avatar || "bob");
     setTheme(d.theme || "teal");
     setBgKey(d.bgKey || "cream");
@@ -4890,6 +4882,17 @@ export default function FMinusAI() {
   // Refills any Bin file whose content didn't come back from the cloud (trimmed for size, or
   // loaded from the content-less localStorage mirror) from this device's IndexedDB copy, and
   // drops IndexedDB entries for files that no longer exist.
+  const shrinkBigBinImages = (rows) => {
+    rows.forEach(f => {
+      if (!f.dataUrl || !/^image\//i.test(f.type || "") || (f.size || 0) <= BIN_IMAGE_SHRINK_OVER) return;
+      const orig = dataUrlToFile(f.dataUrl, f.name, f.type);
+      if (!orig) return;
+      prepareBinFile(orig).then(({ dataUrl, ...shrunk }) => {
+        if (!shrunk.file) return;
+        setBinFiles(prev => prev.map(x => x.id === f.id ? { ...x, ...shrunk, dataUrl, url: dataUrl } : x));
+      }).catch(() => {});
+    });
+  };
   const restoreBinFilesFromDevice = async (userId, files) => {
     const prefix = userId + ":";
     const liveIds = new Set(files.map(f => f.id));
@@ -4903,6 +4906,8 @@ export default function FMinusAI() {
     setBinFiles(prev => prev.map(f => found[f.id] && !f.dataUrl
       ? { ...f, dataUrl: found[f.id], file: dataUrlToFile(found[f.id], f.name, f.type), url: found[f.id] }
       : f));
+    // These are exactly the files too big for the cloud — shrink them so they can sync.
+    shrinkBigBinImages(files.filter(f => found[f.id]).map(f => ({ ...f, dataUrl: found[f.id] })));
   };
 
   // Turn a Supabase user into our { id, name, email } account shape and load their saved data.
@@ -4948,8 +4953,9 @@ export default function FMinusAI() {
     };
     lastBlobRef.current = blob;
     binFiles.forEach(f => {
-      if (!f.dataUrl || deviceSavedFileIdsRef.current.has(f.id)) return;
-      deviceSavedFileIdsRef.current.add(f.id);
+      const key = f.id + ":" + (f.dataUrl ? f.dataUrl.length : 0);
+      if (!f.dataUrl || deviceSavedFileIdsRef.current.has(key)) return;
+      deviceSavedFileIdsRef.current.add(key);
       fileDbPut(account.id + ":" + f.id, f.dataUrl);
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
@@ -5739,7 +5745,7 @@ export default function FMinusAI() {
           {/* The wrapper itself stays put while Bin/Notes toggle their zoom off (file viewer or
               note editor open) — swapping it out would remount the page and lose its state. */}
           {desktopZoomScale !== 1 && ZOOM_SAFE_PAGES.has(page) ? (
-            <div style={{ zoom: (page === "bin" && viewingBinFileId) || (page === "notes" && notesEditorOpen) ? undefined : (PAGE_ZOOM_SCALE[page] || desktopZoomScale) }}>
+            <div style={{ zoom: (page === "notes" && notesEditorOpen) ? undefined : (PAGE_ZOOM_SCALE[page] || desktopZoomScale) }}>
               {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
             </div>
           ) : (
@@ -11190,10 +11196,13 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
         );
       })()}
 
-      {viewFile && (
-        // Clicking the backdrop closes the preview, same as the × button — the content panel
-        // stops the click from bubbling up to here, so clicking inside (including annotation
-        // tools) never accidentally closes it.
+      {/* Clicking the backdrop closes the preview, same as the × button — the content panel
+          stops the click from bubbling up to here, so clicking inside (including annotation
+          tools) never accidentally closes it. Portaled to <body> so it sits OUTSIDE the
+          page's CSS zoom: the annotation tools need an unzoomed box to map clicks to marks,
+          and this way the page behind no longer has to drop its zoom (which made everything
+          behind the viewer suddenly shrink). */}
+      {viewFile && createPortal(
         <div onClick={() => setViewFile(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: viewFullscreen ? 0 : 20 }}>
           <div onClick={e => e.stopPropagation()} style={viewFullscreen ? { background: isDark ? "#141a24" : T.surface, width: "100%", height: "100%", overflowY: "auto" } : { background: isDark ? "#141a24" : T.surface, borderRadius: 16, padding: 24, maxWidth: 680, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: viewFullscreen ? 20 : 14, gap: 10, padding: viewFullscreen ? "28px 32px 0" : 0 }}>
@@ -11334,16 +11343,25 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
                     )}
                     </div>
                   )}
-                  {isImage && (
+                  {isImage && !(viewFile.url || viewFile.dataUrl) && (
+                    // Big files can be too large for the cloud save (see trimForCloud), so their
+                    // contents may only live on the device they were uploaded from — say that
+                    // plainly instead of showing a broken-image icon.
+                    <div style={{ padding: "28px 18px", borderRadius: 10, border: `1px dashed ${T.border}`, textAlign: "center", color: T.textMuted, fontSize: 13, lineHeight: 1.5 }}>
+                      <div style={{ fontWeight: 700, color: T.text, marginBottom: 4 }}>This image isn't saved on this device</div>
+                      It was too big to sync to your account, so only the device or browser you uploaded it from has it. Open it there (it'll shrink and sync automatically), or upload it again here.
+                    </div>
+                  )}
+                  {isImage && (viewFile.url || viewFile.dataUrl) && (
                     <MarkerLayer page={1} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} imageUrl={viewFile.url} T={T} col={col}>
-                      <img src={viewFile.url} alt={viewFile.name} style={{ width: "100%", borderRadius: 8, display: "block" }} />
+                      <img src={viewFile.url || viewFile.dataUrl} alt={viewFile.name} style={{ width: "100%", borderRadius: 8, display: "block" }} />
                     </MarkerLayer>
                   )}
                   {isVideo && (
-                    <video src={viewFile.url} controls playsInline style={{ width: "100%", maxHeight: "70vh", borderRadius: 8, display: "block", background: "#000" }} />
+                    <video src={viewFile.url || viewFile.dataUrl} controls playsInline style={{ width: "100%", maxHeight: "70vh", borderRadius: 8, display: "block", background: "#000" }} />
                   )}
                   {isAudio && (
-                    <audio src={viewFile.url} controls style={{ width: "100%", display: "block" }} />
+                    <audio src={viewFile.url || viewFile.dataUrl} controls style={{ width: "100%", display: "block" }} />
                   )}
                   {isPdf && (
                     <PdfAnnotator file={viewFile} marks={marks} tool={markTool} color={markColor} thickness={markTool === "highlight" ? highlightWidth : drawWidth} onAdd={addMark} onUpdate={updateMark} onDelete={deleteMark} onAskAI={handleAskAIAboutMark} T={T} col={col} fullscreen={viewFullscreen} />
@@ -11399,6 +11417,8 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
             </div>
           </div>
         </div>
+      ,
+        document.body
       )}
     </div>
   );
