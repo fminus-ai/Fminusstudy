@@ -2276,12 +2276,20 @@ function detectBrowser() {
 // Asks for the microphone up front (the browser's own permission prompt), so a first-time
 // user gets a clear "Allow microphone?" instead of speech recognition failing silently.
 // Resolves to null on success, or a message explaining what's wrong.
+// Once the mic has been allowed, don't open it again just to check: in Safari (whose per-site
+// default is "Ask") every getUserMedia call can pop the permission prompt again, which is what
+// made it ask over and over. Skip the check if this page already got access, or the browser
+// reports a saved "granted".
+let micGrantedThisPage = false;
 async function ensureMicAccess() {
   if (typeof window !== "undefined" && window.isSecureContext === false) return "Voice features need a secure (https) connection.";
   if (!navigator.mediaDevices?.getUserMedia) return null; // can't ask ahead — the recognizer will ask itself
+  if (micGrantedThisPage) return null;
+  try { const st = await navigator.permissions?.query({ name: "microphone" }); if (st && st.state === "granted") { micGrantedThisPage = true; return null; } } catch { /* not queryable */ }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach(t => t.stop());
+    micGrantedThisPage = true;
     return null;
   } catch (e) {
     if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) return "No microphone found — check that one is connected.";
@@ -3848,17 +3856,17 @@ export default function FMinusAI() {
         const hasTime = /^\d{2}:\d{2}$/.test(e.time || "");
         const remind = normalizeRemind(e.remind);
         if (remind === "off") return;
-        let key, msg, urgent = false;
+        let key, msg, urgent = false, system = false;
         if (hasTime) {
           // A real clock time — count down in minutes/hours, right up to the close-in
           // warnings (1hr/30min/10min) a bare date alone could never give. An event with its
           // own "Remind me" choice gets just that one heads-up plus one when it starts.
           const minutesAway = (eventDateTime(e).getTime() - now) / 60000;
           let hitKey = null;
-          if (typeof remind === "number") {
-            if (minutesAway <= 0 && minutesAway > -10) hitKey = "start";
-            else if (remind > 0 && minutesAway > 0 && minutesAway <= remind) hitKey = "r" + remind;
-          } else {
+          // The event's own "Remind me N min before" first (if set and not already sent), then
+          // the standard countdown (hourly → 30/15/10/5 min → starting now).
+          if (typeof remind === "number" && remind > 0 && ![5, 10, 15, 30, 60].includes(remind) && minutesAway > 0 && minutesAway <= remind && !firedReminders.includes(`${e.id}:r${remind}`)) hitKey = "r" + remind;
+          else {
             const hit = TIMED_REMINDER_THRESHOLDS.find(t => minutesAway > t.lower && minutesAway <= t.upper);
             hitKey = hit && hit.key;
           }
@@ -3866,7 +3874,8 @@ export default function FMinusAI() {
           key = `${e.id}:${hitKey}`;
           const at = formatEventTime(e.time);
           msg = minutesAway <= 0 ? `"${e.title}" is starting now (${at})` : `"${e.title}" is ${formatMinutesAway(minutesAway)} (${at})`;
-          urgent = typeof remind === "number" || minutesAway <= 60;
+          urgent = minutesAway <= 60 || hitKey.startsWith("r");
+          system = minutesAway <= 720 || hitKey.startsWith("r");
         } else {
           // All-day — there's no clock to count down to, so this stays day-granularity, the
           // same "today/tomorrow/in 3 days" the old Tutor-only banner used.
@@ -3877,7 +3886,7 @@ export default function FMinusAI() {
           msg = `"${e.title}" is ${hit === "today" ? "today" : hit === "1d" ? "tomorrow" : "in 3 days"}`;
         }
         if (firedReminders.includes(key)) return;
-        toFire.push({ key, msg, urgent });
+        toFire.push({ key, msg, urgent, system });
       });
       if (!toFire.length) return;
       setFiredReminders(prev => {
@@ -3886,18 +3895,19 @@ export default function FMinusAI() {
         return next;
       });
       toFire.forEach(f => addNotification(f.msg));
-      // Close-in ones (within the hour, or the event's own reminder) also chime and pop a
-      // system notification, so they reach you from another tab or app too.
+      // Close-in ones (within the hour, or the event's own reminder) also chime. Every timed
+      // countdown step (hourly, 30/15/10/5 min, starting) pops a system notification when
+      // Settings → Permissions → Notifications is allowed, so it reaches you in another tab or app.
       const urgent = toFire.filter(f => f.urgent);
       if (urgent.length) {
         if (soundOn) playSound("timer");
         try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
-        try {
-          if (window.Notification && Notification.permission === "granted" && (document.hidden || !document.hasFocus())) {
-            urgent.forEach(f => new Notification("F-minus reminder", { body: f.msg.replace(/"/g, ""), tag: "fminus-" + f.key }));
-          }
-        } catch {}
       }
+      try {
+        if (window.Notification && Notification.permission === "granted" && (document.hidden || !document.hasFocus())) {
+          toFire.filter(f => f.system).forEach(f => new Notification("F-minus reminder", { body: f.msg.replace(/"/g, ""), tag: "fminus-" + f.key }));
+        }
+      } catch {}
     };
     checkReminders();
     const id = setInterval(checkReminders, 20000);
@@ -11929,13 +11939,17 @@ function eventDateTime(e) {
 // warnings the old day-only reminder could never give ("today" doesn't tell you it's 2:30
 // for a 3:00 test). `lower` reaches down to -10 so reopening the app a few minutes after
 // something started still gets a "starting now" instead of nothing.
+// Countdown for a timed event: every hour for the last 12 hours, then 30, 15, 10 and 5 minutes
+// before, then when it starts — enough nudges to actually get ready, not just one.
 const TIMED_REMINDER_THRESHOLDS = [
   { key: "start", lower: -10, upper: 0 },
-  { key: "10m", lower: 0, upper: 10 },
-  { key: "30m", lower: 10, upper: 30 },
+  { key: "5m", lower: 0, upper: 5 },
+  { key: "10m", lower: 5, upper: 10 },
+  { key: "15m", lower: 10, upper: 15 },
+  { key: "30m", lower: 15, upper: 30 },
   { key: "1h", lower: 30, upper: 60 },
-  { key: "3h", lower: 60, upper: 180 },
-  { key: "1d", lower: 180, upper: 1440 },
+  ...Array.from({ length: 11 }, (_, i) => ({ key: `${i + 2}h`, lower: (i + 1) * 60, upper: (i + 2) * 60 })),
+  { key: "1d", lower: 720, upper: 1440 },
   { key: "3d", lower: 1440, upper: 4320 },
 ];
 // "in 42 minutes" / "in 3 hours" / "starting now" — minutes-until-start phrased at whichever
@@ -16941,6 +16955,12 @@ function browserRememberHelp(kind) {
   if (/firefox/i.test(ua)) return `To stop Firefox asking each time: when it asks, check "Remember this decision" before allowing.`;
   return `To stop it asking each time: click the icon at the left of the address bar → Site settings → set ${label} to "Allow" (choosing "Allow this time" or "Allow while visiting" makes it ask again next visit).`;
 }
+function notificationHelp() {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  if (/^((?!chrome|android).)*safari/i.test(ua)) return "In Safari: Safari menu → Settings → Websites → Notifications, set F-minus to Allow. Also check Mac System Settings → Notifications → Safari is allowed.";
+  if (/firefox/i.test(ua)) return "Click the lock icon in the address bar → clear the Notifications block, then reload. Also check your system's notification settings allow Firefox.";
+  return "Click the icon at the left of the address bar → Site settings → Notifications → Allow, then reload. Also check your computer's notification settings allow this browser.";
+}
 function browserPermissionHelp(kind) {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
@@ -20627,6 +20647,18 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
   const browser = useMemo(() => detectBrowser(), []);
   const speechSupported = typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   const [perm, setPerm] = useState({ microphone: "unknown", camera: "unknown" });
+  const notifSupported = typeof window !== "undefined" && "Notification" in window;
+  const [notifPerm, setNotifPerm] = useState(() => (notifSupported ? Notification.permission : "unsupported"));
+  const requestNotifications = async () => {
+    try {
+      const r = await Promise.resolve(Notification.requestPermission());
+      setNotifPerm(r);
+      if (r === "granted") {
+        try { new Notification("F-minus reminders are on", { body: "You'll get a heads-up before events: every hour, then 30, 15, 10 and 5 minutes before." }); } catch {}
+        addNotification && addNotification("Notifications allowed — you'll get event reminders.");
+      } else addNotification && addNotification(`Notifications are blocked. ${notificationHelp()}`);
+    } catch { addNotification && addNotification(`Couldn't ask for notifications. ${notificationHelp()}`); }
+  };
   useEffect(() => {
     if (!navigator.permissions?.query) return;
     const statuses = [];
@@ -20717,6 +20749,22 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
       </div>
       {row("microphone", "Microphone", `Dictation and "Hey ${tutorName}".`)}
       {row("camera", "Camera", "Taking photos of notes and pages.")}
+      {(() => {
+        const st = notifPerm === "granted" ? STATUS.granted : notifPerm === "denied" ? STATUS.denied : notifPerm === "default" ? STATUS.prompt : { label: "Not supported", color: T.textMuted };
+        return (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "14px 0", borderTop: `1px solid ${T.border}` }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Notifications <span style={{ fontSize: 12, fontWeight: 700, color: st.color, marginLeft: 6 }}>{st.label}</span></div>
+              <div style={{ fontSize: 12, color: T.textMuted }}>Reminders before events with a time — every hour on the day, then 30, 15, 10 and 5 minutes before, and when it starts. Works while F-minus is open in a tab (even in the background).</div>
+              {notifPerm === "denied" && <div style={{ fontSize: 12, color: "#ef4444", marginTop: 4 }}>{notificationHelp()}</div>}
+              {notifPerm === "unsupported" && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>This browser can't show notifications. On iPhone/iPad, add F-minus to your Home Screen (Share → Add to Home Screen) and open it from there.</div>}
+            </div>
+            {notifSupported && notifPerm !== "granted" && notifPerm !== "denied" && (
+              <button onClick={requestNotifications} style={{ flexShrink: 0, padding: "8px 16px", borderRadius: 9, border: "none", cursor: "pointer", background: col.primary, color: "#fff", fontSize: 13, fontWeight: 700 }}>Allow</button>
+            )}
+          </div>
+        );
+      })()}
     </div>
 
     <div className="card rise" style={panel}>
