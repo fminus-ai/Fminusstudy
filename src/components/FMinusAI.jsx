@@ -4328,12 +4328,14 @@ export default function FMinusAI() {
     navigate("calendar");
     setTutorOpen(true);
   };
-  const deleteEventFromTutor = (evt) => {
-    const id = String(evt?.id || "").trim();
-    const existing = testEvents.find(e => e.id === id);
-    if (!existing) return;
-    setTestEvents(prev => prev.filter(e => e.id !== id));
-    addNotification(`Removed "${existing.title}" from your calendar.`);
+  // Accepts one event or several (e.g. "delete all my overdue events") — same single-vs-array
+  // shape as createEventsFromTutor.
+  const deleteEventFromTutor = (evts) => {
+    const ids = (Array.isArray(evts) ? evts : [evts]).map(e => String(e?.id || "").trim()).filter(Boolean);
+    const existing = testEvents.filter(e => ids.includes(e.id));
+    if (!existing.length) return;
+    setTestEvents(prev => prev.filter(e => !ids.includes(e.id)));
+    addNotification(existing.length === 1 ? `Removed "${existing[0].title}" from your calendar.` : `Removed ${existing.length} events from your calendar.`);
     setLastTutorAction({ type: "delete_event", removed: existing, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
     navigate("calendar");
     setTutorOpen(true);
@@ -4583,8 +4585,8 @@ export default function FMinusAI() {
       setTestEvents(prev => prev.map(e => e.id === a.eventId ? a.previous : e));
       label = `editing "${a.previous.title}" on your calendar`;
     } else if (a.type === "delete_event") {
-      setTestEvents(prev => [...prev, a.removed]);
-      label = `removing "${a.removed.title}" from your calendar`;
+      setTestEvents(prev => [...prev, ...a.removed]);
+      label = a.removed.length === 1 ? `removing "${a.removed[0].title}" from your calendar` : `removing ${a.removed.length} events from your calendar`;
     } else if (a.type === "delete_set") {
       setSets(prev => [a.removed, ...prev]);
       label = `deleting "${a.removed.title}"`;
@@ -14631,7 +14633,7 @@ Reading a schedule, planner, or syllabus for events: when what the student paste
 
 Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","time":"HH:MM","endTime":"HH:MM","endDate":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — "time"/"endTime" are 24-hour start/end times (use them to move an event to another time or make it longer/shorter; "" makes it all-day again), "endDate" is the last day of a multi-day event, "remind" is minutes before to notify them (0 = at the start, "off" = none, "" = default); include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
 
-Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag: <delete_event>{"id":"..."}</delete_event>. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
+Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <delete_event>{"id":"..."}</delete_event>; for more than one — "delete all my overdue events," "clear everything from last week," "remove the chem test and the essay" — a JSON ARRAY of that same object shape instead, one entry per event: <delete_event>[{"id":"..."},{"id":"..."}]</delete_event>. "Overdue"/"past" means anything on the calendar events list above with a date before today's date given earlier — go through that whole list yourself and match every one that qualifies, don't stop at the first. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
 Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
 
@@ -14823,11 +14825,16 @@ Formatting rules (important):
           reply = reply.replace(eem[0], "").trim();
         }
       }
-      let eventToDelete = null;
+      // An array here (e.g. "delete all my overdue events") removes all of them in one shot,
+      // same shape as create_event's single-vs-array handling above.
+      let eventsToDelete = null;
       if (reply && reply.includes("<delete_event>")) {
         const dem = reply.match(/<delete_event>\s*([\s\S]*?)\s*<\/delete_event>/);
         if (dem && dem[1].trim()) {
-          try { eventToDelete = parseAiJson(dem[1].trim()); } catch { eventToDelete = null; }
+          try {
+            const parsed = parseAiJson(dem[1].trim());
+            eventsToDelete = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && e.id);
+          } catch { eventsToDelete = null; }
           reply = reply.replace(dem[0], "").trim();
         }
       }
@@ -15047,7 +15054,8 @@ Formatting rules (important):
         if (eventsToCreate && eventsToCreate.length === 1) said.push(`Added "${eventsToCreate[0].title}" to your calendar for ${eventsToCreate[0].date}.`);
         else if (eventsToCreate && eventsToCreate.length > 1) said.push(`Added ${eventsToCreate.length} events to your calendar.`);
         if (eventToEdit && eventToEdit.id) said.push("Updated that calendar event.");
-        if (eventToDelete && eventToDelete.id) said.push("Removed that calendar event.");
+        if (eventsToDelete && eventsToDelete.length === 1) said.push("Removed that calendar event.");
+        else if (eventsToDelete && eventsToDelete.length > 1) said.push(`Removed ${eventsToDelete.length} calendar events.`);
         if (setToDelete && setToDelete.title) said.push(`Deleted "${setToDelete.title}".`);
         if (noteToDelete && noteToDelete.title) said.push(`Deleted "${noteToDelete.title}".`);
         if (settingsToChange) said.push("Updated your settings.");
@@ -15080,7 +15088,7 @@ Formatting rules (important):
       else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
       if (typeof goToCalendar === "function") goToCalendar();
       if (eventToEdit && eventToEdit.id) onEditEvent && onEditEvent(eventToEdit);
-      if (eventToDelete && eventToDelete.id) onDeleteEvent && onDeleteEvent(eventToDelete);
+      if (eventsToDelete && eventsToDelete.length) onDeleteEvent && onDeleteEvent(eventsToDelete);
       if (setToDelete && setToDelete.title) onDeleteSet && onDeleteSet(setToDelete.title);
       if (noteToDelete && noteToDelete.title) onDeleteNote && onDeleteNote(noteToDelete.title);
       if (settingsToChange) onChangeSettings && onChangeSettings(settingsToChange);
