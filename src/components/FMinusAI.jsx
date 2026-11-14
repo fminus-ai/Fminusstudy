@@ -1611,11 +1611,19 @@ const TabletModeContext = createContext(false);
 // Reported: on iPad, needing to scroll just a little to reach buttons at the bottom of a
 // view was "kinda annoying." `zoom` (not transform:scale — it affects real layout, so
 // getBoundingClientRect/touch hit-testing stay correct) shrinks the whole app shell by this
-// factor on tablet. Anything sizing itself off a raw viewport measurement taken OUTSIDE the
+// factor on tablet BY DEFAULT — see EFFECTIVE_ZOOM below, which lets a Settings > Display
+// control (uiZoom) override this per-device default on any device, same idea as a browser's
+// own page zoom. Anything sizing itself off a raw viewport measurement taken OUTSIDE the
 // zoomed tree (visualViewport.height, or vh/dvh — both read the true physical viewport,
-// ignoring an ancestor's zoom) has to divide by this same factor, or it renders 10% short of
+// ignoring an ancestor's zoom) has to divide by the EFFECTIVE zoom, or it renders short of
 // the screen instead of filling it — see the root shell height and TutorPage's height calc.
 const IPAD_ZOOM = 0.9;
+// Read deep in the tree (TutorPage) so its height calc can cancel out whatever zoom is
+// actually in effect without prop-threading uiZoom/isTablet through everything in between.
+const ZoomContext = createContext(1);
+// Same step levels the Notes editor's own zoom control already uses, reused here for the
+// app-wide one in Settings so the two controls feel like the same feature.
+const APP_ZOOM_LEVELS = [50, 75, 90, 100, 125, 150, 175, 200];
 
 // Animated loading ellipsis for pending states ("Signing in", "Generating terms", …).
 // Renders three dots that reveal in sequence then reset, driven by the .fm-dots CSS
@@ -3444,6 +3452,11 @@ export default function FMinusAI() {
   const [notesAutosave, setNotesAutosave] = useState(true); // Notes editor: silently persist edits as you type, vs. only on an explicit Save — see the switch next to Save
   const [soundOn, setSoundOn] = useState(true);
   const [latexMath, setLatexMath] = useState(true); // render math as real typeset LaTeX via KaTeX; see LatexModeContext
+  // Whole-app zoom, like a browser's own page zoom (Settings > Display). null = "use the
+  // device default" (90% on tablet — see IPAD_ZOOM — 100% everywhere else) rather than a
+  // concrete stored number, so a user who never touches this still gets iPad's auto-shrink
+  // and isn't silently pinned to 100% by an old saved value once that default changes.
+  const [uiZoom, setUiZoom] = useState(null);
   const [language, setLanguage] = useState("English");
   const [avatar, setAvatar] = useState("bob");
   const [userName, setUserName] = useState("Student");
@@ -4906,6 +4919,7 @@ export default function FMinusAI() {
     setLanguage(d.language || "English");
     setMinimalMode(!!d.minimalMode);
     setNotesAutosave(d.notesAutosave !== false); // missing = an account from before this switch existed → keep the safe default (on)
+    setUiZoom(typeof d.uiZoom === "number" ? d.uiZoom : null);
     setMarkColorLabels(d.markColorLabels && typeof d.markColorLabels === "object" ? d.markColorLabels : {});
     setUserName(d.name || "Student");
     setTourDone(d.tourDone !== false); // missing = an account from before the tour existed → don't ambush them
@@ -5057,7 +5071,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, uiZoom,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -5099,7 +5113,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Bring in changes saved from another tab/device: when this tab comes back into view or gets
   // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
@@ -5350,7 +5364,7 @@ export default function FMinusAI() {
     notes:    <NotesPage onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} {...sharedProps} />,
+    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -5435,15 +5449,20 @@ export default function FMinusAI() {
     );
   }
 
+  // uiZoom (Settings > Display) overrides the device default (90% on tablet, 100% elsewhere)
+  // the same way setting a browser's own page zoom overrides its default of 100%.
+  const effectiveZoom = (uiZoom != null ? uiZoom : (isTablet ? IPAD_ZOOM * 100 : 100)) / 100;
+
   return (
     <MinimalModeContext.Provider value={minimalMode}>
     <DarkModeContext.Provider value={isDark}>
     <LatexModeContext.Provider value={latexMath}>
     <MobileModeContext.Provider value={isMobile}>
     <TabletModeContext.Provider value={isTablet}>
+    <ZoomContext.Provider value={effectiveZoom}>
     <div style={{
-      display: "flex", height: isTablet ? `calc(100dvh / ${IPAD_ZOOM})` : "100dvh",
-      zoom: isTablet ? IPAD_ZOOM : 1,
+      display: "flex", height: effectiveZoom !== 1 ? `calc(100dvh / ${effectiveZoom})` : "100dvh",
+      zoom: effectiveZoom,
       background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
@@ -6126,6 +6145,7 @@ export default function FMinusAI() {
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
     </div>
+    </ZoomContext.Provider>
     </TabletModeContext.Provider>
     </MobileModeContext.Provider>
     </LatexModeContext.Provider>
@@ -14083,6 +14103,7 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
+  const zoom = useContext(ZoomContext);
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const startRename = (c, currentTitle) => { setRenamingChatId(c.id); setRenameDraft(c.name || currentTitle); };
@@ -14190,7 +14211,7 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
   // and the keyboard just physically covers whatever used to be at the bottom (the composer),
   // instead of the column shrinking so the composer stays docked above it. `visualViewport`
   // does reflect the keyboard, so we track it directly and size off that instead. It reads the
-  // TRUE physical viewport regardless of the tablet shell's `zoom` (see IPAD_ZOOM) — dividing
+  // TRUE physical viewport regardless of the app shell's `zoom` (see ZoomContext) — dividing
   // by that factor below is what cancels it back out to fill the zoomed-out screen exactly.
   const [viewportH, setViewportH] = useState(() => (typeof window !== "undefined" && window.visualViewport ? window.visualViewport.height : null));
   useEffect(() => {
@@ -15678,7 +15699,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
   );
 
   return (
-    <div style={{ display: "flex", height: inPanel ? "100%" : (viewportH != null ? (viewportH - (tablet ? 0 : 56)) / (tablet ? IPAD_ZOOM : 1) : `calc((100dvh - ${tablet ? 0 : 56}px) / ${tablet ? IPAD_ZOOM : 1})`), position: "relative" }}>
+    <div style={{ display: "flex", height: inPanel ? "100%" : (viewportH != null ? (viewportH - (tablet ? 0 : 56)) / zoom : `calc((100dvh - ${tablet ? 0 : 56}px) / ${zoom})`), position: "relative" }}>
       {/* Full page on desktop: a persistent left column, always visible — exactly the layout
           Claude/ChatGPT use for chat history. On a phone a 260px column would swallow the
           screen, so there it collapses to the same slide-in overlay the panel uses. */}
@@ -20931,10 +20952,17 @@ function TutorNameSettings({ tutorName, setTutorName, wakeWordOn, setWakeWordOn,
   );
 }
 
-function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones }) {
+function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
+  // Whole-app zoom, like a browser's own page zoom. null = "use the device default" (see
+  // IPAD_ZOOM) rather than a stored 90/100 — resetting (the percentage button below) goes
+  // back to null, not to whatever number the default happened to be at the time.
+  const zoomDefault = isTablet ? 90 : 100;
+  const zoomPct = uiZoom != null ? uiZoom : zoomDefault;
+  const zoomIdx = (() => { const i = APP_ZOOM_LEVELS.indexOf(zoomPct); return i === -1 ? APP_ZOOM_LEVELS.indexOf(zoomDefault) : i; })();
+  const stepZoom = (dir) => setUiZoom(APP_ZOOM_LEVELS[Math.max(0, Math.min(APP_ZOOM_LEVELS.length - 1, zoomIdx + dir))]);
   // Two tabs keep settings on one screen instead of one long scroll.
   const [tab, setTab] = useState("account");
   const TABS = [
@@ -21198,6 +21226,19 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
           <button onClick={() => { const next = !latexMath; setLatexMath(next); if (soundOn) playSound("toggle"); }} title={latexMath ? "Turn off LaTeX math" : "Turn on LaTeX math"} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: latexMath ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: latexMath ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
+        </div>
+
+        <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Page Zoom</div>
+            <div style={{ fontSize: 12, color: T.textMuted }}>Scale the whole app up or down, like a browser's own page zoom.{isTablet ? " iPad defaults to 90% so you don't have to scroll as much — reset below to go back to that." : ""}</div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+            <button onClick={() => stepZoom(-1)} disabled={zoomIdx <= 0} title="Zoom out" style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: zoomIdx <= 0 ? "default" : "pointer", opacity: zoomIdx <= 0 ? 0.4 : 1, fontSize: 16, fontWeight: 700, lineHeight: 1 }}>−</button>
+            <button onClick={() => setUiZoom(null)} title="Reset to default" style={{ minWidth: 48, height: 28, padding: "0 6px", borderRadius: 8, border: "none", background: "transparent", color: T.textMuted, cursor: "pointer", fontSize: 12.5, fontWeight: 700 }}>{zoomPct}%</button>
+            <button onClick={() => stepZoom(1)} disabled={zoomIdx >= APP_ZOOM_LEVELS.length - 1} title="Zoom in" style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: zoomIdx >= APP_ZOOM_LEVELS.length - 1 ? "default" : "pointer", opacity: zoomIdx >= APP_ZOOM_LEVELS.length - 1 ? 0.4 : 1, fontSize: 16, fontWeight: 700, lineHeight: 1 }}>+</button>
+          </div>
         </div>
       </div>
       </>}
