@@ -7517,6 +7517,10 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
   const orderedFolders = flattenFolderTree(folderNames, folderOrder, isFolderOpen);
 
   const startStudy = (set) => { setActiveSet(set); setStudyMode(section); navigate("study"); };
+  // Just the cards you haven't got yet — never studied, "Didn't know", or "Almost" (anything not
+  // rated "Got it"). Same set id, so ratings made in this run still save onto the real set.
+  const notKnownCards = (set) => (set.cards || []).filter(c => (c.confidence || 0) < 2);
+  const startStudyNotKnown = (set) => startStudy({ ...set, cards: notKnownCards(set) });
 
   return (
     <div style={{ padding: "32px 24px 24px", maxWidth: "max(820px, 67%)", margin: "0 auto" }}>
@@ -7814,6 +7818,11 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <Btn col={col} onClick={() => startStudy(s)} style={{ padding: "7px 16px" }}>Start {active.label}</Btn>
+                {(() => {
+                  const n = notKnownCards(s).length;
+                  if (!n || n === s.cards.length) return null;
+                  return <Btn col={col} variant="secondary" onClick={() => startStudyNotKnown(s)} title="Only the cards you haven't studied, didn't know, or almost knew" style={{ padding: "7px 16px" }}>Only {n} not known</Btn>;
+                })()}
                 <div style={{ marginLeft: "auto", position: "relative" }}>
                   <button
                     onClick={(e) => {
