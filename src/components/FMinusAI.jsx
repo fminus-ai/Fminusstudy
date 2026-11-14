@@ -2289,15 +2289,62 @@ function detectBrowser() {
 // made it ask over and over. Skip the check if this page already got access, or the browser
 // reports a saved "granted".
 let micGrantedThisPage = false;
+// Safari (and Chrome to a lesser degree) re-asks for the mic/camera whenever a page opens a
+// fresh capture after the previous one was stopped. So instead of opening and closing the mic
+// for every dictation / wake-word / check, the page opens it ONCE and keeps that one stream
+// alive for as long as the tab is open, just disabling its track (silence, no audio flows)
+// while nothing is using it. Every later use reuses it, so the browser has nothing to ask.
+// The camera works the same way, except it's really stopped a few minutes after its last use
+// so the webcam light doesn't stay on forever.
+const MIC_CONSTRAINTS = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+let sharedMic = null, sharedMicUsers = 0, sharedMicPending = null;
+const streamLive = (st) => !!st && st.getTracks().some(t => t.readyState === "live");
+async function acquireMic() {
+  if (!streamLive(sharedMic)) {
+    if (!sharedMicPending) sharedMicPending = navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS).finally(() => { sharedMicPending = null; });
+    sharedMic = await sharedMicPending;
+  }
+  sharedMicUsers++;
+  micGrantedThisPage = true;
+  sharedMic.getAudioTracks().forEach(t => { t.enabled = true; });
+  return sharedMic;
+}
+function releaseMic() {
+  sharedMicUsers = Math.max(0, sharedMicUsers - 1);
+  if (!sharedMicUsers && sharedMic) sharedMic.getAudioTracks().forEach(t => { t.enabled = false; });
+}
+const CAMERA_CONSTRAINTS = { video: { facingMode: "environment", width: { ideal: 2560 }, height: { ideal: 1440 } }, audio: false };
+const CAMERA_KEEP_MS = 5 * 60 * 1000;
+let sharedCam = null, sharedCamTimer = null, sharedCamPending = null;
+async function acquireCamera() {
+  clearTimeout(sharedCamTimer); sharedCamTimer = null;
+  if (!streamLive(sharedCam)) {
+    if (!sharedCamPending) sharedCamPending = navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS).finally(() => { sharedCamPending = null; });
+    sharedCam = await sharedCamPending;
+  }
+  sharedCam.getVideoTracks().forEach(t => { t.enabled = true; });
+  return sharedCam;
+}
+function releaseCamera() {
+  if (!sharedCam) return;
+  sharedCam.getVideoTracks().forEach(t => { t.enabled = false; });
+  clearTimeout(sharedCamTimer);
+  sharedCamTimer = setTimeout(() => { sharedCam?.getTracks().forEach(t => t.stop()); sharedCam = null; sharedCamTimer = null; }, CAMERA_KEEP_MS);
+}
 async function ensureMicAccess() {
   if (typeof window !== "undefined" && window.isSecureContext === false) return "Voice features need a secure (https) connection.";
   if (!navigator.mediaDevices?.getUserMedia) return null; // can't ask ahead — the recognizer will ask itself
-  if (micGrantedThisPage) return null;
-  try { const st = await navigator.permissions?.query({ name: "microphone" }); if (st && st.state === "granted") { micGrantedThisPage = true; return null; } } catch { /* not queryable */ }
+  if (micGrantedThisPage && streamLive(sharedMic)) return null;
+  // Browsers other than Safari remember a saved "Allow" properly, so there's no need to hold
+  // the mic open (and show the recording dot) for them.
+  if (detectBrowser().name !== "Safari") {
+    try { const st = await navigator.permissions?.query({ name: "microphone" }); if (st && st.state === "granted") { micGrantedThisPage = true; return null; } } catch { /* not queryable */ }
+  }
+  // Open the shared mic now (one prompt at most per page load) and keep it open, so speech
+  // recognition and everything after it reuses this capture instead of asking again.
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach(t => t.stop());
-    micGrantedThisPage = true;
+    await acquireMic();
+    releaseMic();
     return null;
   } catch (e) {
     if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) return "No microphone found — check that one is connected.";
@@ -2356,7 +2403,7 @@ async function transcribeDictationClip(base64) {
 // { finish, cancel }: finish() keeps the last phrase and transcribes it, cancel() drops
 // everything still in flight (used after a send so old words can't reappear).
 async function startRecordedDictation({ emit, fail, onAudioEnded }) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const stream = await acquireMic();
   const AC = window.AudioContext || window.webkitAudioContext;
   const ctx = new AC();
   const src = ctx.createMediaStreamSource(stream);
@@ -2419,7 +2466,8 @@ async function startRecordedDictation({ emit, fail, onAudioEnded }) {
     if (audioStopped) return;
     audioStopped = true;
     try { proc.disconnect(); src.disconnect(); mute.disconnect(); } catch {}
-    stream.getTracks().forEach(t => t.stop());
+    stream.getTracks().forEach(t => { t.onended = null; });
+    releaseMic();
     try { ctx.close(); } catch {}
     onAudioEnded && onAudioEnded();
   };
@@ -17167,8 +17215,8 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
         // stream (sometimes as little as 640×480) even on a camera capable of much better —
         // "ideal" asks for the camera's actual high-resolution capability while still letting
         // it fall back gracefully on a device (or webcam) that can't do this well.
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 2560 }, height: { ideal: 1440 } }, audio: false });
-        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
+        const stream = await acquireCamera();
+        if (cancelled) { releaseCamera(); return; }
         streamRef.current = stream;
         if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
         setReady(true); setError("");
@@ -17196,7 +17244,7 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
       }).catch(() => {});
     }
 
-    return () => { cancelled = true; streamRef.current?.getTracks().forEach(t => t.stop()); if (permStatus) permStatus.onchange = null; };
+    return () => { cancelled = true; if (streamRef.current) { streamRef.current = null; releaseCamera(); } if (permStatus) permStatus.onchange = null; };
   }, [open, retryTick]);
 
   if (!rendered) return null;
@@ -17209,7 +17257,6 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
     canvas.getContext("2d").drawImage(video, 0, 0);
     canvas.toBlob(blob => {
       if (!blob) return;
-      streamRef.current?.getTracks().forEach(t => t.stop());
       onCapture(new File([blob], `photo-${Date.now()}.jpg`, { type: "image/jpeg" }));
     }, "image/jpeg", 0.92);
   };
@@ -20798,8 +20845,7 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
   }, []);
   const request = async (kind) => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(kind === "camera" ? { video: true } : { audio: true });
-      stream.getTracks().forEach(t => t.stop());
+      if (kind === "camera") { await acquireCamera(); releaseCamera(); } else { await acquireMic(); releaseMic(); }
       setPerm(p => ({ ...p, [kind]: "granted" }));
       addNotification && addNotification(`${kind === "camera" ? "Camera" : "Microphone"} allowed.`);
     } catch (e) {
@@ -20951,8 +20997,8 @@ function TutorNameSettings({ tutorName, setTutorName, wakeWordOn, setWakeWordOn,
     // here rather than at some random later moment.
     const go = () => { setWakeWordOn(true); addNotification && addNotification(`Listening for "Hey ${tutorName}" while the app is open.`); };
     if (navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices.getUserMedia({ audio: true })
-        .then(stream => { stream.getTracks().forEach(t => t.stop()); go(); })
+      acquireMic()
+        .then(() => { releaseMic(); go(); })
         .catch(() => addNotification && addNotification(`"Hey ${tutorName}" needs microphone access. ${browserPermissionHelp("microphone")}`));
     } else go();
   };
