@@ -1609,14 +1609,14 @@ const MobileModeContext = createContext(false);
 // has none (TutorPage's full-height calc needs this; most pages don't care).
 const TabletModeContext = createContext(false);
 // Reported: on iPad, needing to scroll just a little to reach buttons at the bottom of a
-// view was "kinda annoying." `zoom` (not transform:scale — it affects real layout, so
-// getBoundingClientRect/touch hit-testing stay correct) shrinks the whole app shell by this
-// factor on tablet BY DEFAULT — see EFFECTIVE_ZOOM below, which lets a Settings > Display
-// control (uiZoom) override this per-device default on any device, same idea as a browser's
-// own page zoom. Anything sizing itself off a raw viewport measurement taken OUTSIDE the
-// zoomed tree (visualViewport.height, or vh/dvh — both read the true physical viewport,
-// ignoring an ancestor's zoom) has to divide by the EFFECTIVE zoom, or it renders short of
-// the screen instead of filling it — see the root shell height and TutorPage's height calc.
+// view was "kinda annoying" — this is tablet's DEFAULT Settings > Page Zoom level (90%,
+// i.e. 10% smaller), there purely so new tablet users get that benefit without having to
+// find the setting themselves; see effectiveZoom/contentZoom (in the main component) and
+// APP_ZOOM_LEVELS below for how a user's own choice there overrides it. Reported separately:
+// an earlier version of this zoomed the WHOLE app shell (sidebar and header included), which
+// wasn't wanted — only the actual page content should scale, via the same wrapper/allowlist
+// DESKTOP_ZOOM_SCALE already uses, plus TutorPage applying it directly to itself (Tutor was
+// deliberately left out of that allowlist — see its own comment).
 const IPAD_ZOOM = 0.9;
 // Read deep in the tree (TutorPage) so its height calc can cancel out whatever zoom is
 // actually in effect without prop-threading uiZoom/isTablet through everything in between.
@@ -3522,6 +3522,19 @@ export default function FMinusAI() {
   // zoom shrinks the layout width, so folder names got cut off and header buttons wrapped.
   // Make specific mobile elements bigger instead of zooming whole pages.
   const desktopZoomScale = (!isMobile && !isTablet) ? DESKTOP_ZOOM_SCALE : 1;
+  // Settings > Page Zoom (uiZoom) — a user-controllable multiplier on top of the fixed scale
+  // above, applied the exact same way (same wrapper, same ZOOM_SAFE_PAGES allowlist) so it
+  // inherits every safety boundary that system already earned the hard way: never on mobile
+  // (see the comment just above), and skipped entirely on pages/states — Tutor, Bin's file
+  // viewer, Notes' editor — that compute their own on-screen pixel positions and were
+  // deliberately left untested against zoom. null = "use the device default" (90% on tablet,
+  // 100% elsewhere) rather than a stored number — see IPAD_ZOOM.
+  const effectiveZoom = (uiZoom != null ? uiZoom : (isTablet ? IPAD_ZOOM * 100 : 100)) / 100;
+  // The one true total scale actually in effect for a ZOOM_SAFE_PAGES page's content right
+  // now — what CalendarPage/CalendarWeekView divide their own window.innerHeight math by,
+  // and what the wrapper around <main>'s content multiplies PAGE_ZOOM_SCALE by (see below).
+  // Forced to 1 on mobile regardless of uiZoom — same reason desktopZoomScale is.
+  const contentZoom = isMobile ? 1 : desktopZoomScale * effectiveZoom;
   // Without this, dropping a file anywhere the current page doesn't specifically handle it
   // (blank space, a spot outside a page's own upload zone) falls through to the browser's
   // native default: it navigates away and just displays the raw file. This blanket
@@ -5256,7 +5269,7 @@ export default function FMinusAI() {
     }, 2500);
     return () => clearTimeout(t);
   }, [account, wakeWordOn, micMuted, micReady]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sharedProps = { timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale };
+  const sharedProps = { timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -5449,10 +5462,6 @@ export default function FMinusAI() {
     );
   }
 
-  // uiZoom (Settings > Display) overrides the device default (90% on tablet, 100% elsewhere)
-  // the same way setting a browser's own page zoom overrides its default of 100%.
-  const effectiveZoom = (uiZoom != null ? uiZoom : (isTablet ? IPAD_ZOOM * 100 : 100)) / 100;
-
   return (
     <MinimalModeContext.Provider value={minimalMode}>
     <DarkModeContext.Provider value={isDark}>
@@ -5461,8 +5470,7 @@ export default function FMinusAI() {
     <TabletModeContext.Provider value={isTablet}>
     <ZoomContext.Provider value={effectiveZoom}>
     <div style={{
-      display: "flex", height: effectiveZoom !== 1 ? `calc(100dvh / ${effectiveZoom})` : "100dvh",
-      zoom: effectiveZoom,
+      display: "flex", height: "100dvh",
       background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
@@ -5911,16 +5919,17 @@ export default function FMinusAI() {
               on-screen pixel position. Sits inside <main>'s own overflow-y:auto, which is why
               this needs no compensating height/width math: the zoomed box is simply taller/
               wider, and the scrollbar that was already here absorbs that exactly like it
-              already absorbs a long page at the normal size. */}
+              already absorbs a long page at the normal size. Settings > Page Zoom (effectiveZoom)
+              rides along on this same wrapper/allowlist rather than its own — see contentZoom's
+              own comment for why. */}
           {/* The wrapper itself stays put while Bin/Notes toggle their zoom off (file viewer or
               note editor open) — swapping it out would remount the page and lose its state. */}
-          {desktopZoomScale !== 1 && ZOOM_SAFE_PAGES.has(page) ? (
-            <div style={{ zoom: (page === "notes" && notesEditorOpen) ? undefined : PAGE_ZOOM_SCALE[page] || desktopZoomScale }}>
-              {page === "study" && pages.study ? pages.study : pages[page] || pages.home}
-            </div>
-          ) : (
-            page === "study" && pages.study ? pages.study : pages[page] || pages.home
-          )}
+          {(() => {
+            const inner = page === "study" && pages.study ? pages.study : pages[page] || pages.home;
+            if (!ZOOM_SAFE_PAGES.has(page) || (page === "notes" && notesEditorOpen)) return inner;
+            const z = (PAGE_ZOOM_SCALE[page] || desktopZoomScale) * effectiveZoom;
+            return z !== 1 ? <div style={{ zoom: z }}>{inner}</div> : inner;
+          })()}
         </main>
       </div>
 
@@ -14103,7 +14112,12 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
-  const zoom = useContext(ZoomContext);
+  // Never on mobile — same "shrinks the layout width, wraps/truncates things" lesson that
+  // keeps the generic page-zoom wrapper off phone (see contentZoom's own comment); applied
+  // directly here, not through that wrapper, since Tutor's own pixel math (below) made it
+  // the one page deliberately left out of that allowlist.
+  const rawZoom = useContext(ZoomContext);
+  const zoom = mobile ? 1 : rawZoom;
   const [renamingChatId, setRenamingChatId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const startRename = (c, currentTitle) => { setRenamingChatId(c.id); setRenameDraft(c.name || currentTitle); };
@@ -15699,7 +15713,16 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
   );
 
   return (
-    <div style={{ display: "flex", height: inPanel ? "100%" : (viewportH != null ? (viewportH - (tablet ? 0 : 56)) / zoom : `calc((100dvh - ${tablet ? 0 : 56}px) / ${zoom})`), position: "relative" }}>
+    <div style={{
+      display: "flex", height: inPanel ? "100%" : (viewportH != null ? (viewportH - (tablet ? 0 : 56)) / zoom : `calc((100dvh - ${tablet ? 0 : 56}px) / ${zoom})`),
+      // Only the full page, never the floating quick-access panel — that panel's own drag/
+      // resize math (in the parent App component) reads real mouse/window coordinates and
+      // was never written with zoom in mind; scoping this to !inPanel keeps it out of scope
+      // entirely instead of risking the exact "silently misplaced something" failure mode
+      // the page-zoom wrapper's own allowlist was built to avoid.
+      zoom: inPanel ? 1 : zoom,
+      position: "relative",
+    }}>
       {/* Full page on desktop: a persistent left column, always visible — exactly the layout
           Claude/ChatGPT use for chat history. On a phone a 260px column would swallow the
           screen, so there it collapses to the same slide-in overlay the panel uses. */}
@@ -20956,6 +20979,7 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
+  const mobile = useContext(MobileModeContext); // Page Zoom's copy below needs to know it's unavailable here
   // Whole-app zoom, like a browser's own page zoom. null = "use the device default" (see
   // IPAD_ZOOM) rather than a stored 90/100 — resetting (the percentage button below) goes
   // back to null, not to whatever number the default happened to be at the time.
@@ -21232,7 +21256,7 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Page Zoom</div>
-            <div style={{ fontSize: 12, color: T.textMuted }}>Scale the whole app up or down, like a browser's own page zoom.{isTablet ? " iPad defaults to 90% so you don't have to scroll as much — reset below to go back to that." : ""}</div>
+            <div style={{ fontSize: 12, color: T.textMuted }}>Scale the page content up or down, like a browser's own page zoom — the sidebar and top bar always stay put.{isTablet ? " iPad defaults to 90% so you don't have to scroll as much — reset below to go back to that." : mobile ? " Not available on phone, where it caused more problems than it solved." : ""}</div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
             <button onClick={() => stepZoom(-1)} disabled={zoomIdx <= 0} title="Zoom out" style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: zoomIdx <= 0 ? "default" : "pointer", opacity: zoomIdx <= 0 ? 0.4 : 1, fontSize: 16, fontWeight: 700, lineHeight: 1 }}>−</button>
