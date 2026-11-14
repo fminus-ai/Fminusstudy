@@ -12398,6 +12398,18 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const calGridRef = useRef(null);
   const calRows = Math.ceil((firstDay + daysInMonth) / 7);
   const [cellH, setCellH] = useState(minimal ? 76 : 110);
+  // Desktop month view: square day boxes. Each column is the grid's width / 7 (capped at 150px
+  // so a huge window doesn't make giant boxes), and the row height matches it. Measured with a
+  // ResizeObserver on the full-width wrapper so it follows window resizes and side panels.
+  const calWrapRef = useRef(null);
+  const [calW, setCalW] = useState(0);
+  useEffect(() => {
+    const el = calWrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(entries => { const w = entries[0]?.contentRect?.width; if (w) setCalW(w); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   useEffect(() => {
     const fit = () => {
       const el = calGridRef.current;
@@ -12780,6 +12792,8 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
   );
   const navBtn = { width: mobile ? 34 : 38, height: mobile ? 34 : 38, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: mobile ? "none" : "var(--sh-sm, 0 2px 6px rgba(0,0,0,0.08))" };
   const CAL_SIDE = 52; // room reserved on each side of the grid for its arrows (desktop)
+  const squareCell = !mobile && calView !== "week" && calW ? Math.min(150, Math.floor(calW / 7)) : 0;
+  const cellBox = squareCell || cellH;
   const prevBtn = (
     <button onClick={() => calView === "week" ? setCurrentDate(addDaysTo(weekStart, -7)) : setCurrentDate(new Date(year, month - 1, 1))} title={calView === "week" ? "Previous week" : "Previous month"} style={navBtn}>
       <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l-5 5 5 5" /></svg>
@@ -12840,7 +12854,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
       {/* The arrows sit just outside the grid's left/right edges, vertically centered on it.
           The side margin reserves their room inside the page width, so they're never clipped
           on a narrower window. */}
-      <div style={{ position: "relative", margin: mobile ? "0 0 24px" : `0 ${CAL_SIDE}px 24px` }}>
+      <div ref={calWrapRef} style={{ position: "relative", margin: mobile ? "0 0 24px" : `0 ${CAL_SIDE}px 24px` }}>
       {!mobile && <div style={{ position: "absolute", left: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{prevBtn}</div>}
       {!mobile && <div style={{ position: "absolute", right: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{nextBtn}</div>}
       {calView === "week" ? (
@@ -12858,7 +12872,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
           }}
         />
       ) : (
-      <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden" }}>
+      <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", ...(squareCell ? { width: squareCell * 7, margin: "0 auto", boxSizing: "content-box" } : {}) }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${T.border}` }}>
           {days.map((d, i) => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em", borderLeft: i === 0 ? "none" : `1px solid ${T.border}` }}>{d}</div>)}
         </div>
@@ -12868,7 +12882,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
               the outside. Each cell used to draw a full box and overlap its neighbors by -1px,
               which left uneven slivers between the outermost cells and the rounded card edge. */}
           {Array.from({ length: firstDay }).map((_, i) => (
-            <div key={"e" + i} style={{ height: cellH, borderRight: `1px solid ${T.border}` }} />
+            <div key={"e" + i} style={{ height: cellBox, borderRight: `1px solid ${T.border}` }} />
           ))}
           {Array.from({ length: daysInMonth }, (_, i) => {
             const day = i + 1;
@@ -12901,7 +12915,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
                   // plus 3 event chips plus a "+N more" line without ever having to grow. That
                   // uniformity is what keeps every row the same height instead of the row with
                   // the busiest day stretching taller than the rest.
-                  padding: minimal ? "6px 4px" : "10px 6px", height: cellH, minWidth: 0, overflow: "hidden", cursor: "pointer",
+                  padding: minimal ? "6px 4px" : "10px 6px", height: cellBox, minWidth: 0, overflow: "hidden", cursor: "pointer",
                   borderRight: col0 === 6 ? "none" : `1px solid ${T.border}`,
                   borderTop: flatPos < 7 ? "none" : `1px solid ${T.border}`,
                   // Drawn inside the cell so it never shifts the grid lines.
@@ -12964,7 +12978,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
           })}
           {/* Blank cells finishing the last week, so its lines run all the way across. */}
           {Array.from({ length: (7 - ((firstDay + daysInMonth) % 7)) % 7 }).map((_, i, arr) => (
-            <div key={"t" + i} style={{ height: cellH, borderTop: `1px solid ${T.border}`, borderRight: i === arr.length - 1 ? "none" : `1px solid ${T.border}` }} />
+            <div key={"t" + i} style={{ height: cellBox, borderTop: `1px solid ${T.border}`, borderRight: i === arr.length - 1 ? "none" : `1px solid ${T.border}` }} />
           ))}
         </div>
       </div>
