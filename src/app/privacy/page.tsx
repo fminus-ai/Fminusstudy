@@ -4,107 +4,87 @@ import { CONTACT_EMAIL } from "@/app/site";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
-  description: "How F-Minus AI handles your data — in plain language.",
+  description: "What information fminus.study collects, how it's used, and how it's protected.",
 };
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy Policy" lastUpdated="August 17, 2026">
+    <LegalPage title="fminus.study Privacy Policy" lastUpdated="November 14, 2026">
+      <h2>Overview</h2>
       <p>
-        F-Minus AI is a free, nonprofit study app built by students. We think a privacy
-        policy should be readable, so here it is in plain language: what we collect, why,
-        and what we never do.
+        This Privacy Policy explains what information fminus.study (&ldquo;the App&rdquo;) collects
+        from users, how it&rsquo;s used, and how it&rsquo;s protected. By using the App, you agree to
+        the practices described here.
       </p>
 
-      <h2>The short version</h2>
+      <h2>Information We Collect</h2>
+      <p>We collect the following information when you use the App:</p>
       <ul>
-        <li>We collect only what we need to run the app and save your progress.</li>
-        <li>We <strong>do not sell your data</strong>, show ads, or run advertising trackers.</li>
-        <li>Your notes, flashcards, and study data belong to you.</li>
-        <li>You can ask us to delete your account and data at any time.</li>
+        <li><strong>Email address</strong> - collected when you create an account</li>
+        <li><strong>Account information</strong> - your profile details tied to your account</li>
+        <li><strong>Location data</strong> - collected to support app functionality that depends on where you are</li>
       </ul>
 
-      <h2>What we collect</h2>
+      <h2>How We Use Your Information</h2>
+      <p>We use the information we collect to:</p>
       <ul>
-        <li>
-          <strong>Account info.</strong> When you sign up, we store your email address and a
-          securely hashed password. Passwords are handled by our authentication provider — we
-          never see or store your actual password.
-        </li>
-        <li>
-          <strong>Your study content.</strong> The flashcards, notes, calendar events, and
-          progress (XP, streaks, badges) you create are saved to your account so they sync
-          across your devices.
-        </li>
-        <li>
-          <strong>Tutor messages.</strong> When you use the AI tutor, the messages you send are
-          processed to generate a response (see “Service providers” below). Don’t share
-          sensitive personal information in tutor chats.
-        </li>
+        <li>Create and maintain your account</li>
+        <li>Provide location-based features of the App</li>
+        <li>Communicate with you about your account or the App</li>
+        <li>Maintain and improve the App&rsquo;s functionality</li>
       </ul>
 
-      <h2>What we don’t do</h2>
-      <ul>
-        <li>We don’t sell, rent, or trade your personal information.</li>
-        <li>We don’t show ads or use advertising/tracking cookies.</li>
-        <li>We don’t read your notes or study content except as needed to provide the service.</li>
-      </ul>
-
-      <h2>Service providers</h2>
+      <h2>Third-Party Services We Use</h2>
       <p>
-        To run F-Minus, we rely on a few trusted providers, and your data passes through them
-        only to make the app work:
+        The App relies on the following third-party services to operate, and your data may pass
+        through them:
       </p>
       <ul>
-        <li><strong>Supabase</strong> — secure account authentication and data storage.</li>
-        <li><strong>Google (Gemini API)</strong> — powers the AI tutor’s responses. Messages you send to the tutor are processed by Google to generate replies.</li>
-        <li><strong>Render</strong> — hosting for the website.</li>
+        <li><strong>Vercel</strong> - hosts the App and serves it to your browser</li>
+        <li><strong>Supabase</strong> - stores account data and app data in a database</li>
       </ul>
-
-      <h2>Cookies &amp; local storage</h2>
       <p>
-        We use a small amount of browser storage to keep you signed in. We don’t use
-        third-party advertising cookies. If we ever add analytics, we’ll use a
-        privacy-friendly service that doesn’t collect personal information, and we’ll update
-        this page.
+        Each of these providers has its own privacy practices governing the data they process on
+        our behalf.
       </p>
 
-      <h2>Children’s privacy</h2>
+      <h2>Data Storage and Security</h2>
       <p>
-        F-Minus is designed for students, and we know some of our users are under 13. We
-        collect as little as possible and never use student data for advertising. If you are
-        under 13, please use F-Minus with a parent or guardian’s permission. Parents or
-        guardians can contact us at any time to review or delete their child’s information.
+        Your data is stored using Supabase&rsquo;s database infrastructure. We take reasonable
+        measures to protect your information, but no method of electronic storage or transmission
+        is 100% secure, and we cannot guarantee absolute security.
       </p>
 
-      <h2>Keeping your data safe</h2>
+      <h2>Cookies</h2>
       <p>
-        Data is encrypted in transit, and each account’s data is isolated so users can only
-        access their own. No system is perfectly secure, but we take reasonable steps to
-        protect your information.
+        The App uses only essential cookies needed for basic functionality, such as keeping you
+        signed in. We do not use advertising or tracking cookies.
       </p>
 
-      <h2>Deleting your data</h2>
+      <h2>Children&rsquo;s Privacy</h2>
       <p>
-        You can request deletion of your account and associated data by emailing us at{" "}
-        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. We’ll take care of it.
+        The App does not currently have an age restriction. If children under 13 use the App, note
+        that U.S. law (COPPA) places extra requirements on collecting their data, including
+        location and account information. Until an age gate or parental-consent process is added,
+        the App should not knowingly collect data from children under 13.
       </p>
 
-      <h2>Changes to this policy</h2>
+      <h2>Your Rights and Choices</h2>
       <p>
-        If we update this policy, we’ll change the “Last updated” date above. Significant
-        changes will be noted on the site.
+        You can request to access, correct, or delete your personal information at any time by
+        contacting us using the information below.
       </p>
 
-      <h2>Contact</h2>
+      <h2>Changes to This Policy</h2>
       <p>
-        Questions about privacy? Email us at{" "}
-        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+        We may update this Privacy Policy from time to time. Changes will be posted on this page
+        with an updated effective date.
       </p>
 
-      <p className="legal-note">
-        This policy is written in plain language to be genuinely understandable. It reflects how
-        F-Minus actually works today and is not legal advice.
+      <h2>Contact Us</h2>
+      <p>
+        If you have questions about this Privacy Policy, contact us at:{" "}
+        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
       </p>
     </LegalPage>
   );
