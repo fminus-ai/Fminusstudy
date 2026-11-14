@@ -3244,7 +3244,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               </a>
             ))}
           </nav>
-          <span>© {new Date().getFullYear()} F-Minus AI · Made for students</span>
+          <span>© {new Date().getFullYear()} William Hu &amp; Jai Rajwat. All rights reserved. · F-Minus AI · Made for students</span>
         </div>
       </div>
     </div>
