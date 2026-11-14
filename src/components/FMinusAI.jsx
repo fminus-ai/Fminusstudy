@@ -20961,9 +20961,7 @@ function TutorNameSettings({ tutorName, setTutorName, wakeWordOn, setWakeWordOn,
           <div>
             <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>"Hey {tutorName}"</div>
             <div style={{ fontSize: 12, color: T.textMuted }}>
-              Say "{tutorName}" or "Hey {tutorName}" to open the Tutor and start dictating — like a voice assistant.
-              While this is on, the microphone stays on whenever the app is open (paused when the tab is in the background).
-              Your browser does the listening; in Chrome and Edge, that means audio is sent to Google/Microsoft for recognition.
+              Say "{tutorName}" or "Hey {tutorName}" to open the Tutor and start dictating.
             </div>
           </div>
           <button onClick={toggleWake} aria-pressed={!!wakeWordOn} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: wakeWordOn ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative" }}>
