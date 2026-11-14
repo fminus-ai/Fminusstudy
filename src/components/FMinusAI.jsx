@@ -9312,18 +9312,21 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     }
   };
 
-  // Keyboard control — number keys pick an answer (1 = first option … up to how many there are),
-  // and once you've missed one, Enter moves on. Correct answers already auto-advance. Ignore keys
+  // Keyboard control — number keys pick an answer (1 = first option … up to how many there
+  // are), letter keys do the same (A = first option … like a real multiple-choice sheet), and
+  // once you've missed one, Enter moves on. Correct answers already auto-advance. Ignore keys
   // while a field is focused (the "explain why" reasoning box) so typing there isn't hijacked.
   useEffect(() => {
     const onKey = (e) => {
       if (!questions || done || !q) return;
       const tag = (e.target?.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
-      if (!selected && /^[1-9]$/.test(e.key)) {
-        const i = Number(e.key) - 1;
-        if (i < q.opts.length) { e.preventDefault(); choose(q.opts[i]); }
-      } else if (selected && selected !== q.answer && e.key === "Enter") {
+      if (!selected) {
+        let i = -1;
+        if (/^[1-9]$/.test(e.key)) i = Number(e.key) - 1;
+        else if (/^[a-zA-Z]$/.test(e.key)) i = e.key.toUpperCase().charCodeAt(0) - 65; // A -> 0, B -> 1, ...
+        if (i >= 0 && i < q.opts.length) { e.preventDefault(); choose(q.opts[i]); }
+      } else if (selected !== q.answer && e.key === "Enter") {
         e.preventDefault(); goNext(0);
       }
     };
@@ -9406,7 +9409,7 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8 }}>
         <QuickControls T={T} items={[
-          { keys: [`1–${q.opts.length}`], label: "Pick an answer" },
+          { keys: [`1–${q.opts.length}`, `A–${String.fromCharCode(64 + q.opts.length)}`], label: "Pick an answer" },
           { keys: ["Enter"], label: "Next after a miss" },
         ]} />
         <div style={{ fontSize: 12, color: T.textMuted }}>{qi + 1} / {questions.length} — Score: {score}</div>
