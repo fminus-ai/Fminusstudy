@@ -3065,6 +3065,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               <button className="lp-navlink" onClick={() => goTo("how")}>How it works</button>
               <button className="lp-navlink" onClick={() => goTo("smart")}>Smart Tutor</button>
               <button className="lp-navlink" onClick={() => goTo("team")}>Team</button>
+              <a className="lp-navlink" href="/cofounders" style={{ textDecoration: "none" }}>Cofounders</a>
               <a className="lp-navlink" href="/faq" style={{ textDecoration: "none" }}>FAQ</a>
             </nav>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>

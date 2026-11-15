@@ -10,7 +10,7 @@ export default function LegalPage({
   children,
 }: {
   title: string;
-  lastUpdated: string;
+  lastUpdated?: string;
   children: ReactNode;
 }) {
   return (
@@ -62,7 +62,7 @@ export default function LegalPage({
           <Link href="/" className="legal-back">← Back to site</Link>
         </div>
         <h1>{title}</h1>
-        <p className="legal-updated">Last updated: {lastUpdated}</p>
+        {lastUpdated ? <p className="legal-updated">Last updated: {lastUpdated}</p> : <div style={{ height: 20 }} />}
         {children}
       </div>
     </div>
