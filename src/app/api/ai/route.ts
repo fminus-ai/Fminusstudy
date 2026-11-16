@@ -253,7 +253,7 @@ async function findOpenverseImage(query: string, timeoutMs: number): Promise<Fou
 // themselves. This reads the real page server-side (a plain browser fetch() to an arbitrary
 // cross-origin URL is blocked by CORS anyway) and turns its HTML into plain readable text.
 const URL_FETCH_TIMEOUT_MS = Number(process.env.AI_URLFETCH_TIMEOUT_MS) || 20000;
-const MAX_URL_TEXT_CHARS = 20000; // plenty for a news article/blog post; keeps the token budget sane
+const MAX_URL_TEXT_CHARS = 500_000; // whole pages, even long ones — still bounded by MAX_TEXT_CHARS overall
 
 // Only a plain "paste a public article link" fetch, not a hardened general-purpose proxy: this
 // rejects a URL that spells out an obviously-internal address directly, but does NOT resolve

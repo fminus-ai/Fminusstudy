@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment, useDeferredValue } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment, useDeferredValue, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
@@ -720,7 +720,7 @@ function countAnsweredItems(text) {
 // MAX_CONTINUATIONS is a backstop against a runaway loop, not an expected ceiling — a normal
 // reply finishes in one turn either way, and this is high enough to cover any realistically
 // large ask (e.g. 50+ questions) rather than capping out on a real one.
-const MAX_CONTINUATIONS = 25;
+const MAX_CONTINUATIONS = 200;
 // Gemini's own content-safety stops (route.ts passes `finishReason` straight through) — most
 // commonly RECITATION, which fires on "quote this article/book/lyrics back to me verbatim,"
 // not on anything actually unsafe. An empty reply with one of these used to look EXACTLY like
@@ -768,7 +768,7 @@ async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = [
 // turns into cards or notes — only genuinely running out of material to cover does. Every
 // caller that currently hands a single array-returning postAI/callAI call a fixed budget
 // should go through this instead.
-async function generateJsonArrayUntilDone(systemPrompt, userContent, maxTokens, signal) {
+async function generateJsonArrayUntilDone(systemPrompt, userContent, maxTokens, signal, targetCount = 0) {
   let combined = [];
   let turnHistory = [];
   let turnContent = userContent;
@@ -788,10 +788,13 @@ async function generateJsonArrayUntilDone(systemPrompt, userContent, maxTokens, 
     // throwing the whole reply away.
     if (!Array.isArray(batch)) batch = hitTokenCap ? salvagePartialArray(text) : [];
     combined = combined.concat(batch);
-    if (!hitTokenCap) break; // a clean stop means the model believes the array is already complete
-    if (!batch.length) break; // truncated with nothing recoverable at all — no safe way to continue
+    // A clean stop means the model believes the array is complete — unless the student asked
+    // for an exact number and it stopped short of it, in which case keep asking for the rest.
+    const short = targetCount > 0 && combined.length < targetCount;
+    if (!hitTokenCap && !short) break;
+    if (!batch.length) break; // nothing new at all — no safe way to continue
     turnHistory = [...turnHistory, { role: "user", content: turnContent }, { role: "assistant", content: text }];
-    turnContent = `You were cut off before finishing. Continue the SAME JSON array — return ONLY the remaining items as a JSON array (no markdown fences, no commentary), continuing right after the ${combined.length} item${combined.length === 1 ? "" : "s"} already written above. Never repeat any item already written.`;
+    turnContent = `You were cut off before finishing. Continue the SAME JSON array — return ONLY the remaining items as a JSON array (no markdown fences, no commentary), continuing right after the ${combined.length} item${combined.length === 1 ? "" : "s"} already written above.${targetCount > combined.length ? ` ${targetCount - combined.length} more are still needed.` : ""} Never repeat any item already written.`;
   }
   return combined;
 }
@@ -3526,6 +3529,11 @@ export default function FMinusAI() {
   // in a row (each toggling front→back→front) both register as real changes, not a no-op repeat
   // of the same value.
   const [flipCardSignal, setFlipCardSignal] = useState(0);
+  // Focus mode: the browser's real fullscreen, so other tabs, the address bar and the OS
+  // chrome all disappear. Leaving it always goes through a "are you sure?" step — see
+  // FocusModeController. Hidden where the browser can't do element fullscreen (iPhone Safari).
+  const [focusMode, setFocusMode] = useState(false);
+  const focusSupported = useSyncExternalStore(noopSubscribe, () => !!document.fullscreenEnabled, () => false);
   const flipCardFromTutor = () => setFlipCardSignal(n => n + 1);
   const [sidebarHovered, setSidebarHovered] = useState(false);
   // Mobile / touch layout: the hover-to-expand rail is meaningless without a mouse,
@@ -3893,6 +3901,14 @@ export default function FMinusAI() {
     onMouseEnter: e => { e.currentTarget.style.background = navHoverBg(active); },
     onMouseLeave: e => { e.currentTarget.style.background = navBg(active); },
   });
+
+  const enterFocusMode = async () => {
+    try { await enterBrowserFullscreen(); }
+    catch { addNotification("Your browser blocked fullscreen. Try again, or check its site permissions."); return; }
+    setFocusFlag(true);
+    setFocusMode(true);
+    trackEvent("focus_mode_enter", {});
+  };
 
   const addXP = useCallback((amount) => {
     setXp(prev => {
@@ -5341,7 +5357,7 @@ export default function FMinusAI() {
   const startReviewDue = () => {
     const due = sets.flatMap(s => s.cards.map(c => ({ ...c }))).filter(c => c.dueDate && isCardDue(c));
     if (!due.length) return;
-    const quick = { id: "review" + Date.now(), title: "Scheduled Review", subject: "Mixed", folder: "", color: col.primary, cards: due.slice(0, 20) };
+    const quick = { id: "review" + Date.now(), title: "Scheduled Review", subject: "Mixed", folder: "", color: col.primary, cards: due };
     setActiveSet(quick); setStudyMode("test"); if (soundOn) playSound("start"); setPage("study");
   };
 
@@ -5823,6 +5839,15 @@ export default function FMinusAI() {
               <span className="stat-num" style={{ marginLeft: "auto" }}>Lvl {level}</span>
             </div>
           )}
+          {isTablet && focusSupported && !focusMode && (
+            <button onClick={() => { setMobileNavOpen(false); enterFocusMode(); }} title="Focus mode" {...navHover(false)} style={{
+              display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 44, padding: "8px 10px",
+              borderRadius: 8, border: "none", cursor: "pointer", background: navBg(false), color: T.textMuted, whiteSpace: "nowrap",
+            }}>
+              <span style={{ width: 20, display: "flex", justifyContent: "center", flexShrink: 0 }}><FocusModeIcon size={18} /></span>
+              <span style={{ fontSize: 13 }}>{tr("Focus mode")}</span>
+            </button>
+          )}
           <button onClick={() => navigate("settings")} title="Settings" {...navHover(page === "settings")} style={{
             display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
             minHeight: minimalMode ? 30 : 44,
@@ -5924,6 +5949,7 @@ export default function FMinusAI() {
             {isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
             {isMobile && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
             <TimerChip timer={timer} setTimer={setTimer} col={col} T={T} />
+            {focusSupported && !focusMode && !isMobile && <FocusModeButton onClick={enterFocusMode} T={T} col={col} />}
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
@@ -6201,6 +6227,7 @@ export default function FMinusAI() {
           )}
         </div>
       )}
+      <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
@@ -8746,7 +8773,8 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
   const closeFs = () => {
     setFs(false);
     setDrag({ dx: 0, dy: 0, active: false, out: false });
-    try { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); } catch { /* ignore */ }
+    // In focus mode the browser fullscreen belongs to focus mode, so closing the card view keeps it.
+    try { if (document.fullscreenElement && document.documentElement.dataset.focusMode !== "on") document.exitFullscreen?.().catch(() => {}); } catch { /* ignore */ }
   };
   // Leaving the browser's own fullscreen (Esc) closes the overlay too, so the two never disagree.
   useEffect(() => {
@@ -9281,12 +9309,13 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     // one correct choice. Ask the AI for 3 wrong answers whenever there's at least one MCQ term.
     if (mcq.length >= 1) {
       try {
-        const listing = mcq.slice(0, 20).map(c => `TERM: ${c.term}\nCORRECT ANSWER: ${c.def}`).join("\n\n");
-        const raw = await callAI(
+        const listing = mcq.map(c => `TERM: ${c.term}\nCORRECT ANSWER: ${c.def}`).join("\n\n");
+        // Every multiple-choice question gets its own distractors, however long the test is —
+        // the array generator keeps asking for the rest until every term has them.
+        const arr = await generateJsonArrayUntilDone(
           CARD_NOTATION_RULE + ' You write challenging multiple-choice distractors for a student quiz. For each item, write exactly 3 WRONG answers that are genuinely tricky: same topic, same style and similar length as the correct answer, using commonly-confused concepts, near-misses, and plausible-sounding errors — but each one must be unambiguously incorrect. Never restate, paraphrase, or partially include the correct answer. Return ONLY a JSON array like [{"term":"...","wrong":["...","...","..."]}] with one entry per item, no other text.',
-          listing, 2400
+          listing, Math.min(6000, 400 + mcq.length * 120), undefined, mcq.length
         );
-        const arr = parseAiJson(raw);
         wrongMap = {};
         (arr || []).forEach(o => { if (o && o.term && Array.isArray(o.wrong)) wrongMap[o.term] = o.wrong; });
       } catch (e) { wrongMap = null; } // AI unavailable — fall back to same-set answers silently
@@ -13847,8 +13876,8 @@ function detectNoteEditTarget(text, notes) {
 // overrides whatever the model put in <make_test>'s JSON — same "deterministic read wins" pattern
 // as detectNavigateIntent/detectStudyIntent above.
 function detectQuestionCount(text) {
-  const m = String(text || "").match(/\b(\d{1,2})\s*questions?\b/i);
-  return m ? Math.max(1, Math.min(25, parseInt(m[1], 10))) : null;
+  const m = String(text || "").match(/\b(\d{1,5})\s*questions?\b/i);
+  return m ? Math.max(1, parseInt(m[1], 10)) : null;
 }
 
 // A fillable, printable worksheet the tutor built from the student's open note or attached
@@ -13988,6 +14017,114 @@ const describeTimer = (t) => {
 
 // The small stopwatch button in the top bar, there only while a timer exists. A blinking red
 // dot means it's counting down (amber and still when paused). Click to show/hide the card.
+// ---- Focus mode ----
+// Browsers never let a page stop someone from leaving fullscreen or switching tabs/apps (that
+// would be a trap), so "ask before leaving" is done the only way that's actually possible:
+//  - Chrome/Edge: Keyboard Lock on Escape, so a tap of Esc does nothing and the browser makes
+//    you press-and-hold Esc to get out.
+//  - Any way out of fullscreen (hold Esc, Safari's Esc, F11, the OS) lands on a full-page
+//    "Leave focus mode?" screen covering the app. "Stay focused" puts fullscreen straight back
+//    (a click is the user gesture fullscreen needs); only "Leave" actually ends it.
+//  - The in-app "Exit" pill asks the same question first.
+const noopSubscribe = () => () => {};
+// Read by the flashcard fullscreen so closing it doesn't also drop focus mode's fullscreen.
+function setFocusFlag(on) {
+  if (on) document.documentElement.dataset.focusMode = "on";
+  else delete document.documentElement.dataset.focusMode;
+}
+async function enterBrowserFullscreen() {
+  if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+  try { await navigator.keyboard?.lock?.(["Escape"]); } catch { /* not Chromium — the leave screen still guards */ }
+}
+
+function FocusModeIcon({ size = 17, color = "currentColor" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" /><circle cx="12" cy="12" r="2.5" />
+    </svg>
+  );
+}
+
+function FocusModeButton({ onClick, T, col }) {
+  return (
+    <button onClick={onClick} title="Focus mode: fullscreen with nothing else on screen" aria-label="Enter focus mode" style={{
+      width: 36, height: 36, borderRadius: "50%", flexShrink: 0, cursor: "pointer", padding: 0,
+      border: `1px solid ${T.border}`, background: T.surface, color: col.primary,
+      display: "flex", alignItems: "center", justifyContent: "center",
+    }}>
+      <FocusModeIcon />
+    </button>
+  );
+}
+
+function FocusModeController({ active, setActive, trackEvent, col, T, isDark }) {
+  // "left": fullscreen dropped out from under us (hold Esc, F11, Safari Esc…).
+  // "asking": the Exit pill was clicked and we're still fullscreen.
+  const [prompt, setPrompt] = useState(null);
+  const startedAt = useRef(0);
+  useEffect(() => { if (active) startedAt.current = Date.now(); }, [active]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onChange = () => { if (!document.fullscreenElement) setPrompt("left"); };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, [active]);
+
+  if (!active) return null;
+
+  const stay = async () => {
+    if (prompt === "left") {
+      try { await enterBrowserFullscreen(); } catch { return; } // still blocked — keep asking
+    }
+    setPrompt(null);
+  };
+  const leave = () => {
+    setFocusFlag(false);
+    setActive(false);
+    setPrompt(null);
+    try { navigator.keyboard?.unlock?.(); } catch { /* ignore */ }
+    try { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); } catch { /* ignore */ }
+    trackEvent("focus_mode_exit", { minutes: Math.round((Date.now() - startedAt.current) / 60000) });
+  };
+
+  const btn = { padding: "11px 18px", borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: "pointer", border: "none" };
+  return createPortal(
+    <>
+      {!prompt && (
+        <button onClick={() => setPrompt("asking")} title="Exit focus mode" style={{
+          position: "fixed", bottom: 14, left: "50%", transform: "translateX(-50%)", zIndex: 9000,
+          display: "flex", alignItems: "center", gap: 7, padding: "6px 12px", borderRadius: 999,
+          background: isDark ? "#20242cE6" : "#ffffffE6", border: `1px solid ${T.border}`, boxShadow: "var(--sh-sm)",
+          backdropFilter: "blur(10px)", color: T.textMuted, fontSize: 12, fontWeight: 600, cursor: "pointer",
+        }}>
+          <span style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary }} />
+          Focus mode · Exit
+        </button>
+      )}
+      {prompt && (
+        <div role="dialog" aria-modal="true" aria-labelledby="fm-focus-title" style={{
+          position: "fixed", inset: 0, zIndex: 2147483000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+          background: isDark ? "rgba(10,12,16,0.92)" : "rgba(245,246,248,0.94)", backdropFilter: "blur(14px)",
+        }}>
+          <div style={{ maxWidth: 420, width: "100%", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16, padding: 26, boxShadow: "var(--sh-lg)", textAlign: "center" }}>
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 12, color: col.primary }}><FocusModeIcon size={30} /></div>
+            <h2 id="fm-focus-title" style={{ margin: "0 0 8px", fontSize: 20, fontWeight: 800, color: T.text }}>Leave focus mode?</h2>
+            <p style={{ margin: "0 0 20px", fontSize: 14, lineHeight: 1.5, color: T.textMuted }}>
+              Other tabs and apps make it easy to lose your attention. Stay in focus mode to keep F-Minus the only thing on your screen.
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <button autoFocus onClick={stay} style={{ ...btn, background: col.primary, color: "#fff" }}>Stay focused</button>
+              <button onClick={leave} style={{ ...btn, background: "transparent", color: T.textMuted, border: `1px solid ${T.border}` }}>Leave focus mode</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>,
+    document.body
+  );
+}
+
 function TimerChip({ timer, setTimer, col, T, floating }) {
   if (!timer) return null;
   const paused = timer.status === "paused";
@@ -14626,7 +14763,7 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
     const docsPromptSection = activeDocs.length ? activeDocs.map((d, i) => {
       const label = activeDocs.length > 1 ? `ATTACHMENT ${i + 1} of ${activeDocs.length}, named "${d.name}"` : `a document named "${d.name}"`;
       const body = d.text
-        ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${d.text.slice(0, 9000)}`
+        ? ` Its text content (with [Page N] markers where available) is below. Use it to answer questions and cite page numbers like "(p. 3)" when you can:\n\n${d.text}`
         : d.media
         ? ` It is a${d.mediaKind === "video" ? " video" : "n audio recording"} (e.g. a lecture) — listen to${d.mediaKind === "video" ? "/watch" : ""} it to answer.`
         : " It is an image/screenshot — read it visually to answer. If it looks rotated or sideways, mentally reorient it and read it correctly anyway instead of treating it as unreadable.";
@@ -14694,10 +14831,10 @@ Changing settings: when the student asks to change how the app looks or sounds �
 
 If more than one event could match what the student described, or none do, for either of the two rules above: ask which one instead of guessing — don't emit the tag and don't claim you made a change.
 
-Making a test/quiz (or a brand-new set to study, see above): when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE","studyMode":""}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source, or use whatever the conversation above already established the subject to be); count is how many questions — 10 only if they never said a number, otherwise it MUST be the exact number the student most recently stated, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count default back to 10 once the student has stated a different number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. studyMode is "" for a plain "make me a test" request (they just land in Sets with it) — but set it to "flashcards"|"test"|"match"|"learn" (matching whatever they actually asked to do) whenever they asked to be dropped straight into studying a topic that has no existing set for it — see "Starting a study session" above. Do this immediately, don't ask for confirmation first.
+Making a test/quiz (or a brand-new set to study, see above): when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE","studyMode":""}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source, or use whatever the conversation above already established the subject to be); count is how many questions — 0 if they never said a number (0 means "as many as the topic/material actually needs to be covered completely", NOT a small default), otherwise it MUST be the exact number the student most recently stated, with no upper limit, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count fall back to 0 once the student has stated a number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. studyMode is "" for a plain "make me a test" request (they just land in Sets with it) — but set it to "flashcards"|"test"|"match"|"learn" (matching whatever they actually asked to do) whenever they asked to be dropped straight into studying a topic that has no existing set for it — see "Starting a study session" above. Do this immediately, don't ask for confirmation first.
 ${explicitEditNote ? "" : `Writing notes: when the student asks you to write, make, create, or organize NOTES (not flashcards/a test) on a topic, on a document/note that's attached, or on something the conversation above already covers in enough depth to write up — NEVER write the actual notes out in the chat; the app builds a real, saved Notes entry. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_notes>{"topic":"TOPIC_HERE","folder":"FOLDER_HERE"}</make_notes> — topic is the subject in a few words (leave it "" if a document/note is attached and that's obviously the source, or use whatever the conversation above already established); folder follows the exact same rule as make_test's folder above. Do this immediately, don't ask for confirmation first. This is the tool that means "create its own notes" — a student saying something like "can you write that up as notes" or "make notes on what we just talked about" after a real discussion is exactly this, not something to just answer inline in chat and leave unsaved.${viewingNote ? ` This applies even though the student happens to have a note ("${viewingNote.title}") open in the background right now — that alone doesn't mean this request is about THAT note (see the note on this in the section below); a request for new/different notes on their own topic still uses this tool exactly as described.` : ""}`}
 
-Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, use 8. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
+Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, write as many as it takes to cover the whole note/document — there is no maximum. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
 
 Tracking things to learn: the Progress page keeps a running checklist of specific topics and skills the student is working on ("Things to Learn") and ones they've got down ("Learned") — see the two lists above. This is NOT limited to flashcard sets; literally anything substantive that comes up in this chat belongs here: a concept you just explained, a skill they asked for help with, a topic they said they want to study or understand. Whenever a real, specific topic comes up that isn't already in either list above, and the student actually engages with it (asks about it, asks you to explain or help with it, says they want to learn/study/understand it) — silently add it, appended to your normal reply, with this tag: <log_learning>{"item":"short specific topic name","status":"to_learn"}</log_learning> — for more than one new topic in the same turn, use a JSON array of that same shape instead. Keep "item" short and specific (a real topic name like "Photosynthesis" or "Quadratic Formula," not a full sentence, and not something vague like "math"). Never emit it for pure small talk, thanks, meta questions about the app itself, or a topic already sitting in either list. When the student says they now understand it, get it, learned it, or asks you to mark something as learned or done, match it against the Things to Learn/Learned lists above (fuzzy match by topic, not exact wording) and re-emit this same tag with "status":"learned" for that exact item text — don't invent a new near-duplicate entry for something already listed. This tag is silent bookkeeping: it never needs its own confirming sentence, never replaces answering the student's actual question, and can ride along with any other reply or tag in the same turn.
 Direct requests: when the student explicitly ASKS you to add something to Things to Learn (or "my learning list," "my to-learn list") — "add derivatives to things to learn," "put this on my list" — emit the tag for it right away with ONE short confirming sentence; this is not optional bookkeeping, it's the thing they asked for. If they don't name a topic ("add something I don't know," "add stuff I should learn," "add what I'm weak at"), pick 1-3 real, specific topics yourself — from their Weak cards above first, otherwise from what this chat has covered or their study sets — that aren't already in either list, and emit the tag with those (a JSON array for more than one). This is NOT a request to start a study session on weak cards, so never answer it with start_study. IMPORTANT: saying in words that you added something does NOT add it — it ONLY gets added if the <log_learning> tag is actually in your reply, so never claim you added a topic without the tag.
@@ -15058,7 +15195,7 @@ Formatting rules (important):
           const extracted = await callAI(
             `You turn a student's request into calendar events. Today is ${todayWeekdayForChat}, ${localDateStr()}. Resolve relative dates ("tomorrow", "Friday", "in 3 days") to exact dates. Reply with ONLY a JSON array, no other text: [{"title":"short specific title","date":"YYYY-MM-DD","time":"HH:MM 24-hour start, only if a time was given, else omit","endTime":"HH:MM 24-hour end, only if an end time or length was given, else omit","description":"","type":"one of ${EVENT_TYPES.join("/")}"}]. A plain task or errand is "reminder". If no date can be resolved at all, reply with [].`,
             `${recent ? recent + "\n" : ""}Student: ${raw}`,
-            600
+            8000
           );
           const parsed = parseAiJson(extracted);
           const list = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && e.title && e.date);
@@ -15075,7 +15212,7 @@ Formatting rules (important):
           const extracted = await callAI(
             `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
             raw,
-            600
+            8000
           );
           const parsed = parseAiJson(extracted);
           appActions = (Array.isArray(parsed) ? parsed : [parsed]).filter(a => a && a.action);
@@ -15306,24 +15443,27 @@ Formatting rules (important):
     // do what I told it to" report this remove. 200 is a sanity ceiling against a mistyped
     // request (a stray extra zero), not a real target — generateJsonArrayUntilDone below
     // means there's no token-budget reason to cap this low either.
-    const n = Math.max(4, Math.min(200, Number(count) || 10));
+    // No cap and no fixed default: a stated number is built exactly (any size — the
+    // continuation loop keeps going until it's reached); no number means "cover the whole
+    // topic/material", however many questions that takes.
+    const n = Math.max(0, Math.floor(Number(count) || 0));
     // Each question carries term/def/type/note, so the token budget has to grow with n or a
     // bigger request (e.g. "20 questions") silently gets cut off mid-array — the model then
     // either fails to close the JSON at all, or (worse) stops itself a few questions short of
     // what was actually asked for. ~230 tokens/question plus headroom covers a normal-sized
     // request; generateJsonArrayUntilDone (below) picks up from there once a single reply's
     // own budget runs out, so the 6000 ceiling only bounds one turn, not the whole request.
-    const outTokens = Math.min(6000, 500 + n * 230);
-    const guide = "Create a quiz. " + CARD_CLARITY_RULE + " " + (source ? NO_HALLUCINATION_RULE + " " : "") + `Return ONLY a JSON array of exactly ${n} questions: [{"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions — whatever real mix the material actually supports, not a forced ratio. If the material describes a process, sequence, cycle, or set of ordered steps, make sure individual steps are covered, not just an overview. The question/term itself must never reveal or hint at its own answer. No markdown, no extra text. ` + MATH_LATEX_RULE;
+    const outTokens = n ? Math.min(6000, 500 + n * 230) : 6000;
+    const guide = "Create a quiz. " + CARD_CLARITY_RULE + " " + (source ? NO_HALLUCINATION_RULE + " " : "") + (n ? `Return ONLY a JSON array of exactly ${n} questions: [{` : `Write as many questions as it takes to cover EVERY key term, concept, fact, date, and formula — the small details too. There is no maximum and no target number: thin material may only need a few, a big topic or long document may need a hundred or more. Return ONLY a JSON array: [{`) + `"term":"question or term","def":"the correct answer","type":"q"|"tf"|"def","note":"a short explanation"}]. Mix multiple-choice-style questions, true/false, and definitions — whatever real mix the material actually supports, not a forced ratio. If the material describes a process, sequence, cycle, or set of ordered steps, make sure individual steps are covered, not just an overview. The question/term itself must never reveal or hint at its own answer. No markdown, no extra text. ` + MATH_LATEX_RULE;
     try {
       // generateJsonArrayUntilDone, not a plain call — a big attached document can need more
       // than outTokens' worth of room to cover thoroughly, and this keeps asking for the rest
       // instead of capping the test at whatever fit in one reply.
       let cards;
       if (source?.image || source?.media) {
-        cards = await generateJsonArrayUntilDone(guide, [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Make a quiz from this." }], outTokens);
+        cards = await generateJsonArrayUntilDone(guide, [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Make a quiz from this." }], outTokens, undefined, n);
       } else if (source?.text) {
-        cards = await generateJsonArrayUntilDone(guide, `Material: "${source.name}"\n\n${source.text}`, outTokens);
+        cards = await generateJsonArrayUntilDone(guide, `Material: "${source.name}"\n\n${source.text}`, outTokens, undefined, n);
       } else {
         // Grounds the topic-only path in whatever was actually already discussed, not just
         // the model's own generic recall of the topic name — a few recent turns often already
@@ -15332,10 +15472,11 @@ Formatting rules (important):
         // what's right there is exactly the "forgot what we were talking about" complaint.
         const recentTurns = (messages || []).filter(m => m.text && m.text.trim()).slice(-8).map(m => `${m.role === "ai" ? "Tutor" : "Student"}: ${m.text}`).join("\n");
         const topicPrompt = `Topic: "${topic || "a general review"}"` + (recentTurns ? `\n\nRecent conversation (use any specific facts/details already established here instead of re-deriving generic ones):\n${recentTurns}` : "");
-        cards = await generateJsonArrayUntilDone(guide, topicPrompt, outTokens);
+        cards = await generateJsonArrayUntilDone(guide, topicPrompt, outTokens, undefined, n);
       }
       if (source) cards = await factCheckAgainstSource(cards, source.image ? { image: source.image, mediaType: source.mediaType } : source.media ? { media: source.media, mediaType: source.mediaType, kind: source.mediaKind } : { text: source.text });
       cards = tidyCards((cards || []).filter(c => c && c.term && c.def)).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
+      if (n) cards = cards.slice(0, n);
       if (!cards.length) throw new Error("empty");
       const title = source ? `Test: ${await smartTitle(source.name, cardsSample(cards), "quiz")}` : `Test: ${topic || "Review"}`;
       const setFolder = matchExistingFolder(folder) || pickTopicFolder(folders, [title, topic, cardsSample(cards)]) || "From Tutor";
@@ -15379,14 +15520,14 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
     try {
       let out;
       if (source?.image || source?.media) {
-        const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 4000, system: guide, messages: [{ role: "user", content: [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Write study notes from this." }] }] });
+        const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 32000, system: guide, messages: [{ role: "user", content: [{ type: source.image ? "image" : "media", source: { type: "base64", media_type: source.mediaType, data: source.image || source.media } }, { type: "text", text: "Write study notes from this." }] }] });
         out = data.content?.[0]?.text || "";
       } else if (source?.text) {
-        out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, 4000);
+        out = await callAI(guide, `Material: "${source.name}"\n\n${source.text}`, 32000);
       } else {
         const recentTurns = (messages || []).filter(m => m.text && m.text.trim()).slice(-8).map(m => `${m.role === "ai" ? "Tutor" : "Student"}: ${m.text}`).join("\n");
         const topicPrompt = `Topic: "${topic || "a general review"}"` + (recentTurns ? `\n\nRecent conversation (use any specific facts/details already established here instead of re-deriving generic ones):\n${recentTurns}` : "");
-        out = await callAI(guide, topicPrompt, 4000);
+        out = await callAI(guide, topicPrompt, 32000);
       }
       const parsed = parseAiJson(out);
       let content = String(parsed?.content || "").trim();
@@ -20185,7 +20326,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, streak, lastActiv
     setActiveSet(modePicker); setStudyMode(mode); navigate("study"); setModePicker(null);
   };
   const practiceNeedsWork = () => setModePicker({ id: "needswork" + Date.now(), title: "Needs Work Practice", subject: "Mixed", folder: "", color: "#ef4444", cards: needsWork.map(c => ({ ...c })) });
-  const reviewDue = () => setModePicker({ id: "review" + Date.now(), title: "Scheduled Review", subject: "Mixed", folder: "", color: col.primary, cards: dueCards.slice(0, 20).map(c => ({ ...c })) });
+  const reviewDue = () => setModePicker({ id: "review" + Date.now(), title: "Scheduled Review", subject: "Mixed", folder: "", color: col.primary, cards: dueCards.map(c => ({ ...c })) });
   const askTutorAboutCard = (c) => sendToTutor(`Help me understand "${c.term}": ${c.def}`, "explain");
   const practiceOneCard = (c) => setModePicker({ id: "onecard" + c.id, title: c.term, subject: c.subject || "Mixed", folder: "", color: "#ef4444", cards: [{ ...c }] });
 
