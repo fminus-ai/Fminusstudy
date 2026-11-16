@@ -9255,6 +9255,41 @@ function isMobileWidth() {
   return typeof window !== "undefined" && window.innerWidth < 700;
 }
 
+// A question-type choice for the pre-test settings screen, below — a selectable card (icon
+// badge + label/description + a custom round checkmark) instead of a bare native checkbox,
+// so it reads as a deliberate piece of this app's own design rather than a default form
+// control, and carries enough visual weight on its own even when it's the only one showing
+// (a set with no true/false cards at all has just this one, see hasTF above).
+function QuestionTypeOption({ selected, onClick, label, desc, icon, col, T, isDark }) {
+  return (
+    <button type="button" onClick={onClick} style={{
+      display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left",
+      padding: "12px 14px", borderRadius: 14, cursor: "pointer",
+      border: `1.5px solid ${selected ? col.primary : T.border}`,
+      background: selected ? (isDark ? col.primary + "1a" : col.light) : "transparent",
+      transition: "border-color 0.15s, background 0.15s",
+    }}>
+      <div style={{
+        width: 34, height: 34, borderRadius: 10, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+        background: selected ? col.primary : (isDark ? "#ffffff14" : "#fff"), color: selected ? "#fff" : T.textMuted,
+        border: selected ? "none" : `1px solid ${T.border}`,
+      }}>
+        {icon}
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 700, color: T.text }}>{label}</div>
+        <div style={{ fontSize: 11, color: T.textMuted }}>{desc}</div>
+      </div>
+      <div style={{
+        width: 22, height: 22, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+        border: `2px solid ${selected ? col.primary : T.border}`, background: selected ? col.primary : "transparent", transition: "background 0.15s, border-color 0.15s",
+      }}>
+        {selected && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
+      </div>
+    </button>
+  );
+}
+
 function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSessionsCompleted, sendToTutor, onCardContextChange, col, isDark, T, soundOn, addNotification }) {
   const tfVal = (s) => /^\s*t(rue)?\b/i.test(String(s || "")) ? "True" : "False";
 
@@ -9444,35 +9479,57 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questions, done, q, selected]);
 
-  if (!settingsDone) return (
+  if (!settingsDone) {
+    const mcqAvailable = set.cards.filter(c => c.type !== "tf").length;
+    const tfAvailable = set.cards.filter(c => c.type === "tf").length;
+    const stepBtn = (disabled) => ({
+      width: 36, height: 36, borderRadius: 10, flexShrink: 0, border: `1.5px solid ${T.border}`,
+      background: "transparent", color: T.text, cursor: disabled ? "default" : "pointer",
+      opacity: disabled ? 0.35 : 1, fontSize: 18, fontWeight: 700, lineHeight: 1,
+    });
+    return (
     <div style={{ textAlign: "center", padding: 32, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
+      <div style={{ width: 44, height: 44, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
+      </div>
       <div style={{ fontSize: 18, fontWeight: 800, color: T.text, marginBottom: 4 }}>Test settings</div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 24 }}>Tune this test before you start.</div>
-      <div style={{ textAlign: "left", maxWidth: 320, margin: "0 auto" }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 6 }}>Number of questions</div>
-        <input
-          type="number" min={1} max={Math.max(1, eligibleCards.length)} value={qCount}
-          onChange={e => setQCount(Math.max(1, Math.min(eligibleCards.length || 1, Number(e.target.value) || 1)))}
-          style={{ width: "100%", padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 14, marginBottom: 6, background: T.inputBg, color: T.inputColor }}
-        />
-        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 20 }}>Up to {eligibleCards.length} available with the question types below.</div>
+      <div style={{ textAlign: "left", maxWidth: 340, margin: "0 auto" }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>Number of questions</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+          <button onClick={() => setQCount(n => Math.max(1, n - 1))} disabled={qCount <= 1} style={stepBtn(qCount <= 1)}>−</button>
+          <input
+            type="number" min={1} max={Math.max(1, eligibleCards.length)} value={qCount}
+            onChange={e => setQCount(Math.max(1, Math.min(eligibleCards.length || 1, Number(e.target.value) || 1)))}
+            style={{ flex: 1, minWidth: 0, textAlign: "center", padding: "9px 6px", borderRadius: 10, border: `1.5px solid ${T.border}`, fontSize: 18, fontWeight: 800, background: T.inputBg, color: T.inputColor }}
+          />
+          <button onClick={() => setQCount(n => Math.min(eligibleCards.length || 1, n + 1))} disabled={qCount >= (eligibleCards.length || 1)} style={stepBtn(qCount >= (eligibleCards.length || 1))}>+</button>
+        </div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 22 }}>Up to {eligibleCards.length} available with the question types below.</div>
 
         <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>Question types</div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 24 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.text, cursor: "pointer" }}>
-            <input type="checkbox" checked={includeMCQ} onChange={e => setIncludeMCQ(e.target.checked)} /> Multiple choice
-          </label>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 24 }}>
+          <QuestionTypeOption
+            selected={includeMCQ} onClick={() => setIncludeMCQ(v => !v)} available={mcqAvailable}
+            label="Multiple choice" desc={`${mcqAvailable} card${mcqAvailable === 1 ? "" : "s"} available`}
+            col={col} T={T} isDark={isDark}
+            icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="7" r="2.3" /><circle cx="6" cy="17" r="2.3" /><path d="M12 7h9M12 17h9" /></svg>}
+          />
           {hasTF && (
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.text, cursor: "pointer" }}>
-              <input type="checkbox" checked={includeTF} onChange={e => setIncludeTF(e.target.checked)} /> True / False
-            </label>
+            <QuestionTypeOption
+              selected={includeTF} onClick={() => setIncludeTF(v => !v)} available={tfAvailable}
+              label="True / False" desc={`${tfAvailable} card${tfAvailable === 1 ? "" : "s"} available`}
+              col={col} T={T} isDark={isDark}
+              icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="10" rx="5" /><circle cx="17" cy="12" r="3" fill="currentColor" stroke="none" /></svg>}
+            />
           )}
         </div>
       </div>
       <Btn col={col} onClick={startTest} style={{ padding: "12px 32px" }} disabled={!eligibleCards.length}>Start Test</Btn>
       {!eligibleCards.length && <div style={{ fontSize: 12, color: "#ef4444", marginTop: 10 }}>Pick at least one question type.</div>}
     </div>
-  );
+    );
+  }
 
   if (!questions) return (
     <div style={{ textAlign: "center", padding: 40, background: T.surface, borderRadius: 20, border: `1px solid ${T.border}` }}>
