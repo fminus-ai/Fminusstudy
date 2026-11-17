@@ -3525,6 +3525,7 @@ export default function FMinusAI() {
   const [avatar, setAvatar] = useState("bob");
   const [userName, setUserName] = useState("Student");
   const [activeSet, setActiveSet] = useState(null);
+  const [setUploadFiles, setSetUploadFiles] = useState(null); // files dropped on the Sets page's upload box, handed to Create Set
   const [editingSetId, setEditingSetId] = useState(null); // set id being edited via Create Set page, or null when creating new
   const [studyMode, setStudyMode] = useState(null);
   // Which page the "Back" button in a study session returns to. Defaults to the Library ("Sets"),
@@ -5450,12 +5451,13 @@ export default function FMinusAI() {
   const { rendered: tutorBubbleRendered, closing: tutorBubbleClosing } = useExitAnimation(tutorBubbleOpen, 150);
 
   const goToCreateSet = () => { setEditingSetId(null); navigate("createSet"); };
+  const makeSetFromFiles = (files) => { if (!files || !files.length) return; setSetUploadFiles(files); goToCreateSet(); };
   const goToEditSet = (id) => { setEditingSetId(id); navigate("createSet"); };
   const pages = {
     home:     <HomePage sets={sets} testEvents={testEvents} xp={xp} level={level} xpInLevel={xpInLevel} streak={streak} onQuick5={startQuick5} onReviewDue={startReviewDue} onNewSet={goToCreateSet} onViewEvent={(dateStr) => { setCalendarFocusDate(dateStr); navigate("calendar"); }} {...sharedProps} />,
-    library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} {...sharedProps} />,
+    library:  <LibraryPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openFolderRequest} clearOpenFolderRequest={() => setOpenFolderRequest(null)} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onNewSet={goToCreateSet} onEditSet={goToEditSet} onUploadFiles={makeSetFromFiles} {...sharedProps} />,
     study:    activeSet && studyMode ? <StudyPage set={activeSet} mode={studyMode} returnTo={studyReturnTo} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} onSessionStart={trackStudySession} setPerfectQuizCount={setPerfectQuizCount} setSessionsCompleted={setSessionsCompleted} sendToTutor={sendToTutorPanel} onCardContextChange={setCurrentCardContext} flipCardSignal={flipCardSignal} {...sharedProps} /> : null,
-    createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} setBinFiles={setBinFiles} {...sharedProps} />,
+    createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} setBinFiles={setBinFiles} initialFiles={editingSetId ? null : setUploadFiles} clearInitialFiles={() => setSetUploadFiles(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
@@ -7480,7 +7482,15 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 // Lets the Library search box double as a color filter — typing "green" surfaces every
 // folder you've colored green, not just ones whose name/subject literally says "green".
 const FOLDER_COLOR_NAMES = { "#60a5fa": "blue", "#4ade80": "green", "#f97316": "orange", "#c084fc": "purple", "#fb7185": "pink", "#34d399": "teal", "#94a3b8": "gray" };
-function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager, folderTabs, importFolderToTab }) {
+function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager, folderTabs, importFolderToTab, onUploadFiles }) {
+  const mobile = useContext(MobileModeContext);
+  const setFileInputRef = useRef(null);
+  const setFolderInputRef = useRef(null);
+  const [setDragOver, setSetDragOver] = useState(false);
+  const setFilePress = useFileOrFolderPress(
+    () => setFileInputRef.current?.click(),
+    () => setFolderInputRef.current?.click(),
+  );
   const minimal = useContext(MinimalModeContext);
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("flashcards");
@@ -7673,6 +7683,21 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
           <FolderMenuButton importable={importableFolders} onImport={f => importFolderToTab(f, "library")} onNewFolder={() => setAddingFolder(true)} folderColors={folderColors} col={col} isDark={isDark} T={T} />
           <Btn col={col} onClick={onNewSet}>+ New Set</Btn>
         </div>
+      </div>
+      {/* Drop a file to turn it into a set — same look as the Notes and Resource Bin uploaders.
+          Sends the file to Create Set, which starts generating the deck right away. */}
+      <input ref={setFileInputRef} type="file" multiple accept="image/*,audio/*,video/*,.pdf,.docx,.pptx,.xlsx,.xls,.txt,.csv,.md" style={{ display: "none" }} onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ""; onUploadFiles && onUploadFiles(f); }} />
+      <input ref={setFolderInputRef} type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ""; onUploadFiles && onUploadFiles(f); }} />
+      <div
+        onDrop={e => { e.preventDefault(); e.stopPropagation(); setSetDragOver(false); filesFromDataTransfer(e.dataTransfer).then(f => onUploadFiles && onUploadFiles(f)); }}
+        onDragOver={e => { e.preventDefault(); setSetDragOver(true); }}
+        onDragLeave={() => setSetDragOver(false)}
+        {...setFilePress}
+        title="Click to pick files — press and hold (or right-click) to pick a whole folder"
+        style={{ borderRadius: 16, padding: mobile ? "12px 12px" : "22px 20px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", marginBottom: 14, border: `2px dashed ${setDragOver ? col.primary : T.border}`, background: setDragOver ? (isDark ? col.primary + "14" : col.light) : T.surface2 }}
+      >
+        <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{mobile ? "Tap to make a set from a file" : "Drop a file here (or click) to make a set from it"}</div>
+        {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, slides, photos of notes, audio — flashcards made from everything in it</div>}
       </div>
       <div style={{ marginBottom: 16 }}>
         <Input T={T} value={search} onChange={e => setSearch(e.target.value)} placeholder='Search sets or folders — try a color like "green"...' style={{ width: "100%" }} />
@@ -8137,7 +8162,7 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob }) {
+function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob, initialFiles, clearInitialFiles }) {
   const minimal = useContext(MinimalModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
@@ -8220,7 +8245,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
   // Generate with AI — either a typed topic or an uploaded file goes in, a starter deck
   // comes out, still fully editable below before saving. The two are mutually exclusive:
   // picking a file clears the topic and vice versa.
-  const [mode, setMode] = useState("manual"); // "manual" | "ai"
+  const [mode, setMode] = useState(() => (initialFiles && initialFiles.length ? "ai" : "manual")); // "manual" | "ai"
   const [topic, setTopic] = useState("");
   const [uploadedFile, setUploadedFile] = useState(null); // raw File, when generating from an upload instead
   const [generating, setGenerating] = useState(false);
@@ -8436,6 +8461,26 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
     setGenerating(false);
     finishJob(jobId);
   };
+  // Files dropped on the Sets page's upload box: switch to AI mode, load the first file, and
+  // start generating right away — the student already said what they want by dropping it.
+  const autoGenerateRef = useRef(false);
+  useEffect(() => {
+    if (!initialFiles || !initialFiles.length) return;
+    // A tick later rather than inline, so StrictMode's mount/unmount/mount only runs it once.
+    const t = setTimeout(() => {
+      clearInitialFiles && clearInitialFiles();
+      autoGenerateRef.current = true;
+      applyUploadedFiles(initialFiles);
+    }, 0);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFiles]);
+  useEffect(() => {
+    if (!autoGenerateRef.current || !uploadedFile || generating) return;
+    autoGenerateRef.current = false;
+    generate();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uploadedFile]);
 
   // Wipes the whole draft — title, subject, folder, color, every card, and whatever's in the
   // AI panel — so a generated deck that missed the mark can be thrown out and started over
@@ -18329,6 +18374,8 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
   // A Set, not a single value — nesting means a subfolder's own contents only show once BOTH
   // it and every one of its ancestors are open.
   const [expandedFolders, setExpandedFolders] = useState(() => new Set());
+  // Same search box as Sets: matches a note's title, its text, its folder, or the folder's color.
+  const [noteSearch, setNoteSearch] = useState("");
   const toggleFolderOpen = (f) => setExpandedFolders(prev => {
     const next = new Set(prev);
     if (next.has(f)) next.delete(f); else next.add(f);
@@ -20293,6 +20340,9 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
           </div>
         </div>
       )}
+      <div style={{ marginBottom: 16 }}>
+        <Input T={T} value={noteSearch} onChange={e => setNoteSearch(e.target.value)} placeholder='Search notes or folders — try a color like "green"...' style={{ width: "100%" }} />
+      </div>
       {(() => {
         // Drag a note onto a folder header (or the Unfiled bar) to file it there — same
         // mechanism and same shared `folders` list as dragging a set in the Library.
@@ -20405,15 +20455,21 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
           );
         };
 
-        const folderNames = [...new Set([...visibleFolders, ...notes.map(n => (n.folder || "").trim()).filter(Boolean)])];
-        const unfiled = notes.filter(n => !(n.folder || "").trim());
-        const isFolderOpen = (f) => expandedFolders.has(f);
+        const q = noteSearch.trim().toLowerCase();
+        const colorOf = (f) => FOLDER_COLOR_NAMES[folderColors[f]] || "";
+        const shownNotes = q ? notes.filter(n => (n.title || "").toLowerCase().includes(q) || (n.folder || "").toLowerCase().includes(q) || colorOf((n.folder || "").trim()).includes(q) || (n.content || "").toLowerCase().includes(q)) : notes;
+        const folderNames = [...new Set([...(q ? visibleFolders.filter(f => colorOf(f).includes(q) || f.toLowerCase().includes(q)) : visibleFolders), ...shownNotes.map(n => (n.folder || "").trim()).filter(Boolean)])];
+        const unfiled = shownNotes.filter(n => !(n.folder || "").trim());
+        const isFolderOpen = (f) => (q ? true : expandedFolders.has(f));
+        if (q && !shownNotes.length && !folderNames.length) {
+          return <div style={{ padding: 24, textAlign: "center", fontSize: 13, color: T.textMuted }}>No notes match &ldquo;{noteSearch.trim()}&rdquo;</div>;
+        }
         const orderedFolders = flattenFolderTree(folderNames, folderOrder, isFolderOpen);
 
         return (
           <div onPointerDown={startMarquee} style={{ display: "flex", flexDirection: "column", gap: minimal ? 10 : 12, position: "relative" }}>
             {orderedFolders.map(({ name: f, depth }) => {
-              const items = notes.filter(n => (n.folder || "").trim() === f);
+              const items = shownNotes.filter(n => (n.folder || "").trim() === f);
               const open = isFolderOpen(f);
               const isRenaming = renamingFolder === f;
               const folderSelected = selectMode && items.length > 0 && items.every(n => selectedNoteIds.has(n.id));
