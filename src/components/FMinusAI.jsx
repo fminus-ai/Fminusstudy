@@ -5605,6 +5605,13 @@ export default function FMinusAI() {
         .fm-note-editor h3 { font-size: 1.1em; font-weight: 800; }
         .fm-note-editor blockquote { border-left: 3px solid currentColor; opacity: .85; padding-left: 12px; margin: 8px 0; font-style: italic; }
         .fm-note-editor ul, .fm-note-editor ol { padding-left: 26px; margin: 4px 0; }
+        .fm-note-editor ol { list-style: decimal; }
+        .fm-note-editor ol ol { list-style: lower-alpha; }
+        .fm-note-editor ol ol ol { list-style: lower-roman; }
+        .fm-note-editor ul { list-style: disc; }
+        .fm-note-editor ul ul { list-style: circle; }
+        .fm-note-editor ul ul ul { list-style: square; }
+        .fm-note-editor li { display: list-item; }
         .fm-note-editor pre { background: rgba(127,127,127,0.12); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.9em; }
         .fm-note-editor table { border-collapse: collapse; width: 100%; margin: 8px 0; }
         .fm-note-editor td, .fm-note-editor th { border: 1px solid rgba(127,127,127,0.3); padding: 6px 10px; text-align: left; }
@@ -5613,8 +5620,8 @@ export default function FMinusAI() {
         .fm-note-editor summary { cursor: pointer; font-weight: 600; }
         .fm-note-editor [data-block="callout"] { background: rgba(127,127,127,0.12); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
         .fm-note-editor [data-block="bookmark"] { display: block; border: 1px solid rgba(127,127,127,0.3); border-radius: 10px; padding: 10px 12px; margin: 8px 0; text-decoration: none; cursor: default; }
-        .fm-note-editor [data-block="check"] { display: flex; align-items: flex-start; gap: 8px; }
-        .fm-note-editor [data-block="check"] input { margin-top: 4px; }
+        .fm-note-editor [data-block="check"] { display: block; position: relative; padding-left: 26px; }
+        .fm-note-editor [data-block="check"] > input { position: absolute; left: 2px; top: 0.35em; margin: 0; }
         /* A gentler, organic drift for the Tutor "thinking" dots — small movement
            in both axes plus a light scale pulse, not a rigid up-down bounce. */
         @keyframes floatDot {
@@ -16606,6 +16613,7 @@ const NOTE_FONTS = [
   { name: "Comic Sans MS", css: "'Comic Sans MS', 'Comic Sans', cursive" },
 ];
 const NOTE_FONT_SIZES = [8, 9, 10, 11, 12, 14, 18, 24, 36, 48];
+const NOTE_INDENT_PX = 36; // one indent step (Word's is half an inch)
 // A single dot in the toolbar's text-color/highlight popover — a real component (not a plain
 // helper called mid-render) since it's the one place the toolbar needs an onClick that only
 // touches the editor's ref inside the handler, never during render itself.
@@ -16745,6 +16753,9 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
     let lineSpacing = null;
     const spacingMatch = line.match(/^\{\{spacing:([\d.]+)\}\}/);
     if (spacingMatch) { lineSpacing = spacingMatch[1]; line = line.slice(spacingMatch[0].length); }
+    let lineIndent = 0;
+    const indentMatch = line.match(/^\{\{indent:(\d+)\}\}/);
+    if (indentMatch) { lineIndent = +indentMatch[1]; line = line.slice(indentMatch[0].length); }
 
     // Code block: ```...```
     if (/^```/.test(line.trim())) {
@@ -16897,7 +16908,7 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
       i++; continue;
     }
 
-    blocks.push(<div key={i} data-mline={i} style={{ fontSize: 14, lineHeight: lineSpacing || 1.7, color, margin: "3px 0", textAlign: lineAlign || "left" }}>{renderInline(line, marks, onMarkClick, i)}</div>);
+    blocks.push(<div key={i} data-mline={i} style={{ fontSize: 14, lineHeight: lineSpacing || 1.7, color, margin: "3px 0", marginLeft: lineIndent ? lineIndent * NOTE_INDENT_PX : undefined, textAlign: lineAlign || "left" }}>{renderInline(line, marks, onMarkClick, i)}</div>);
     i++;
   }
   return <>{blocks}</>;
@@ -16966,8 +16977,11 @@ function noteContentToPrintHtml(text, latexOn = true) {
     let lineSpacing = null;
     const spacingMatch = line.match(/^\{\{spacing:([\d.]+)\}\}/);
     if (spacingMatch) { lineSpacing = spacingMatch[1]; line = line.slice(spacingMatch[0].length); }
-    const alignAttr = (lineAlign || lineSpacing)
-      ? ` style="${[lineAlign && `text-align:${lineAlign}`, lineSpacing && `line-height:${lineSpacing}`].filter(Boolean).join(";")}"`
+    let lineIndent = 0;
+    const indentMatch = line.match(/^\{\{indent:(\d+)\}\}/);
+    if (indentMatch) { lineIndent = +indentMatch[1]; line = line.slice(indentMatch[0].length); }
+    const alignAttr = (lineAlign || lineSpacing || lineIndent)
+      ? ` style="${[lineAlign && `text-align:${lineAlign}`, lineSpacing && `line-height:${lineSpacing}`, lineIndent && `margin-left:${lineIndent * NOTE_INDENT_PX}px`].filter(Boolean).join(";")}"`
       : "";
     let m;
     if (line.trim() === "") { closeList(); html += `<div style="height:10px"></div>`; }
@@ -17042,8 +17056,11 @@ function tokensToEditableHtml(text) {
     let lineSpacing = null;
     const spacingMatch = line.match(/^\{\{spacing:([\d.]+)\}\}/);
     if (spacingMatch) { lineSpacing = spacingMatch[1]; line = line.slice(spacingMatch[0].length); }
-    const styleAttr = (lineAlign || lineSpacing)
-      ? ` style="${[lineAlign && `text-align:${lineAlign}`, lineSpacing && `line-height:${lineSpacing}`].filter(Boolean).join(";")}"`
+    let lineIndent = 0;
+    const indentMatch = line.match(/^\{\{indent:(\d+)\}\}/);
+    if (indentMatch) { lineIndent = +indentMatch[1]; line = line.slice(indentMatch[0].length); }
+    const styleAttr = (lineAlign || lineSpacing || lineIndent)
+      ? ` style="${[lineAlign && `text-align:${lineAlign}`, lineSpacing && `line-height:${lineSpacing}`, lineIndent && `margin-left:${lineIndent * NOTE_INDENT_PX}px`].filter(Boolean).join(";")}"`
       : "";
     if (/^```/.test(line.trim())) {
       const codeLines = []; i++;
@@ -17201,8 +17218,20 @@ function inlineNodeToTokens(node) {
   if (tag === "INPUT" || tag === "IMG") return "";
   if (node.hasAttribute("data-pg-spacer")) return ""; // a page-break spacer is layout only, never content
   const childText = () => Array.from(node.childNodes).map(inlineNodeToTokens).join("");
-  if (NOTE_INLINE_TAG_TOKEN[tag]) { const name = NOTE_INLINE_TAG_TOKEN[tag]; return `{{${name}}}${childText()}{{/${name}}}`; }
-  if (tag === "A") return `{{link:${node.getAttribute("href") || ""}}}${childText()}{{/link}}`;
+  // Browsers sometimes put size/font/color straight onto a <b>/<i>/<a>/... (pasting does this) —
+  // keep it, not just the bold/italic.
+  const withStyle = (inner) => {
+    const st = node.style;
+    if (!st) return inner;
+    let out = inner;
+    if (st.backgroundColor) { const nm = nearestNoteColorName(cssColorToHex(st.backgroundColor), "bg"); if (nm) out = `{{${nm}}}${out}{{/${nm}}}`; }
+    if (st.color) { const nm = nearestNoteColorName(cssColorToHex(st.color), "text"); if (nm) out = `{{${nm}}}${out}{{/${nm}}}`; }
+    if (st.fontFamily) out = `{{font:${st.fontFamily}}}${out}{{/font}}`;
+    if (st.fontSize) out = `{{size:${st.fontSize}}}${out}{{/size}}`;
+    return out;
+  };
+  if (NOTE_INLINE_TAG_TOKEN[tag]) { const name = NOTE_INLINE_TAG_TOKEN[tag]; return withStyle(`{{${name}}}${childText()}{{/${name}}}`); }
+  if (tag === "A") return withStyle(`{{link:${node.getAttribute("href") || ""}}}${childText()}{{/link}}`);
   if (tag === "SPAN") {
     const cat = node.getAttribute("data-cat");
     const style = node.style;
@@ -17240,6 +17269,8 @@ function blockNodeToTokenLines(node) {
   if (align && align !== "left" && align !== "start") lines = lines.map(l => `{{align:${align}}}${l}`);
   const spacing = node.style && node.style.lineHeight;
   if (spacing) lines = lines.map(l => `{{spacing:${spacing}}}${l}`);
+  const indent = node.style ? Math.round((parseFloat(node.style.marginLeft) || 0) / NOTE_INDENT_PX) : 0;
+  if (indent > 0) lines = lines.map(l => `{{indent:${indent}}}${l}`);
   return lines;
 }
 function blockNodeToTokenLinesInner(node) {
@@ -17353,10 +17384,60 @@ function domPositionAtOffset(root, offset) {
 // tools) survives through real tags or this app's own controlled tokens, never a raw style
 // attribute — so dropping "style" entirely loses nothing we actually support, only whatever
 // arbitrary styling the source page happened to carry.
+// Removes the page-break layout marks (see the pagination effect in NotesPage) — before any
+// toolbar command runs, so a list/quote/indent command never copies a spacer or a page-break
+// margin into the blocks it builds. They're laid out again right after.
+function stripPageBreakMarks(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-pg-spacer]").forEach(sp => { const parent = sp.parentNode; sp.remove(); parent && parent.normalize(); });
+  root.querySelectorAll("[data-pg-break]").forEach(el => { el.style.marginTop = ""; el.removeAttribute("data-pg-break"); });
+}
+// Pasted text keeps its look, like Word: size, font, color, highlight, bold/italic/underline/
+// strike, alignment and line spacing survive. Everything else in a source's inline styles
+// (fixed widths, page backgrounds on whole blocks, positioning...) is dropped — those were what
+// used to blow the note's layout apart, which is why style used to be dropped entirely.
+function keepPastedFormatting(root) {
+  const isDefaultColor = (c) => {
+    const m = String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+    if (!m) return /^(black|#000(000)?|inherit|initial|windowtext|currentcolor)$/i.test(String(c).trim());
+    const [r, g, b, a] = [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]];
+    return a === 0 || (r < 70 && g < 70 && b < 70 && Math.max(r, g, b) - Math.min(r, g, b) < 20);
+  };
+  const isNoBg = (c) => { const m = String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/); return !c || /transparent|initial|inherit/i.test(c) || (m && (m[4] === "0" || (+m[1] > 245 && +m[2] > 245 && +m[3] > 245))); };
+  const wrapChildren = (el, tag) => { const w = document.createElement(tag); while (el.firstChild) w.appendChild(el.firstChild); el.appendChild(w); return w; };
+  Array.from(root.querySelectorAll("*")).forEach(el => {
+    const st = el.style;
+    if (!st) return;
+    const tag = el.tagName;
+    const block = PASTE_BLOCK_TAGS.has(tag) || tag === "LI" || tag === "P";
+    const fw = st.fontWeight, fs = st.fontStyle, td = (st.textDecorationLine || st.textDecoration || "");
+    const size = st.fontSize, family = st.fontFamily, color = st.color, bg = st.backgroundColor;
+    const align = st.textAlign, lh = st.lineHeight;
+    el.removeAttribute("style");
+    // Google Docs wraps a whole paste in <b style="font-weight:normal">: that is NOT bold.
+    if ((tag === "B" || tag === "STRONG") && (fw === "normal" || fw === "400")) { const parent = el.parentNode; while (el.firstChild) parent.insertBefore(el.firstChild, el); el.remove(); return; }
+    if (block) {
+      if (align && /^(center|right|justify)$/.test(align)) el.style.textAlign = align;
+      if (lh && /^[\d.]+$/.test(lh)) el.style.lineHeight = lh;
+    }
+    let inner = el;
+    const span = (css) => { const sp = wrapChildren(inner, "span"); Object.assign(sp.style, css); inner = sp; return sp; };
+    const css = {};
+    if (size && /^[\d.]+(px|pt|em|rem|%)$/.test(size)) css.fontSize = size;
+    if (family) css.fontFamily = family;
+    if (color && !isDefaultColor(color)) css.color = color;
+    if (bg && !block && !isNoBg(bg)) css.backgroundColor = bg;
+    if (Object.keys(css).length) { if (tag === "SPAN") Object.assign(el.style, css); else span(css); }
+    if (tag !== "B" && tag !== "STRONG" && /^(bold|bolder|[6-9]00)$/.test(fw || "")) wrapChildren(inner, "b");
+    if (tag !== "I" && tag !== "EM" && fs === "italic") wrapChildren(inner, "i");
+    if (tag !== "U" && /underline/.test(td)) wrapChildren(inner, "u");
+    if (tag !== "S" && tag !== "STRIKE" && tag !== "DEL" && /line-through/.test(td)) wrapChildren(inner, "s");
+  });
+}
 function sanitizePastedHtml(html) {
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ["b", "strong", "i", "em", "u", "s", "strike", "del", "a", "p", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "span", "table", "thead", "tbody", "tr", "td", "th", "img", "hr", "pre", "code"],
-    ALLOWED_ATTR: ["href", "src", "alt"],
+    ALLOWED_ATTR: ["href", "src", "alt", "style"],
     ALLOWED_URI_REGEXP: /^(?:https?:|data:image\/|mailto:)/i,
     ALLOW_DATA_ATTR: false,
   });
@@ -18025,8 +18106,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       return d === "block" || d === "list-item" || d === "flex" || d === "grid" || d === "table" || d === "flow-root";
     };
     const measure = () => {
-      contentEl.querySelectorAll("[data-pg-spacer]").forEach(sp => { const parent = sp.parentNode; sp.remove(); parent && parent.normalize(); });
-      contentEl.querySelectorAll("[data-pg-break]").forEach(el => { el.style.marginTop = ""; el.removeAttribute("data-pg-break"); });
+      stripPageBreakMarks(contentEl);
       const outerRect = outerEl.getBoundingClientRect();
       const scale = outerEl.offsetWidth ? outerRect.width / outerEl.offsetWidth : 1; // the page-zoom control
       const nominal = (outerEl.clientWidth || 840) * PAGE_ASPECT;
@@ -18139,13 +18219,39 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       const lastEl = contentEl.lastElementChild;
       const last = lastEl ? Y(lastEl.getBoundingClientRect().bottom) + PAGE_PADDING_V - sheetTop : 0;
       heights.push(Math.max(sheetH, last));
+      // Each page's writable area, so typing can tell at once when it has run off a page.
+      let zt = 0;
+      zonesRef.current = heights.map(h => { const z = { top: zt + PAGE_PADDING_V, bottom: zt + h - PAGE_PADDING_V }; zt += h + PAGE_GAP; return z; });
       setPageHeights(prev => (prev.length === heights.length && prev.every((h, k) => Math.abs(h - heights[k]) < 1)) ? prev : heights);
     };
     let raf = 0, timer = 0, composing = false;
-    // Edits re-flow after a short pause rather than on every keystroke: rearranging the page
-    // between keystrokes made Chrome's Undo take back one letter at a time instead of the
-    // whole burst of typing.
-    const mo = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(schedule, 300); });
+    const zonesRef = { current: [] };
+    // Has the caret (or the end of the document) run off the bottom of a page? Then the next
+    // page has to appear right now, not after the typing pause.
+    const ranOffPage = () => {
+      const zones = zonesRef.current;
+      if (!zones.length) return true;
+      const top0 = outerEl.getBoundingClientRect().top;
+      const sc = outerEl.offsetWidth ? outerEl.getBoundingClientRect().width / outerEl.offsetWidth : 1;
+      const inZone = (y) => zones.some(z => y >= z.top - 1 && y <= z.bottom + 1);
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && contentEl.contains(sel.anchorNode)) {
+        const r = sel.getRangeAt(0);
+        let rc = r.getClientRects()[0];
+        if (!rc || (!rc.height && !rc.top)) { const n = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode; rc = n && n.getBoundingClientRect(); }
+        if (rc && rc.height && !inZone((rc.bottom - top0) / sc - 2)) return true;
+      }
+      const lastEl = contentEl.lastElementChild;
+      return !!lastEl && (lastEl.getBoundingClientRect().bottom - top0) / sc > zones[zones.length - 1].bottom + 2;
+    };
+    // Other edits re-flow after a short pause rather than on every keystroke: rearranging the
+    // page between keystrokes made Chrome's Undo take back one letter at a time.
+    const onChange = () => {
+      clearTimeout(timer);
+      if (ranOffPage()) schedule();
+      else timer = setTimeout(schedule, 300);
+    };
+    const mo = new MutationObserver(onChange);
     const observe = () => mo.observe(contentEl, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style", "class"] });
     const run = () => {
       raf = 0;
@@ -18175,7 +18281,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     contentEl.addEventListener("keydown", onKeyDown, true);
     contentEl.addEventListener("compositionstart", onCompStart);
     contentEl.addEventListener("compositionend", onCompEnd);
-    const ro = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(schedule, 300); });
+    const ro = new ResizeObserver(onChange);
     ro.observe(outerEl);
     ro.observe(contentEl);
     observe();
@@ -18405,6 +18511,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
   const restoreSavedRange = () => {
     const el = contentRef.current;
     if (!el) return false;
+    stripPageBreakMarks(el);
     el.focus();
     const s = window.getSelection();
     const r = savedRangeRef.current;
@@ -18626,13 +18733,13 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     const html = dt && dt.getData("text/html");
     const plain = dt ? dt.getData("text/plain") : "";
     if (html && html.trim()) {
-      const sanitized = sanitizePastedHtml(html);
       const wrapper = document.createElement("div");
-      wrapper.innerHTML = sanitized;
+      wrapper.innerHTML = sanitizePastedHtml(html);
+      keepPastedFormatting(wrapper);
       const nodes = Array.from(wrapper.childNodes);
       const hasBlock = nodes.some(n => n.nodeType === 1 && PASTE_BLOCK_TAGS.has(n.tagName));
       if (hasBlock && contentRef.current) insertBlocksAtCaret(contentRef.current, nodes);
-      else document.execCommand("insertHTML", false, sanitized);
+      else document.execCommand("insertHTML", false, wrapper.innerHTML);
     } else if (plain) {
       const esc = (s) => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
       document.execCommand("insertHTML", false, esc(plain).replace(/\r\n|\r|\n/g, "<br>"));
@@ -18754,13 +18861,139 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     findCurrentBlocks().forEach(b => { b.style.lineHeight = value; });
     syncContentFromDom();
   };
-  const toggleBullet = () => { if (!restoreSavedRange()) return; document.execCommand("insertUnorderedList"); syncContentFromDom(); };
-  const toggleNumbered = () => { if (!restoreSavedRange()) return; document.execCommand("insertOrderedList"); syncContentFromDom(); };
-  const toggleChecklist = () => { if (!restoreSavedRange()) return; findCurrentBlocks().forEach(toggleChecklistOnSingleBlock); syncContentFromDom(); };
+  // Word-style indent: inside a list it nests the item one level; on a normal paragraph it just
+  // moves the paragraph right (half an inch a step). The browser's own "indent" command wrapped
+  // plain paragraphs in a quote block instead, which is why the buttons looked broken.
+  const changeIndent = (dir) => {
+    const el = contentRef.current;
+    if (!el || !restoreSavedRange()) return;
+    const s = window.getSelection();
+    const anchor = s.anchorNode && (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode);
+    const li = anchor && anchor.closest && anchor.closest("li");
+    if (li && el.contains(li)) { document.execCommand(dir > 0 ? "indent" : "outdent"); syncContentFromDom(); return; }
+    findCurrentBlocks().forEach(b => {
+      const level = Math.max(0, Math.round((parseFloat(b.style.marginLeft) || 0) / NOTE_INDENT_PX) + dir);
+      b.style.marginLeft = level ? `${level * NOTE_INDENT_PX}px` : "";
+    });
+    syncContentFromDom();
+  };
+  // ---- Lists, checklists and quotes, done by hand like Word instead of with the browser's own
+  // execCommand list/quote commands. Those nested the list inside a paragraph, squashed several
+  // paragraphs into ONE (joined with line breaks) when a list was turned off, and wrapped a list
+  // inside a checklist row — stacking a few of them produced the mangled text. Here every
+  // paragraph stays its own paragraph: each touched paragraph (a top-level block, or one <li> of
+  // a top-level list) becomes a "unit" that gets converted on its own.
+  const tidyTopLevel = (el) => {
+    // A list stuck inside a plain wrapper <div> (left by the old commands) moves up a level.
+    Array.from(el.children).forEach(b => {
+      if (b.tagName === "DIV" && !b.getAttribute("data-block") && b.children.length && Array.from(b.childNodes).every(n => (n.nodeType === 1 && (n.tagName === "OL" || n.tagName === "UL")) || (n.nodeType === 3 && !n.data.trim()))) {
+        while (b.firstChild) b.parentNode.insertBefore(b.firstChild, b);
+        b.remove();
+      }
+    });
+    // Loose text/inline bits sitting directly in the editor get their own paragraph.
+    let run = null;
+    Array.from(el.childNodes).forEach(n => {
+      const loose = n.nodeType === 3 ? !!n.data.trim() : (n.nodeType === 1 && /^(B|I|U|S|STRIKE|EM|STRONG|SPAN|A|BR|FONT|SUB|SUP|CODE)$/.test(n.tagName) && !n.hasAttribute("data-pg-spacer"));
+      if (loose) { if (!run) { run = document.createElement("div"); el.insertBefore(run, n); } run.appendChild(n); }
+      else run = null;
+    });
+  };
+  const selectedUnits = () => {
+    const el = contentRef.current;
+    if (!el || !restoreSavedRange()) return [];
+    tidyTopLevel(el);
+    const s = window.getSelection();
+    if (!s.rangeCount) return [];
+    const range = s.getRangeAt(0);
+    const units = [];
+    Array.from(el.children).forEach(b => {
+      if (!range.intersectsNode(b)) return;
+      if (b.tagName === "OL" || b.tagName === "UL") Array.from(b.children).forEach(li => { if (li.tagName === "LI" && range.intersectsNode(li)) units.push({ li }); });
+      else if (/^(DIV|P|H1|H2|H3|H4|H5|H6|BLOCKQUOTE)$/.test(b.tagName) && b.getAttribute("data-block") !== "img") units.push({ block: b });
+    });
+    return units;
+  };
+  const copyParaStyle = (from, to) => { ["textAlign", "lineHeight", "marginLeft"].forEach(k => { if (from.style && from.style[k]) to.style[k] = from.style[k]; }); };
+  // Turns one unit back into a plain paragraph <div>, in place (splitting its list if needed).
+  const unitToDiv = (u) => {
+    if (u.li) {
+      const li = u.li, list = li.parentElement;
+      const rest = document.createElement(list.tagName);
+      let n = li.nextSibling;
+      while (n) { const nx = n.nextSibling; rest.appendChild(n); n = nx; }
+      const div = document.createElement("div");
+      copyParaStyle(li, div);
+      const nested = [];
+      while (li.firstChild) { const c = li.firstChild; if (c.nodeType === 1 && (c.tagName === "OL" || c.tagName === "UL")) { nested.push(c); li.removeChild(c); } else div.appendChild(c); }
+      li.remove();
+      list.after(div);
+      let tail = div;
+      nested.forEach(nl => { tail.after(nl); tail = nl; });
+      if (rest.children.length) tail.after(rest);
+      if (!list.children.length) list.remove();
+      if (!div.childNodes.length) div.appendChild(document.createElement("br"));
+      return div;
+    }
+    const b = u.block;
+    if (b.tagName === "DIV" && !b.getAttribute("data-block")) return b;
+    const div = document.createElement("div");
+    copyParaStyle(b, div);
+    Array.from(b.childNodes).forEach(c => { if (!(c.nodeType === 1 && c.tagName === "INPUT")) div.appendChild(c); });
+    if (!div.childNodes.length) div.appendChild(document.createElement("br"));
+    b.replaceWith(div);
+    return div;
+  };
+  const selectNodes = (first, last) => {
+    const r = document.createRange();
+    r.setStart(first, 0);
+    r.setEnd(last, last.childNodes.length);
+    const s = window.getSelection();
+    s.removeAllRanges(); s.addRange(r);
+    savedRangeRef.current = r.cloneRange();
+  };
+  const toggleList = (tag) => {
+    const units = selectedUnits();
+    if (!units.length) return;
+    const allOn = units.every(u => u.li && u.li.parentElement.tagName === tag);
+    const divs = units.map(unitToDiv);
+    if (allOn) { selectNodes(divs[0], divs[divs.length - 1]); syncContentFromDom(); return; }
+    let list = document.createElement(tag);
+    divs[0].before(list);
+    divs.forEach(d => {
+      const li = document.createElement("li");
+      copyParaStyle(d, li);
+      li.style.marginLeft = "";
+      while (d.firstChild) li.appendChild(d.firstChild);
+      list.appendChild(li);
+      d.remove();
+    });
+    // Join a list sitting right before/after it, so numbering carries on like Word.
+    const prev = list.previousElementSibling;
+    if (prev && prev.tagName === tag) { while (list.firstChild) prev.appendChild(list.firstChild); list.remove(); list = prev; }
+    const next = list.nextElementSibling;
+    if (next && next.tagName === tag) { while (next.firstChild) list.appendChild(next.firstChild); next.remove(); }
+    selectNodes(list, list);
+    syncContentFromDom();
+  };
+  const toggleBullet = () => toggleList("UL");
+  const toggleNumbered = () => toggleList("OL");
+  const toggleChecklist = () => {
+    const units = selectedUnits();
+    if (!units.length) return;
+    const allOn = units.every(u => u.block && u.block.getAttribute("data-block") === "check");
+    const divs = units.map(unitToDiv);
+    const out = allOn ? divs : divs.map(toggleChecklistOnSingleBlock);
+    selectNodes(out[0], out[out.length - 1]);
+    syncContentFromDom();
+  };
   const toggleQuote = () => {
-    if (!restoreSavedRange()) return;
-    const already = findCurrentBlocks().every(b => b.tagName === "BLOCKQUOTE");
-    document.execCommand("formatBlock", false, already ? "P" : "BLOCKQUOTE");
+    const units = selectedUnits();
+    if (!units.length) return;
+    const allOn = units.every(u => u.block && u.block.tagName === "BLOCKQUOTE");
+    const divs = units.map(unitToDiv);
+    const out = allOn ? divs : divs.map(d => { const q = document.createElement("blockquote"); copyParaStyle(d, q); while (d.firstChild) q.appendChild(d.firstChild); d.replaceWith(q); return q; });
+    selectNodes(out[0], out[out.length - 1]);
     syncContentFromDom();
   };
 
@@ -18831,31 +19064,15 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 9H7a4 4 0 1 0 0 8h3" /><path d="M14 9l-3.2-3.2M14 9l-3.2 3.2" /></svg>
       </ToolbarIconBtn>
       {toolbarDivider}
-      {/* Paragraph style stays essential — Normal/H1/H2/H3 is exactly the Title/Subtitle
-          layers a note actually needs, so it's visible before ever opening "More". */}
+      <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} style={{ ...toolbarSelect, width: 76 }} title="Zoom">
+        {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
+      </select>
+      {toolbarDivider}
       <select value={fmt.block} onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 130 }} title="Paragraph style">
         <option value="0">Normal text</option>
         <option value="1">Heading 1</option>
         <option value="2">Heading 2</option>
         <option value="3">Heading 3</option>
-      </select>
-      {toolbarDivider}
-      <ToolbarIconBtn isDark={isDark} title="Bold (Ctrl/Cmd+B)" onClick={() => { if (restoreSavedRange()) { document.execCommand("bold"); syncContentFromDom(); } }}>B</ToolbarIconBtn>
-      <ToolbarIconBtn isDark={isDark} title="Italic (Ctrl/Cmd+I)" onClick={() => { if (restoreSavedRange()) { document.execCommand("italic"); syncContentFromDom(); } }}><i>I</i></ToolbarIconBtn>
-      <ToolbarIconBtn isDark={isDark} title="Bulleted list" onClick={toggleBullet}>
-        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="2.2" cy="4" r="1.1" fill="currentColor" stroke="none" /><path d="M6 4h10" /><circle cx="2.2" cy="9" r="1.1" fill="currentColor" stroke="none" /><path d="M6 9h10" /><circle cx="2.2" cy="14" r="1.1" fill="currentColor" stroke="none" /><path d="M6 14h10" /></svg>
-      </ToolbarIconBtn>
-      {toolbarDivider}
-      <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} style={{ ...toolbarSelect, width: 76 }} title="Zoom">
-        {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
-      </select>
-      {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setLineSpacing(e.target.value)} style={{ ...toolbarSelect, width: 92 }} title="Line spacing">
-        <option value="ph" disabled>Spacing</option>
-        <option value="1">Single</option>
-        <option value="1.15">1.15</option>
-        <option value="1.5">1.5</option>
-        <option value="2">Double</option>
       </select>
       {toolbarDivider}
       <select value={fmt.fontCss || "cur"} onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "cur" ? null : e.target.value)} style={{ ...toolbarSelect, width: 140 }} title="Font">
@@ -18868,6 +19085,8 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
         {NOTE_FONT_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
       </select>
       {toolbarDivider}
+      <ToolbarIconBtn isDark={isDark} title="Bold (Ctrl/Cmd+B)" onClick={() => { if (restoreSavedRange()) { document.execCommand("bold"); syncContentFromDom(); } }}>B</ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Italic (Ctrl/Cmd+I)" onClick={() => { if (restoreSavedRange()) { document.execCommand("italic"); syncContentFromDom(); } }}><i>I</i></ToolbarIconBtn>
       <ToolbarIconBtn isDark={isDark} title="Underline (Ctrl/Cmd+U)" onClick={() => { if (restoreSavedRange()) { document.execCommand("underline"); syncContentFromDom(); } }}><u>U</u></ToolbarIconBtn>
       <ToolbarIconBtn isDark={isDark} title="Strikethrough" onClick={() => { if (restoreSavedRange()) { document.execCommand("strikethrough"); syncContentFromDom(); } }}><s>S</s></ToolbarIconBtn>
       <div style={{ position: "relative" }} data-color-menu>
@@ -18917,21 +19136,32 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       <ToolbarIconBtn isDark={isDark} title="Justify" onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyFull"); syncContentFromDom(); } }}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M2 8h14M2 12h14M2 16h14" /></svg>
       </ToolbarIconBtn>
+      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setLineSpacing(e.target.value)} style={{ ...toolbarSelect, width: 92 }} title="Line spacing">
+        <option value="ph" disabled>Spacing</option>
+        <option value="1">Single</option>
+        <option value="1.15">1.15</option>
+        <option value="1.5">1.5</option>
+        <option value="2">Double</option>
+      </select>
       {toolbarDivider}
       <ToolbarIconBtn isDark={isDark} title="Numbered list" onClick={toggleNumbered}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><text x="0" y="5.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">1.</text><path d="M6 4h10" /><text x="0" y="10.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">2.</text><path d="M6 9h10" /><text x="0" y="15.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">3.</text><path d="M6 14h10" /></svg>
       </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Bulleted list" onClick={toggleBullet}>
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="2.2" cy="4" r="1.1" fill="currentColor" stroke="none" /><path d="M6 4h10" /><circle cx="2.2" cy="9" r="1.1" fill="currentColor" stroke="none" /><path d="M6 9h10" /><circle cx="2.2" cy="14" r="1.1" fill="currentColor" stroke="none" /><path d="M6 14h10" /></svg>
+      </ToolbarIconBtn>
       <ToolbarIconBtn isDark={isDark} title="Checklist" onClick={toggleChecklist}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="0.8" y="2.3" width="4" height="4" rx="1" /><path d="M1.6 4.3l1 1 1.8-2" /><path d="M6.5 4.3h10" /><rect x="0.8" y="11.3" width="4" height="4" rx="1" /><path d="M6.5 13.3h10" /></svg>
       </ToolbarIconBtn>
-      <ToolbarIconBtn isDark={isDark} title="Quote" onClick={toggleQuote}>
-        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 4.5c-1.7 1-2.3 2.6-2.3 4.8S3.7 13 5.5 13" /><path d="M11.5 4.5c-1.7 1-2.3 2.6-2.3 4.8s1 3.7 2.8 3.7" /></svg>
-      </ToolbarIconBtn>
-      <ToolbarIconBtn isDark={isDark} title="Decrease indent" onClick={() => { if (restoreSavedRange()) { document.execCommand("outdent"); syncContentFromDom(); } }}>
+      {toolbarDivider}
+      <ToolbarIconBtn isDark={isDark} title="Decrease indent" onClick={() => changeIndent(-1)}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M5.5 6.5l-2.5 2 2.5 2" /></svg>
       </ToolbarIconBtn>
-      <ToolbarIconBtn isDark={isDark} title="Increase indent (or Tab in a list — turns a bullet into a sub-bullet)" onClick={() => { if (restoreSavedRange()) { document.execCommand("indent"); syncContentFromDom(); } }}>
+      <ToolbarIconBtn isDark={isDark} title="Increase indent (or Tab in a list — turns a bullet into a sub-bullet)" onClick={() => changeIndent(1)}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M3 6.5l2.5 2-2.5 2" /></svg>
+      </ToolbarIconBtn>
+      <ToolbarIconBtn isDark={isDark} title="Quote" onClick={toggleQuote}>
+        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 4.5c-1.7 1-2.3 2.6-2.3 4.8S3.7 13 5.5 13" /><path d="M11.5 4.5c-1.7 1-2.3 2.6-2.3 4.8s1 3.7 2.8 3.7" /></svg>
       </ToolbarIconBtn>
       {toolbarDivider}
       <ToolbarIconBtn isDark={isDark} title="Clear formatting" onClick={clearInlineFormatting}>
