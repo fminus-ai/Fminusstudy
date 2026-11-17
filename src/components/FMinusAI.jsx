@@ -8562,7 +8562,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
             // works the same way no matter which page you're on.
             <div style={{ display: "flex", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
               <div
-                onDrop={e => { e.preventDefault(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(applyUploadedFiles); }}
+                onDrop={e => { e.preventDefault(); e.stopPropagation(); setDragOver(false); filesFromDataTransfer(e.dataTransfer).then(applyUploadedFiles); }}
                 onDragOver={e => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 {...fileOrFolderPress}
@@ -10010,9 +10010,21 @@ function LearnMode({ set, setSets, addXP, onCardContextChange, col, isDark, T, s
 // flat file list on a browser that doesn't support the entry API at all.
 async function filesFromDataTransfer(dataTransfer) {
   const items = dataTransfer?.items;
-  if (!items || !items.length) return Array.from(dataTransfer?.files || []);
-  const entries = Array.from(items).map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
-  if (!entries.length) return Array.from(dataTransfer.files || []);
+  const plainFiles = Array.from(dataTransfer?.files || []);
+  if (!items || !items.length) return plainFiles;
+  // Plain files are taken straight from the drop, synchronously, right here. Only FOLDERS go
+  // through the file-system entry API — Safari throws "NotFoundError: Path does not exist" when
+  // a dropped FILE is read through its entry, which made dropping anything into the Resource
+  // Bin silently do nothing in Safari.
+  const direct = [];
+  const entries = [];
+  Array.from(items).forEach(it => {
+    if (it.kind !== "file") return;
+    const entry = it.webkitGetAsEntry && it.webkitGetAsEntry();
+    if (entry && entry.isDirectory) entries.push(entry);
+    else { const f = it.getAsFile(); if (f) direct.push(f); }
+  });
+  if (!entries.length) return direct.length ? direct : plainFiles;
   const readAllEntries = (reader) => new Promise((resolve, reject) => {
     const all = [];
     // readEntries only returns a batch at a time (spec'd, and real in Chrome for large folders)
@@ -10024,15 +10036,17 @@ async function filesFromDataTransfer(dataTransfer) {
     }, reject);
     readBatch();
   });
-  const out = [];
+  const out = [...direct];
   const walk = async (entry) => {
-    if (entry.isFile) out.push(await new Promise((res, rej) => entry.file(res, rej)));
-    else if (entry.isDirectory) {
-      for (const child of await readAllEntries(entry.createReader())) await walk(child);
-    }
+    try {
+      if (entry.isFile) out.push(await new Promise((res, rej) => entry.file(res, rej)));
+      else if (entry.isDirectory) {
+        for (const child of await readAllEntries(entry.createReader())) await walk(child);
+      }
+    } catch { /* one unreadable item never sinks the rest of the drop */ }
   };
   await Promise.all(entries.map(walk));
-  return out;
+  return out.length ? out : plainFiles;
 }
 
 // Reads a File into a base64 data: URI — this is what lets a Resource Bin upload survive a
@@ -10282,12 +10296,12 @@ async function extractPdfText(file) {
 // Capped at a handful of pages: a whole scanned textbook chapter would blow the request payload,
 // and the material actually being asked about is almost always in the first several pages.
 const MAX_SCANNED_PDF_PAGES = 8;
-async function scannedPdfPageImages(file) {
+async function scannedPdfPageImages(file, pageLimit = MAX_SCANNED_PDF_PAGES) {
   try {
     const pdfjsLib = await loadPdfjs();
     const data = new Uint8Array(await file.arrayBuffer());
     const pdf = await pdfjsLib.getDocument({ data }).promise;
-    const maxPages = Math.min(pdf.numPages, MAX_SCANNED_PDF_PAGES);
+    const maxPages = Math.min(pdf.numPages, pageLimit);
     const images = [];
     for (let p = 1; p <= maxPages; p++) {
       const page = await pdf.getPage(p);
@@ -11280,11 +11294,11 @@ Structure rules (these matter just as much as getting the content right):
 - Wrap a key term in {{bold}}...{{/bold}} the first time it's actually defined, and {{italic}}...{{/italic}} for gentle emphasis elsewhere — never markdown ** or __.
 - Start each note with a one-line overview (no heading), and end it with a section titled exactly "## Key Takeaways" that only recaps points already covered above in that same note.
 
-If the material genuinely spans multiple big, distinct topics or units — not just several sub-points of one topic, but something like two separate chapters or two unrelated subjects in one upload — each big enough to deserve its own complete set of notes rather than being force-fit into one, write that many SEPARATE notes instead of one giant note, each one fully following the structure rules above and each with its own specific title. Otherwise, write exactly one note. Splitting is about genuinely distinct topics, not an excuse to avoid using "### " sub-headings within one topic.
+Always write exactly ONE note covering ALL of the material, however long it gets — there is no length limit on a note. Material with several big topics or units just gets more "## " sections inside that one note; never split it into separate notes.
 
 ${NO_HALLUCINATION_RULE}
 
-Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"title": "short specific title for this note", "content": "the full notes text, formatted per every structure rule above"}] — one array entry per note (just one entry in the ordinary case where the material is one cohesive topic).`;
+Return ONLY a JSON array holding that one note, no markdown fences, no extra text: [{"title": "short specific title for this note", "content": "the full notes text, formatted per every structure rule above"}].`;
     let drafts = [];
     try {
       const { blocks, readableNames, skippedNames } = await buildMaterialBlocks(files);
@@ -11302,12 +11316,20 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       let parsed = await generateJsonArrayUntilDone(
         guide,
         [...blocks, { type: "text", text: multi ? "Read/watch/listen to everything above and write study notes covering all of it, following the structure rules exactly." : "Read/watch/listen to everything above and write study notes from it, following the structure rules exactly." }],
-        5000, signal,
+        32000, signal,
       );
       parsed = parsed
         .map(n => ({ title: String(n?.title || "").trim() || fallbackTitle, content: String(n?.content || "").trim() }))
         .filter(n => n.content);
       if (!parsed.length) throw new Error("empty");
+      // One upload = one note, always. If the AI still came back in pieces (it does when a long
+      // note runs past one reply and the rest arrives as a "second note"), stitch them together.
+      if (parsed.length > 1) {
+        parsed = [{
+          title: parsed[0].title,
+          content: parsed.map((n, k) => (k === 0 || n.title === parsed[0].title ? n.content : `## ${n.title}\n${n.content}`)).join("\n\n"),
+        }];
+      }
       // Fact-check, then a structural self-review, on each draft note in turn — "check your
       // work" as an actual second and third pass, not just a stronger first-pass prompt.
       for (const draft of parsed) {
@@ -11586,7 +11608,7 @@ Return ONLY a JSON array of note objects, no markdown fences, no extra text: [{"
       {!mobile && <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 18 }}>Drop in files (or a whole folder), snap a photo of your notes, or save a link. We will turn your files into flashcards, a quiz, or ready-made study notes.</p>}
 
       <div data-tour="bin" style={{ display: "flex", gap: mobile ? 8 : 12, marginBottom: mobile ? 12 : 18, marginTop: mobile ? 12 : 0, flexWrap: "wrap" }}>
-        <div onDrop={e => { e.preventDefault(); setDragging(false); filesFromDataTransfer(e.dataTransfer).then(addFiles); }}
+        <div onDrop={e => { e.preventDefault(); e.stopPropagation(); setDragging(false); filesFromDataTransfer(e.dataTransfer).then(addFiles); }}
           onDragOver={e => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           {...fileOrFolderPress}
@@ -18005,7 +18027,11 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
           if (Y(hit.rc.bottom) > limit + 0.5) { ans = hit; hi = mid - 1; } else lo = hit.g + 1;
         }
         if (!ans) return null;
-        return { ...locate(ans.g), lineTop: Y(ans.rc.top), first: ans.g === 0 || !bottomAt(0) || Y(bottomAt(0).rc.bottom) > limit + 0.5 };
+        // Break AFTER any spaces, never before one: a space at the start of the new page's first
+        // line is invisible, and Safari deletes it on the next edit, gluing two words together.
+        let g = ans.g;
+        while (g < total - 1 && /\s/.test(locate(g).t.data[locate(g).i])) g++;
+        return { ...locate(g), lineTop: Y(ans.rc.top), first: ans.g === 0 || !bottomAt(0) || Y(bottomAt(0).rc.bottom) > limit + 0.5 };
       };
       const layout = (parent) => {
         const kids = Array.from(parent.children).filter(isBlockLevel);
@@ -18066,8 +18092,11 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       heights.push(Math.max(sheetH, last));
       setPageHeights(prev => (prev.length === heights.length && prev.every((h, k) => Math.abs(h - heights[k]) < 1)) ? prev : heights);
     };
-    let raf = 0, composing = false;
-    const mo = new MutationObserver(() => schedule());
+    let raf = 0, timer = 0, composing = false;
+    // Edits re-flow after a short pause rather than on every keystroke: rearranging the page
+    // between keystrokes made Chrome's Undo take back one letter at a time instead of the
+    // whole burst of typing.
+    const mo = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(schedule, 300); });
     const observe = () => mo.observe(contentEl, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style", "class"] });
     const run = () => {
       raf = 0;
@@ -18097,7 +18126,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     contentEl.addEventListener("keydown", onKeyDown, true);
     contentEl.addEventListener("compositionstart", onCompStart);
     contentEl.addEventListener("compositionend", onCompEnd);
-    const ro = new ResizeObserver(schedule);
+    const ro = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(schedule, 300); });
     ro.observe(outerEl);
     ro.observe(contentEl);
     observe();
@@ -18108,6 +18137,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     run();
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      clearTimeout(timer);
       mo.disconnect(); ro.disconnect();
       contentEl.removeEventListener("keydown", onKeyDown, true);
       contentEl.removeEventListener("compositionstart", onCompStart);
@@ -18917,9 +18947,9 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
           const { base64: b64, mediaType } = kind.image
             ? await resizeImageForAI(file)
             : { base64: await toB64(file), mediaType: file.type };
-          const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 6000, system: kind.image ? guide : audioGuide,
-            messages: [{ role: "user", content: [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: b64 } }, { type: "text", text: kind.image ? "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." : `Transcribe this ${noun} word-for-word. Do not summarize.` }] }] });
-          content = (data.content?.[0]?.text || "").trim();
+          // callAIUntilDone keeps going past one reply's budget, so a long recording or a dense
+          // page is transcribed in full instead of stopping wherever the first reply ran out.
+          content = (await callAIUntilDone(kind.image ? guide : audioGuide, [{ type: kind.image ? "image" : "media", source: { type: "base64", media_type: mediaType, data: b64 } }, { type: "text", text: kind.image ? "Transcribe every word of text in this image exactly, keeping all information and structure. Do not summarize." : `Transcribe this ${noun} word-for-word. Do not summarize.` }], 16000) || "").trim();
         } else {
           // Text-based files: the extracted text IS the transcription — keep it verbatim.
           const unsupported = unsupportedFormatReason(file.file || file);
@@ -18928,13 +18958,15 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
           if (!content && kind.label === "PDF") {
             // No text layer — a scan/photo saved as PDF; see scannedPdfPageImages. Transcribe
             // the rendered pages the same way a plain photo above already gets transcribed.
-            const images = await scannedPdfPageImages(file.file || file);
-            if (images.length) {
-              const blocks = images.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
-              const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 6000, system: guide,
-                messages: [{ role: "user", content: [...blocks, { type: "text", text: "Transcribe every word of text in these scanned page images exactly, keeping all information and structure. Do not summarize." }] }] });
-              content = (data.content?.[0]?.text || "").trim();
+            // Every page, however many — sent 8 at a time (one request can only carry so many
+            // page images) and joined back together in order.
+            const images = await scannedPdfPageImages(file.file || file, Infinity);
+            const parts = [];
+            for (let at = 0; at < images.length; at += 8) {
+              const blocks = images.slice(at, at + 8).map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
+              parts.push((await callAIUntilDone(guide, [...blocks, { type: "text", text: "Transcribe every word of text in these scanned page images exactly, keeping all information and structure. Do not summarize." }], 16000) || "").trim());
             }
+            content = parts.filter(Boolean).join("\n\n");
           }
         }
         if (!content) { addNotification(`Couldn't read text from "${file.name}"`); continue; }
