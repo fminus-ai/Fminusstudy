@@ -1838,6 +1838,10 @@ function useFolderDrag(onDrop, onAttachToTutor) {
         // requiring a deliberate, longer drag before anything visibly happens.
         if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) < 4) return;
         s.active = true;
+        // Capture only once it's really a drag. Capturing on pointerdown made Chrome deliver
+        // the click to the whole card instead of what was clicked inside it, so clicking a
+        // note/set card to open it silently did nothing.
+        try { s.el?.setPointerCapture(s.pointerId); } catch {}
         setDraggedId(s.id);
         setDraggedLabel(s.label);
         setDraggedKind(s.kind);
@@ -1889,11 +1893,9 @@ function useFolderDrag(onDrop, onAttachToTutor) {
     // own onClick calling stopPropagation() doesn't help; that only stops the click, and by then
     // this has already run.
     if (e.target.closest("button, a, input, textarea, select, [data-no-drag]")) return;
-    stateRef.current = { id, label, kind, startX: e.clientX, startY: e.clientY, active: false };
-    // Locks the gesture to this element for the rest of the drag — without it, a fast or
-    // slightly-off-element finger movement on mobile can let the browser reclaim the gesture
-    // for its own scrolling mid-drag, which is exactly what "sometimes doesn't work" looks like.
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+    // The element + pointer are kept so the gesture can be locked to it (pointer capture) the
+    // moment it turns into a real drag — see onMove — so mobile scrolling can't steal it mid-drag.
+    stateRef.current = { id, label, kind, startX: e.clientX, startY: e.clientY, active: false, el: e.currentTarget, pointerId: e.pointerId };
   };
   // Wrap a click handler with this so it's skipped exactly once when the pointer gesture that
   // just ended was actually a drag, not a tap.
@@ -17126,6 +17128,7 @@ function inlineNodeToTokens(node) {
   const tag = node.tagName;
   if (tag === "BR") return "\n";
   if (tag === "INPUT" || tag === "IMG") return "";
+  if (node.hasAttribute("data-pg-spacer")) return ""; // a page-break spacer is layout only, never content
   const childText = () => Array.from(node.childNodes).map(inlineNodeToTokens).join("");
   if (NOTE_INLINE_TAG_TOKEN[tag]) { const name = NOTE_INLINE_TAG_TOKEN[tag]; return `{{${name}}}${childText()}{{/${name}}}`; }
   if (tag === "A") return `{{link:${node.getAttribute("href") || ""}}}${childText()}{{/link}}`;
@@ -17933,65 +17936,188 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     const outerEl = pageOuterRef.current;
     const contentEl = contentRef.current;
     if (!outerEl || !contentEl) return;
-    // Real page breaks: the block that starts each new page gets a top margin (tagged
-    // data-pg-break) big enough to carry it past the gap onto the next sheet. Earlier
-    // attempts only drew sheets BEHIND the text without moving anything, so text kept
-    // flowing straight through each gap. The margin is plain inline style, and
-    // editableHtmlToTokens only reads tags and tokens, so it never ends up in saved content.
-    // Every pass clears the old margins first, so typing/deleting just re-flows the breaks.
+    // Google-Docs-style page breaks. Text flows to the bottom of a page and the very next LINE
+    // continues at the top of the next page — a paragraph is split mid-way, not shoved whole
+    // onto the next page (which left big blank gaps). Two tools, both invisible to saved content:
+    //  - a block that starts below a page's bottom edge gets a top margin (data-pg-break) that
+    //    carries it onto the next sheet;
+    //  - a paragraph that crosses the edge gets a tiny non-editable spacer (data-pg-spacer)
+    //    inserted right before the first line that doesn't fit, as tall as the gap.
+    // Every pass removes all of them first and lays the document out again from the top. It
+    // re-runs on ANY change — typing, formatting, font/size/spacing, fonts finishing loading,
+    // zoom, width — not just text edits, which is what left stale breaks running text through
+    // the gaps until something was typed.
+    const isSpacer = (n) => n && n.nodeType === 1 && n.hasAttribute("data-pg-spacer");
+    const isBlockLevel = (n) => {
+      if (n.nodeType !== 1 || isSpacer(n)) return false;
+      const d = getComputedStyle(n).display;
+      return d === "block" || d === "list-item" || d === "flex" || d === "grid" || d === "table" || d === "flow-root";
+    };
     const measure = () => {
-      contentEl.querySelectorAll("[data-pg-break]").forEach(el => { el.style.marginTop = ""; delete el.dataset.pgBreak; });
+      contentEl.querySelectorAll("[data-pg-spacer]").forEach(sp => { const parent = sp.parentNode; sp.remove(); parent && parent.normalize(); });
+      contentEl.querySelectorAll("[data-pg-break]").forEach(el => { el.style.marginTop = ""; el.removeAttribute("data-pg-break"); });
       const outerRect = outerEl.getBoundingClientRect();
       const scale = outerEl.offsetWidth ? outerRect.width / outerEl.offsetWidth : 1; // the page-zoom control
       const nominal = (outerEl.clientWidth || 840) * PAGE_ASPECT;
-      const blocks = Array.from(contentEl.children);
-      const box = (el) => {
-        const r = el.getBoundingClientRect();
-        const top0 = outerEl.getBoundingClientRect().top;
-        return { top: (r.top - top0) / scale, bottom: (r.bottom - top0) / scale };
-      };
+      const Y = (v) => (v - outerEl.getBoundingClientRect().top) / scale;
       const heights = [];
       let sheetTop = 0, sheetH = nominal;
-      for (let i = 0; i < blocks.length; i++) {
-        const { top, bottom } = box(blocks[i]);
-        if (bottom <= sheetTop + sheetH - PAGE_PADDING_V) continue;
-        const firstOnPage = top <= sheetTop + PAGE_PADDING_V + 2;
-        if (firstOnPage) {
-          // One block taller than a whole page — that page just grows to fit it.
-          sheetH = bottom + PAGE_PADDING_V - sheetTop;
-          continue;
-        }
-        // Don't strand a heading alone at the bottom of a page — move it down with its content.
-        let j = i;
-        if (/^H[1-6]$/.test(blocks[i - 1]?.tagName) && box(blocks[i - 1]).top > sheetTop + PAGE_PADDING_V + 2) j = i - 1;
-        const el = blocks[j];
-        heights.push(sheetH);
-        sheetTop += sheetH + PAGE_GAP;
-        sheetH = nominal;
-        const need = sheetTop + PAGE_PADDING_V - box(el).top;
-        const base = parseFloat(getComputedStyle(el).marginTop) || 0;
+      const contentBottom = () => sheetTop + sheetH - PAGE_PADDING_V;
+      const pageStart = () => sheetTop + PAGE_PADDING_V;
+      const nextSheet = () => { heights.push(sheetH); sheetTop += sheetH + PAGE_GAP; sheetH = nominal; };
+      const pushBlock = (node) => {
+        // A top margin only moves a real block — never an inline wrapper like <b>/<u>.
+        let el = node;
+        while (el && el !== contentEl && !isBlockLevel(el)) el = el.parentElement;
+        if (!el || el === contentEl) return;
+        const base = parseFloat(el.style.marginTop) || parseFloat(getComputedStyle(el).marginTop) || 0;
+        const need = pageStart() - Y(el.getBoundingClientRect().top);
         el.style.marginTop = `${base + need}px`;
-        el.dataset.pgBreak = "1";
+        el.setAttribute("data-pg-break", "1");
         // Sibling margins collapse, so the block can land short of where it was sent — top it up once.
-        const short = sheetTop + PAGE_PADDING_V - box(el).top;
+        const short = pageStart() - Y(el.getBoundingClientRect().top);
         if (Math.abs(short) > 0.5) el.style.marginTop = `${base + need + short}px`;
-        i = j; // re-check from the moved block, now sitting at the top of the new sheet
-      }
-      const last = blocks.length ? box(blocks[blocks.length - 1]).bottom + PAGE_PADDING_V - sheetTop : 0;
-      heights.push(Math.max(sheetH === nominal ? nominal : sheetH, last));
+      };
+      const charRect = (t, i) => {
+        const r = document.createRange();
+        r.setStart(t, i); r.setEnd(t, i + 1);
+        const rects = r.getClientRects();
+        return rects.length ? rects[rects.length - 1] : null;
+      };
+      // The first character (in document order) of `el` whose line reaches below `limit`.
+      const firstOverflowingChar = (el, limit) => {
+        const nodes = [];
+        const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let total = 0;
+        while (w.nextNode()) { const t = w.currentNode; if (t.data.length) { nodes.push({ t, from: total }); total += t.data.length; } }
+        if (!total) return null;
+        const locate = (g) => { let k = nodes.length - 1; while (k > 0 && nodes[k].from > g) k--; return { t: nodes[k].t, i: g - nodes[k].from }; };
+        const bottomAt = (g) => {
+          // Collapsed whitespace has no box of its own — use the next character that does.
+          for (let x = g; x < Math.min(total, g + 40); x++) { const { t, i } = locate(x); const rc = charRect(t, i); if (rc && (rc.width || rc.height)) return { rc, g: x }; }
+          return null;
+        };
+        let lo = 0, hi = total - 1, ans = null;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          const hit = bottomAt(mid);
+          if (!hit) { hi = mid - 1; continue; }
+          if (Y(hit.rc.bottom) > limit + 0.5) { ans = hit; hi = mid - 1; } else lo = hit.g + 1;
+        }
+        if (!ans) return null;
+        return { ...locate(ans.g), lineTop: Y(ans.rc.top), first: ans.g === 0 || !bottomAt(0) || Y(bottomAt(0).rc.bottom) > limit + 0.5 };
+      };
+      const layout = (parent) => {
+        const kids = Array.from(parent.children).filter(isBlockLevel);
+        for (let k = 0; k < kids.length; k++) {
+          const el = kids[k];
+          for (let guard = 0; guard < 400; guard++) {
+            const r = el.getBoundingClientRect();
+            if (!r.width && !r.height) break;
+            const top = Y(r.top), bottom = Y(r.bottom);
+            if (bottom <= contentBottom() + 0.5) break; // fits on this page
+            const atPageTop = top <= pageStart() + 2;
+            if (top >= contentBottom() - 1) {
+              // Starts past the bottom edge: the whole block goes to the next page — and a
+              // heading left as the last thing on a page goes with it.
+              const prev = kids[k - 1];
+              const target = (prev && /^H[1-6]$/.test(prev.tagName) && Y(prev.getBoundingClientRect().top) > pageStart() + 2) ? prev : el;
+              nextSheet();
+              pushBlock(target);
+              continue;
+            }
+            // Crosses the bottom edge.
+            // A container made only of blocks (a list, a quote with paragraphs) breaks between/inside
+            // its items; anything mixing loose text with blocks is split line by line instead.
+            const blockKids = Array.from(el.children).filter(isBlockLevel);
+            const looseText = Array.from(el.childNodes).some(n => (n.nodeType === 3 && n.data.trim()) || (n.nodeType === 1 && !isSpacer(n) && !isBlockLevel(n) && n.textContent.trim()));
+            if (blockKids.length && !looseText) { layout(el); break; }
+            const unsplittable = /^H[1-6]$/.test(el.tagName) || el.querySelector("img, table, iframe, canvas, svg");
+            const cut = unsplittable ? null : firstOverflowingChar(el, contentBottom());
+            // Every line's text fits — only the paragraph's own line-spacing slack pokes past the
+            // edge (double spacing does this), so it stays put.
+            if (!unsplittable && !cut) break;
+            if (!cut || cut.first) {
+              if (atPageTop) { sheetH = bottom + PAGE_PADDING_V - sheetTop; break; } // taller than a whole page (a big image) — that page grows
+              nextSheet();
+              pushBlock(el);
+              continue;
+            }
+            // Split the paragraph: everything from the first line that doesn't fit moves down.
+            const after = cut.i > 0 ? cut.t.splitText(cut.i) : cut.t;
+            const spacer = document.createElement("span");
+            spacer.setAttribute("data-pg-spacer", "1");
+            spacer.setAttribute("contenteditable", "false");
+            spacer.setAttribute("aria-hidden", "true");
+            nextSheet();
+            spacer.style.cssText = `display:block;height:${Math.max(0, pageStart() - cut.lineTop)}px;user-select:none;pointer-events:none`;
+            after.parentNode.insertBefore(spacer, after);
+            const landed = charRect(after, 0);
+            if (landed) {
+              const off = pageStart() - Y(landed.top);
+              if (Math.abs(off) > 0.5) spacer.style.height = `${Math.max(0, parseFloat(spacer.style.height) + off)}px`;
+            }
+          }
+        }
+      };
+      layout(contentEl);
+      const lastEl = contentEl.lastElementChild;
+      const last = lastEl ? Y(lastEl.getBoundingClientRect().bottom) + PAGE_PADDING_V - sheetTop : 0;
+      heights.push(Math.max(sheetH, last));
       setPageHeights(prev => (prev.length === heights.length && prev.every((h, k) => Math.abs(h - heights[k]) < 1)) ? prev : heights);
     };
-    measure();
-    const ro = new ResizeObserver(measure);
+    let raf = 0, composing = false;
+    const mo = new MutationObserver(() => schedule());
+    const observe = () => mo.observe(contentEl, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style", "class"] });
+    const run = () => {
+      raf = 0;
+      if (composing) return;
+      mo.disconnect();
+      try { measure(); } finally { mo.takeRecords(); observe(); }
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(run); };
+    // Backspace right after a page break (or Delete right before one) should delete the
+    // character across the break, not the invisible spacer itself.
+    const onKeyDown = (e) => {
+      if (e.key !== "Backspace" && e.key !== "Delete") return;
+      const s = window.getSelection();
+      if (!s || !s.isCollapsed || !s.rangeCount) return;
+      const n = s.anchorNode, o = s.anchorOffset;
+      const neighbor = e.key === "Backspace"
+        ? (n.nodeType === 3 ? (o === 0 ? n.previousSibling : null) : n.childNodes[o - 1])
+        : (n.nodeType === 3 ? (o === n.data.length ? n.nextSibling : null) : n.childNodes[o]);
+      if (!isSpacer(neighbor)) return;
+      const r = document.createRange();
+      if (e.key === "Backspace") r.setStartBefore(neighbor); else r.setStartAfter(neighbor);
+      r.collapse(true);
+      s.removeAllRanges(); s.addRange(r);
+    };
+    const onCompStart = () => { composing = true; };
+    const onCompEnd = () => { composing = false; schedule(); };
+    contentEl.addEventListener("keydown", onKeyDown, true);
+    contentEl.addEventListener("compositionstart", onCompStart);
+    contentEl.addEventListener("compositionend", onCompEnd);
+    const ro = new ResizeObserver(schedule);
     ro.observe(outerEl);
     ro.observe(contentEl);
-    // Swapping the whole content (switching tabs, restoring a version) can leave the height
-    // unchanged, which ResizeObserver wouldn't notice. childList only — measure's own margin
-    // writes are attribute changes, so this never re-triggers itself.
-    const mo = new MutationObserver(measure);
-    mo.observe(contentEl, { childList: true });
-    return () => { ro.disconnect(); mo.disconnect(); };
-  }, [editing, mobile]);
+    observe();
+    document.fonts?.ready?.then(schedule);
+    document.fonts?.addEventListener?.("loadingdone", schedule);
+    const imgLoad = (e) => { if (e.target?.tagName === "IMG") schedule(); };
+    contentEl.addEventListener("load", imgLoad, true);
+    run();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      mo.disconnect(); ro.disconnect();
+      contentEl.removeEventListener("keydown", onKeyDown, true);
+      contentEl.removeEventListener("compositionstart", onCompStart);
+      contentEl.removeEventListener("compositionend", onCompEnd);
+      contentEl.removeEventListener("load", imgLoad, true);
+      document.fonts?.removeEventListener?.("loadingdone", schedule);
+      contentEl.querySelectorAll("[data-pg-spacer]").forEach(sp => { const parent = sp.parentNode; sp.remove(); parent && parent.normalize(); });
+      contentEl.querySelectorAll("[data-pg-break]").forEach(el => { el.style.marginTop = ""; el.removeAttribute("data-pg-break"); });
+    };
+  }, [editing, mobile, pageZoom]);
   const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text, streaming? }]
   const [writerInput, setWriterInput] = useState("");
   const [writerBusy, setWriterBusy] = useState(false);
@@ -18147,12 +18273,27 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
   const [slash, setSlash] = useState(null); // { query, x, y, selected, block, start, end }
   // Which formatting-toolbar swatch popover ("text" or "highlight" color) is open, if any.
   const [colorMenuOpen, setColorMenuOpen] = useState(null);
-  // The full Google-Docs-style toolbar (20+ controls) is a lot to land on for a quick note —
-  // closed by default, it shows just the handful most notes actually need (paragraph style,
-  // bold/italic) plus this toggle; everything else (zoom, spacing, font, colors, link/image,
-  // align, lists, indent, clear formatting) is still right there behind "More", one tap away,
-  // never removed or made harder to reach — just not the first thing a blank note shows.
-  const [moreFormattingOpen, setMoreFormattingOpen] = useState(false);
+  // What the toolbar's style/font/size boxes show — read from wherever the caret/selection is,
+  // like Google Docs, instead of always saying "Normal text / Arial / 11".
+  const [fmt, setFmt] = useState({ block: "0", fontCss: "", fontLabel: "Arial", size: 14 });
+  const readFmt = () => {
+    const el = contentRef.current;
+    const s = window.getSelection();
+    if (!el || !s || !s.rangeCount || !el.contains(s.anchorNode)) return;
+    const node = s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode;
+    if (!node) return;
+    const cs = getComputedStyle(node);
+    const fam = (cs.fontFamily || "").toLowerCase();
+    const font = NOTE_FONTS.find(f => fam.replace(/['"]/g, "").startsWith(f.name.toLowerCase()));
+    const h = node.closest("h1, h2, h3");
+    const next = {
+      block: h && el.contains(h) ? h.tagName.slice(1) : "0",
+      fontCss: font ? font.css : "",
+      fontLabel: font ? font.name : ((cs.fontFamily || "").split(",")[0].replace(/['"]/g, "").trim() || "Default"),
+      size: Math.round(parseFloat(cs.fontSize) || 14),
+    };
+    setFmt(prev => (prev.block === next.block && prev.fontCss === next.fontCss && prev.fontLabel === next.fontLabel && prev.size === next.size) ? prev : next);
+  };
   const slashItems = slash
     ? SLASH_COMMANDS.filter(c => {
         const q = slash.query.toLowerCase();
@@ -18166,6 +18307,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     setContent(editableHtmlToTokens(el));
     const s = window.getSelection();
     if (s && s.rangeCount && el.contains(s.anchorNode)) savedRangeRef.current = s.getRangeAt(0).cloneRange();
+    readFmt();
   };
   // Loads the plain-token text into the live DOM — only for "external" changes to `content`
   // (opening/switching a note, restoring a history version, an AI Writer reveal finishing),
@@ -18214,6 +18356,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     const range = s.getRangeAt(0);
     savedRangeRef.current = range.cloneRange();
     setSelection(range.collapsed ? null : (range.toString().trim() ? { text: range.toString() } : null));
+    readFmt();
   };
 
   // Finds the direct-child-of-the-editor block element(s) (a <div>, <h1-3>, <li>'s <ul>/<ol>,
@@ -18423,18 +18566,54 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
   // contentEditable commands — the browser already knows how to toggle and render them.
   // Font size, text color, and highlight aren't (there's no built-in "1.3em" or one of our
   // five swatch colors), so those wrap the selection in our own <span data-cat="...">.
+  // Google-Docs-style: wraps each selected piece of TEXT in its own styled span, so a selection
+  // that runs across several paragraphs styles them all and leaves every paragraph exactly where
+  // it was. (The old version pulled the whole selection out — paragraphs and all — and stuffed it
+  // inside ONE <span>, which broke the document's structure and its page breaks.) With just a
+  // caret and no selection, it arms the style for whatever gets typed next, like Docs.
   const wrapSelectionInSpan = (dataCat, cssText) => {
-    if (!requireLiveSelectionText()) return;
-    restoreSavedRange();
+    const el = contentRef.current;
+    if (!el || !restoreSavedRange()) return;
     const sel = window.getSelection();
+    if (!sel.rangeCount) return;
     const range = sel.getRangeAt(0);
-    const span = document.createElement("span");
-    span.setAttribute("data-cat", dataCat);
-    span.style.cssText = cssText;
-    try { span.appendChild(range.extractContents()); range.insertNode(span); } catch { return; }
-    const newRange = document.createRange();
-    newRange.selectNodeContents(span);
-    sel.removeAllRanges(); sel.addRange(newRange);
+    const makeSpan = () => { const sp = document.createElement("span"); sp.setAttribute("data-cat", dataCat); sp.style.cssText = cssText; return sp; };
+    if (range.collapsed) {
+      const sp = makeSpan();
+      sp.appendChild(document.createTextNode("\u200b"));
+      range.insertNode(sp);
+      const r = document.createRange();
+      r.setStart(sp.firstChild, 1); r.collapse(true);
+      sel.removeAllRanges(); sel.addRange(r);
+      savedRangeRef.current = r.cloneRange();
+      syncContentFromDom();
+      return;
+    }
+    const texts = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.data.length && range.intersectsNode(n)) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    while (walker.nextNode()) texts.push(walker.currentNode);
+    const spans = [];
+    texts.forEach(t => {
+      let node = t;
+      const start = t === range.startContainer ? range.startOffset : 0;
+      const end = t === range.endContainer ? range.endOffset : t.data.length;
+      if (start >= end) return;
+      if (end < node.data.length) node.splitText(end);
+      if (start > 0) node = node.splitText(start);
+      // Re-styling text that already has this kind of style replaces it instead of nesting.
+      const parent = node.parentElement;
+      if (parent && parent.getAttribute("data-cat") === dataCat && parent.childNodes.length === 1) { parent.style.cssText = cssText; spans.push(parent); return; }
+      const sp = makeSpan();
+      node.parentNode.insertBefore(sp, node);
+      sp.appendChild(node);
+      spans.push(sp);
+    });
+    if (!spans.length) return;
+    const r = document.createRange();
+    r.setStart(spans[0], 0);
+    r.setEnd(spans[spans.length - 1], spans[spans.length - 1].childNodes.length);
+    sel.removeAllRanges(); sel.addRange(r);
+    savedRangeRef.current = r.cloneRange();
     syncContentFromDom();
   };
   const clearCategoryInSelection = (dataCat) => {
@@ -18453,29 +18632,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
   // an empty cursor already works natively. Done by planting a zero-width space inside a styled
   // span and parking the caret just after it, so the browser's own typing continues inside that
   // span (inheriting its font) instead of needing a real selection to wrap.
-  const setFontFamily = (css) => {
-    if (!css) { clearCategoryInSelection("font"); return; }
-    const el = contentRef.current;
-    const r = savedRangeRef.current;
-    if (!el || !r || !el.contains(r.startContainer) || !el.contains(r.endContainer)) {
-      addNotification("Click into your note first, then pick a font.");
-      return;
-    }
-    if (!r.collapsed) { wrapSelectionInSpan("font", `font-family:${css}`); return; }
-    restoreSavedRange();
-    const sel = window.getSelection();
-    const range = sel.getRangeAt(0);
-    const span = document.createElement("span");
-    span.setAttribute("data-cat", "font");
-    span.style.cssText = `font-family:${css}`;
-    span.appendChild(document.createTextNode("​"));
-    range.insertNode(span);
-    const newRange = document.createRange();
-    newRange.setStart(span.firstChild, 1);
-    newRange.collapse(true);
-    sel.removeAllRanges(); sel.addRange(newRange);
-    savedRangeRef.current = newRange.cloneRange();
-  };
+  const setFontFamily = (css) => css ? wrapSelectionInSpan("font", `font-family:${css}`) : clearCategoryInSelection("font");
   const setTextColor = (c) => c ? wrapSelectionInSpan("color", `color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("color");
   const setHighlight = (c) => c ? wrapSelectionInSpan("bg", `background-color:${NOTE_STYLE_MAP[c].background};color:${NOTE_STYLE_MAP[c].color}`) : clearCategoryInSelection("bg");
   const insertLink = () => {
@@ -18597,8 +18754,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       {toolbarDivider}
       {/* Paragraph style stays essential — Normal/H1/H2/H3 is exactly the Title/Subtitle
           layers a note actually needs, so it's visible before ever opening "More". */}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 130 }} title="Paragraph style">
-        <option value="ph" disabled>Normal text</option>
+      <select value={fmt.block} onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 130 }} title="Paragraph style">
         <option value="0">Normal text</option>
         <option value="1">Heading 1</option>
         <option value="2">Heading 2</option>
@@ -18610,13 +18766,6 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       <ToolbarIconBtn isDark={isDark} title="Bulleted list" onClick={toggleBullet}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="2.2" cy="4" r="1.1" fill="currentColor" stroke="none" /><path d="M6 4h10" /><circle cx="2.2" cy="9" r="1.1" fill="currentColor" stroke="none" /><path d="M6 9h10" /><circle cx="2.2" cy="14" r="1.1" fill="currentColor" stroke="none" /><path d="M6 14h10" /></svg>
       </ToolbarIconBtn>
-      {/* Everything below is real formatting nobody needs for a quick note — collapsed by
-          default (see moreFormattingOpen's own comment) so the toolbar opens small, not as a
-          wall of 20+ icons. Nothing here is removed or buried more than one tap deep. */}
-      <ToolbarIconBtn isDark={isDark} title={moreFormattingOpen ? "Hide more formatting" : "More formatting"} onClick={() => setMoreFormattingOpen(o => !o)}>
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="3.2" cy="8" r="0.4" fill="currentColor" /><circle cx="8" cy="8" r="0.4" fill="currentColor" /><circle cx="12.8" cy="8" r="0.4" fill="currentColor" /></svg>
-      </ToolbarIconBtn>
-      {moreFormattingOpen && (<>
       {toolbarDivider}
       <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} style={{ ...toolbarSelect, width: 76 }} title="Zoom">
         {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
@@ -18630,15 +18779,13 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
         <option value="2">Double</option>
       </select>
       {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "ph" ? null : e.target.value)} style={{ ...toolbarSelect, width: 115 }} title="Font">
-        <option value="ph" disabled>Arial</option>
-        <option value="">Default</option>
+      <select value={fmt.fontCss || "cur"} onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "cur" ? null : e.target.value)} style={{ ...toolbarSelect, width: 140 }} title="Font">
+        {!fmt.fontCss && <option value="cur" disabled hidden>{fmt.fontLabel}</option>}
         {NOTE_FONTS.map(f => <option key={f.name} value={f.css} style={{ fontFamily: f.css }}>{f.name}</option>)}
       </select>
       {toolbarDivider}
-      <select value="ph" onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "ph" ? null : Number(e.target.value))} style={{ ...toolbarSelect, width: 62 }} title="Font size">
-        <option value="ph" disabled>11</option>
-        <option value="">Default</option>
+      <select value={NOTE_FONT_SIZES.includes(fmt.size) ? String(fmt.size) : "cur"} onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "cur" ? null : Number(e.target.value))} style={{ ...toolbarSelect, width: 62 }} title="Font size">
+        {!NOTE_FONT_SIZES.includes(fmt.size) && <option value="cur" disabled hidden>{fmt.size}</option>}
         {NOTE_FONT_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
       </select>
       {toolbarDivider}
@@ -18714,7 +18861,6 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
           <path d="M3 3l12 12" strokeWidth="1.4" />
         </svg>
       </ToolbarIconBtn>
-      </>)}
     </div>
   );
 
