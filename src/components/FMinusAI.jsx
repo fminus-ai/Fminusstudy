@@ -295,7 +295,13 @@ function normalizeEventTime(raw) {
 // request to change something in the app (see the <app_action> retry in TutorPage).
 const APP_CHANGE_INTENT = /\b(rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
 // Every tag that makes something actually happen in the app (see the Tutor's system prompt).
-const TUTOR_ACTION_TAG = /<(app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
+const TUTOR_ACTION_TAG = /<(append_to_note|app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
+// The student wants something written into / changed in a note ("add the definition of osmosis",
+// "put a summary at the bottom", "bold the key terms"). With a note open on screen, that always
+// means THAT note — never a reply in chat.
+const NOTE_WRITE_INTENT = /\b(add|adds|adding|put|write|insert|include|append|type|stick|throw in|jot|list|fill|finish|continue|complete|expand|elaborate|edit|rewrite|re-write|change|fix|correct|update|remove|delete|replace|bold|highlight|underline|italici[sz]e|color|format|organi[sz]e|reorgani[sz]e|clean up|shorten|lengthen|simplify|summari[sz]e|make (it|this|the note|them|that))\b/i;
+// …but "make me notes on WW2" / "new note" is a separate, new note.
+const NEW_NOTE_INTENT = /\b(new note|another note|separate note|make (me )?(some |a )?notes? (on|about|for)|create (a )?(new )?note|notes? (on|about) a different)\b/i;
 // The student told the Tutor to DO something (vs. asking a question).
 const TUTOR_COMMAND = /^\s*(?:(?:hey|ok(?:ay)?|yo)[\s,]+)?(?:\w+[\s,]+)?(?:(?:can|could|would|will) you|please|pls|go ahead and|i want you to|now)?\s*(add|delete|remove|cancel|clear|erase|rename|move|put|make|create|build|write|schedule|set|start|stop|open|go to|take me|change|edit|update|turn|switch|quiz|show|undo|mark|book|plan|reschedule|get rid of)\b/i;
 // …about something that lives in the app (so "make it simpler" doesn't count).
@@ -14912,6 +14918,7 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
     // detectNoteEditTarget. An explicitly open note always wins; the name match only kicks in
     // when nothing's already attached, so it can't hijack an edit meant for the note actually
     // open on screen just because both happen to get mentioned.
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("fm-flush-note"));
     const namedEditNote = !anote ? detectNoteEditTarget(raw, notes) : null;
     // Falls back to whichever note the student simply has open on screen right now (silent —
     // no chip, no announcement, see ambientNoteId's own comment) when they refer to it vaguely
@@ -14934,7 +14941,9 @@ function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor",
     // dropped, with nothing ever saved and no error either. Offering BOTH tools here and
     // letting the model's own disambiguation (see the <updated_note> block's note on this)
     // pick the right one fixes that, without reopening the original bug this guarded against.
-    const explicitEditNote = anote || namedEditNote;
+    const noteWriteRequest = !!editTargetNote && NOTE_WRITE_INTENT.test(raw) && !NEW_NOTE_INTENT.test(raw);
+    // Looking at a note and asking to add/change something = that note, full stop.
+    const explicitEditNote = anote || namedEditNote || (noteWriteRequest ? viewingNote : null);
 
     const weakCards = sets.flatMap(s => s.cards.filter(c => (c.confidence || 0) < 2)); // "Almost" counts as weak too, not just "Didn't know"
     const upcoming = testEvents.filter(e => daysUntil(e.date) <= 7);
@@ -15059,7 +15068,7 @@ Study plans: when the student asks you to build a study plan (in chat, not the C
 
 ${docsPromptSection}${latestDocNote}
 
-${editTargetNote ? `The student has ${anote || viewingNote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote || viewingNote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "").slice(0, 9000)}\n\n${!explicitEditNote ? `This note is only open in the BACKGROUND right now (they haven't attached it or named it this turn) — it could just be left over from something else entirely. Use <updated_note> on it ONLY if what's actually being asked is clearly about this note's own content, wording, or formatting (editing/expanding/reorganizing/reformatting it, or pasting a chunk of ITS OWN text back for exactly that). If the request is for notes on a different or new topic instead — even a closely related one — that's <make_notes>, a separate new note, not this one.\n\n` : ""}You can EDIT this note directly. When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. This is still the right move even if the student's message consists largely or entirely of this exact note's own content pasted back at you — that's still just this one note, not new material to build a second note from, so <updated_note> is still the tag, never <make_notes>. The note's existing structure (however it's written — plain paragraphs, "Label: description" lines, whatever's already there) is what you're formatting IN PLACE; you don't need to rewrite it into ## headings/• bullets unless they actually ask for that too. When asked to REMOVE or undo formatting ("unbold this", "remove the highlighting", "make it plain text again", "undo that") that means stripping the matching {{tag}}...{{/tag}} pairs — every single occurrence across the WHOLE note, not just the first one or two you happen to notice — while leaving the actual words completely untouched; don't shorten, paraphrase, or summarize the note while you're at it just because you're passing over all of it. Double-check before you end the tag that you actually removed every one you were asked to, the same care as getting it right the first time you added them. A follow-up like "explain each thing more", "go deeper on this", or "make it more like Studocu/more detailed per term" is asking you to expand THIS note's own content that way — not to just explain it to the student in chat instead. This is the single most common way this goes wrong: writing a genuinely great, well-organized expanded version and then just... saying it in the chat bubble, nothing ever landing in the note, leaving it completely unchanged no matter how many times they reload it — reply ONLY with the short confirming sentence in chat and put that entire expanded version inside <updated_note> instead, same as any other edit. The test is simple: if what you're about to write is actually about the note's own content, depth, or organization, it belongs INSIDE the note, not described about it in chat.
+${editTargetNote ? `The student has ${anote || viewingNote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote || viewingNote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "")}\n\n${explicitEditNote ? `THE STUDENT IS LOOKING AT THIS NOTE RIGHT NOW. Anything they ask you to add, write, put, include, change, fix or format goes INTO THIS NOTE — never just into the chat. Writing the content in your chat reply does NOTHING; only the tags below change the note.\n\nTo ADD new material (a definition, a section, a list, examples, a summary, more detail, anything new): reply with ONE short sentence saying what you added, then ONLY the new material wrapped in <append_to_note> and </append_to_note>. The app adds it to the end of the note. Don't repeat the existing note inside it. Use the same note format described below (## headings, • bullets, {{bold}} tags).\n\n` : ""}${!explicitEditNote ? `This note is only open in the BACKGROUND right now (they haven't attached it or named it this turn) — it could just be left over from something else entirely. Use <updated_note> on it ONLY if what's actually being asked is clearly about this note's own content, wording, or formatting (editing/expanding/reorganizing/reformatting it, or pasting a chunk of ITS OWN text back for exactly that). If the request is for notes on a different or new topic instead — even a closely related one — that's <make_notes>, a separate new note, not this one.\n\n` : ""}You can EDIT this note directly. For pure additions use <append_to_note> (above). When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. This is still the right move even if the student's message consists largely or entirely of this exact note's own content pasted back at you — that's still just this one note, not new material to build a second note from, so <updated_note> is still the tag, never <make_notes>. The note's existing structure (however it's written — plain paragraphs, "Label: description" lines, whatever's already there) is what you're formatting IN PLACE; you don't need to rewrite it into ## headings/• bullets unless they actually ask for that too. When asked to REMOVE or undo formatting ("unbold this", "remove the highlighting", "make it plain text again", "undo that") that means stripping the matching {{tag}}...{{/tag}} pairs — every single occurrence across the WHOLE note, not just the first one or two you happen to notice — while leaving the actual words completely untouched; don't shorten, paraphrase, or summarize the note while you're at it just because you're passing over all of it. Double-check before you end the tag that you actually removed every one you were asked to, the same care as getting it right the first time you added them. A follow-up like "explain each thing more", "go deeper on this", or "make it more like Studocu/more detailed per term" is asking you to expand THIS note's own content that way — not to just explain it to the student in chat instead. This is the single most common way this goes wrong: writing a genuinely great, well-organized expanded version and then just... saying it in the chat bubble, nothing ever landing in the note, leaving it completely unchanged no matter how many times they reload it — reply ONLY with the short confirming sentence in chat and put that entire expanded version inside <updated_note> instead, same as any other edit. The test is simple: if what you're about to write is actually about the note's own content, depth, or organization, it belongs INSIDE the note, not described about it in chat.
 Note format: lines starting with "## " are headings, "• " are bullets, and "  - " (two spaces then a dash) is a sub-bullet nested one level under the bullet above it. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out. This token syntax belongs ONLY inside actual note content — the text inside <make_notes>/<updated_note>'s own output. Never write it in your spoken reply itself: the chat only understands plain markdown (**bold**), so a {{bold}} tag typed there shows up as broken, literal text, not formatting. If you want to describe or preview formatting in conversation, just say it in plain words instead.
 Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
 For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
@@ -15135,6 +15144,28 @@ Formatting rules (important):
       // the model regularly writes "Removed it!" with no tag — so nothing happens. When the
       // student gave a command (or the reply claims it did something) and there's no action tag,
       // ask once more for the reply WITH the tag before anything is shown.
+      const noteTagIn = (r) => /<(updated_note|append_to_note|make_notes)>/.test(r || "");
+      // Looking at a note and asked to add/change something, but the reply has no note tag —
+      // ask again, specifically for the note tag.
+      if (noteWriteRequest && explicitEditNote && reply && !stopRequestedRef.current && !noteTagIn(reply)) {
+        setLoadingLabel("Putting it in your note…");
+        try {
+          const retry = await callAIUntilDone(
+            systemPrompt,
+            `SYSTEM CHECK (not from the student): the student is looking at their note "${editTargetNote.title}" and asked you to put something in it, but your reply had no note tag, so the note did NOT change. Reply again now: one short sentence, then either <append_to_note>ONLY the new material</append_to_note> (for adding) or <updated_note>the COMPLETE updated note</updated_note> (for changing existing text). No other text.`,
+            REPLY_MAX_TOKENS,
+            [...history, { role: "user", content: raw }, { role: "assistant", content: reply }]
+          );
+          if (retry && noteTagIn(retry)) reply = retry;
+          // Still no tag but it wrote the material in chat: an "add" request just gets that
+          // material added to the note, since that's what was asked for.
+          else if (/\b(add|put|write|insert|include|append|type|stick|throw in|jot|list|fill|continue|expand|elaborate)\b/i.test(raw)) {
+            const body = String(reply).replace(/^\s*(sure|okay|ok|of course|absolutely|got it|here(?:'s| is| are)|certainly|alright)[^\n]*\n+/i, "").trim();
+            if (body) reply = `Added it to your note.\n<append_to_note>${body}</append_to_note>`;
+          }
+        } catch { /* keep the original reply */ }
+        setLoadingLabel(null);
+      }
       if (reply && !stopRequestedRef.current && !TUTOR_ACTION_TAG.test(reply) && !/\?\s*$/.test(reply.trim()) && ((TUTOR_COMMAND.test(raw) && TUTOR_APP_NOUN.test(raw)) || TUTOR_CLAIMS_DONE.test(reply) || TUTOR_CLAIMS_WILL.test(reply))) {
         setLoadingLabel("Making sure it's actually done…");
         try {
@@ -15182,6 +15213,25 @@ Formatting rules (important):
           // live right there (see the sync effect in NotesPage), so telling the student to go
           // open something they're already looking at was actively confusing, not helpful.
           reply = (summary ? summary + "\n\n" : "") + `Done — I've updated your note "${editTargetNote.title}".`;
+        }
+      }
+      if (editTargetNote && reply && reply.includes("<append_to_note>")) {
+        const openTag = "<append_to_note>";
+        const openIdx = reply.indexOf(openTag);
+        const closeMatch = reply.match(/<append_to_note>\s*([\s\S]*?)\s*<\/append_to_note>/);
+        const added = (closeMatch ? closeMatch[1] : reply.slice(openIdx + openTag.length).replace(/<\/append_to_note>/, "")).trim();
+        const after = closeMatch ? reply.slice(openIdx + closeMatch[0].length).trim() : "";
+        if (added) {
+          const cleanedAdd = convertStrayMarkdownBold(added);
+          setNotes(prev => prev.map(n => {
+            if (n.id !== editTargetNote.id) return n;
+            const base = String(n.content || "").replace(/\s+$/, "");
+            return { ...withNoteContent(n, base ? base + "\n\n" + cleanedAdd : cleanedAdd), updated: new Date().toLocaleDateString() };
+          }));
+          addNotification(`Added to "${editTargetNote.title}"`);
+          noteEdited = true;
+          const summary = reply.slice(0, openIdx).trim();
+          reply = [summary || `Done — I added it to your note "${editTargetNote.title}".`, after].filter(Boolean).join("\n\n");
         }
       }
       // Proactive actions ("open the green folder", "go to the calendar", "make an event
@@ -19476,6 +19526,17 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
   // out so the Tutor doesn't keep "seeing" a note the student can no longer even see.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => () => { setViewingNoteId && setViewingNoteId(null); }, []);
+  // A brand-new note only gets its id on first save — tell the Tutor about it then too, or
+  // "add X" while writing a fresh note had no note to add to.
+  useEffect(() => { if (activeNote?.id) setViewingNoteId && setViewingNoteId(activeNote.id); }, [activeNote?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Tutor asks for this right before it reads/edits the open note, so the last second of
+  // typing (still waiting on the autosave debounce) is in the note first and never overwritten.
+  const flushAutosaveRef = useRef(null);
+  useEffect(() => {
+    const h = () => flushAutosaveRef.current && flushAutosaveRef.current();
+    window.addEventListener("fm-flush-note", h);
+    return () => window.removeEventListener("fm-flush-note", h);
+  }, []);
   useEffect(() => { onEditorOpenChange && onEditorOpenChange(!!activeNote); }, [!!activeNote]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { onEditorOpenChange && onEditorOpenChange(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // The "Notes" breadcrumb segment's onClick (see its own comment) fires this by incrementing
@@ -19639,12 +19700,13 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       if (updated) setActiveNote(updated);
       return updated;
     }
-    if (!title.trim()) return null; // a brand-new note doesn't exist in `notes` at all until it has a title
+    // An untitled draft with real text is still saved (as "Untitled note") so the Tutor can see
+    // and add to it — a brand-new note with nothing in it yet still isn't.
     // Carries over any pages already added (via addTab) BEFORE this note's very first save —
     // without this, a brand-new note's tabs lived only on the in-memory `activeNote` draft,
     // which this branch used to rebuild from scratch out of just title/content, silently
     // dropping every page but the one currently open the moment autosave first wrote it.
-    const created = { id: "n" + Date.now(), title: title.trim(), content, updated: stamp, history: [], tabs: activeNote?.tabs || [], activeTabId: activeNote?.activeTabId || null };
+    const created = { id: "n" + Date.now(), title: title.trim() || "Untitled note", content, updated: stamp, history: [], tabs: activeNote?.tabs || [], activeTabId: activeNote?.activeTabId || null };
     setNotes(prev => [created, ...prev]);
     trackEvent("note_created", { source: "notes_manual" });
     setActiveNote(created);
@@ -19656,13 +19718,14 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     if (autosaveTimer.current) { clearTimeout(autosaveTimer.current); autosaveTimer.current = null; }
     if (notesAutosave && editing && activeNote && (title.trim() || content.trim())) persistDraft();
   };
+  useEffect(() => { flushAutosaveRef.current = flushAutosave; });
   // Debounced autosave: any edit while the editor is open lands in `notes` ~1s after you stop
   // typing, with no history entry (history is only for deliberate Save/Restore checkpoints, so
   // it doesn't fill up with one entry per keystroke pause). The switch next to Save (below) lets
   // a student turn this off entirely and go back to only-on-explicit-Save, same as before.
   useEffect(() => {
     if (!notesAutosave || !editing || !activeNote) { if (!notesAutosave) setSaveStatus("idle"); return; }
-    if (!activeNote.id && !title.trim()) { setSaveStatus("idle"); return; } // nothing to create yet
+    if (!activeNote.id && !title.trim() && !content.trim()) { setSaveStatus("idle"); return; } // nothing to create yet
     if (activeNote.id && title === (activeNote.title || "") && content === (activeNote.content || "")) return; // nothing changed
     setSaveStatus("saving");
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
