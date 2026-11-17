@@ -294,6 +294,16 @@ function normalizeEventTime(raw) {
 // "Rename this file to X", "move my bio set into Science", "delete this card" — a direct
 // request to change something in the app (see the <app_action> retry in TutorPage).
 const APP_CHANGE_INTENT = /\b(rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
+// Every tag that makes something actually happen in the app (see the Tutor's system prompt).
+const TUTOR_ACTION_TAG = /<(app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
+// The student told the Tutor to DO something (vs. asking a question).
+const TUTOR_COMMAND = /^\s*(?:(?:hey|ok(?:ay)?|yo)[\s,]+)?(?:\w+[\s,]+)?(?:(?:can|could|would|will) you|please|pls|go ahead and|i want you to|now)?\s*(add|delete|remove|cancel|clear|erase|rename|move|put|make|create|build|write|schedule|set|start|stop|open|go to|take me|change|edit|update|turn|switch|quiz|show|undo|mark|book|plan|reschedule|get rid of)\b/i;
+// …about something that lives in the app (so "make it simpler" doesn't count).
+const TUTOR_APP_NOUN = /\b(calendar|event|reminder|quiz|test|exam|homework|assignment|deadline|sets?|deck|flashcards?|cards?|notes?|folders?|files?|bin|timer|alarm|settings?|theme|background|dark mode|page|tab|worksheet|checklist)\b/i;
+// The reply says something WAS done ("Removed the extra bio quiz", "I've added it").
+const TUTOR_CLAIMS_DONE = /(^|[.!]\s+)(done|added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\bi'?ve (now |just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked|set|made|put|started|opened|built)\b|\bi (just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\b(it'?s|that'?s|they'?re|those are) (now )?(been )?(added|removed|deleted|gone|scheduled|on your calendar|off your calendar|updated|renamed|moved)\b/i;
+// …or says it's about to ("Let me clean that up", "I'll delete it").
+const TUTOR_CLAIMS_WILL = /\b(let me|i'?ll|i will|i'?m (now )?going to|i'?m)\s+(go ahead and |now )?(add|delet|remov|creat|schedul|renam|mov|clean|clear|cancel|book|updat|fix)/i;
 const CALENDAR_ADD_INTENT = /\b(add|put|schedule|create|make|set( up)?|log|save)\b[^.?!]*\b(calendar|event|reminder|schedule)\b|\bremind me\b|\bon my calendar\b/i;
 
 // "Set a 25 minute timer", "pomodoro", "pause my timer" — read straight from the student's
@@ -4338,6 +4348,15 @@ export default function FMinusAI() {
         return { ...e, endDate, time, endTime };
       });
     if (!valid.length) return null;
+    // Never add something that's already there: an event with the same title on the same day
+    // (e.g. the Tutor emitting the same event again on a second try) is skipped, not doubled.
+    const sameEvent = (a, b) => a.date === b.date && a.title.trim().toLowerCase() === String(b.title || "").trim().toLowerCase();
+    const fresh = valid.filter((e, i) => !testEvents.some(x => sameEvent(e, x)) && valid.findIndex(y => sameEvent(e, y)) === i);
+    if (!fresh.length) {
+      addNotification(valid.length === 1 ? `${valid[0].title} is already on your calendar.` : "Those events are already on your calendar.");
+      return null;
+    }
+    valid.splice(0, valid.length, ...fresh);
     const stamp = Date.now();
     // Color now follows the event's own type (a plain reminder reads differently from an
     // actual test at a glance) instead of every Tutor-made event getting the same fixed blue
@@ -14983,6 +15002,23 @@ Formatting rules (important):
       } else {
         reply = await callAIUntilDone(systemPrompt, raw, REPLY_MAX_TOKENS, history);
       }
+      // "Said it, didn't do it": every app action only happens through a tag in the reply, and
+      // the model regularly writes "Removed it!" with no tag — so nothing happens. When the
+      // student gave a command (or the reply claims it did something) and there's no action tag,
+      // ask once more for the reply WITH the tag before anything is shown.
+      if (reply && !stopRequestedRef.current && !TUTOR_ACTION_TAG.test(reply) && !/\?\s*$/.test(reply.trim()) && ((TUTOR_COMMAND.test(raw) && TUTOR_APP_NOUN.test(raw)) || TUTOR_CLAIMS_DONE.test(reply) || TUTOR_CLAIMS_WILL.test(reply))) {
+        setLoadingLabel("Making sure it's actually done…");
+        try {
+          const retry = await callAIUntilDone(
+            systemPrompt,
+            "SYSTEM CHECK (not from the student): your last reply had NO action tag, so nothing actually happened in the app — saying it in words does nothing. If the student's request needs an action in the app (calendar, sets, notes, files, folders, settings, timer, tests, navigation, anything), reply again now: one short confirming sentence, ending with the exact tag(s) your instructions give for it. If it genuinely needs no app action (just a question or explanation), reply with exactly NO_ACTION.",
+            REPLY_MAX_TOKENS,
+            [...history, { role: "user", content: raw }, { role: "assistant", content: reply }]
+          );
+          if (retry && TUTOR_ACTION_TAG.test(retry)) reply = retry;
+        } catch { /* keep the original reply */ }
+        setLoadingLabel(null);
+      }
       // Stop was hit while this was still in flight — the request already finished by the
       // time we're here (there's no cheap way to actually abort it mid-flight without
       // threading an AbortController through every other postAI caller in this file too), but
@@ -14996,6 +15032,7 @@ Formatting rules (important):
       }
       // If the tutor edited the open (or just-named) note, save the new version and confirm
       // instead of dumping it in chat.
+      let noteEdited = false;
       if (editTargetNote && reply && reply.includes("<updated_note>")) {
         const openTag = "<updated_note>";
         const openIdx = reply.indexOf(openTag);
@@ -15010,6 +15047,7 @@ Formatting rules (important):
           const cleanedContent = convertStrayMarkdownBold(extracted.trim());
           setNotes(prev => prev.map(n => n.id === editTargetNote.id ? { ...withNoteContent(n, cleanedContent), updated: new Date().toLocaleDateString() } : n));
           addNotification(`Note "${editTargetNote.title}" updated`);
+          noteEdited = true;
           const summary = reply.slice(0, openIdx).trim();
           // NOT "open it in Notes to see the new version" — if it's already open, it updates
           // live right there (see the sync effect in NotesPage), so telling the student to go
@@ -15283,6 +15321,10 @@ Formatting rules (important):
       }
       let appResult = null;
       if (appActions.length && onAppActions) appResult = onAppActions(appActions);
+      // Last line of defense: the reply says it did something, but no action of any kind is
+      // going to run — tell the student the truth instead of a fake "Done!".
+      const anyAction = folderToOpen || studyToStart || pageToOpen || (eventsToCreate && eventsToCreate.length) || (eventToEdit && eventToEdit.id) || (eventsToDelete && eventsToDelete.length) || setToDelete || noteToDelete || settingsToChange || timerCmd || testToMake || notesToMake || worksheetToMake || imagePrompt || findImageQuery || shouldFlipCard || appActions.length || noteEdited;
+      if (!anyAction && (TUTOR_CLAIMS_DONE.test(reply) || (TUTOR_CLAIMS_WILL.test(reply) && !/\d\s*[-+*/x×]\s*\d/.test(raw)))) reply = "Sorry — I couldn't actually do that one, so nothing changed. Can you say it again, maybe with the exact name or date?";
       // The model is asked for a confirming sentence alongside every action tag, but a fast
       // model asked to juggle four different tag formats often just emits the bare tag and
       // nothing else — which used to leave `reply` empty and fall through to a generic "I'm
