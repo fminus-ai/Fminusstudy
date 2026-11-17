@@ -12360,7 +12360,18 @@ function layoutWeekDay(list) {
   return out;
 }
 
-function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZoomScale = 1, onOpenDay, onEditEvent, onCreateRange, onUpdateEvent }) {
+// Follows the pointer while a calendar event is dragged off the calendar — letting go deletes it.
+function DragDeleteHint({ x, y }) {
+  if (x == null || typeof document === "undefined") return null;
+  return createPortal(
+    <div style={{ position: "fixed", left: x + 14, top: y + 14, zIndex: 9999, pointerEvents: "none", background: "#ef4444", color: "#fff", fontSize: 12, fontWeight: 700, padding: "5px 10px", borderRadius: 8, boxShadow: "0 6px 18px rgba(0,0,0,0.25)", whiteSpace: "nowrap" }}>
+      Release to delete
+    </div>,
+    document.body
+  );
+}
+
+function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZoomScale = 1, onOpenDay, onEditEvent, onCreateRange, onUpdateEvent, onDeleteEvent }) {
   const GUTTER = mobile ? 40 : 56;
   const dates = Array.from({ length: 7 }, (_, i) => new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i));
   const dateStrs = dates.map(d => localDateStr(d));
@@ -12408,6 +12419,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
   const dragRef = useRef(null);
   const lastPointerRef = useRef("mouse");
   const allDayRef = useRef(null);
+  const weekRootRef = useRef(null);
   // A drag that ends over an All day cell would also fire that cell's click ("add event") —
   // this swallows that one click.
   const justDraggedRef = useRef(false);
@@ -12444,7 +12456,10 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
         upd = { ...upd, start: lo, end: Math.min(hi, 24 * 60) };
       } else if (d.kind === "move") {
         const start = Math.max(0, Math.min(24 * 60 - d.len, snap(minute - d.grab)));
-        upd = { ...upd, dayIdx, start, end: start + d.len, zone };
+        // Dragged off the calendar entirely = delete on release.
+        const rr = weekRootRef.current?.getBoundingClientRect();
+        const outside = !!rr && moved && (ev.clientX < rr.left || ev.clientX > rr.right || ev.clientY < rr.top || ev.clientY > rr.bottom);
+        upd = { ...upd, dayIdx, start, end: start + d.len, zone, outside, px: ev.clientX, py: ev.clientY };
       } else if (d.kind === "resize") {
         upd = { ...upd, end: Math.max(d.start + WEEK_SNAP, Math.min(24 * 60, snap(minute))) };
       }
@@ -12463,6 +12478,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
         onCreateRange(dateStrs[d.dayIdx], weekHHMM(start), weekHHMM(end));
       } else if (d.kind === "move") {
         if (!d.moved) { onEditEvent(d.event); return; }
+        if (d.outside && onDeleteEvent) { onDeleteEvent(d.event); return; }
         if (d.zone === "allday") {
           // Dropped on the All day strip: keep it on that day with no time.
           onUpdateEvent(d.event.id, { date: dateStrs[d.dayIdx], time: "", endTime: "" });
@@ -12521,7 +12537,8 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
 
   const nowMin = now.getHours() * 60 + now.getMinutes();
   return (
-    <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", userSelect: drag ? "none" : undefined }}>
+    <div ref={weekRootRef} data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", userSelect: drag ? "none" : undefined }}>
+      {drag && drag.kind === "move" && drag.outside && <DragDeleteHint x={drag.px} y={drag.py} />}
       {/* Day headers */}
       <div style={{ display: "grid", gridTemplateColumns: `${GUTTER}px repeat(7, 1fr)`, borderBottom: `1px solid ${lineColor}` }}>
         <div />
@@ -12591,7 +12608,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
                       {fmtRange(drag.start, drag.end)}
                     </div>
                   )}
-                  {drag && drag.kind !== "create" && drag.moved && drag.zone !== "allday" && drag.dayIdx === i && block(drag.event, drag.start, drag.end, 0, 100, { ghost: true, key: "ghost" })}
+                  {drag && drag.kind !== "create" && drag.moved && !drag.outside && drag.zone !== "allday" && drag.dayIdx === i && block(drag.event, drag.start, drag.end, 0, 100, { ghost: true, key: "ghost" })}
                 </div>
               );
             })}
@@ -12777,6 +12794,36 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   // Dropping a dragged event chip onto a different day reschedules it there. A multi-day
   // event (endDate set) keeps its original length — both ends shift by the same number of
   // days, landing its start on the dropped day, rather than collapsing it to a single day.
+  // Dragging an event off the calendar (into the empty space around it) deletes it.
+  const deleteDraggedEvent = (ev) => {
+    if (!ev) return;
+    if (ev.id === DRAFT_ID || (showAdd && ev.id === newEvent.id)) { setShowAdd(false); setNewEvent(blankEvent); return; }
+    setTestEvents(prev => prev.filter(x => x.id !== ev.id));
+    addNotification(`Deleted "${ev.title}"`);
+  };
+  // Month view uses the browser's own drag-and-drop, so anywhere outside the calendar becomes a
+  // valid drop spot for the duration of the drag, and dropping there deletes.
+  const [dragOutsideAt, setDragOutsideAt] = useState(null);
+  useEffect(() => {
+    if (!draggingEventId) return;
+    const inside = (t) => !!(calWrapRef.current && t && calWrapRef.current.contains(t));
+    const over = (e) => {
+      if (inside(e.target)) { setDragOutsideAt(null); return; }
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      setDragOutsideAt({ x: e.clientX, y: e.clientY });
+    };
+    const drop = (e) => {
+      if (inside(e.target)) return;
+      e.preventDefault();
+      deleteDraggedEvent(testEvents.find(x => x.id === draggingEventId));
+      setDraggingEventId(null); setDragOverDate(null); setDragOutsideAt(null);
+    };
+    document.addEventListener("dragover", over);
+    document.addEventListener("drop", drop);
+    return () => { document.removeEventListener("dragover", over); document.removeEventListener("drop", drop); setDragOutsideAt(null); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draggingEventId]);
   const moveEventToDate = (id, newDateStr) => {
     const event = testEvents.find(x => x.id === id);
     if (!event || event.date === newDateStr) return;
@@ -13128,6 +13175,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
           The side margin reserves their room inside the page width, so they're never clipped
           on a narrower window. */}
       <div ref={calWrapRef} style={{ position: "relative", margin: mobile ? "0 0 24px" : `0 ${CAL_SIDE}px 24px` }}>
+      {draggingEventId && dragOutsideAt && <DragDeleteHint x={dragOutsideAt.x} y={dragOutsideAt.y} />}
       {!mobile && <div style={{ position: "absolute", left: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{prevBtn}</div>}
       {!mobile && <div style={{ position: "absolute", right: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{nextBtn}</div>}
       {calView === "week" ? (
@@ -13143,6 +13191,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
             if (showAdd && (id === DRAFT_ID || id === newEvent.id)) setNewEvent(p => ({ ...p, ...patch }));
             else setTestEvents(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x));
           }}
+          onDeleteEvent={deleteDraggedEvent}
         />
       ) : (
       <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", ...(squareCell ? { width: squareCell * 7, margin: "0 auto", boxSizing: "content-box" } : {}) }}>
