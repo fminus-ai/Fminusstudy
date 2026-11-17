@@ -5883,7 +5883,7 @@ export default function FMinusAI() {
               display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 44, padding: "8px 10px",
               borderRadius: 8, border: "none", cursor: "pointer", background: navBg(false), color: T.textMuted, whiteSpace: "nowrap",
             }}>
-              <span style={{ width: 20, display: "flex", justifyContent: "center", flexShrink: 0 }}><FocusModeIcon size={18} /></span>
+              <span style={{ width: 20, display: "flex", justifyContent: "center", flexShrink: 0 }}><FullscreenEnterIcon size={18} /></span>
               <span style={{ fontSize: 13 }}>{tr("Focus mode")}</span>
             </button>
           )}
@@ -14253,10 +14253,21 @@ async function enterBrowserFullscreen() {
   try { await navigator.keyboard?.lock?.(["Escape"]); } catch { /* not Chromium — the leave screen still guards */ }
 }
 
-function FocusModeIcon({ size = 17, color = "currentColor" }) {
+// The same corner-bracket fullscreen icon pair the Resource Bin's file viewer already uses
+// (and the one YouTube/Netflix/most video players use) — outward brackets to enter, inward
+// brackets to exit, so the two read as obviously-related opposite actions instead of needing
+// a center reticle dot to read as "fullscreen" at all.
+function FullscreenEnterIcon({ size = 17, color = "currentColor" }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" /><circle cx="12" cy="12" r="2.5" />
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
+    </svg>
+  );
+}
+function FullscreenExitIcon({ size = 17, color = "currentColor" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 2v3a1 1 0 0 1-1 1H2M10 2v3a1 1 0 0 0 1 1h3M6 14v-3a1 1 0 0 0-1-1H2M10 14v-3a1 1 0 0 1 1-1h3" />
     </svg>
   );
 }
@@ -14268,7 +14279,7 @@ function FocusModeButton({ onClick, T, col }) {
       border: `1px solid ${T.border}`, background: T.surface, color: col.primary,
       display: "flex", alignItems: "center", justifyContent: "center",
     }}>
-      <FocusModeIcon />
+      <FullscreenEnterIcon />
     </button>
   );
 }
@@ -14307,15 +14318,19 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark }) 
   const btn = { padding: "11px 18px", borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: "pointer", border: "none" };
   return createPortal(
     <>
+      {/* Same top-right corner the Enter button sits in (the header is hidden in focus mode,
+          but this keeps it where a hand already expects it) — same size/shape too, just the
+          inward-pointing icon, so it visibly reads as "the same button, now in its other
+          state" rather than a different control appearing somewhere else on the screen. */}
       {!prompt && (
-        <button onClick={() => setPrompt("asking")} title="Exit focus mode" style={{
-          position: "fixed", bottom: 14, left: "50%", transform: "translateX(-50%)", zIndex: 9000,
-          display: "flex", alignItems: "center", gap: 7, padding: "6px 12px", borderRadius: 999,
+        <button onClick={() => setPrompt("asking")} title="Exit focus mode" aria-label="Exit focus mode" style={{
+          position: "fixed", top: 14, right: 20, zIndex: 9000,
+          width: 36, height: 36, borderRadius: "50%", flexShrink: 0, cursor: "pointer", padding: 0,
           background: isDark ? "#20242cE6" : "#ffffffE6", border: `1px solid ${T.border}`, boxShadow: "var(--sh-sm)",
-          backdropFilter: "blur(10px)", color: T.textMuted, fontSize: 12, fontWeight: 600, cursor: "pointer",
+          backdropFilter: "blur(10px)", color: col.primary,
+          display: "flex", alignItems: "center", justifyContent: "center",
         }}>
-          <span style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary }} />
-          Focus mode · Exit
+          <FullscreenExitIcon />
         </button>
       )}
       {prompt && (
@@ -14324,7 +14339,7 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark }) 
           background: isDark ? "rgba(10,12,16,0.92)" : "rgba(245,246,248,0.94)", backdropFilter: "blur(14px)",
         }}>
           <div style={{ maxWidth: 420, width: "100%", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16, padding: 26, boxShadow: "var(--sh-lg)", textAlign: "center" }}>
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: 12, color: col.primary }}><FocusModeIcon size={30} /></div>
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 12, color: col.primary }}><FullscreenExitIcon size={30} /></div>
             <h2 id="fm-focus-title" style={{ margin: "0 0 8px", fontSize: 20, fontWeight: 800, color: T.text }}>Leave focus mode?</h2>
             <p style={{ margin: "0 0 20px", fontSize: 14, lineHeight: 1.5, color: T.textMuted }}>
               Other tabs and apps make it easy to lose your attention. Stay in focus mode to keep F-Minus the only thing on your screen.
