@@ -6003,9 +6003,12 @@ export default function FMinusAI() {
               note editor open) — swapping it out would remount the page and lose its state. */}
           {(() => {
             const inner = page === "study" && pages.study ? pages.study : pages[page] || pages.home;
-            if (!ZOOM_SAFE_PAGES.has(page) || (page === "notes" && notesEditorOpen)) return inner;
-            const z = (PAGE_ZOOM_SCALE[page] || desktopZoomScale) * effectiveZoom;
-            return z !== 1 ? <div style={{ zoom: z }}>{inner}</div> : inner;
+            if (!ZOOM_SAFE_PAGES.has(page)) return inner;
+            // Always the same wrapper element on a zoom-safe page, even at zoom 1 — returning
+            // `inner` bare when the zoom turns off (e.g. opening a note) changed the tree shape,
+            // remounted NotesPage, and wiped the note that was just opened.
+            const z = (page === "notes" && notesEditorOpen) ? 1 : (PAGE_ZOOM_SCALE[page] || desktopZoomScale) * effectiveZoom;
+            return <div style={{ zoom: z }}>{inner}</div>;
           })()}
         </main>
       </div>
