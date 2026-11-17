@@ -19212,14 +19212,11 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M3 6.5l2.5 2-2.5 2" /></svg>
       </ToolbarIconBtn>
       <ToolbarIconBtn isDark={isDark} title="Quote" onClick={toggleQuote}>
-        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 4.5c-1.7 1-2.3 2.6-2.3 4.8S3.7 13 5.5 13" /><path d="M11.5 4.5c-1.7 1-2.3 2.6-2.3 4.8s1 3.7 2.8 3.7" /></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z" /></svg>
       </ToolbarIconBtn>
       {toolbarDivider}
-      <ToolbarIconBtn isDark={isDark} title="Clear formatting" onClick={clearInlineFormatting}>
-        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeLinecap="round">
-          <text x="1" y="13" fontSize="13" fontFamily="Georgia, serif" stroke="none" fill="currentColor">T</text>
-          <path d="M3 3l12 12" strokeWidth="1.4" />
-        </svg>
+      <ToolbarIconBtn isDark={isDark} title="Clear formatting — removes bold, colors, sizes, fonts, etc. from the selected text" onClick={clearInlineFormatting}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3.27 5L2 6.27l6.97 6.97L6.5 19h3l1.57-3.66L16.73 21 18 19.73 3.55 5.27 3.27 5zM6 5v.18L8.82 8h2.4l-.72 1.68 2.1 2.1L14.21 8H20V5H6z" /></svg>
       </ToolbarIconBtn>
     </div>
   );
