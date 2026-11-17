@@ -6572,17 +6572,19 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
           }}>
             {/* The red margin line runs the full height of the sheet. */}
             <div aria-hidden style={{ position: "absolute", top: 0, bottom: 0, left: MARGIN_W, width: 1.5, background: marginLine, pointerEvents: "none", zIndex: 1 }} />
-            <div style={{ padding: `16px 16px 12px ${MARGIN_W + 14}px`, borderBottom: `3px double ${marginLine}`, display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, userSelect: "none", WebkitUserSelect: "none" }}>
+            <div style={{ padding: `16px 16px 12px ${MARGIN_W + 14}px`, borderBottom: `3px double ${marginLine}`, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, userSelect: "none", WebkitUserSelect: "none" }}>
+              {/* Title + count on one line, actions on their own line below — side by side, the
+                  "N to go" count got squeezed underneath "Sort by urgency" and overlapped it. */}
               <div style={{ display: "flex", alignItems: "baseline", gap: 9, minWidth: 0 }}>
                 <span style={{ fontFamily: PAPER_SERIF, fontWeight: 700, fontSize: 20, letterSpacing: "-0.01em", color: ink }}>Checklist</span>
                 {list.length > 0 && <span style={{ fontFamily: PAPER_SERIF, fontStyle: "italic", fontSize: 13, color: inkMuted, whiteSpace: "nowrap" }}>{remaining ? `${remaining} to go` : "all done"}</span>}
               </div>
-              <div style={{ display: "flex", gap: 12, flexShrink: 0 }}>
+              {(canSort || list.some(i => i.done)) && <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
                 {canSort && <button onClick={sortByUrgency} title="Most urgent first" style={{ background: "none", border: "none", cursor: "pointer", color: inkMuted, fontSize: 12, padding: 0, fontWeight: 600 }}>Sort by urgency</button>}
                 {list.some(i => i.done) && (
                   <button onClick={() => setItems(prev => prev.filter(i => !(i.id in pendingDone ? pendingDone[i.id] : i.done)))} style={{ background: "none", border: "none", cursor: "pointer", color: inkMuted, fontSize: 12, padding: 0 }}>Clear crossed out</button>
                 )}
-              </div>
+              </div>}
             </div>
             <div style={{ maxHeight: 440, overflowY: drag ? "hidden" : "auto", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", position: "relative" }}>
               {list.length === 0
