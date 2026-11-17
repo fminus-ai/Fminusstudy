@@ -7696,6 +7696,7 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
         title="Click to pick files — press and hold (or right-click) to pick a whole folder"
         style={{ borderRadius: 16, padding: mobile ? "12px 12px" : "22px 20px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", marginBottom: 14, border: `2px dashed ${setDragOver ? col.primary : T.border}`, background: setDragOver ? (isDark ? col.primary + "14" : col.light) : T.surface2 }}
       >
+        {!mobile && <svg width="26" height="26" viewBox="0 0 22 22" fill="none" stroke={col.primary} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ display: "block", margin: "0 auto 6px" }}><path d="M4 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /><path d="M11 3v10" /><path d="M7 7l4-4 4 4" /></svg>}
         <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{mobile ? "Tap to make a set from a file" : "Drop a file here (or click) to make a set from it"}</div>
         {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, slides, photos of notes, audio — flashcards made from everything in it</div>}
       </div>
