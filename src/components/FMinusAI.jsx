@@ -5623,7 +5623,10 @@ export default function FMinusAI() {
         .fm-note-editor [data-block="callout"] { background: rgba(127,127,127,0.12); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
         .fm-note-editor [data-block="bookmark"] { display: block; border: 1px solid rgba(127,127,127,0.3); border-radius: 10px; padding: 10px 12px; margin: 8px 0; text-decoration: none; cursor: default; }
         .fm-note-editor [data-block="check"] { display: block; position: relative; padding-left: 26px; }
-        .fm-note-editor [data-block="check"] > input { position: absolute; left: 2px; top: 0.35em; margin: 0; }
+        .fm-note-editor [data-block="check"] { padding-left: 1.5em; }
+        /* Drawn by CSS (not the native widget) so it stays crisp at any zoom and sized to the text. */
+        .fm-note-editor [data-block="check"] > input { position: absolute; left: 0.15em; top: 0.32em; margin: 0; -webkit-appearance: none; appearance: none; width: 0.8em; height: 0.8em; border: 1.5px solid #9ca3af; border-radius: 3px; background: transparent; cursor: pointer; box-sizing: border-box; }
+        .fm-note-editor [data-block="check"] > input:checked { background: #2563eb center / 80% no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); border-color: #2563eb; }
         /* A gentler, organic drift for the Tutor "thinking" dots — small movement
            in both axes plus a light scale pulse, not a rigid up-down bounce. */
         @keyframes floatDot {
