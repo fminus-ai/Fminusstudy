@@ -14109,7 +14109,6 @@ function detectNavigateIntent(text) {
 // resolves both the mode (flashcards/test/match/learn) and which set, so the app can jump
 // straight there instead of making the student click through one more time. When no set is
 // named, defaults to the most recently created one rather than asking, per "make it autonomous."
-const STUDY_ACTION_VERBS = /\b(open|start|do|play|begin|study|review|take|quiz me|test me|go(?:\s+back)?\s+to|take me to|show me|switch to|navigate to|pull up|flip to)\b/;
 // "Quiz me on what I don't know" (or "review the ones I got wrong," "study my weak cards"...)
 // names no real set at all — it's asking to be scoped to WHICH cards, not which deck. Without
 // this, detectStudyIntent's own fallback below ("no named set matched -> use the most recent
@@ -14117,20 +14116,33 @@ const STUDY_ACTION_VERBS = /\b(open|start|do|play|begin|study|review|take|quiz m
 // exactly why this used to look like the Tutor "not knowing how" to quiz just the weak ones.
 const WEAK_CARDS_PHRASE = /\b(don'?t know|dont know|didn'?t know|what i('m| am)? (missing|struggling|weak)|weak (cards|ones|spots)|hard ones|cards i (missed|got wrong)|(ones|things|stuff|cards) i (got wrong|missed|don'?t know)|struggl(e|ing) with|having trouble with|need(s)? work)\b/;
 function detectStudyIntent(text, sets) {
-  const t = String(text || "").toLowerCase();
-  let mode = null;
-  if (/\bflash\s*cards?\b/.test(t)) mode = "flashcards";
-  else if (/\b(test|quiz)\b/.test(t)) mode = "test";
-  else if (/\bmatch(?:ing)?\b/.test(t)) mode = "match";
-  else if (/\blearn(?:ing)?\s+mode\b/.test(t)) mode = "learn";
-  if (!mode || !STUDY_ACTION_VERBS.test(t) || !sets || !sets.length) return null;
+  const t = String(text || "").toLowerCase().trim();
+  if (!sets || !sets.length) return null;
+  // Only an actual instruction to START studying counts — "quiz me", "test me on X", "start a
+  // test", "open my bio flashcards". A mode word used as a plain noun ("help me cram for my bio
+  // test", "what's on the test?") is a question for the Tutor to answer, not a command; that
+  // used to launch a random test.
+  const quizMe = /\b(quiz|test) me\b/.test(t);
+  const act = t.match(/\b(open|start|begin|launch|play|take|do|give me|pull up|switch to|go to|take me to|let'?s do|let me (?:do|take|try))\s+(?:(?:a|an|the|my|some|another|me|that|this)\s+)?(?:[\w'&-]+\s+){0,4}?(flash\s*cards?|test|quiz|match(?:ing)?(?:\s+game)?|learn(?:ing)?\s+mode)\b/);
+  const studyFlash = /\b(study|review|practice)\s+(?:(?:my|the|with)\s+)?(?:[\w'&-]+\s+){0,4}?flash\s*cards?\b/.test(t);
+  if (!quizMe && !act && !studyFlash) return null;
+  // A question ("what should I study for the test?") is never a command, unless it plainly asks to be quizzed.
+  if (!quizMe && (/^(what|how|why|when|which|who|where|is|are|do (?:i|you|we|they)|does|should|can i|could i)\b/.test(t) && !/^(can|could|would|will) you\b/.test(t))) return null;
+  const word = act ? act[2] : quizMe ? "test" : "flashcards";
+  const mode = /flash/.test(word) ? "flashcards" : /match/.test(word) ? "match" : /learn/.test(word) ? "learn" : "test";
   if (WEAK_CARDS_PHRASE.test(t)) return { setId: "__weak_cards__", mode };
-  // Match on individual significant words ("biology" in "quiz me on biology"), not the whole
-  // title — requiring the full title as a substring missed almost every real phrasing.
-  const hasWord = (haystack, phrase) => String(phrase || "").toLowerCase().split(/\W+/).filter(w => w.length > 3).some(w => new RegExp(`\\b${w}\\b`).test(haystack));
-  const named = sets.find(s => hasWord(t, s.title)) || sets.find(s => hasWord(t, s.subject));
-  const target = named || sets[sets.length - 1];
-  return { setId: target.id, mode };
+  // Match the message's words against each set's title/subject — prefixes count, so "bio"
+  // finds "Biology". The set with the most matching words wins.
+  const STOP = new Set(["the", "and", "for", "set", "sets", "test", "tests", "quiz", "flashcards", "flashcard", "cards", "card", "notes", "note", "study", "unit", "chapter", "with", "from", "this", "that", "my", "me", "on", "of", "a", "an", "to", "in", "match", "learn", "mode", "help", "what", "have", "know", "start", "take", "open", "give"]);
+  const words = (str) => String(str || "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOP.has(w));
+  const said = words(t);
+  const score = (set) => words(`${set.title} ${set.subject || ""} ${set.folder || ""}`).filter(w => said.some(m => w === m || (m.length >= 3 && w.startsWith(m)) || (w.length >= 4 && m.startsWith(w)))).length;
+  let best = null, bestScore = 0;
+  for (const st of sets) { const sc = score(st); if (sc > bestScore) { best = st; bestScore = sc; } }
+  if (best) return { setId: best.id, mode };
+  // Nothing named: only a bare "quiz me" / "start a test" with no topic falls back to the most
+  // recent set. If they named a topic that matches no set, don't guess — let the Tutor handle it.
+  return said.length ? null : { setId: sets[sets.length - 1].id, mode };
 }
 
 // "Add the quadratic formula to my things to learn" -> "the quadratic formula" -> "Quadratic formula".
