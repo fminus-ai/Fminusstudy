@@ -293,7 +293,7 @@ function normalizeEventTime(raw) {
 // back WITHOUT a <create_event> tag deserves a focused second try (see TutorPage).
 // "Rename this file to X", "move my bio set into Science", "delete this card" — a direct
 // request to change something in the app (see the <app_action> retry in TutorPage).
-const APP_CHANGE_INTENT = /\b((add|put|write|throw|stick)\b[^.?!]*\b(check ?list|to-?do( list)?|todo)|(cross|check|tick) (off|it off)|(remove|delete|take)\b[^.?!]*\b(from|off) (my |the )?(check ?list|to-?do)|rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
+const APP_CHANGE_INTENT = /\b((split|separate|break)\b[^.?!]*\b(sets?|deck|apart|up|out)|(add|put|write|throw|stick)\b[^.?!]*\b(check ?list|to-?do( list)?|todo)|(cross|check|tick) (off|it off)|(remove|delete|take)\b[^.?!]*\b(from|off) (my |the )?(check ?list|to-?do)|rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
 // Every tag that makes something actually happen in the app (see the Tutor's system prompt).
 const TUTOR_ACTION_TAG = /<(append_to_note|app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
 // The student wants something written into / changed in a note ("add the definition of osmosis",
@@ -4493,6 +4493,35 @@ export default function FMinusAI() {
   // without file extension → a unique partial match, so "rename chapter3 to Chapter 3 Notes"
   // finds "chapter3.pdf". A full snapshot goes onto lastTutorAction so the whole batch undoes
   // in one step. Returns { done, failed } as short human-readable phrases.
+  // "Split this set back into separate sets": the AI groups the cards by topic (or into however
+  // many sets the student asked for), each group becomes its own set in the same folder, and
+  // the original is removed. Undo puts the original back.
+  const splitSetFromTutor = async (st, into, hint) => {
+    const jobId = startJob(`Splitting "${st.title}" into separate sets...`);
+    const before = sets;
+    try {
+      const listing = st.cards.map((c, i) => `${i}. ${c.term} — ${String(c.def || "").slice(0, 140)}`).join("\n");
+      const raw = await callAI(
+        `You split one flashcard set into several separate sets. Group the cards by their distinct topic/subtopic (cards that were clearly made from different sources or about different things go in different sets). ${into ? `Make exactly ${into} sets.` : "Make as many sets as there are genuinely distinct topics."}${hint ? ` The student said: "${hint}".` : ""} Every card index must appear in exactly one set. Reply with ONLY a JSON array: [{"title":"short specific set title","cards":[0,1,2]}]. No other text.`,
+        `Set: "${st.title}"\n\nCards:\n${listing}`,
+        8000
+      );
+      const parsed = parseAiJson(raw);
+      const groups = (Array.isArray(parsed) ? parsed : []).filter(g => g && Array.isArray(g.cards) && g.cards.length);
+      const used = new Set();
+      const parts = groups.map(g => ({ title: String(g.title || "").trim() || st.title, cards: g.cards.map(n => parseInt(n, 10)).filter(n => n >= 0 && n < st.cards.length && !used.has(n) && used.add(n)).map(n => st.cards[n]) })).filter(g => g.cards.length);
+      const leftover = st.cards.filter((_, i) => !used.has(i));
+      if (leftover.length) { if (parts.length) parts[parts.length - 1].cards.push(...leftover); else parts.push({ title: st.title, cards: leftover }); }
+      if (parts.length < 2) { addNotification(`Sorry, I couldn't find separate topics to split "${st.title}" into.`); finishJob(jobId); return; }
+      const made = parts.map((g, k) => ({ ...st, id: `${st.id}_part${k + 1}`, title: g.title, cards: g.cards }));
+      setSets(prev => { const at = prev.findIndex(x => x.id === st.id); const rest = prev.filter(x => x.id !== st.id); rest.splice(Math.max(0, at), 0, ...made); return rest; });
+      setLastTutorAction({ type: "app_actions", snapshot: { sets: before, notes, binFiles, folders, folderColors, folderTabs, folderOrder, checklist }, title: `splitting "${st.title}"`, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+      addNotification(`Split "${st.title}" into ${made.length} sets: ${made.map(m => `"${m.title}"`).join(", ")}.`);
+    } catch {
+      addNotification(`Sorry, I couldn't split "${st.title}".`);
+    }
+    finishJob(jobId);
+  };
   const applyAppActionsFromTutor = (actionsRaw) => {
     const list = (Array.isArray(actionsRaw) ? actionsRaw : [actionsRaw]).filter(a => a && typeof a === "object" && a.action);
     const done = [], failed = [];
@@ -4610,6 +4639,12 @@ export default function FMinusAI() {
             done.push(`updated "${card.term}" in "${st.title}"`);
           }
         }
+      } else if (act === "split_set") {
+        const st = find(sets, a.set || a.target, x => x.title);
+        if (!st) { failed.push(`find a set called "${a.set || a.target}"`); continue; }
+        if ((st.cards || []).length < 2) { failed.push(`split "${st.title}" (it only has ${(st.cards || []).length} card)`); continue; }
+        splitSetFromTutor(st, parseInt(a.into, 10) || 0, a.how || a.by || "");
+        done.push(`splitting "${st.title}" into separate sets`);
       } else if (act === "add_checklist") {
         // The header checklist (top right). Accepts one item or a list of them.
         const texts = (Array.isArray(a.items) ? a.items : [a.text || a.item || a.target]).map(t => String((t && typeof t === "object" ? t.text : t) || "").trim()).filter(Boolean);
@@ -11634,8 +11669,22 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
                 const suffix = group.length > 1 ? ` (${group.length} files)` : "";
                 return createPortal(
                 <div data-menu-root style={{ position: "fixed", top: genMenuPos.top, left: genMenuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 140 }}>
-                  <button onClick={() => { setOpenGenMenu(null); makeNotes(group); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Notes{suffix}</button>
-                  <button onClick={() => { setOpenGenMenu(null); makeCards(group, "flashcards"); }} title="A study set — usable as flashcards, a test, match, or learn mode" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Sets{suffix}</button>
+                  {/* Several files selected: the student picks — one per file, or one combined.
+                      Never silently bundled. */}
+                  {group.length > 1 ? (
+                    <>
+                      <button onClick={() => { setOpenGenMenu(null); group.forEach(f => makeCards([f], "flashcards")); }} title="A separate study set for each file" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>{group.length} separate sets</button>
+                      <button onClick={() => { setOpenGenMenu(null); makeCards(group, "flashcards"); }} title="One study set covering every selected file" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>1 combined set</button>
+                      <div style={{ height: 1, background: T.border }} />
+                      <button onClick={() => { setOpenGenMenu(null); group.forEach(f => makeNotes([f])); }} title="A separate note for each file" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>{group.length} separate notes</button>
+                      <button onClick={() => { setOpenGenMenu(null); makeNotes(group); }} title="One note covering every selected file" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>1 combined note</button>
+                    </>
+                  ) : (
+                    <>
+                      <button onClick={() => { setOpenGenMenu(null); makeNotes(group); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Notes{suffix}</button>
+                      <button onClick={() => { setOpenGenMenu(null); makeCards(group, "flashcards"); }} title="A study set — usable as flashcards, a test, match, or learn mode" style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Sets{suffix}</button>
+                    </>
+                  )}
                 </div>,
                 document.body
                 );
@@ -15077,7 +15126,7 @@ Editing a calendar event: when the student asks you to change, rename, reschedul
 
 Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <delete_event>{"id":"..."}</delete_event>; for more than one — "delete all my overdue events," "clear everything from last week," "remove the chem test and the essay" — a JSON ARRAY of that same object shape instead, one entry per event: <delete_event>[{"id":"..."},{"id":"..."}]</delete_event>. "Overdue"/"past" means anything on the calendar events list above with a date before today's date given earlier — go through that whole list yourself and match every one that qualifies, don't stop at the first. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
-Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}; {"action":"add_checklist","items":["item 1","item 2"],"urgency":0-3 (optional; 3 = urgent)}; {"action":"check_checklist","item":"the item's text"}; {"action":"uncheck_checklist","item":"..."}; {"action":"delete_checklist","item":"..."}. The CHECKLIST is the quick to-do list in the app's top-right corner — "add X to my checklist / to-do list / list", "remind me to X" with no date, "cross off X" all use these. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
+Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}; {"action":"split_set","set":"set title","into":NUMBER_OR_0,"how":"optional, e.g. 'by chapter'"} (breaks one set back into several separate sets — "into" is how many they asked for, 0 if they didn't say); {"action":"add_checklist","items":["item 1","item 2"],"urgency":0-3 (optional; 3 = urgent)}; {"action":"check_checklist","item":"the item's text"}; {"action":"uncheck_checklist","item":"..."}; {"action":"delete_checklist","item":"..."}. The CHECKLIST is the quick to-do list in the app's top-right corner — "add X to my checklist / to-do list / list", "remind me to X" with no date, "cross off X" all use these. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
 
 If something is genuinely beyond what you can do, say so plainly and briefly like a person would — e.g. "Sorry, I can't do that one." — and, if it helps, one short line on what you CAN do instead. Never tell the student to "try rephrasing" or "say it again"; that's your problem to figure out, not theirs.
 
@@ -15089,7 +15138,7 @@ Changing settings: when the student asks to change how the app looks or sounds �
 
 If more than one event could match what the student described, or none do, for either of the two rules above: ask which one instead of guessing — don't emit the tag and don't claim you made a change.
 
-Making a test/quiz (or a brand-new set to study, see above): when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE","studyMode":""}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source, or use whatever the conversation above already established the subject to be); count is how many questions — 0 if they never said a number (0 means "as many as the topic/material actually needs to be covered completely", NOT a small default), otherwise it MUST be the exact number the student most recently stated, with no upper limit, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count fall back to 0 once the student has stated a number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. studyMode is "" for a plain "make me a test" request (they just land in Sets with it) — but set it to "flashcards"|"test"|"match"|"learn" (matching whatever they actually asked to do) whenever they asked to be dropped straight into studying a topic that has no existing set for it — see "Starting a study session" above. Do this immediately, don't ask for confirmation first.
+Making a test/quiz (or a brand-new set to study, see above): when the student asks you to make, create, write, or give them a test or quiz — on a topic, on their notes, or "quiz me on this" while a document/note is attached — NEVER write the questions out yourself in the chat; the app builds a real, retakeable set and files it into a folder in Sets. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_test>{"topic":"TOPIC_HERE","count":COUNT_HERE,"folder":"FOLDER_HERE","studyMode":""}</make_test> — topic is the subject in a few words (leave it "" if a document or note is attached and that's obviously the source, or use whatever the conversation above already established the subject to be); count is how many questions — 0 if they never said a number (0 means "as many as the topic/material actually needs to be covered completely", NOT a small default), otherwise it MUST be the exact number the student most recently stated, with no upper limit, even if that's a follow-up like "change it to 15 questions", "make it 20", "just 5", or "fewer questions" (pick something smaller than before for that last one). Re-emit this tag with the SAME topic and the new count on every such follow-up — never just describe the change in words without the tag, and never let the count fall back to 0 once the student has stated a number. folder is which folder in Sets it should be filed into: if the student names one explicitly, use that; otherwise pick whichever existing folder from the Folders list above fits the topic, or invent a short, sensible new folder name (e.g. the subject) if none fits — leave it "" only if you genuinely can't tell. studyMode is "" for a plain "make me a test" request (they just land in Sets with it) — but set it to "flashcards"|"test"|"match"|"learn" (matching whatever they actually asked to do) whenever they asked to be dropped straight into studying a topic that has no existing set for it — see "Starting a study session" above. Do this immediately, don't ask for confirmation first. SEVERAL SETS: if the student asks for more than one set (e.g. "make 9 sets on the French Revolution", "a set for each chapter", "separate sets for X, Y and Z"), emit one SEPARATE <make_test> tag per set, each with its own specific topic — NEVER bundle sets they asked for separately into one. Only combine things into one set when they explicitly ask for one combined set.
 ${explicitEditNote ? "" : `Writing notes: when the student asks you to write, make, create, or organize NOTES (not flashcards/a test) on a topic, on a document/note that's attached, or on something the conversation above already covers in enough depth to write up — NEVER write the actual notes out in the chat; the app builds a real, saved Notes entry. Reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_notes>{"topic":"TOPIC_HERE","folder":"FOLDER_HERE"}</make_notes> — topic is the subject in a few words (leave it "" if a document/note is attached and that's obviously the source, or use whatever the conversation above already established); folder follows the exact same rule as make_test's folder above. Do this immediately, don't ask for confirmation first. This is the tool that means "create its own notes" — a student saying something like "can you write that up as notes" or "make notes on what we just talked about" after a real discussion is exactly this, not something to just answer inline in chat and leave unsaved.${viewingNote ? ` This applies even though the student happens to have a note ("${viewingNote.title}") open in the background right now — that alone doesn't mean this request is about THAT note (see the note on this in the section below); a request for new/different notes on their own topic still uses this tool exactly as described.` : ""}`}
 
 Making a worksheet: when the student asks you to make, create, or generate a worksheet, practice sheet, practice questions, review questions, or a printable set of study questions FROM their open note or attached document/file (e.g. "make a worksheet on this", "give me 10 practice questions from my notes", "turn this into a printable worksheet"), reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <make_worksheet>{"title":"...","questions":["...","..."]}</make_worksheet>. Base EVERY question strictly on the actual content of the open note or attached document — never invent facts that aren't in it. Write clear short-answer questions the student answers in a sentence or two (for example, from a passage on cavemen: "How did cavemen start fires?"). Make the number of questions match EXACTLY what the student asked for; if they didn't give a number, write as many as it takes to cover the whole note/document — there is no maximum. Do NOT write the questions or their answers out in the chat yourself — the app opens a fillable, printable worksheet and then grades the student's answers when they're done. This needs an open note or an attached document; if there's neither, ask the student to open a note or attach the file first instead of emitting the tag. ` + MATH_LATEX_RULE + `
@@ -15395,12 +15444,14 @@ Formatting rules (important):
         }
       }
       let testToMake = null;
+      // Several sets asked for = several tags (or a JSON array in one) — each becomes its own set.
+      let testsToMake = [];
       if (reply && reply.includes("<make_test>")) {
-        const tm = reply.match(/<make_test>\s*([\s\S]*?)\s*<\/make_test>/);
-        if (tm && tm[1].trim()) {
-          try { testToMake = parseAiJson(tm[1].trim()); } catch { testToMake = null; }
+        for (const tm of [...reply.matchAll(/<make_test>\s*([\s\S]*?)\s*<\/make_test>/g)]) {
+          try { const parsed = parseAiJson(tm[1].trim()); testsToMake.push(...(Array.isArray(parsed) ? parsed : [parsed]).filter(x => x && typeof x === "object")); } catch { /* skip */ }
           reply = reply.replace(tm[0], "").trim();
         }
+        testToMake = testsToMake[0] || null;
       }
       let notesToMake = null;
       if (reply && reply.includes("<make_notes>")) {
@@ -15427,7 +15478,7 @@ Formatting rules (important):
       // model echoed back in the tag's JSON — see detectQuestionCount above.
       if (testToMake) {
         const explicitCount = detectQuestionCount(raw);
-        if (explicitCount) testToMake.count = explicitCount;
+        if (explicitCount) testsToMake.forEach(t => { t.count = explicitCount; });
       }
       let worksheetToMake = null;
       if (reply && reply.includes("<make_worksheet>")) {
@@ -15528,7 +15579,7 @@ Formatting rules (important):
         try {
           const lists = `Resource Bin files: ${(binFiles || []).map(f => `"${f.name}"`).join(", ") || "none"}\nSets: ${sets.map(x => `"${x.title}"`).join(", ") || "none"}\nNotes: ${notes.map(n => `"${n.title}"`).join(", ") || "none"}\nFolders: ${(folders || []).map(f => `"${f}"`).join(", ") || "none"}\nChecklist: ${(checklist || []).map(i => `"${i.text}"`).join(", ") || "empty"}\nCurrently viewing: ${currentContext || "unknown"}`;
           const extracted = await callAI(
-            `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}, {"action":"add_checklist","items":["..."]}, {"action":"check_checklist","item":"..."}, {"action":"delete_checklist","item":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
+            `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}, {"action":"split_set","set":"...","into":0}, {"action":"add_checklist","items":["..."]}, {"action":"check_checklist","item":"..."}, {"action":"delete_checklist","item":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
             raw,
             8000
           );
@@ -15568,7 +15619,8 @@ Formatting rules (important):
         if (noteToDelete && noteToDelete.title) said.push(`Deleted "${noteToDelete.title}".`);
         if (settingsToChange) said.push("Updated your settings.");
         if (timerCmd) said.push(!timerCmd.action || timerCmd.action === "start" ? `Timer set for ${formatTimerDuration((Number(timerCmd.seconds) || 0) * 1000)}.` : "Done.");
-        if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
+        if (testsToMake.length > 1) said.push(`Building ${testsToMake.length} separate sets now.`);
+        else if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
         if (notesToMake) said.push(`Writing notes${notesToMake.topic ? ` on "${notesToMake.topic}"` : ""} now.`);
         if (worksheetToMake) said.push("Made your worksheet — it's open now.");
         if (imagePrompt) said.push("Generating that image now.");
@@ -15601,7 +15653,7 @@ Formatting rules (important):
       if (noteToDelete && noteToDelete.title) onDeleteNote && onDeleteNote(noteToDelete.title);
       if (settingsToChange) onChangeSettings && onChangeSettings(settingsToChange);
       if (timerCmd) onTimer && onTimer(timerCmd);
-      if (testToMake) makeTestFromTutor(testToMake.topic, testToMake.count, testToMake.folder, testToMake.studyMode);
+      if (testsToMake.length) (async () => { for (const t of testsToMake) await makeTestFromTutor(t.topic, t.count, t.folder, testsToMake.length > 1 ? "" : t.studyMode); })();
       if (notesToMake) makeNotesFromTutor(notesToMake.topic, notesToMake.folder);
       if (worksheetToMake) buildWorksheet(worksheetToMake);
       if (imagePrompt) generateImage(imagePrompt);
@@ -20531,9 +20583,14 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
                       generation freezing every other button in the list. */}
                   {/* Clicking this SAME button again while it's generating stops it, instead
                       of it just being disabled with no way back out. */}
-                  <button onClick={() => working.includes(n.id) ? stopGenerating(n.id) : makeCards((selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? [n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)] : n)} title={working.includes(n.id) ? "Tap to stop" : undefined} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600, opacity: 1 }}>
-                    {working.includes(n.id) ? <>Generating terms<Dots /></> : `Generate Terms${(selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? ` (${selectedNoteIds.size} notes)` : ""}`}
+                  <button onClick={() => working.includes(n.id) ? stopGenerating(n.id) : ((selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? [n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)].forEach(x => makeCards(x)) : makeCards(n))} title={working.includes(n.id) ? "Tap to stop" : undefined} style={{ padding: "8px 16px", background: minimal ? "transparent" : (isDark ? "#16a34a22" : "#f0fdf4"), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : "#16a34a", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600, opacity: 1 }}>
+                    {working.includes(n.id) ? <>Generating terms<Dots /></> : (selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1) ? `Generate ${selectedNoteIds.size} separate sets` : "Generate Terms"}
                   </button>
+                  {/* Several notes selected: separate sets is the button above; bundling them
+                      into one is its own explicit choice, never the default. */}
+                  {!working.includes(n.id) && selectMode && selectedNoteIds.has(n.id) && selectedNoteIds.size > 1 && (
+                    <button onClick={() => makeCards([n, ...notes.filter(x => selectedNoteIds.has(x.id) && x.id !== n.id)])} style={{ padding: "8px 16px", background: "transparent", border: `1px solid ${T.border}`, color: T.text, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>1 combined set</button>
+                  )}
                 </>
               )}
               <button onClick={() => setShareTarget(n)} style={{ marginLeft: "auto", padding: "6px 14px", background: minimal ? "transparent" : (isDark ? col.primary + "22" : col.light), border: minimal ? `1px solid ${T.border}` : "none", color: minimal ? T.text : col.primary, borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Share</button>
