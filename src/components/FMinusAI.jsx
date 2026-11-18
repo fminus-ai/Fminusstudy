@@ -9444,8 +9444,10 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
 
   // Fallback distractors: other cards' answers from this set (used if AI is unavailable).
   const localWrong = (card) => {
-    const pool = set.cards.filter(c => c.id !== card.id && c.type !== "tf");
-    return pool.sort(() => Math.random() - 0.5).slice(0, 3).map(c => c.def);
+    // Closest in length first, so the right answer doesn't stand out just by its size.
+    const len = String(card.def || "").length;
+    const pool = set.cards.filter(c => c.id !== card.id && c.type !== "tf" && String(c.def).trim().toLowerCase() !== String(card.def).trim().toLowerCase());
+    return pool.sort(() => Math.random() - 0.5).sort((a, b) => Math.abs(String(a.def).length - len) - Math.abs(String(b.def).length - len)).slice(0, 3).map(c => c.def);
   };
 
   // Build the question list, using AI-written wrong answers where we have them.
@@ -9493,11 +9495,11 @@ function QuizMode({ set, setSets, addXP, earnBadge, setPerfectQuizCount, setSess
     // one correct choice. Ask the AI for 3 wrong answers whenever there's at least one MCQ term.
     if (mcq.length >= 1) {
       try {
-        const listing = mcq.map(c => `TERM: ${c.term}\nCORRECT ANSWER: ${c.def}`).join("\n\n");
+        const listing = `SET: "${set.title || "Study set"}"\n\n` + mcq.map(c => `TERM: ${c.term}\nCORRECT ANSWER: ${c.def}`).join("\n\n");
         // Every multiple-choice question gets its own distractors, however long the test is —
         // the array generator keeps asking for the rest until every term has them.
         const arr = await generateJsonArrayUntilDone(
-          CARD_NOTATION_RULE + ' You write challenging multiple-choice distractors for a student quiz. For each item, write exactly 3 WRONG answers that are genuinely tricky: same topic, same style and similar length as the correct answer, using commonly-confused concepts, near-misses, and plausible-sounding errors — but each one must be unambiguously incorrect. Never restate, paraphrase, or partially include the correct answer. Return ONLY a JSON array like [{"term":"...","wrong":["...","...","..."]}] with one entry per item, no other text.',
+          CARD_NOTATION_RULE + ' You write HARD multiple-choice distractors for a student test — the kind a teacher writes so that only a student who truly knows the material gets it right. For each item, write exactly 3 WRONG answers.\n\nRules:\n1. SAME KIND OF ANSWER. Work out what category the correct answer is, and make every wrong answer that same category, closely related to it. A place → other real, related places where a student could plausibly think it happens (e.g. "chloroplast" → "mitochondria", "cytoplasm", "nucleus"; "Philadelphia" → "Boston", "New York City", "Jamestown"). A date/year → nearby dates from the same period. A person → other people from the same era, field or event. A number/amount → close, believable numbers. A process, molecule, organ, law, event, term → its real look-alikes and siblings from the same unit.\n2. COMMON MISTAKES. Prefer the exact things students mix up: the sibling concept, the step just before/after, the reversed relationship, the right idea with one key detail wrong, the answer to a similar-sounding question.\n3. INDISTINGUISHABLE BY FORM. Match the correct answer\'s length, level of detail, grammar, capitalization and format, so the right one can\'t be spotted by being longer, more specific or better worded. If the correct answer is a short phrase, all three are short phrases; if it\'s a sentence, all three are sentences of similar length.\n4. NO GIVEAWAYS. No joke or absurd options, nothing from an unrelated subject, no "all/none of the above", no options that obviously don\'t answer the question, and never restate, paraphrase or partially include the correct answer.\n5. Each must still be clearly, factually WRONG — never a second correct answer.\n\nOther correct answers in the same set are often great distractors when they\'re the same kind of thing. Return ONLY a JSON array like [{"term":"...","wrong":["...","...","..."]}] with one entry per item, no other text.',
           listing, Math.min(6000, 400 + mcq.length * 120), undefined, mcq.length
         );
         wrongMap = {};
