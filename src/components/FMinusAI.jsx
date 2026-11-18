@@ -293,7 +293,7 @@ function normalizeEventTime(raw) {
 // back WITHOUT a <create_event> tag deserves a focused second try (see TutorPage).
 // "Rename this file to X", "move my bio set into Science", "delete this card" — a direct
 // request to change something in the app (see the <app_action> retry in TutorPage).
-const APP_CHANGE_INTENT = /\b(rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
+const APP_CHANGE_INTENT = /\b((add|put|write|throw|stick)\b[^.?!]*\b(check ?list|to-?do( list)?|todo)|(cross|check|tick) (off|it off)|(remove|delete|take)\b[^.?!]*\b(from|off) (my |the )?(check ?list|to-?do)|rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
 // Every tag that makes something actually happen in the app (see the Tutor's system prompt).
 const TUTOR_ACTION_TAG = /<(append_to_note|app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
 // The student wants something written into / changed in a note ("add the definition of osmosis",
@@ -305,7 +305,7 @@ const NEW_NOTE_INTENT = /\b(new note|another note|separate note|make (me )?(some
 // The student told the Tutor to DO something (vs. asking a question).
 const TUTOR_COMMAND = /^\s*(?:(?:hey|ok(?:ay)?|yo)[\s,]+)?(?:\w+[\s,]+)?(?:(?:can|could|would|will) you|please|pls|go ahead and|i want you to|now)?\s*(add|delete|remove|cancel|clear|erase|rename|move|put|make|create|build|write|schedule|set|start|stop|open|go to|take me|change|edit|update|turn|switch|quiz|show|undo|mark|book|plan|reschedule|get rid of)\b/i;
 // …about something that lives in the app (so "make it simpler" doesn't count).
-const TUTOR_APP_NOUN = /\b(calendar|event|reminder|quiz|test|exam|homework|assignment|deadline|sets?|deck|flashcards?|cards?|notes?|folders?|files?|bin|timer|alarm|settings?|theme|background|dark mode|page|tab|worksheet|checklist)\b/i;
+const TUTOR_APP_NOUN = /\b(calendar|event|reminder|quiz|test|exam|homework|assignment|deadline|sets?|deck|flashcards?|cards?|notes?|folders?|files?|bin|timer|alarm|settings?|theme|background|dark mode|page|tab|worksheet|checklist|to-?do|todo)\b/i;
 // The reply says something WAS done ("Removed the extra bio quiz", "I've added it").
 const TUTOR_CLAIMS_DONE = /(^|[.!]\s+)(done|added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\bi'?ve (now |just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked|set|made|put|started|opened|built)\b|\bi (just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\b(it'?s|that'?s|they'?re|those are) (now )?(been )?(added|removed|deleted|gone|scheduled|on your calendar|off your calendar|updated|renamed|moved)\b/i;
 // …or says it's about to ("Let me clean that up", "I'll delete it").
@@ -4497,7 +4497,7 @@ export default function FMinusAI() {
     const list = (Array.isArray(actionsRaw) ? actionsRaw : [actionsRaw]).filter(a => a && typeof a === "object" && a.action);
     const done = [], failed = [];
     if (!list.length) return { done, failed };
-    const snapshot = { sets, notes, binFiles, folders, folderColors, folderTabs, folderOrder };
+    const snapshot = { sets, notes, binFiles, folders, folderColors, folderTabs, folderOrder, checklist };
     const norm = (x) => String(x || "").trim().toLowerCase();
     const find = (items, name, get) => {
       const t = norm(name);
@@ -4610,6 +4610,26 @@ export default function FMinusAI() {
             done.push(`updated "${card.term}" in "${st.title}"`);
           }
         }
+      } else if (act === "add_checklist") {
+        // The header checklist (top right). Accepts one item or a list of them.
+        const texts = (Array.isArray(a.items) ? a.items : [a.text || a.item || a.target]).map(t => String((t && typeof t === "object" ? t.text : t) || "").trim()).filter(Boolean);
+        if (!texts.length) { failed.push("add that to your checklist (nothing to add)"); continue; }
+        const urgency = Math.max(0, Math.min(3, parseInt(a.urgency, 10) || 0));
+        const have = new Set((checklist || []).filter(i => !i.done).map(i => norm(i.text)));
+        const fresh = texts.filter(t => !have.has(norm(t)));
+        if (fresh.length) setChecklist(prev => [...(prev || []), ...fresh.map((text, k) => ({ id: "ck" + Date.now() + k, text, done: false, urgency }))]);
+        done.push(fresh.length ? `added ${fresh.map(t => `"${t}"`).join(", ")} to your checklist` : "that's already on your checklist");
+      } else if (act === "check_checklist" || act === "uncheck_checklist" || act === "delete_checklist") {
+        const item = find(checklist || [], a.item || a.text || a.target, x => x.text);
+        if (!item) { failed.push(`find "${a.item || a.text || a.target}" on your checklist`); continue; }
+        if (act === "delete_checklist") {
+          setChecklist(prev => (prev || []).filter(i => i.id !== item.id));
+          done.push(`removed "${item.text}" from your checklist`);
+        } else {
+          const doneFlag = act === "check_checklist";
+          setChecklist(prev => (prev || []).map(i => i.id === item.id ? { ...i, done: doneFlag } : i));
+          done.push(`${doneFlag ? "checked off" : "unchecked"} "${item.text}"`);
+        }
       } else failed.push(`do "${act}"`);
     }
     if (done.length) {
@@ -4690,6 +4710,7 @@ export default function FMinusAI() {
       const sn = a.snapshot;
       setSets(sn.sets); setNotes(sn.notes); setBinFiles(sn.binFiles); setFolders(sn.folders);
       setFolderColors(sn.folderColors); setFolderTabs(sn.folderTabs); setFolderOrder(sn.folderOrder);
+      if (sn.checklist) setChecklist(sn.checklist);
       label = a.title || "those changes";
     }
     setActiveSet(a.fromActiveSet ?? null);
@@ -5364,7 +5385,7 @@ export default function FMinusAI() {
     }, 2500);
     return () => clearTimeout(t);
   }, [account, wakeWordOn, micMuted, micReady]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sharedProps = { timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
+  const sharedProps = { checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -14512,7 +14533,7 @@ function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
   );
 }
 
-function TutorPage({ timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
+function TutorPage({ checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -15007,6 +15028,7 @@ Full app context — you can see everything the student has in F-Minus, not just
 - Name: ${userName || "Student"}
 - Today's date: ${todayWeekdayForChat}, ${localDateStr()} — use this to resolve relative dates like "today" or "tomorrow". For a bare weekday name with no date attached ("next Friday", "due Monday", "this Tuesday"), do NOT calculate the date yourself — look it up in this table of the next two weeks instead: ${upcomingWeekdaysForChat}. Match the exact weekday name to its date there (the nearest/soonest one, unless context is clearly about a past week).
 - Currently on: ${currentContext || "Home"}
+- Checklist (top-right to-do list): ${(checklist || []).length ? (checklist || []).map(i => `"${i.text}"${i.done ? " (done)" : ""}`).join(", ") : "empty"}
 - Timer: ${describeTimer(timer)}
 - Level ${level}, ${xp} XP, ${streak || 0}-day streak (${streakFreezes || 0} Streak Freeze${streakFreezes === 1 ? "" : "s"} in reserve)
 - Badges earned (${earnedBadgeNames.length}/${BADGES.length}): ${earnedBadgeNames.join(", ") || "none yet"}
@@ -15040,7 +15062,9 @@ Editing a calendar event: when the student asks you to change, rename, reschedul
 
 Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <delete_event>{"id":"..."}</delete_event>; for more than one — "delete all my overdue events," "clear everything from last week," "remove the chem test and the essay" — a JSON ARRAY of that same object shape instead, one entry per event: <delete_event>[{"id":"..."},{"id":"..."}]</delete_event>. "Overdue"/"past" means anything on the calendar events list above with a date before today's date given earlier — go through that whole list yourself and match every one that qualifies, don't stop at the first. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
-Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
+Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}; {"action":"add_checklist","items":["item 1","item 2"],"urgency":0-3 (optional; 3 = urgent)}; {"action":"check_checklist","item":"the item's text"}; {"action":"uncheck_checklist","item":"..."}; {"action":"delete_checklist","item":"..."}. The CHECKLIST is the quick to-do list in the app's top-right corner — "add X to my checklist / to-do list / list", "remind me to X" with no date, "cross off X" all use these. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
+
+If something is genuinely beyond what you can do, say so plainly and briefly like a person would — e.g. "Sorry, I can't do that one." — and, if it helps, one short line on what you CAN do instead. Never tell the student to "try rephrasing" or "say it again"; that's your problem to figure out, not theirs.
 
 Do it in the app, not in the chat: whenever the student asks you to make, write, change, fix, add, organize, or rename something that lives in the app — notes, flashcards, sets, tests, files, folders, calendar events, settings — DO it with the matching tag. Never paste the content, a list of cards, or a "here's the updated version" into the chat instead. Only write something out in the chat when the student explicitly asks to see it there ("just tell me", "write it here in the chat", "show me").
 
@@ -15487,9 +15511,9 @@ Formatting rules (important):
       if (!appActions.length && APP_CHANGE_INTENT.test(raw) && !/\?\s*$/.test(reply.trim())) {
         setLoadingLabel("Still making that change…");
         try {
-          const lists = `Resource Bin files: ${(binFiles || []).map(f => `"${f.name}"`).join(", ") || "none"}\nSets: ${sets.map(x => `"${x.title}"`).join(", ") || "none"}\nNotes: ${notes.map(n => `"${n.title}"`).join(", ") || "none"}\nFolders: ${(folders || []).map(f => `"${f}"`).join(", ") || "none"}\nCurrently viewing: ${currentContext || "unknown"}`;
+          const lists = `Resource Bin files: ${(binFiles || []).map(f => `"${f.name}"`).join(", ") || "none"}\nSets: ${sets.map(x => `"${x.title}"`).join(", ") || "none"}\nNotes: ${notes.map(n => `"${n.title}"`).join(", ") || "none"}\nFolders: ${(folders || []).map(f => `"${f}"`).join(", ") || "none"}\nChecklist: ${(checklist || []).map(i => `"${i.text}"`).join(", ") || "empty"}\nCurrently viewing: ${currentContext || "unknown"}`;
           const extracted = await callAI(
-            `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
+            `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}, {"action":"add_checklist","items":["..."]}, {"action":"check_checklist","item":"..."}, {"action":"delete_checklist","item":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
             raw,
             8000
           );
@@ -15503,7 +15527,7 @@ Formatting rules (important):
       // Last line of defense: the reply says it did something, but no action of any kind is
       // going to run — tell the student the truth instead of a fake "Done!".
       const anyAction = folderToOpen || studyToStart || pageToOpen || (eventsToCreate && eventsToCreate.length) || (eventToEdit && eventToEdit.id) || (eventsToDelete && eventsToDelete.length) || setToDelete || noteToDelete || settingsToChange || timerCmd || testToMake || notesToMake || worksheetToMake || imagePrompt || findImageQuery || shouldFlipCard || appActions.length || noteEdited;
-      if (!anyAction && (TUTOR_CLAIMS_DONE.test(reply) || (TUTOR_CLAIMS_WILL.test(reply) && !/\d\s*[-+*/x×]\s*\d/.test(raw)))) reply = "Sorry — I couldn't actually do that one, so nothing changed. Can you say it again, maybe with the exact name or date?";
+      if (!anyAction && (TUTOR_CLAIMS_DONE.test(reply) || (TUTOR_CLAIMS_WILL.test(reply) && !/\d\s*[-+*/x×]\s*\d/.test(raw)))) reply = "Sorry, I couldn't do that one — nothing changed.";
       // The model is asked for a confirming sentence alongside every action tag, but a fast
       // model asked to juggle four different tag formats often just emits the bare tag and
       // nothing else — which used to leave `reply` empty and fall through to a generic "I'm
@@ -15542,13 +15566,13 @@ Formatting rules (important):
       }
       // An action the model promised but that couldn't be matched (a name that doesn't exist)
       // gets said out loud instead of the reply claiming success.
-      if (appResult && appResult.failed.length) reply = `${reply ? reply + "\n\n" : ""}I couldn't ${appResult.failed.join(", or ")} — can you tell me the exact name?`;
+      if (appResult && appResult.failed.length) reply = `${reply ? reply + "\n\n" : ""}Sorry, I couldn't ${appResult.failed.join(", or ")}.`;
       // Events go on the calendar the moment the reply arrives — only the jump to the Calendar
       // page waits until the reply has finished typing out.
       const goToCalendar = (eventsToCreate && eventsToCreate.length && onCreateEvent) ? onCreateEvent(eventsToCreate, { deferNavigate: true }) : null;
       if (soundOn) playSound("receive");
       setLoading(false);
-      await revealReply(reply || "I'm not sure how to answer that — try rephrasing?");
+      await revealReply(reply || "Sorry, I can't do that one.");
       finishJob(jobId);
       if (folderToOpen) onOpenFolder && onOpenFolder(folderToOpen);
       // A study-session start already lands the student somewhere specific — don't also fire
