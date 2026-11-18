@@ -14266,6 +14266,23 @@ function WorksheetModal({ worksheet, onAnswer, onGrade, onClose, grading, col, i
 // the stored tab silently drift apart — invisible right up until the student switches tabs
 // and back, at which point whatever just got written here is quietly overwritten by the
 // stale tab entry underneath it.
+// What a note looks like when it's sent to the AI to make cards/tests from: every page (tab)
+// of it, not just the open one; pasted images swapped for a short "[image]" (each is megabytes
+// of base64 that pushed requests past the server's size limit, so the whole thing failed); and
+// formatting tokens removed, since they're noise for this.
+function noteTextForAI(n) {
+  if (!n) return "";
+  const strip = (t) => String(t || "")
+    .replace(/!\[([^\]]*)\]\((?:data:[^)]*|[^)]*)\)/g, (m, alt) => `[image${alt ? ": " + alt : ""}]`)
+    .replace(/\{\{\/?[a-z]+(?::[^}]*)?\}\}/gi, "")
+    .trim();
+  const tabs = Array.isArray(n.tabs) && n.tabs.length > 1 ? n.tabs : null;
+  if (!tabs) return strip(n.content);
+  return tabs.map(t => {
+    const body = strip(t.id === n.activeTabId ? n.content : t.content);
+    return body ? `### ${t.title || "Page"}\n${body}` : "";
+  }).filter(Boolean).join("\n\n");
+}
 function withNoteContent(n, newContent) {
   const tabs = Array.isArray(n.tabs) && n.tabs.length && n.activeTabId
     ? n.tabs.map(t => t.id === n.activeTabId ? { ...t, content: newContent } : t)
@@ -14634,6 +14651,15 @@ function TutorPage({ checklist, timer, onTimer,onAppActions, micMuted, tutorName
   const [fileDragOver, setFileDragOver] = useState(false); // dragging a real OS file over the chat
   // The note the tutor is currently "looking at" (live — edits show up immediately)
   const anote = attachedNoteId ? (notes || []).find(n => n.id === attachedNoteId) : null;
+  // The note to build a test/worksheet from: the attached one, or else the one open on screen
+  // when the request is about it (no topic given, or the topic is that note's own subject).
+  const sourceNoteFor = (topic) => {
+    if (anote) return anote;
+    const open = ambientNoteId ? (notes || []).find(n => n.id === ambientNoteId) : null;
+    if (!open) return null;
+    const t = String(topic || "").trim().toLowerCase(), title = String(open.title || "").toLowerCase();
+    return (!t || title.includes(t) || t.includes(title) || /\b(this|my|the) note\b|\bthis\b/.test(t)) ? open : null;
+  };
   const announcedNote = useRef(null);
   useEffect(() => {
     if (anote && announcedNote.current !== anote.id) {
@@ -15029,6 +15055,11 @@ function TutorPage({ checklist, timer, onTimer,onAppActions, micMuted, tutorName
     const noteWriteRequest = !!editTargetNote && NOTE_WRITE_INTENT.test(raw) && !NEW_NOTE_INTENT.test(raw);
     // Looking at a note and asking to add/change something = that note, full stop.
     const explicitEditNote = anote || namedEditNote || (noteWriteRequest ? viewingNote : null);
+    // Pasted images are stored inline as huge base64 — sending them made the request too big to
+    // go through at all. The model sees a short stand-in, and they're put back after an edit.
+    const noteImages = [];
+    const noteForPrompt = String(editTargetNote?.content || "").replace(/\]\((data:[^)]+)\)/g, (m, url) => { noteImages.push(url); return `](fm-image-${noteImages.length})`; });
+    const restoreNoteImages = (t) => String(t || "").replace(/\]\(fm-image-(\d+)\)/g, (m, k) => noteImages[k - 1] ? `](${noteImages[k - 1]})` : m);
 
     const weakCards = sets.flatMap(s => s.cards.filter(c => (c.confidence || 0) < 2)); // "Almost" counts as weak too, not just "Didn't know"
     const upcoming = testEvents.filter(e => daysUntil(e.date) <= 7);
@@ -15156,7 +15187,7 @@ Study plans: when the student asks you to build a study plan (in chat, not the C
 
 ${docsPromptSection}${latestDocNote}
 
-${editTargetNote ? `The student has ${anote || viewingNote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote || viewingNote ? "" : " by name"} with you. Here is its full current content:\n\n${String(editTargetNote.content || "")}\n\n${explicitEditNote ? `THE STUDENT IS LOOKING AT THIS NOTE RIGHT NOW. Anything they ask you to add, write, put, include, change, fix or format goes INTO THIS NOTE — never just into the chat. Writing the content in your chat reply does NOTHING; only the tags below change the note.\n\nTo ADD new material (a definition, a section, a list, examples, a summary, more detail, anything new): reply with ONE short sentence saying what you added, then ONLY the new material wrapped in <append_to_note> and </append_to_note>. The app adds it to the end of the note. Don't repeat the existing note inside it. Use the same note format described below (## headings, • bullets, {{bold}} tags).\n\n` : ""}${!explicitEditNote ? `This note is only open in the BACKGROUND right now (they haven't attached it or named it this turn) — it could just be left over from something else entirely. Use <updated_note> on it ONLY if what's actually being asked is clearly about this note's own content, wording, or formatting (editing/expanding/reorganizing/reformatting it, or pasting a chunk of ITS OWN text back for exactly that). If the request is for notes on a different or new topic instead — even a closely related one — that's <make_notes>, a separate new note, not this one.\n\n` : ""}You can EDIT this note directly. For pure additions use <append_to_note> (above). When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. This is still the right move even if the student's message consists largely or entirely of this exact note's own content pasted back at you — that's still just this one note, not new material to build a second note from, so <updated_note> is still the tag, never <make_notes>. The note's existing structure (however it's written — plain paragraphs, "Label: description" lines, whatever's already there) is what you're formatting IN PLACE; you don't need to rewrite it into ## headings/• bullets unless they actually ask for that too. When asked to REMOVE or undo formatting ("unbold this", "remove the highlighting", "make it plain text again", "undo that") that means stripping the matching {{tag}}...{{/tag}} pairs — every single occurrence across the WHOLE note, not just the first one or two you happen to notice — while leaving the actual words completely untouched; don't shorten, paraphrase, or summarize the note while you're at it just because you're passing over all of it. Double-check before you end the tag that you actually removed every one you were asked to, the same care as getting it right the first time you added them. A follow-up like "explain each thing more", "go deeper on this", or "make it more like Studocu/more detailed per term" is asking you to expand THIS note's own content that way — not to just explain it to the student in chat instead. This is the single most common way this goes wrong: writing a genuinely great, well-organized expanded version and then just... saying it in the chat bubble, nothing ever landing in the note, leaving it completely unchanged no matter how many times they reload it — reply ONLY with the short confirming sentence in chat and put that entire expanded version inside <updated_note> instead, same as any other edit. The test is simple: if what you're about to write is actually about the note's own content, depth, or organization, it belongs INSIDE the note, not described about it in chat.
+${editTargetNote ? `The student has ${anote || viewingNote ? "OPENED" : "asked about"} their note "${editTargetNote.title}"${anote || viewingNote ? "" : " by name"} with you. Here is its full current content:\n\n${noteForPrompt}\n\n${explicitEditNote ? `THE STUDENT IS LOOKING AT THIS NOTE RIGHT NOW. Anything they ask you to add, write, put, include, change, fix or format goes INTO THIS NOTE — never just into the chat. Writing the content in your chat reply does NOTHING; only the tags below change the note.\n\nTo ADD new material (a definition, a section, a list, examples, a summary, more detail, anything new): reply with ONE short sentence saying what you added, then ONLY the new material wrapped in <append_to_note> and </append_to_note>. The app adds it to the end of the note. Don't repeat the existing note inside it. Use the same note format described below (## headings, • bullets, {{bold}} tags).\n\n` : ""}${!explicitEditNote ? `This note is only open in the BACKGROUND right now (they haven't attached it or named it this turn) — it could just be left over from something else entirely. Use <updated_note> on it ONLY if what's actually being asked is clearly about this note's own content, wording, or formatting (editing/expanding/reorganizing/reformatting it, or pasting a chunk of ITS OWN text back for exactly that). If the request is for notes on a different or new topic instead — even a closely related one — that's <make_notes>, a separate new note, not this one.\n\n` : ""}You can EDIT this note directly. For pure additions use <append_to_note> (above). When the student asks you to edit, rewrite, reorganize, fix, expand, shorten, add to it, OR change its formatting — bold, highlight, color, or underline parts (e.g. "highlight the important stuff", "bold the key terms", "make the definitions stand out") — reply with ONE short sentence saying what you changed, then the COMPLETE updated note wrapped exactly in <updated_note> and </updated_note> tags. Always include the ENTIRE note inside the tags (unchanged parts too) — the app replaces the whole note with what's inside them. This is still the right move even if the student's message consists largely or entirely of this exact note's own content pasted back at you — that's still just this one note, not new material to build a second note from, so <updated_note> is still the tag, never <make_notes>. The note's existing structure (however it's written — plain paragraphs, "Label: description" lines, whatever's already there) is what you're formatting IN PLACE; you don't need to rewrite it into ## headings/• bullets unless they actually ask for that too. When asked to REMOVE or undo formatting ("unbold this", "remove the highlighting", "make it plain text again", "undo that") that means stripping the matching {{tag}}...{{/tag}} pairs — every single occurrence across the WHOLE note, not just the first one or two you happen to notice — while leaving the actual words completely untouched; don't shorten, paraphrase, or summarize the note while you're at it just because you're passing over all of it. Double-check before you end the tag that you actually removed every one you were asked to, the same care as getting it right the first time you added them. A follow-up like "explain each thing more", "go deeper on this", or "make it more like Studocu/more detailed per term" is asking you to expand THIS note's own content that way — not to just explain it to the student in chat instead. This is the single most common way this goes wrong: writing a genuinely great, well-organized expanded version and then just... saying it in the chat bubble, nothing ever landing in the note, leaving it completely unchanged no matter how many times they reload it — reply ONLY with the short confirming sentence in chat and put that entire expanded version inside <updated_note> instead, same as any other edit. The test is simple: if what you're about to write is actually about the note's own content, depth, or organization, it belongs INSIDE the note, not described about it in chat.
 Note format: lines starting with "## " are headings, "• " are bullets, and "  - " (two spaces then a dash) is a sub-bullet nested one level under the bullet above it. To emphasize or highlight text, wrap it in these NOTE tags (NOT markdown — never use ** or __): {{bold}}text{{/bold}} for bold, {{italic}}...{{/italic}} for italics, {{underline}}...{{/underline}} to underline; {{red}}/{{orange}}/{{green}}/{{blue}}/{{purple}}...{{/red}} for colored text; and {{yellowbg}}/{{greenbg}}/{{bluebg}}/{{pinkbg}}...{{/yellowbg}} to highlight. Close every tag you open, matching the name. Apply these purposefully — bold key terms, highlight the most important points — when the student asks you to emphasize, highlight, or make things stand out. This token syntax belongs ONLY inside actual note content — the text inside <make_notes>/<updated_note>'s own output. Never write it in your spoken reply itself: the chat only understands plain markdown (**bold**), so a {{bold}} tag typed there shows up as broken, literal text, not formatting. If you want to describe or preview formatting in conversation, just say it in plain words instead.
 Most important / studying: when the student asks what's most important, the key points, what to focus on, or what to study from this note, pull out the highest-yield facts, definitions, and ideas from the note above and list them concisely (a short bulleted list) — you don't need to edit the note for this, just answer in chat unless they ask you to mark them up.
 For diagram/visual requests about the note, use the image-generation rule instead of editing. For "make a worksheet from this note", use the worksheet rule above.` : ""}
@@ -15292,7 +15323,7 @@ Formatting rules (important):
         // Salvage everything after the opening tag instead of requiring the closing one too.
         const extracted = closeMatch ? closeMatch[1] : reply.slice(openIdx + openTag.length);
         if (extracted && extracted.trim()) {
-          const cleanedContent = convertStrayMarkdownBold(extracted.trim());
+          const cleanedContent = restoreNoteImages(convertStrayMarkdownBold(extracted.trim()));
           setNotes(prev => prev.map(n => n.id === editTargetNote.id ? { ...withNoteContent(n, cleanedContent), updated: new Date().toLocaleDateString() } : n));
           addNotification(`Note "${editTargetNote.title}" updated`);
           noteEdited = true;
@@ -15310,7 +15341,7 @@ Formatting rules (important):
         const added = (closeMatch ? closeMatch[1] : reply.slice(openIdx + openTag.length).replace(/<\/append_to_note>/, "")).trim();
         const after = closeMatch ? reply.slice(openIdx + closeMatch[0].length).trim() : "";
         if (added) {
-          const cleanedAdd = convertStrayMarkdownBold(added);
+          const cleanedAdd = restoreNoteImages(convertStrayMarkdownBold(added));
           setNotes(prev => prev.map(n => {
             if (n.id !== editTargetNote.id) return n;
             const base = String(n.content || "").replace(/\s+$/, "");
@@ -15809,7 +15840,8 @@ Formatting rules (important):
     // Several files can be attached at once now, but a single-source flow like this one
     // (and buildWorksheet below) uses whichever was attached most recently — the one the
     // student is most likely pointing at when they say "make a test from this."
-    const source = docs[docs.length - 1] || (anote ? { name: anote.title, text: anote.content || "" } : null);
+    const srcNote = sourceNoteFor(topic);
+    const source = docs[docs.length - 1] || (srcNote ? { name: srcNote.title, text: noteTextForAI(srcNote) } : null);
     setQuizzing(true);
     const jobId = startJob(`Building a test${topic ? ` on "${topic}"` : source ? ` from "${source.name}"` : ""}...`);
     // Was capped at 25 regardless of what the student actually asked for — silently handing
@@ -15880,7 +15912,8 @@ Formatting rules (important):
   // silently re-deriving generic ones from scratch once it's asked to "write that up."
   const makeNotesFromTutor = async (topic, folder) => {
     if (quizzing) return;
-    const source = docs[docs.length - 1] || (anote ? { name: anote.title, text: anote.content || "" } : null);
+    const srcNote = sourceNoteFor(topic);
+    const source = docs[docs.length - 1] || (srcNote ? { name: srcNote.title, text: noteTextForAI(srcNote) } : null);
     setQuizzing(true);
     const jobId = startJob(`Writing notes${topic ? ` on "${topic}"` : source ? ` from "${source.name}"` : ""}...`);
     const guide = `You write real, well-organized study notes — clean and sectioned, never one flat wall of bullets under a single title.
@@ -15920,7 +15953,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       addXP(20); earnBadge && earnBadge("b16");
       addNotification(`"${title}" saved to your Notes tab, in "${noteFolder}".`);
       onOpenFolder && onOpenFolder(noteFolder);
-    } catch { addNotification("Couldn't write those notes — try again, or be more specific about the topic."); }
+    } catch { addNotification("Sorry, I couldn't write those notes."); }
     setQuizzing(false);
     finishJob(jobId);
   };
@@ -15929,7 +15962,8 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
   // (open note or attached doc) is captured now so grading later checks answers against the
   // exact material the questions came from, even if the student detaches it in the meantime.
   const buildWorksheet = (data) => {
-    const src = docs[docs.length - 1] || (anote ? { name: anote.title, text: anote.content || "" } : null);
+    const srcNote = sourceNoteFor("");
+    const src = docs[docs.length - 1] || (srcNote ? { name: srcNote.title, text: noteTextForAI(srcNote) } : null);
     const questions = (Array.isArray(data?.questions) ? data.questions : [])
       .map(q => (typeof q === "string" ? q : q?.q || q?.question || ""))
       .map(q => String(q).trim())
@@ -19995,8 +20029,8 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
     const jobId = startJob(`Generating cards from ${multi ? `${group.length} notes` : `"${primary.title}"`}...`);
     try {
       const material = multi
-        ? group.map((n, i) => `Note ${i + 1}: "${n.title}"\n\n${n.content || "(no body text)"}`).join("\n\n---\n\n")
-        : `Title: "${primary.title}"\n\nNotes:\n${primary.content || "(no body text)"}`;
+        ? group.map((n, i) => `Note ${i + 1}: "${n.title}"\n\n${noteTextForAI(n) || "(no body text)"}`).join("\n\n---\n\n")
+        : `Title: "${primary.title}"\n\nNotes:\n${noteTextForAI(primary) || "(no body text)"}`;
       // generateJsonArrayUntilDone, not callAI — a big enough group of notes can still need
       // more than one reply's worth of room, and this keeps asking for the rest instead of
       // capping the deck at whatever fit in one call.
@@ -20019,7 +20053,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
       addNotification(`Made ${set.cards.length} cards from ${multi ? `${group.length} notes` : `"${primary.title}"`} — pick a study mode on its card in Notes, or find it in Sets.`);
     } catch (e) {
       if (isAbortError(e)) addNotification("Generation stopped — nothing saved.");
-      else addNotification(multi ? "Couldn't turn those notes into cards — try adding more detail." : "Couldn't turn that note into cards — try adding more detail.");
+      else addNotification(`${multi ? "Sorry, I couldn't turn those notes into cards" : `Sorry, I couldn't turn "${primary.title}" into cards`}${e?.message && e.message !== "no cards" ? ` (${e.message})` : ""}.`);
     }
     delete genAbortRefs.current[primary.id];
     setWorking(prev => prev.filter(id => id !== primary.id));
