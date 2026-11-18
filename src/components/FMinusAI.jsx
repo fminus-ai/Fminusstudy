@@ -9091,7 +9091,12 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
 
   // ---- Look: Quizlet-style — a deep navy card with white text (not a plain white box), a quiet
   // side label top-left and a speaker top-right. Shared by the normal and fullscreen views.
-  const iconBtn = (size) => ({ width: size, height: size, borderRadius: "50%", border: "none", background: FC.card, color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 14px rgba(10,9,45,0.25)", flexShrink: 0 });
+  // Light, paper-like card in light mode (dark text on white reads easiest); the original
+  // dark navy card stays for dark mode.
+  const F = isDark
+    ? { card: FC.card, ink: "#fff", muted: FC.muted, bg: FC.bg, edge: "transparent", shadow: "0 14px 40px rgba(10,9,45,0.35)", btnShadow: "none" }
+    : { card: "#ffffff", ink: "#1f2544", muted: "#6b7391", bg: "#eef2f8", edge: "#e2e7f0", shadow: "0 10px 30px rgba(31,37,68,0.10)", btnShadow: "0 2px 10px rgba(31,37,68,0.12)" };
+  const iconBtn = (size) => ({ width: size, height: size, borderRadius: "50%", border: "none", background: F.card, color: F.ink, boxShadow: F.btnShadow, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 14px rgba(10,9,45,0.25)", flexShrink: 0 });
   const langHint = setLanguageHint(set);
   const speakSide = (text, isTerm) => speakCardText(text, isTerm ? langHint : null);
   const cardFace = ({ side, label, text, size, big, tint }) => {
@@ -9100,23 +9105,23 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
     const tf = isBack && card.type === "tf" && !defFirst;
     const lang = speechLangFor(text, isTermSide ? langHint : null);
     return (
-      <div className={`flip-face${isBack ? " flip-back" : ""}`} style={{ background: FC.card, borderRadius: big ? 20 : 18, boxShadow: "0 14px 40px rgba(10,9,45,0.35)", padding: big ? "76px 56px" : "60px 32px", overflow: "auto", border: tint ? `3px solid ${tint.color}` : "3px solid transparent", transition: "border-color 0.15s" }}>
-        <div style={{ position: "absolute", top: big ? 24 : 18, left: big ? 28 : 22, fontSize: big ? 15 : 13, fontWeight: 700, color: FC.muted, letterSpacing: "0.02em" }}>{label}</div>
+      <div className={`flip-face${isBack ? " flip-back" : ""}`} style={{ background: F.card, borderRadius: big ? 20 : 18, boxShadow: F.shadow, padding: big ? "76px 56px" : "60px 32px", overflow: "auto", border: tint ? `3px solid ${tint.color}` : `3px solid ${F.edge}`, transition: "border-color 0.15s" }}>
+        <div style={{ position: "absolute", top: big ? 24 : 18, left: big ? 28 : 22, fontSize: big ? 15 : 13, fontWeight: 700, color: F.muted, letterSpacing: "0.02em" }}>{label}</div>
         <button
           onPointerDown={e => e.stopPropagation()}
           onClick={e => { e.stopPropagation(); speakSide(text, isTermSide); }}
           title="Read aloud (A)" aria-label="Read aloud" className="fc-icon"
-          style={{ position: "absolute", top: big ? 14 : 10, right: big ? 16 : 12, width: big ? 50 : 42, height: big ? 50 : 42, borderRadius: "50%", border: "none", background: "transparent", color: FC.muted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          style={{ position: "absolute", top: big ? 14 : 10, right: big ? 16 : 12, width: big ? 50 : 42, height: big ? 50 : 42, borderRadius: "50%", border: "none", background: "transparent", color: F.muted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg width={big ? 26 : 21} height={big ? 26 : 21} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></svg>
         </button>
         <div style={{ textAlign: "center", width: "100%" }}>
           {!isBack && card.image && <img src={card.image} alt="" draggable={false} style={{ maxWidth: "100%", maxHeight: big ? "35vh" : 160, borderRadius: 14, display: "block", margin: "0 auto 18px", objectFit: "contain", background: "#fff" }} />}
-          <div lang={lang} style={{ fontFamily: CJK_FONTS[lang.slice(0, 2)] || undefined, fontSize: size, fontWeight: isBack ? 500 : 600, lineHeight: 1.35, color: tf ? (/^\s*t/i.test(card.def) ? FC.know : FC.learn) : "#fff", overflowWrap: "anywhere" }}><MathText>{text}</MathText></div>
-          {isBack && card.note && <div style={{ fontSize: big ? 20 : 14, color: FC.muted, marginTop: 14, lineHeight: 1.5 }}><MathText>{card.note}</MathText></div>}
+          <div lang={lang} style={{ fontFamily: CJK_FONTS[lang.slice(0, 2)] || undefined, fontSize: size, fontWeight: isBack ? 500 : 600, lineHeight: 1.35, color: tf ? (/^\s*t/i.test(card.def) ? FC.know : FC.learn) : F.ink, overflowWrap: "anywhere" }}><MathText>{text}</MathText></div>
+          {isBack && card.note && <div style={{ fontSize: big ? 20 : 14, color: F.muted, marginTop: 14, lineHeight: 1.5 }}><MathText>{card.note}</MathText></div>}
         </div>
         {/* Swipe feedback, Quizlet-style: the card itself turns green "Know" / orange "Still learning" */}
         {tint && (
-          <div style={{ position: "absolute", inset: 0, borderRadius: "inherit", background: FC.card, opacity: tint.amt, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+          <div style={{ position: "absolute", inset: 0, borderRadius: "inherit", background: F.card, opacity: tint.amt, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
             <div style={{ position: "absolute", inset: 0, borderRadius: "inherit", background: tint.color + "22" }} />
             <div style={{ position: "relative", fontSize: big ? 52 : 34, fontWeight: 800, color: tint.color }}>{tint.text}</div>
           </div>
@@ -9250,7 +9255,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
             </div>
           );
         };
-        const topIcon = { width: 44, height: 44, borderRadius: "50%", border: "none", background: "transparent", color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
+        const topIcon = { width: 44, height: 44, borderRadius: "50%", border: "none", background: "transparent", color: F.ink, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
         const sideOf = (e) => (e.clientX > window.innerWidth / 2 ? 1 : -1);
         const onBg = (e) => !e.target.closest("[data-fc-noside]");
         return (
@@ -9258,7 +9263,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
             onClick={e => { if (onBg(e)) swipeOut(sideOf(e) > 0); }}
             onMouseMove={e => { const s2 = onBg(e) ? sideOf(e) : 0; if (s2 !== hoverSide) setHoverSide(s2); }}
             onMouseLeave={() => setHoverSide(0)}
-            style={{ position: "fixed", inset: 0, zIndex: 1000, background: FC.bg, color: "#fff", display: "flex", flexDirection: "column", touchAction: "none", userSelect: "none", WebkitUserSelect: "none", overflow: "hidden", cursor: hoverSide ? "pointer" : "default" }}>
+            style={{ position: "fixed", inset: 0, zIndex: 1000, background: F.bg, color: F.ink, display: "flex", flexDirection: "column", touchAction: "none", userSelect: "none", WebkitUserSelect: "none", overflow: "hidden", cursor: hoverSide ? "pointer" : "default" }}>
             {/* Background tint on the hovered half, so it's obvious the whole side is clickable */}
             {!mobile && hoverSide !== 0 && (
               <div style={{ position: "absolute", top: 0, bottom: 0, [hoverSide > 0 ? "right" : "left"]: 0, width: "50%", background: `linear-gradient(${hoverSide > 0 ? "270deg" : "90deg"}, ${(hoverSide > 0 ? FC.know : FC.learn)}1f, transparent 70%)`, pointerEvents: "none" }} />
@@ -9294,10 +9299,10 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
               <div style={{ position: "relative", width: mobile ? "100%" : "min(1050px, 74vw)", height: "100%", maxHeight: 700 }}>
                 {/* Next card, waiting underneath */}
                 {next && (
-                  <div style={{ position: "absolute", inset: 0, background: FC.card, borderRadius: mobile ? 18 : 20, boxShadow: "0 10px 30px rgba(10,9,45,0.3)", display: "flex", alignItems: "center", justifyContent: "center", padding: mobile ? "60px 32px" : "76px 56px", transform: `scale(${0.94 + 0.06 * pull}) translateY(${(1 - pull) * 14}px)`, transition: d.active ? "none" : `transform ${d.out ? THROW_MS : 300}ms ease`, filter: `brightness(${0.8 + 0.2 * pull})`, pointerEvents: "none" }}>
-                    <div style={{ position: "absolute", top: mobile ? 18 : 24, left: mobile ? 22 : 28, fontSize: mobile ? 13 : 15, fontWeight: 700, color: FC.muted }}>{nextLabel}</div>
-                    <svg style={{ position: "absolute", top: mobile ? 20 : 26, right: mobile ? 22 : 28, color: FC.muted }} width={mobile ? 21 : 26} height={mobile ? 21 : 26} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></svg>
-                    <div lang={nextLang} style={{ textAlign: "center", fontFamily: CJK_FONTS[nextLang.slice(0, 2)] || undefined, fontSize: cardFontSize(nextFront, mobile ? 64 : 110, true), fontWeight: 600, lineHeight: 1.35, color: "#fff", overflowWrap: "anywhere" }}><MathText>{nextFront}</MathText></div>
+                  <div style={{ position: "absolute", inset: 0, background: F.card, borderRadius: mobile ? 18 : 20, boxShadow: F.shadow, display: "flex", alignItems: "center", justifyContent: "center", padding: mobile ? "60px 32px" : "76px 56px", transform: `scale(${0.94 + 0.06 * pull}) translateY(${(1 - pull) * 14}px)`, transition: d.active ? "none" : `transform ${d.out ? THROW_MS : 300}ms ease`, filter: `brightness(${0.8 + 0.2 * pull})`, pointerEvents: "none" }}>
+                    <div style={{ position: "absolute", top: mobile ? 18 : 24, left: mobile ? 22 : 28, fontSize: mobile ? 13 : 15, fontWeight: 700, color: F.muted }}>{nextLabel}</div>
+                    <svg style={{ position: "absolute", top: mobile ? 20 : 26, right: mobile ? 22 : 28, color: F.muted }} width={mobile ? 21 : 26} height={mobile ? 21 : 26} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></svg>
+                    <div lang={nextLang} style={{ textAlign: "center", fontFamily: CJK_FONTS[nextLang.slice(0, 2)] || undefined, fontSize: cardFontSize(nextFront, mobile ? 64 : 110, true), fontWeight: 600, lineHeight: 1.35, color: F.ink, overflowWrap: "anywhere" }}><MathText>{nextFront}</MathText></div>
                   </div>
                 )}
                 <div className="flip-scene" data-fc-noside style={{ position: "absolute", inset: 0 }}>
@@ -9318,7 +9323,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
             {/* Bottom: phone buttons + hint */}
             <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: mobile ? "space-between" : "center", padding: mobile ? "0 28px 22px" : "0 28px 24px" }}>
               {mobile && roundBtn(false)}
-              <div style={{ textAlign: "center", fontSize: 12.5, color: FC.muted, maxWidth: 420, lineHeight: 1.5, pointerEvents: "none" }}>
+              <div style={{ textAlign: "center", fontSize: 12.5, color: F.muted, maxWidth: 420, lineHeight: 1.5, pointerEvents: "none" }}>
                 {mobile ? "Tap card to flip · drag or tap a side: right = know, left = still learning" : "Click the card to flip · click anywhere on the left or right side (or ← →) to sort · drag to throw · Z undo · Esc exit"}
               </div>
               {mobile && roundBtn(true)}
