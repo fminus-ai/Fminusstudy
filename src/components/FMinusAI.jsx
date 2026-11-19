@@ -12617,7 +12617,9 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
       if (d.kind === "create") {
         const cur = snap(minute);
         const lo = Math.min(d.anchor, cur), hi = Math.max(d.anchor + WEEK_SNAP, cur);
-        upd = { ...upd, start: lo, end: Math.min(hi, 24 * 60) };
+        // Dragging sideways into other days makes it a multi-day event (from the first day
+        // to the last one the pointer covers).
+        upd = { ...upd, start: lo, end: Math.min(hi, 24 * 60), dayEnd: dayIdx };
       } else if (d.kind === "move") {
         const start = Math.max(0, Math.min(24 * 60 - d.len, snap(minute - d.grab)));
         // Dragged off the calendar entirely = delete on release.
@@ -12636,10 +12638,16 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
       setDrag(null);
       if (!d) return;
       if (d.moved) { justDraggedRef.current = true; setTimeout(() => { justDraggedRef.current = false; }, 0); }
-      if (d.kind === "create") {
+      if (d.kind === "create" && d.moved && d.dayEnd !== d.day0) {
+        const a = Math.min(d.day0, d.dayEnd), b = Math.max(d.day0, d.dayEnd);
+        onCreateRange(dateStrs[a], "", "", dateStrs[b]);
+      } else if (d.kind === "create" && d.allDay) {
+        // A plain click on the All day strip is handled by the cell's own onClick.
+        if (d.moved) onCreateRange(dateStrs[d.day0], "", "");
+      } else if (d.kind === "create") {
         const start = d.moved ? d.start : d.anchor;
         const end = d.moved ? d.end : Math.min(d.anchor + WEEK_DEFAULT_LEN, 24 * 60);
-        onCreateRange(dateStrs[d.dayIdx], weekHHMM(start), weekHHMM(end));
+        onCreateRange(dateStrs[d.day0], weekHHMM(start), weekHHMM(end));
       } else if (d.kind === "move") {
         if (!d.moved) { onEditEvent(d.event); return; }
         if (d.outside && onDeleteEvent) { onDeleteEvent(d.event); return; }
@@ -12669,6 +12677,12 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
   const halfLine = isDark ? "#ffffff0d" : "#0000000a";
   const draggingId = drag && drag.kind !== "create" ? drag.event.id : null;
   const dropAllDayIdx = drag && drag.kind === "move" && drag.moved && drag.zone === "allday" ? drag.dayIdx : -1;
+  // Multi-day create preview: which day columns the drag currently covers.
+  const spanDrag = drag && drag.kind === "create" && drag.moved && drag.dayEnd !== drag.day0
+    ? { a: Math.min(drag.day0, drag.dayEnd), b: Math.max(drag.day0, drag.dayEnd) } : null;
+  const inSpan = (i) => !!spanDrag && i >= spanDrag.a && i <= spanDrag.b;
+  const spanLabel = spanDrag ? `${dates[spanDrag.a].toLocaleDateString("default", { weekday: "short", month: "short", day: "numeric" })} – ${dates[spanDrag.b].toLocaleDateString("default", { weekday: "short", month: "short", day: "numeric" })}` : "";
+  const allDayCreateIdx = drag && drag.kind === "create" && drag.allDay && drag.moved && !spanDrag ? drag.day0 : -1;
 
   const block = (e, start, end, leftPct, widthPct, { ghost = false, key } = {}) => {
     const top = (start / 60) * WEEK_HOUR_H;
@@ -12722,9 +12736,13 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
       <div ref={allDayRef} style={{ display: "grid", gridTemplateColumns: `${GUTTER}px repeat(7, 1fr)`, borderBottom: `1px solid ${lineColor}` }}>
         <div style={{ fontSize: 10, color: T.textMuted, padding: "6px 4px", textAlign: "right", alignSelf: "center" }}>All day</div>
         {allDayByDay.map((list, i) => (
-          <div key={dateStrs[i]} onClick={() => { if (!justDraggedRef.current) onCreateRange(dateStrs[i], "", ""); }} title="Add an all-day event"
-            style={{ borderLeft: `1px solid ${lineColor}`, padding: 3, minHeight: 30, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, cursor: "pointer",
-              outline: dropAllDayIdx === i ? `2px dashed ${col.primary}` : "none", outlineOffset: -2, background: dropAllDayIdx === i ? col.primary + "22" : "transparent" }}>
+          <div key={dateStrs[i]} onClick={() => { if (!justDraggedRef.current) onCreateRange(dateStrs[i], "", ""); }} title="Add an all-day event (drag across days for a multi-day one)"
+            onPointerDown={(ev) => beginDrag({ kind: "create", allDay: true, dayIdx: i, day0: i, dayEnd: i, anchor: 0, start: 0, end: 30 }, ev)}
+            style={{ position: "relative", borderLeft: `1px solid ${lineColor}`, padding: 3, minHeight: 30, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, cursor: "pointer",
+              outline: (dropAllDayIdx === i || inSpan(i) || allDayCreateIdx === i) ? `2px dashed ${col.primary}` : "none", outlineOffset: -2, background: (dropAllDayIdx === i || inSpan(i) || allDayCreateIdx === i) ? col.primary + "22" : "transparent" }}>
+            {spanDrag && spanDrag.a === i && (
+              <div style={{ position: "absolute", left: 4, top: "50%", transform: "translateY(-50%)", zIndex: 3, pointerEvents: "none", whiteSpace: "nowrap", fontSize: 10.5, fontWeight: 700, color: "#fff", background: col.primary, borderRadius: 5, padding: "2px 7px", boxShadow: "0 4px 12px rgba(0,0,0,0.15)" }}>{spanLabel}</div>
+            )}
             {list.slice(0, 3).map(e => {
               // Single-day all-day events can be dragged down into the hours to give them a
               // time (or to another day's strip). Multi-day ones just open on click.
@@ -12757,7 +12775,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
               const isWeekend = i === 0 || i === 6;
               return (
                 <div key={ds}
-                  onPointerDown={(ev) => { const { minute } = pointAt(ev.clientX, ev.clientY); const a = Math.floor(minute / 30) * 30; beginDrag({ kind: "create", dayIdx: i, anchor: a, start: a, end: a + 30 }, ev); }}
+                  onPointerDown={(ev) => { const { minute } = pointAt(ev.clientX, ev.clientY); const a = Math.floor(minute / 30) * 30; beginDrag({ kind: "create", dayIdx: i, day0: i, dayEnd: i, anchor: a, start: a, end: a + 30 }, ev); }}
                   onClick={(ev) => { if (lastPointerRef.current === "mouse") return; const { minute } = pointAt(ev.clientX, ev.clientY); const a = Math.floor(minute / 30) * 30; onCreateRange(ds, weekHHMM(a), weekHHMM(Math.min(a + WEEK_DEFAULT_LEN, 24 * 60))); }}
                   style={{ position: "relative", borderLeft: `1px solid ${lineColor}`, minWidth: 0, cursor: "crosshair",
                     background: isToday ? (isDark ? col.primary + "10" : col.light + "88") : isWeekend ? (isDark ? "#ffffff05" : "#00000003") : "transparent" }}>
@@ -12767,7 +12785,8 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
                       <div style={{ position: "absolute", left: -5, top: -4, width: 10, height: 10, borderRadius: "50%", background: "#ef4444" }} />
                     </div>
                   )}
-                  {drag && drag.kind === "create" && drag.dayIdx === i && (
+                  {inSpan(i) && <div style={{ position: "absolute", inset: 0, background: col.primary + "1a", borderLeft: i === spanDrag.a ? `2px solid ${col.primary}` : "none", borderRight: i === spanDrag.b ? `2px solid ${col.primary}` : "none", zIndex: 4, pointerEvents: "none" }} />}
+                  {drag && drag.kind === "create" && !drag.allDay && !spanDrag && drag.day0 === i && (
                     <div style={{ position: "absolute", left: 2, right: 2, top: (drag.start / 60) * WEEK_HOUR_H + 1, height: Math.max(((drag.end - drag.start) / 60) * WEEK_HOUR_H - 2, 12), background: col.primary + "33", border: `2px solid ${col.primary}`, borderRadius: 6, zIndex: 5, pointerEvents: "none", fontSize: 10.5, fontWeight: 700, color: T.text, padding: "2px 6px", overflow: "hidden", whiteSpace: "nowrap" }}>
                       {fmtRange(drag.start, drag.end)}
                     </div>
@@ -13353,7 +13372,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
           col={col} isDark={isDark} T={T} mobile={mobile} desktopZoomScale={desktopZoomScale}
           onOpenDay={openDay}
           onEditEvent={(e) => { if (e.id !== DRAFT_ID) startEditEvent(e); }}
-          onCreateRange={(date, time, endTime) => startAddEvent(date, { time, endTime })}
+          onCreateRange={(date, time, endTime, endDate = "") => startAddEvent(date, { time, endTime, endDate })}
           // Dragging the event that's open in the form (or the new one being made) moves the
           // form's own values, so the form and the block stay in sync until you save.
           onUpdateEvent={(id, patch) => {
