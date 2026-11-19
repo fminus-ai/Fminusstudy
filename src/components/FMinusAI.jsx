@@ -3354,7 +3354,25 @@ const ZOOM_SAFE_PAGES = new Set(["home", "calendar", "progress", "badges", "sett
 // the file viewer and note editor stay at 1x (see the comment above), and the app shell
 // drops their zoom whenever either is open.
 const PAGE_ZOOM_SCALE = { library: 1.1, bin: 1.1, notes: 1.1, progress: 1.1, badges: 1.15 };
+// Test skin (see globals.css): a plain gray, square, Times New Roman look for outside testers.
+// NEXT_PUBLIC_TEST_SKIN=1 forces it (can't be turned off there); otherwise ?testskin=1 / ?testskin=0
+// turns it on/off for this browser.
+function applyTestSkin() {
+  if (typeof window === "undefined") return;
+  let on = process.env.NEXT_PUBLIC_TEST_SKIN === "1";
+  if (!on) {
+    try {
+      const q = new URLSearchParams(window.location.search).get("testskin");
+      if (q === "1") localStorage.setItem("fminus-test-skin", "1");
+      if (q === "0") localStorage.removeItem("fminus-test-skin");
+      on = localStorage.getItem("fminus-test-skin") === "1";
+    } catch { /* storage blocked — stays off */ }
+  }
+  if (on) document.documentElement.dataset.testSkin = "on";
+  else delete document.documentElement.dataset.testSkin;
+}
 export default function FMinusAI() {
+  useEffect(() => { applyTestSkin(); }, []);
   const [page, setPage] = useState("home");
   // Every tab opens at its top. <main> is the one shared scroll box for all pages, so without
   // this, scrolling halfway down Notes and switching to the Resource Bin left the Bin scrolled

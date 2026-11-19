@@ -33,3 +33,25 @@ body {
     overscroll-behavior: none;
   }
 }
+
+/* ---- Test skin ----
+   A deliberately plain look for letting other people test features without seeing the real
+   design. Turned on by NEXT_PUBLIC_TEST_SKIN=1 (forced, for a separate test deployment) or
+   locally with ?testskin=1 (off again with ?testskin=0). See applyTestSkin in FMinusAI.jsx. */
+html[data-test-skin="on"] {
+  filter: grayscale(1) contrast(0.92);
+}
+html[data-test-skin="on"] *:not(svg):not(svg *):not(img):not(video):not(canvas):not(.katex):not(.katex *) {
+  font-family: "Times New Roman", Times, serif !important;
+  letter-spacing: normal !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+  animation-duration: 0s !important;
+}
+html[data-test-skin="on"] img {
+  border-radius: 0 !important;
+}
