@@ -3354,12 +3354,17 @@ const ZOOM_SAFE_PAGES = new Set(["home", "calendar", "progress", "badges", "sett
 // the file viewer and note editor stay at 1x (see the comment above), and the app shell
 // drops their zoom whenever either is open.
 const PAGE_ZOOM_SCALE = { library: 1.1, bin: 1.1, notes: 1.1, progress: 1.1, badges: 1.15 };
-// Test skin (see globals.css): a plain gray, square, Times New Roman look for outside testers.
-// NEXT_PUBLIC_TEST_SKIN=1 forces it (can't be turned off there); otherwise ?testskin=1 / ?testskin=0
-// turns it on/off for this browser.
+// Disguise mode (see globals.css): an ugly raw-webpage look so people seeing your screen can't
+// copy the design. Toggled in Settings > Thematics (remembered per browser), or ?testskin=1/0.
+// NEXT_PUBLIC_TEST_SKIN=1 forces it on for a whole deployment.
+const TEST_SKIN_FORCED = process.env.NEXT_PUBLIC_TEST_SKIN === "1";
+function setTestSkin(on) {
+  try { if (on) localStorage.setItem("fminus-test-skin", "1"); else localStorage.removeItem("fminus-test-skin"); } catch { /* storage blocked */ }
+  applyTestSkin();
+}
 function applyTestSkin() {
   if (typeof window === "undefined") return;
-  let on = process.env.NEXT_PUBLIC_TEST_SKIN === "1";
+  let on = TEST_SKIN_FORCED;
   if (!on) {
     try {
       const q = new URLSearchParams(window.location.search).get("testskin");
@@ -22091,6 +22096,7 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
   const stepZoom = (dir) => setUiZoom(APP_ZOOM_LEVELS[Math.max(0, Math.min(APP_ZOOM_LEVELS.length - 1, zoomIdx + dir))]);
   // Two tabs keep settings on one screen instead of one long scroll.
   const [tab, setTab] = useState("account");
+  const [disguiseOn, setDisguiseOn] = useState(() => typeof document !== "undefined" && document.documentElement.dataset.testSkin === "on");
   const TABS = [
     { id: "account", label: "Account Details" },
     { id: "thematics", label: "Thematics" },
@@ -22331,6 +22337,19 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: minimalMode ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
         </div>
+
+        {!TEST_SKIN_FORCED && <>
+        <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Disguise Mode</div>
+            <div style={{ fontSize: 12, color: T.textMuted }}>Makes the app look plain and ugly so people seeing your screen can&apos;t copy the design</div>
+          </div>
+          <button onClick={() => { setTestSkin(!disguiseOn); setDisguiseOn(!disguiseOn); }} style={{ width: 48, height: 26, borderRadius: 13, background: disguiseOn ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
+            <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: disguiseOn ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
+          </button>
+        </div>
+        </>}
 
         <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
