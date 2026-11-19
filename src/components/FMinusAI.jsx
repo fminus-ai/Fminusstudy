@@ -6044,7 +6044,9 @@ export default function FMinusAI() {
             {isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
             {isMobile && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
             <TimerChip timer={timer} setTimer={setTimer} col={col} T={T} />
-            {focusSupported && !focusMode && !isMobile && <FocusModeButton onClick={enterFocusMode} T={T} col={col} />}
+            {/* One button, in the header's own row: enters focus mode, and while it's on, the
+                same spot exits it — instead of a floating exit button laid over the avatar. */}
+            {focusSupported && !isMobile && <FocusModeButton exit={focusMode} onClick={focusMode ? () => window.dispatchEvent(new Event("fm-focus-exit")) : enterFocusMode} T={T} col={col} />}
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
@@ -6325,7 +6327,7 @@ export default function FMinusAI() {
           )}
         </div>
       )}
-      <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} />
+      <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} floating={isMobile} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
@@ -14378,24 +14380,30 @@ function FullscreenExitIcon({ size = 17, color = "currentColor" }) {
   );
 }
 
-function FocusModeButton({ onClick, T, col }) {
+function FocusModeButton({ onClick, T, col, exit = false }) {
   return (
-    <button onClick={onClick} title="Focus mode: fullscreen with nothing else on screen" aria-label="Enter focus mode" style={{
+    <button onClick={onClick} title={exit ? "Exit focus mode" : "Focus mode: fullscreen with nothing else on screen"} aria-label={exit ? "Exit focus mode" : "Enter focus mode"} style={{
       width: 36, height: 36, borderRadius: "50%", flexShrink: 0, cursor: "pointer", padding: 0,
       border: `1px solid ${T.border}`, background: T.surface, color: col.primary,
       display: "flex", alignItems: "center", justifyContent: "center",
     }}>
-      <FullscreenEnterIcon />
+      {exit ? <FullscreenExitIcon /> : <FullscreenEnterIcon />}
     </button>
   );
 }
 
-function FocusModeController({ active, setActive, trackEvent, col, T, isDark }) {
+function FocusModeController({ active, setActive, trackEvent, col, T, isDark, floating = false }) {
   // "left": fullscreen dropped out from under us (hold Esc, F11, Safari Esc…).
   // "asking": the Exit pill was clicked and we're still fullscreen.
   const [prompt, setPrompt] = useState(null);
   const startedAt = useRef(0);
   useEffect(() => { if (active) startedAt.current = Date.now(); }, [active]);
+  // The header's focus button, while focus mode is on, asks to leave through this.
+  useEffect(() => {
+    const ask = () => setPrompt(p => p || "asking");
+    window.addEventListener("fm-focus-exit", ask);
+    return () => window.removeEventListener("fm-focus-exit", ask);
+  }, []);
 
   useEffect(() => {
     if (!active) return;
@@ -14428,7 +14436,8 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark }) 
           but this keeps it where a hand already expects it) — same size/shape too, just the
           inward-pointing icon, so it visibly reads as "the same button, now in its other
           state" rather than a different control appearing somewhere else on the screen. */}
-      {!prompt && (
+      {/* Only where there's no header button to use instead (phones). */}
+      {!prompt && floating && (
         <button onClick={() => setPrompt("asking")} title="Exit focus mode" aria-label="Exit focus mode" style={{
           position: "fixed", top: 14, right: 20, zIndex: 9000,
           width: 36, height: 36, borderRadius: "50%", flexShrink: 0, cursor: "pointer", padding: 0,
