@@ -7485,7 +7485,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       )}
 
       {/* Next test reminder — or your study sets if no test is coming up */}
-      <div style={{ marginBottom: 8 }}>
+      <div style={{ marginTop: 16, marginBottom: 8 }}>
         {nearest ? (
           <div className={minimal ? "rise" : "card rise"} style={minimal ? {
             border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, display: "flex", alignItems: "center", gap: 16,
@@ -13269,8 +13269,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
       ))}
     </div>
   );
-  const navBtn = { width: mobile ? 34 : 38, height: mobile ? 34 : 38, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: mobile ? "none" : "var(--sh-sm, 0 2px 6px rgba(0,0,0,0.08))" };
-  const CAL_SIDE = 52; // room reserved on each side of the grid for its arrows (desktop)
+  const navBtn = { width: mobile ? 34 : 32, height: mobile ? 34 : 32, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: mobile ? "none" : "var(--sh-sm, 0 2px 6px rgba(0,0,0,0.08))" };
   const squareCell = !mobile && calView !== "week" && calW ? Math.min(150, Math.floor(calW / 7)) : 0;
   const cellBox = squareCell || cellH;
   const prevBtn = (
@@ -13284,7 +13283,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
     </button>
   );
   const monthLabel = (
-    <div style={{ display: "flex", alignItems: "baseline", gap: 10, justifyContent: "center", whiteSpace: "nowrap", position: "relative", top: mobile ? 0 : 10 }}>
+    <div style={{ display: "flex", alignItems: "baseline", gap: 10, justifyContent: "center", whiteSpace: "nowrap" }}>
       <div style={{ fontWeight: 800, fontSize: 22, color: T.text }}>{calView === "week" ? weekLabel : `${monthName} ${year}`}</div>
       {(calView === "week" ? !isCurrentWeek : !isCurrentMonth) && (
         <button onClick={() => setCurrentDate(new Date())} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 700 }}>Today</button>
@@ -13302,7 +13301,9 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
           <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
           {viewToggle}
         </div>
-        {!mobile && monthLabel}
+        {/* Arrows hug the month name instead of sticking out past the grid's edges (they
+            looked like antlers and ran into the sidebar when it opened). */}
+        {!mobile && <div style={{ display: "flex", alignItems: "center", gap: 10 }}>{prevBtn}{monthLabel}{nextBtn}</div>}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           {/* Only worth showing once there's actually something to clear — an empty calendar
               has nothing to lose, same reasoning as the Tutor's "delete all chats" button. */}
@@ -13330,13 +13331,8 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
         </div>
       )}
 
-      {/* The arrows sit just outside the grid's left/right edges, vertically centered on it.
-          The side margin reserves their room inside the page width, so they're never clipped
-          on a narrower window. */}
-      <div ref={calWrapRef} style={{ position: "relative", margin: mobile ? "0 0 24px" : `0 ${CAL_SIDE}px 24px` }}>
+      <div ref={calWrapRef} style={{ position: "relative", margin: "0 0 24px" }}>
       {draggingEventId && dragOutsideAt && <DragDeleteHint x={dragOutsideAt.x} y={dragOutsideAt.y} />}
-      {!mobile && <div style={{ position: "absolute", left: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{prevBtn}</div>}
-      {!mobile && <div style={{ position: "absolute", right: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{nextBtn}</div>}
       {calView === "week" ? (
         <CalendarWeekView
           weekStart={weekStart} events={shownEvents}
