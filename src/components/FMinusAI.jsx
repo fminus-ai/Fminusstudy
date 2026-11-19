@@ -3552,6 +3552,15 @@ export default function FMinusAI() {
   // chrome all disappear. Leaving it always goes through a "are you sure?" step — see
   // FocusModeController. Hidden where the browser can't do element fullscreen (iPhone Safari).
   const [focusMode, setFocusMode] = useState(false);
+  const [focusBase, setFocusBase] = useState(null);
+  const [focusViewport, setFocusViewport] = useState(null);
+  useEffect(() => {
+    if (!focusMode) return;
+    const onResize = () => setFocusViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener("resize", onResize);
+    const t = setTimeout(onResize, 0);
+    return () => { window.removeEventListener("resize", onResize); clearTimeout(t); };
+  }, [focusMode]);
   const focusSupported = useSyncExternalStore(noopSubscribe, () => !!document.fullscreenEnabled, () => false);
   const flipCardFromTutor = () => setFlipCardSignal(n => n + 1);
   const [sidebarHovered, setSidebarHovered] = useState(false);
@@ -3605,7 +3614,15 @@ export default function FMinusAI() {
   // viewer, Notes' editor — that compute their own on-screen pixel positions and were
   // deliberately left untested against zoom. null = "use the device default" (90% on tablet,
   // 100% elsewhere) rather than a stored number — see IPAD_ZOOM.
-  const effectiveZoom = (uiZoom != null ? uiZoom : (isTablet ? IPAD_ZOOM * 100 : 100)) / 100;
+  // Focus mode goes fullscreen, which makes the window bigger while every page keeps its fixed
+  // pixel layout — so the content looked small and stranded in extra empty space. Scale pages
+  // up by how much the window grew, so focus mode looks like the normal window, just bigger.
+  // Height can grow a bit more than width (a maximized window mostly gains height when the
+  // browser bars go away); the 1.1 slack lets that count without squeezing the layout width.
+  const focusScale = (focusMode && focusBase && focusViewport && !isMobile)
+    ? Math.min(1.6, Math.max(1, Math.min((focusViewport.w / focusBase.w) * 1.1, focusViewport.h / focusBase.h)))
+    : 1;
+  const effectiveZoom = (uiZoom != null ? uiZoom : (isTablet ? IPAD_ZOOM * 100 : 100)) / 100 * focusScale;
   // The one true total scale actually in effect for a ZOOM_SAFE_PAGES page's content right
   // now — what CalendarPage/CalendarWeekView divide their own window.innerHeight math by,
   // and what the wrapper around <main>'s content multiplies PAGE_ZOOM_SCALE by (see below).
@@ -3922,6 +3939,7 @@ export default function FMinusAI() {
   });
 
   const enterFocusMode = async () => {
+    if (!document.fullscreenElement) setFocusBase({ w: window.innerWidth, h: window.innerHeight });
     try { await enterBrowserFullscreen(); }
     catch { addNotification("Your browser blocked fullscreen. Try again, or check its site permissions."); return; }
     setFocusFlag(true);
