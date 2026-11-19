@@ -20305,7 +20305,11 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
           minHeight: mobile ? "60vh" : (editing ? undefined : "calc(100vh - 210px)"),
         }}>
       {editing ? (
-        <div style={{ position: "relative" }}>
+        // Keys matter here: without them React matched the view's unkeyed fragment against
+        // this wrapper and REUSED the editor's DOM for the Annotate bar, leaving the
+        // contentEditable's own (React-untracked) text stranded inside the bar's divider,
+        // drawn one word per line over the note. Different keys force a clean swap.
+        <div key="note-edit" style={{ position: "relative" }}>
           {!content.trim() && (
             <div style={{ position: "absolute", top: 0, left: 0, fontSize: 14, lineHeight: 1.8, color: "#787774", pointerEvents: "none" }}>Start writing, or type / for commands, or paste an image...</div>
           )}
@@ -20338,7 +20342,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
             onChange={e => { onImagePicked(e.target.files[0]); e.target.value = ""; }}
           />
         </div>
-      ) : (<>
+      ) : (<Fragment key="note-view">
         {/* Annotate bar — a full-width card (not a small floating pill) for Select/Highlight/
             Eraser plus a color row. Select text with Highlight armed and it's marked instantly
             in the picked color, silently (no popup asking for a note — see addMark's own
@@ -20437,7 +20441,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
             />
           );
         })()}
-      </>)}
+      </Fragment>)}
         </div>
         </div>
       </div>
