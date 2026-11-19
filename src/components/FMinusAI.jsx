@@ -1640,6 +1640,8 @@ const IPAD_ZOOM = 0.9;
 // Read deep in the tree (TutorPage) so its height calc can cancel out whatever zoom is
 // actually in effect without prop-threading uiZoom/isTablet through everything in between.
 const ZoomContext = createContext(1);
+// True while focus mode (fullscreen) is on — for layout tweaks that apply only there.
+const FocusModeContext = createContext(false);
 // Same step levels the Notes editor's own zoom control already uses, reused here for the
 // app-wide one in Settings so the two controls feel like the same feature.
 const APP_ZOOM_LEVELS = [50, 75, 90, 100, 125, 150, 175, 200];
@@ -5639,6 +5641,7 @@ export default function FMinusAI() {
     <MobileModeContext.Provider value={isMobile}>
     <TabletModeContext.Provider value={isTablet}>
     <ZoomContext.Provider value={effectiveZoom}>
+    <FocusModeContext.Provider value={focusMode}>
     <div style={{
       display: "flex", height: "100dvh",
       background: bgOpt.hex, color: T.text,
@@ -6350,6 +6353,7 @@ export default function FMinusAI() {
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
     </div>
+    </FocusModeContext.Provider>
     </ZoomContext.Provider>
     </TabletModeContext.Provider>
     </MobileModeContext.Provider>
@@ -7361,6 +7365,7 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 // ============================================================
 function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onReviewDue, onNewSet, onViewEvent }) {
   const minimal = useContext(MinimalModeContext);
+  const inFocus = useContext(FocusModeContext);
   const mobile = useContext(MobileModeContext);
   // Cards that have been studied before (have a dueDate) and are now due again — the genuine
   // spaced-repetition backlog. Excludes never-touched cards, which isCardDue() also flags.
@@ -7485,7 +7490,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       )}
 
       {/* Next test reminder — or your study sets if no test is coming up */}
-      <div style={{ marginTop: 16, marginBottom: 8 }}>
+      <div style={{ marginTop: inFocus ? 16 : 0, marginBottom: 8 }}>
         {nearest ? (
           <div className={minimal ? "rise" : "card rise"} style={minimal ? {
             border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, display: "flex", alignItems: "center", gap: 16,
@@ -12779,8 +12784,11 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
 }
 
 function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, weekRequest, clearWeekRequest, startJob, finishJob, desktopZoomScale = 1 }) {
+  // Focus mode only: arrows sit beside the month name. Normal mode keeps them at the grid's edges.
+  const inFocus = useContext(FocusModeContext);
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
+  const arrowsInHeader = inFocus && !mobile;
   const [currentDate, setCurrentDate] = useState(new Date());
   // Month grid (the classic view) or a Teams-style Week view with hours down the side, where
   // events are blocks as long as they actually last. Remembered per browser.
@@ -13269,7 +13277,8 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
       ))}
     </div>
   );
-  const navBtn = { width: mobile ? 34 : 32, height: mobile ? 34 : 32, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: mobile ? "none" : "var(--sh-sm, 0 2px 6px rgba(0,0,0,0.08))" };
+  const navBtn = { width: mobile ? 34 : arrowsInHeader ? 32 : 38, height: mobile ? 34 : arrowsInHeader ? 32 : 38, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: mobile ? "none" : "var(--sh-sm, 0 2px 6px rgba(0,0,0,0.08))" };
+  const CAL_SIDE = 52; // room reserved on each side of the grid for its arrows (desktop, outside focus mode)
   const squareCell = !mobile && calView !== "week" && calW ? Math.min(150, Math.floor(calW / 7)) : 0;
   const cellBox = squareCell || cellH;
   const prevBtn = (
@@ -13283,7 +13292,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
     </button>
   );
   const monthLabel = (
-    <div style={{ display: "flex", alignItems: "baseline", gap: 10, justifyContent: "center", whiteSpace: "nowrap" }}>
+    <div style={{ display: "flex", alignItems: "baseline", gap: 10, justifyContent: "center", whiteSpace: "nowrap", position: "relative", top: (mobile || arrowsInHeader) ? 0 : 10 }}>
       <div style={{ fontWeight: 800, fontSize: 22, color: T.text }}>{calView === "week" ? weekLabel : `${monthName} ${year}`}</div>
       {(calView === "week" ? !isCurrentWeek : !isCurrentMonth) && (
         <button onClick={() => setCurrentDate(new Date())} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 12, fontWeight: 700 }}>Today</button>
@@ -13303,7 +13312,8 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
         </div>
         {/* Arrows hug the month name instead of sticking out past the grid's edges (they
             looked like antlers and ran into the sidebar when it opened). */}
-        {!mobile && <div style={{ display: "flex", alignItems: "center", gap: 10 }}>{prevBtn}{monthLabel}{nextBtn}</div>}
+        {arrowsInHeader && <div style={{ display: "flex", alignItems: "center", gap: 10 }}>{prevBtn}{monthLabel}{nextBtn}</div>}
+        {!mobile && !arrowsInHeader && monthLabel}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           {/* Only worth showing once there's actually something to clear — an empty calendar
               has nothing to lose, same reasoning as the Tutor's "delete all chats" button. */}
@@ -13331,7 +13341,11 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
         </div>
       )}
 
-      <div ref={calWrapRef} style={{ position: "relative", margin: "0 0 24px" }}>
+      {/* Outside focus mode the arrows sit just outside the grid's left/right edges, vertically
+          centered on it; the side margin reserves their room so they're never clipped. */}
+      <div ref={calWrapRef} style={{ position: "relative", margin: (mobile || arrowsInHeader) ? "0 0 24px" : `0 ${CAL_SIDE}px 24px` }}>
+      {!mobile && !arrowsInHeader && <div style={{ position: "absolute", left: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{prevBtn}</div>}
+      {!mobile && !arrowsInHeader && <div style={{ position: "absolute", right: -CAL_SIDE + (CAL_SIDE - 38) / 2, top: "50%", transform: "translateY(-50%)", zIndex: 1 }}>{nextBtn}</div>}
       {draggingEventId && dragOutsideAt && <DragDeleteHint x={dragOutsideAt.x} y={dragOutsideAt.y} />}
       {calView === "week" ? (
         <CalendarWeekView
