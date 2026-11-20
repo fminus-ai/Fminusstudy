@@ -3545,6 +3545,7 @@ export default function FMinusAI() {
   const [themeSchedule, setThemeSchedule] = useState(THEME_SCHEDULE_DEFAULT); // per-time-of-day accent, see timeSlotNow
   const [bgSchedule, setBgSchedule] = useState(BG_SCHEDULE_DEFAULT); // per-time-of-day background, same pattern as themeSchedule
   const [minimalMode, setMinimalMode] = useState(false); // Notion-style flat mode — reversible, see MINIMAL_T
+  const [listenMarks, setListenMarks] = useState({}); // { [noteId]: [line text, ...] } — lines highlighted in a Listen transcript
   const [savedAudio, setSavedAudio] = useState([]); // Notes > Podcasts: [{ id, title, noteId, mode, lines, duration, size, created, storagePath }] — the audio bytes live in IndexedDB + Storage, not here
   const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
   const [notesAutosave, setNotesAutosave] = useState(true); // Notes editor: silently persist edits as you type, vs. only on an explicit Save — see the switch next to Save
@@ -5078,7 +5079,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], testScores: [], tutorName: "Tutor",
-    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], notesAutosave: true,
+    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
     colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
@@ -5134,6 +5135,7 @@ export default function FMinusAI() {
     setUiZoom(typeof d.uiZoom === "number" ? d.uiZoom : null);
     setMarkColorLabels(d.markColorLabels && typeof d.markColorLabels === "object" ? d.markColorLabels : {});
     setSavedAudio(Array.isArray(d.savedAudio) ? d.savedAudio : []);
+    setListenMarks(d.listenMarks && typeof d.listenMarks === "object" && !Array.isArray(d.listenMarks) ? d.listenMarks : {});
     setUserName(d.name || "Student");
     setTourDone(d.tourDone !== false); // missing = an account from before the tour existed → don't ambush them
     // Missing on any account saved before palettes existed — falls back to the same single
@@ -5284,7 +5286,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, notesAutosave, uiZoom,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, notesAutosave, uiZoom,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -5326,7 +5328,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Bring in changes saved from another tab/device: when this tab comes back into view or gets
   // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
@@ -5501,6 +5503,13 @@ export default function FMinusAI() {
     fileDbDelete(audioKey(item.id));
     if (item.storagePath) supabase.storage.from(BIN_BUCKET).remove([item.storagePath]).catch(() => {});
   };
+  const toggleListenMark = (key, text) => setListenMarks(prev => {
+    const cur = prev[key] || [];
+    const next = cur.includes(text) ? cur.filter(t => t !== text) : [...cur, text];
+    const out = { ...prev };
+    if (next.length) out[key] = next; else delete out[key];
+    return out;
+  });
   const renameAudio = (id, title) => setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, title } : x));
   const onListenNote = (noteId, mode, focus, download) => {
     setListenRequest({ noteId, mode, focus, download, nonce: Date.now() });
@@ -5612,7 +5621,7 @@ export default function FMinusAI() {
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
+    notes:    <NotesPage listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} {...sharedProps} />,
@@ -18638,7 +18647,65 @@ function stopAudio(a) {
   try { a.pause(); } catch { /* ignore */ }
 }
 
-function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDownload = false, onClose, onSave, col, T, isDark }) {
+// The scrolling transcript under the Listen player (and under a saved podcast). Follows the
+// line being spoken by itself; if the student scrolls it themselves, it leaves them alone and
+// picks the flow back up 3 seconds after they stop. "Highlight" mode turns clicks into
+// marking lines to remember (saved per note) instead of jumping to them.
+function TranscriptView({ lines, current, onPick, marked, onMark, col, T, isDark, maxHeight = 220 }) {
+  const [markMode, setMarkMode] = useState(false);
+  const boxRef = useRef(null);
+  const userAtRef = useRef(0);
+  const currentRef = useRef(current);
+  const resumeRef = useRef(null);
+  const follow = (force) => {
+    const box = boxRef.current;
+    const i = currentRef.current;
+    if (!box || i == null || i < 0) return;
+    if (!force && Date.now() - userAtRef.current < 3000) return;
+    const el = box.querySelector(`[data-line="${i}"]`);
+    if (!el) return;
+    box.scrollTo({ top: Math.max(0, el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2), behavior: "smooth" });
+  };
+  useEffect(() => { currentRef.current = current; follow(false); }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => clearTimeout(resumeRef.current), []);
+  const userMoved = () => {
+    userAtRef.current = Date.now();
+    clearTimeout(resumeRef.current);
+    resumeRef.current = setTimeout(() => follow(true), 3000);
+  };
+  const count = lines.filter(l => marked.has(l.text)).length;
+  const hl = isDark ? "#facc1538" : "#fde68a";
+  return (
+    <div style={{ marginTop: 10, borderTop: `1px solid ${T.border}`, paddingTop: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+        <button onClick={() => setMarkMode(m => !m)} aria-pressed={markMode} title="Turn on, then click any line to highlight it (click again to remove)"
+          style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px", borderRadius: 8, border: `1px solid ${markMode ? "#d97706" : T.border}`, background: markMode ? hl : "transparent", color: T.text, cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
+          <span aria-hidden="true" style={{ width: 13, height: 13, borderRadius: 3, border: `1.5px solid ${markMode ? "#d97706" : T.textMuted}`, background: markMode ? "#d97706" : "transparent", color: "#fff", fontSize: 10, lineHeight: "11px", textAlign: "center" }}>{markMode ? "✓" : ""}</span>
+          Highlight
+        </button>
+        <span style={{ fontSize: 11.5, color: T.textMuted }}>{markMode ? "Click any line to highlight it — click again to remove." : count ? `${count} highlighted` : ""}</span>
+      </div>
+      <div ref={boxRef} onWheel={userMoved} onTouchMove={userMoved} onPointerDown={userMoved} onKeyDown={userMoved}
+        style={{ position: "relative", maxHeight, overflowY: "auto", fontSize: 12.5, lineHeight: 1.55 }}>
+        {lines.map((l, i) => {
+          const isMarked = marked.has(l.text);
+          const isCur = i === current;
+          return (
+            <div key={i} data-line={i} onClick={() => markMode ? onMark(l.text) : onPick(i)}
+              style={{ cursor: "pointer", padding: "2px 6px", marginBottom: 1, borderRadius: 6, color: T.text,
+                background: isMarked ? hl : isCur ? col.primary + "1f" : "transparent",
+                boxShadow: isMarked && isCur ? `inset 0 0 0 1.5px ${col.primary}` : "none",
+                borderLeft: isMarked ? "3px solid #d97706" : "3px solid transparent" }}>
+              {l.who && <b style={{ color: col.primary }}>{l.who}: </b>}{l.text}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDownload = false, onClose, onSave, marked = new Set(), onMark, col, T, isDark }) {
   const [mode, setMode] = useState(initialMode);
   const [focus, setFocus] = useState(initialFocus);
   const [script, setScript] = useState(null); // podcast lines [{who,text}]
@@ -18856,7 +18923,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
         sampleRate = res.rate;
       }
       const bytes = parts.reduce((n, p) => n + p.length, 0);
-      return { blob: pcmToWav(parts, sampleRate), duration: bytes / 2 / sampleRate, podcast, script: src, lines: podcast ? src : recLines };
+      return { blob: pcmToWav(parts, sampleRate), duration: bytes / 2 / sampleRate, podcast, script: src, lines: recLines };
     } catch (e) {
       if (e?.name !== "AbortError") setError(e?.status === 429 ? "Sorry, the voice service is busy right now. Try again in a minute." : "Sorry, I couldn't make the audio. You can still listen here.");
       return null;
@@ -18964,13 +19031,8 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
             <button onClick={() => setShowText(s => !s)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>{showText ? "Hide text" : "Show text"}</button>
           </div>
           {showText && (
-            <div style={{ marginTop: 10, maxHeight: 200, overflowY: "auto", fontSize: 12.5, lineHeight: 1.55, borderTop: `1px solid ${T.border}`, paddingTop: 8 }}>
-              {lines.map((l, i) => (
-                <div key={i} onClick={() => { if (playing) speakFrom(i); else setIdx(i); }} style={{ cursor: "pointer", padding: "2px 4px", borderRadius: 6, background: i === idx ? col.primary + "1f" : "transparent" }}>
-                  {l.who && <b style={{ color: col.primary }}>{l.who}: </b>}{l.text}
-                </div>
-              ))}
-            </div>
+            <TranscriptView lines={lines} current={idx} onPick={(i) => { if (playing) speakFrom(i); else setIdx(i); }}
+              marked={marked} onMark={(t) => onMark && onMark(t)} col={col} T={T} isDark={isDark} maxHeight={220} />
           )}
         </>
       )}
@@ -19006,8 +19068,26 @@ function fmtDuration(sec) {
   const s = Math.max(0, Math.round(sec || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
-function SavedAudioItem({ item, loadBlob, onDelete, onRename, note, onOpenNote, requestConfirm, col, T, isDark }) {
+function SavedAudioItem({ item, loadBlob, onDelete, onRename, note, onOpenNote, requestConfirm, marked = new Set(), onMark, col, T, isDark }) {
   const [url, setUrl] = useState(null);
+  const [cur, setCur] = useState(-1);
+  const audioElRef = useRef(null);
+  // Which line is playing, worked out from how far through the audio it is (by text length).
+  const cum = useMemo(() => { const out = []; let n = 0; for (const l of item.lines || []) { out.push(n); n += (l.who ? l.who.length + 2 : 0) + l.text.length + 1; } out.push(n); return out; }, [item.lines]);
+  const onTime = (e) => {
+    const a = e.currentTarget;
+    if (!a.duration || !isFinite(a.duration)) return;
+    const at = (a.currentTime / a.duration) * cum[cum.length - 1];
+    let k = 0;
+    while (k + 2 < cum.length && cum[k + 1] <= at) k++;
+    setCur(k);
+  };
+  const seekLine = (i) => {
+    const a = audioElRef.current;
+    if (!a || !a.duration || !isFinite(a.duration)) return;
+    seekAudio(a, (cum[i] / cum[cum.length - 1]) * a.duration);
+    if (a.paused) a.play().catch(() => {});
+  };
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [showText, setShowText] = useState(false);
@@ -19058,7 +19138,7 @@ function SavedAudioItem({ item, loadBlob, onDelete, onRename, note, onOpenNote, 
       </div>
       <div style={{ marginTop: 10 }}>
         {url ? (
-          <audio controls autoPlay src={url} style={{ width: "100%", height: 40 }} />
+          <audio ref={audioElRef} controls autoPlay src={url} onTimeUpdate={onTime} style={{ width: "100%", height: 40 }} />
         ) : (
           <button onClick={ensure} disabled={loading} aria-label={`Play ${item.title}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: loading ? "default" : "pointer", fontWeight: 700, fontSize: 12.5 }}>
             <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2l10 6-10 6z" /></svg>
@@ -19075,14 +19155,12 @@ function SavedAudioItem({ item, loadBlob, onDelete, onRename, note, onOpenNote, 
         <button style={{ ...link, color: "#ef4444" }} onClick={() => requestConfirm ? requestConfirm({ title: "Delete this recording?", message: `"${item.title}" will be deleted from every device.`, confirmLabel: "Delete", kind: "delete-audio", onConfirm: () => onDelete(item) }) : onDelete(item)}>Delete</button>
       </div>
       {showText && (
-        <div style={{ marginTop: 8, maxHeight: 260, overflowY: "auto", fontSize: 13, lineHeight: 1.6, borderTop: `1px solid ${T.border}`, paddingTop: 8, color: T.text }}>
-          {(item.lines || []).map((l, i) => <div key={i} style={{ marginBottom: 4 }}>{l.who && <b style={{ color: col.primary }}>{l.who}: </b>}{l.text}</div>)}
-        </div>
+        <TranscriptView lines={item.lines || []} current={cur} onPick={seekLine} marked={marked} onMark={(t) => onMark && onMark(t)} col={col} T={T} isDark={isDark} maxHeight={300} />
       )}
     </div>
   );
 }
-function SavedAudioList({ items, loadBlob, onDelete, onRename, notes, onOpenNote, requestConfirm, col, T, isDark }) {
+function SavedAudioList({ items, loadBlob, onDelete, onRename, notes, onOpenNote, requestConfirm, listenMarks = {}, onMark, col, T, isDark }) {
   if (!items.length) return (
     <div style={{ textAlign: "center", padding: "48px 20px", color: T.textMuted, border: `1px dashed ${T.border}`, borderRadius: 16 }}>
       <TablerIcon id="listen" size={28} color={T.textMuted} />
@@ -19092,12 +19170,12 @@ function SavedAudioList({ items, loadBlob, onDelete, onRename, notes, onOpenNote
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      {items.map(it => <SavedAudioItem key={it.id} item={it} loadBlob={loadBlob} onDelete={onDelete} onRename={onRename} note={notes.find(n => n.id === it.noteId)} onOpenNote={onOpenNote} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />)}
+      {items.map(it => <SavedAudioItem key={it.id} item={it} loadBlob={loadBlob} onDelete={onDelete} onRename={onRename} note={notes.find(n => n.id === it.noteId)} onOpenNote={onOpenNote} requestConfirm={requestConfirm} marked={new Set(listenMarks[it.noteId || it.id] || [])} onMark={(t) => onMark && onMark(it.noteId || it.id, t)} col={col} T={T} isDark={isDark} />)}
     </div>
   );
 }
 
-function NotesPage({ savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+function NotesPage({ listenMarks = {}, toggleListenMark, savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -21187,7 +21265,7 @@ function NotesPage({ savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, ren
       {listen && (
         <NoteListenPanel key={`${activeNote.id || "new"}-${listen.nonce}`} note={{ ...activeNote, title, content }}
           initialMode={listen.mode} initialFocus={listen.focus} autoDownload={listen.download}
-          onClose={() => setListen(null)} onSave={saveAudio} col={col} T={T} isDark={isDark} />
+          onClose={() => setListen(null)} onSave={saveAudio} marked={new Set(listenMarks[activeNote.id] || [])} onMark={(t) => activeNote.id && toggleListenMark(activeNote.id, t)} col={col} T={T} isDark={isDark} />
       )}
       {editing && (
         <div style={{ padding: mobile ? "10px 16px 0" : "14px 28px 0" }}>
@@ -21440,7 +21518,7 @@ function NotesPage({ savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, ren
           </button>
         ))}
       </div>
-      <SavedAudioList items={savedAudio} loadBlob={loadAudioBlob} onDelete={deleteAudio} onRename={renameAudio} notes={notes}
+      <SavedAudioList listenMarks={listenMarks} onMark={toggleListenMark} items={savedAudio} loadBlob={loadAudioBlob} onDelete={deleteAudio} onRename={renameAudio} notes={notes}
         onOpenNote={(n) => { setNotesTab("notes"); openNote(n, false); }} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
     </div>
   );
