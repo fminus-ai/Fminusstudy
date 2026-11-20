@@ -18496,15 +18496,16 @@ Write ONLY lines in the form "${A}: ..." or "${B}: ..." — no titles, no stage 
   return lines;
 }
 
-// Groups lines into request-sized chunks for the voice model. The first chunk is short so
-// playback starts quickly; the rest are bigger (fewer requests, smoother voice). `lens` lets the
+// Groups lines into request-sized chunks for the voice model. Chunks start small and grow, so
+// playback starts quickly and each next chunk is ready (fetched ahead) before the current one ends. `lens` lets the
 // player work out which line is being said from how far into the chunk's audio it is.
-function buildChunks(lines, first = 380, max = 1400) {
+const CHUNK_SIZES = [260, 500, 800, 1100];
+function buildChunks(lines) {
   const chunks = [];
   let cur = null;
   lines.forEach((l, i) => {
     const s = (l.who ? `${l.who}: ` : "") + speakable(l.text);
-    const cap = chunks.length ? max : first;
+    const cap = CHUNK_SIZES[Math.min(chunks.length, CHUNK_SIZES.length - 1)];
     if (cur && cur.text.length + s.length > cap) { chunks.push(cur); cur = null; }
     if (!cur) cur = { start: i, end: i, text: "", lens: [] };
     cur.text += (cur.text ? "\n" : "") + s;
@@ -18710,7 +18711,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
       }
       if (tokenRef.current !== token) return;
       setLoadingVoice(false);
-      if (chunks[ci + 1]) getChunk(chunks[ci + 1].text, podcast, lifeRef.current?.signal).catch(() => {});
+      prefetch(ci + 1);
       const url = URL.createObjectURL(pcmToWav([res.pcm], res.rate));
       const total = ch.lens.reduce((n, l) => n + l, 0) || 1;
       const cum = [];
@@ -18736,7 +18737,12 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
         speakDevice(fromLine, token);
       }
     };
+    // Fetch the next few chunks in parallel so there's no silence waiting between them.
+    const prefetch = (from) => {
+      for (let k = from; k < Math.min(chunks.length, from + 3); k++) getChunk(chunks[k].text, podcast, lifeRef.current?.signal, 2).catch(() => {});
+    };
     const ci = chunks.findIndex(c => start >= c.start && start <= c.end);
+    prefetch(Math.max(0, ci) + 1);
     run(Math.max(0, ci), ci < 0 ? 0 : start);
   };
 

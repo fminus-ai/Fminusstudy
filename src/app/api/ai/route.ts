@@ -336,9 +336,11 @@ async function ttsResponse(body: { text?: unknown; speakers?: unknown; voice?: u
   const speechConfig = multi
     ? { multiSpeakerVoiceConfig: { speakerVoiceConfigs: speakers.map((sp) => ({ speaker: sp.name, voiceConfig: { prebuiltVoiceConfig: { voiceName: sp.voice } } })) } }
     : { voiceConfig: { prebuiltVoiceConfig: { voiceName: pick(body.voice, "Kore") } } };
+  // Keep the style note SHORT and in Google's documented "Say …:" / "TTS the following
+  // conversation …:" shape — a longer instruction gets read out loud as if it were part of the text.
   const prompt = multi
-    ? `Two friends who know this subject well are chatting on a casual study podcast. Read it like real people talking, not like an announcer or an audiobook: relaxed, normal speed, natural rhythm and pauses, genuine little reactions, no over-the-top enthusiasm. ${speakers[0].name} explains, ${speakers[1].name} asks and reacts.\n${text}`
-    : `Read this like a real person casually reading their own study notes out loud to a friend: relaxed, normal speed, natural pauses between points, plain conversational tone, not like an announcer or a robot:\n${text}`;
+    ? `TTS the following conversation between ${speakers[0].name} and ${speakers[1].name}, relaxed and conversational:\n${text}`
+    : `Say in a relaxed, natural, conversational tone:\n${text}`;
   const payload = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig } };
 
   let lastStatus = 502, lastMessage = "Couldn't make the audio.";
