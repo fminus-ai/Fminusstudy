@@ -6654,6 +6654,7 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
   // re-renders the whole app and kicks off a save) is only updated once the confetti has
   // finished — doing that heavy work in the same frame is what made the burst stutter.
   const [pendingDone, setPendingDone] = useState({});
+  const toggleTimersRef = useRef({});
   const list = (items || []).map(i => (i.id in pendingDone ? { ...i, done: pendingDone[i.id] } : i));
   const remaining = list.filter(i => !i.done).length;
   const anyUrgent = list.some(i => !i.done && (i.urgency || 0) === 3);
@@ -6672,7 +6673,11 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
       if (soundOn) playSound("confetti");
     }
     setPendingDone(p => ({ ...p, [item.id]: done }));
-    setTimeout(() => {
+    // Cancel this item's previous delayed save: crossing off then quickly un-crossing used to
+    // let the old (1.1s-late) "done" save land after the undo and cross it back out.
+    clearTimeout(toggleTimersRef.current[item.id]);
+    toggleTimersRef.current[item.id] = setTimeout(() => {
+      delete toggleTimersRef.current[item.id];
       setItems(prev => prev.map(i => i.id === item.id ? { ...i, done } : i));
       setPendingDone(p => { const n = { ...p }; delete n[item.id]; return n; });
     }, done ? 1100 : 0);
