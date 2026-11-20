@@ -18459,21 +18459,25 @@ const podcastLinesFor = (script) => (script || []).flatMap(l => splitSpoken(l.te
 
 // Phrases that instantly sound like a chatbot — stripped from the start of a line if the model
 // uses them anyway.
+// Only when followed by punctuation — "Right, so…" is filler, "Right atrium…" isn't.
+const PODCAST_FILLER_START = /^(?:(?:yeah|yep|right|okay|ok|okay so|so basically|basically|so|well|oh|oh okay|hmm+|wow|alright|sure|exactly|totally|great|nice|cool|ah|uh|um)[,.!—–-]+\s*)+(?=\S)/i;
+const PODCAST_FILLER_LINE = /^(?:(?:yeah|yep|right|okay|ok|oh|hmm+|wow|alright|sure|exactly|totally|great|nice|cool|got it|makes sense|that makes sense|i see|interesting|love that|good point|fair enough|oh okay|okay got it)[,.!?\s—–-]*)+$/i;
 const PODCAST_CLICHE = /^(?:(?:great|good|excellent|fantastic|awesome|wonderful) question[!.,]*\s*|absolutely[!.,]+\s*|exactly[!]+\s*|fascinating[!.,]+\s*|that'?s (?:a )?(?:great|fantastic|excellent) (?:point|question)[!.,]*\s*)/i;
 
 async function writePodcastScript(note, focus) {
   const notes = noteTextForAI(note).replace(/\[image[^\]]*\]/gi, "").slice(0, 60000);
   const words = notes.split(/\s+/).filter(Boolean).length;
-  const target = Math.max(350, Math.min(2600, Math.round(words * 1.8)));
+  const target = Math.max(300, Math.min(2200, Math.round(words * 1.4)));
   const [A, B] = PODCAST_HOSTS.map(h => h.name);
   const raw = await callAI(
-    `You write a study podcast script from a student's notes. Two hosts: ${A} (knows the material and explains it) and ${B} (a sharp classmate who asks the questions a real student would, pushes back when something's confusing, and sometimes sums it up in their own words). Cover EVERYTHING in the notes, in order, but explain it more deeply than the notes do: why it matters, how the pieces connect, simple analogies, a quick example, and common mix-ups to avoid. Stay strictly accurate — never invent facts that contradict the notes. Open with a quick, casual intro of the topic and end with a short recap of the key points.${focus ? ` The student asked: "${focus}" — follow that.` : ""} About ${target} words.
+    `You write a study podcast script from a student's notes. Two hosts: ${A} (knows the material and explains it) and ${B} (a sharp classmate who asks the questions a real student would get stuck on). Cover EVERYTHING in the notes, in order, and explain it more deeply than the notes do: why it matters, how the pieces connect, a quick analogy or memory trick where it genuinely helps, an example, and common mix-ups. Stay strictly accurate — never invent facts that contradict the notes.${focus ? ` The student asked: "${focus}" — follow that.` : ""} About ${target} words.
 
-It will be read out loud by voices, so write the way two real people actually talk, not the way people write:
-- Contractions, plain words, mostly short sentences with some longer ones. Turns of different lengths — sometimes just "Wait, so...?" or "Oh, okay, that makes sense."
-- Real reactions and the odd "yeah", "right", "okay so", "hmm" — sparingly, not every line.
-- Never use stock chatbot lines: no "Great question!", "Absolutely!", "Exactly!", "Fascinating!", "Let's dive in", "buckle up", "In conclusion", "It's important to note".
-- Write dates and numbers the way people say them: years like "twelve fifteen" not "1215", "nineteen oh five", "the eighteen hundreds"; "Henry the Eighth"; work dates into the sentence instead of putting them in brackets. No parentheses, abbreviations, or symbols — say math out loud.
+Students are listening to learn, so every line must teach something. Be direct and efficient:
+- Line one names the topic and goes straight into the first point. No greetings, no "welcome back", no "today we're going to talk about", no hype.
+- No filler or small talk: no "yeah", "right", "okay so", "hmm", "oh", "wow", "so basically", "you know", no reactions like "Makes sense" or "Got it", no praising questions, no "let's dive in", no "it's important to note".
+- ${B}'s turns are real questions or a one-sentence check of understanding — never just agreeing.
+- End with a fast recap of the key points as a tight list in speech, then stop. No sign-off.
+- Written for the ear: plain words, contractions are fine. Dates and numbers the way people say them (years like "twelve fifteen", "nineteen oh five"; "Henry the Eighth"). No parentheses, abbreviations, or symbols — say math out loud.
 
 Write ONLY lines in the form "${A}: ..." or "${B}: ..." — no titles, no stage directions, no sound effects, no markdown, no emojis.`,
     `Notes titled "${note.title || "Untitled note"}":\n\n${notes}`,
@@ -18486,8 +18490,8 @@ Write ONLY lines in the form "${A}: ..." or "${B}: ..." — no titles, no stage 
     const m = l.match(re);
     if (m) {
       const who = PODCAST_HOSTS.find(h => h.name.toLowerCase() === m[1].toLowerCase()).name;
-      const text = m[2].replace(/[*_`#]+/g, "").replace(/\[[^\]]*\]|\((?:laughs?|pause|chuckles?|sighs?)\)/gi, "").trim().replace(PODCAST_CLICHE, "").trim();
-      if (text) lines.push({ who, text: text[0].toUpperCase() + text.slice(1) });
+      const text = m[2].replace(/[*_`#]+/g, "").replace(/\[[^\]]*\]|\((?:laughs?|pause|chuckles?|sighs?)\)/gi, "").trim().replace(PODCAST_CLICHE, "").replace(PODCAST_FILLER_START, "").trim();
+      if (text && !PODCAST_FILLER_LINE.test(text)) lines.push({ who, text: text[0].toUpperCase() + text.slice(1) });
     } else if (lines.length && l.trim()) {
       lines[lines.length - 1].text += " " + l.replace(/[*_`#]+/g, "").trim();
     }
@@ -18499,7 +18503,7 @@ Write ONLY lines in the form "${A}: ..." or "${B}: ..." — no titles, no stage 
 // Groups lines into request-sized chunks for the voice model. Chunks start small and grow, so
 // playback starts quickly and each next chunk is ready (fetched ahead) before the current one ends. `lens` lets the
 // player work out which line is being said from how far into the chunk's audio it is.
-const CHUNK_SIZES = [260, 500, 800, 1100];
+const CHUNK_SIZES = [450, 1400, 3500];
 function buildChunks(lines) {
   const chunks = [];
   let cur = null;
@@ -18697,20 +18701,33 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
       if (!ch) { playingRef.current = false; setPlaying(false); setIdx(0); return; }
       setIdx(fromLine);
       setLoadingVoice(true);
-      let res;
-      try {
-        res = await getChunk(ch.text, podcast, lifeRef.current?.signal);
-      } catch (e) {
-        if (tokenRef.current !== token || e?.name === "AbortError") return;
-        setLoadingVoice(false);
-        setNotice(e?.status === 429 || e?.status === 503
-          ? "The natural voice is busy right now, so this part is using your device's voice."
-          : "Couldn't load the natural voice, so this part is using your device's voice.");
-        speakDevice(fromLine, token);
-        return;
+      // Never silently drop to the robot device voice mid-listen: if Gemini's voice is rate
+      // limited, wait and retry; if it's really out (daily free allowance) or broken, pause and
+      // say so — the student can pick "Device voice" themselves.
+      let res = null;
+      for (let attempt = 0; !res; attempt++) {
+        try {
+          res = await getChunk(ch.text, podcast, lifeRef.current?.signal);
+        } catch (e) {
+          if (tokenRef.current !== token || e?.name === "AbortError") return;
+          const busy = e?.status === 429 || e?.status === 503;
+          const daily = /per.?day|daily/i.test(e?.message || "");
+          if (busy && !daily && attempt < 4) {
+            setNotice("The voice service is busy — waiting a few seconds…");
+            await sleep(8000 * (attempt + 1));
+            if (tokenRef.current !== token) return;
+            continue;
+          }
+          haltPlay(busy && daily
+            ? "You've used up today's natural-voice allowance on the free Gemini plan (it resets tomorrow). Switch Voice to \"Device voice\" to keep listening."
+            : busy ? "The voice service is still busy. Press play to try again in a minute."
+            : "Sorry, the natural voice didn't load. Press play to try again.");
+          return;
+        }
       }
       if (tokenRef.current !== token) return;
       setLoadingVoice(false);
+      setNotice("");
       prefetch(ci + 1);
       const url = URL.createObjectURL(pcmToWav([res.pcm], res.rate));
       const total = ch.lens.reduce((n, l) => n + l, 0) || 1;
@@ -18729,17 +18746,25 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
             setIdx(ch.start + k);
           },
           onended: () => { URL.revokeObjectURL(url); if (tokenRef.current === token) run(ci + 1, ch.end + 1); },
-          onerror: () => { URL.revokeObjectURL(url); if (tokenRef.current === token) speakDevice(fromLine, token); },
+          onerror: () => { URL.revokeObjectURL(url); if (tokenRef.current === token) haltPlay("Sorry, that part didn't play. Press play to try again."); },
         });
       } catch {
         if (tokenRef.current !== token) return;
-        setNotice("Your browser blocked the audio, so this part is using your device's voice.");
-        speakDevice(fromLine, token);
+        haltPlay("Your browser blocked the audio. Press play again.");
       }
     };
     // Fetch the next few chunks in parallel so there's no silence waiting between them.
+    // Keep just the NEXT part fetching while one plays: few, big requests stay under the free
+    // plan's voice limits (lots of small parallel ones hit them and stalled playback).
     const prefetch = (from) => {
-      for (let k = from; k < Math.min(chunks.length, from + 3); k++) getChunk(chunks[k].text, podcast, lifeRef.current?.signal, 2).catch(() => {});
+      if (chunks[from]) getChunk(chunks[from].text, podcast, lifeRef.current?.signal, 2).catch(() => {});
+    };
+    const haltPlay = (msg) => {
+      tokenRef.current++;
+      playingRef.current = false;
+      setPlaying(false);
+      setLoadingVoice(false);
+      setNotice(msg);
     };
     const ci = chunks.findIndex(c => start >= c.start && start <= c.end);
     prefetch(Math.max(0, ci) + 1);
