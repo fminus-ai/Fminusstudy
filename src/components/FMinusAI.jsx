@@ -3545,6 +3545,7 @@ export default function FMinusAI() {
   const [themeSchedule, setThemeSchedule] = useState(THEME_SCHEDULE_DEFAULT); // per-time-of-day accent, see timeSlotNow
   const [bgSchedule, setBgSchedule] = useState(BG_SCHEDULE_DEFAULT); // per-time-of-day background, same pattern as themeSchedule
   const [minimalMode, setMinimalMode] = useState(false); // Notion-style flat mode — reversible, see MINIMAL_T
+  const [savedAudio, setSavedAudio] = useState([]); // Notes > Podcasts: [{ id, title, noteId, mode, lines, duration, size, created, storagePath }] — the audio bytes live in IndexedDB + Storage, not here
   const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
   const [notesAutosave, setNotesAutosave] = useState(true); // Notes editor: silently persist edits as you type, vs. only on an explicit Save — see the switch next to Save
   const [soundOn, setSoundOn] = useState(true);
@@ -5077,7 +5078,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], testScores: [], tutorName: "Tutor",
-    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, notesAutosave: true,
+    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
     colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
@@ -5132,6 +5133,7 @@ export default function FMinusAI() {
     setNotesAutosave(d.notesAutosave !== false); // missing = an account from before this switch existed → keep the safe default (on)
     setUiZoom(typeof d.uiZoom === "number" ? d.uiZoom : null);
     setMarkColorLabels(d.markColorLabels && typeof d.markColorLabels === "object" ? d.markColorLabels : {});
+    setSavedAudio(Array.isArray(d.savedAudio) ? d.savedAudio : []);
     setUserName(d.name || "Student");
     setTourDone(d.tourDone !== false); // missing = an account from before the tour existed → don't ambush them
     // Missing on any account saved before palettes existed — falls back to the same single
@@ -5235,7 +5237,7 @@ export default function FMinusAI() {
     if (files.length) supabase.storage.from(BIN_BUCKET).list(userId, { limit: 1000 }).then(({ data }) => {
       const cutoff = Date.now() - 15 * 60 * 1000;
       const dead = (data || [])
-        .filter(o => !liveIds.has(o.name) && new Date(o.created_at || o.updated_at || 0).getTime() < cutoff)
+        .filter(o => o.id && !liveIds.has(o.name) && new Date(o.created_at || o.updated_at || 0).getTime() < cutoff)
         .map(o => userId + "/" + o.name);
       if (dead.length) supabase.storage.from(BIN_BUCKET).remove(dead);
     }).catch(() => {});
@@ -5282,7 +5284,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, uiZoom,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, notesAutosave, uiZoom,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -5324,7 +5326,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Bring in changes saved from another tab/device: when this tab comes back into view or gets
   // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
@@ -5467,6 +5469,39 @@ export default function FMinusAI() {
     }, 2500);
     return () => clearTimeout(t);
   }, [account, wakeWordOn, micMuted, micReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Saved audio (Notes > Podcasts). The .wav goes to this device's IndexedDB right away (plays
+  // offline, no waiting) and up to Storage (bin-files/<user>/audio/<id>.wav) so it's on every
+  // device; the account blob only keeps the small details + transcript.
+  const audioKey = (id) => `audio:${account?.id || "local"}:${id}`;
+  const saveAudio = async ({ title, noteId, mode, lines, blob, duration }) => {
+    const id = "a" + Date.now();
+    const item = { id, title, noteId: noteId || null, mode, lines: (lines || []).map(l => ({ who: l.who || null, text: l.text })), duration: Math.round(duration || 0), size: blob.size, created: new Date().toISOString(), storagePath: null };
+    await fileDbPut(audioKey(id), blob);
+    setSavedAudio(prev => [item, ...prev]);
+    if (account?.id && blob.size < 50 * 1024 * 1024) { // the bucket's per-file cap — bigger ones stay on this device
+      const path = `${account.id}/audio/${id}.wav`;
+      supabase.storage.from(BIN_BUCKET).upload(path, blob, { upsert: true, contentType: "audio/wav" })
+        .then(({ error }) => { if (!error) setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, storagePath: path } : x)); })
+        .catch(() => {});
+    }
+    return item;
+  };
+  const loadAudioBlob = async (item) => {
+    const local = await fileDbGet(audioKey(item.id));
+    if (local instanceof Blob) return local;
+    if (!item.storagePath) return null;
+    const { data, error } = await supabase.storage.from(BIN_BUCKET).download(item.storagePath);
+    if (error || !data) return null;
+    const blob = new Blob([data], { type: "audio/wav" });
+    fileDbPut(audioKey(item.id), blob);
+    return blob;
+  };
+  const deleteAudio = (item) => {
+    setSavedAudio(prev => prev.filter(x => x.id !== item.id));
+    fileDbDelete(audioKey(item.id));
+    if (item.storagePath) supabase.storage.from(BIN_BUCKET).remove([item.storagePath]).catch(() => {});
+  };
+  const renameAudio = (id, title) => setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, title } : x));
   const onListenNote = (noteId, mode, focus, download) => {
     setListenRequest({ noteId, mode, focus, download, nonce: Date.now() });
     if (page !== "notes") navigate("notes");
@@ -5577,7 +5612,7 @@ export default function FMinusAI() {
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
+    notes:    <NotesPage savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} {...sharedProps} />,
@@ -18603,7 +18638,7 @@ function stopAudio(a) {
   try { a.pause(); } catch { /* ignore */ }
 }
 
-function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDownload = false, onClose, col, T, isDark }) {
+function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDownload = false, onClose, onSave, col, T, isDark }) {
   const [mode, setMode] = useState(initialMode);
   const [focus, setFocus] = useState(initialFocus);
   const [script, setScript] = useState(null); // podcast lines [{who,text}]
@@ -18617,7 +18652,8 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
   // "ai" = Gemini's natural voices (what the download uses too); "device" = the browser's own
   // voices (instant, works offline, sounds more robotic). The student picks; it's remembered.
   const [engine, setEngine] = useState(() => { try { return localStorage.getItem(LISTEN_ENGINE_KEY) === "device" ? "device" : "ai"; } catch { return "ai"; } });
-  const [dl, setDl] = useState(null); // { done, total } while making the file
+  const [dl, setDl] = useState(null); // { done, total, kind } while making the file
+  const [savedKey, setSavedKey] = useState(""); // which version (mode + script) is already saved to Podcasts
   const [showText, setShowText] = useState(false);
   const playingRef = useRef(false);
   const tokenRef = useRef(0);
@@ -18797,39 +18833,60 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
     }
   };
 
-  const download = async () => {
+  // Builds the whole recording (reusing any parts already played) for Download / Save.
+  const makeRecording = async (kind) => {
     setError("");
     const podcast = mode === "podcast";
     let src = podcast ? script : true;
-    if (podcast && !src) { src = await makeScript(); if (!src) return; }
-    const dlLines = podcast ? podcastLinesFor(src) : readLines;
-    if (!dlLines.length) { setError("This note is empty, so there's nothing to record."); return; }
-    const dlChunks = buildChunks(dlLines);
+    if (podcast && !src) { src = await makeScript(); if (!src) return null; }
+    const recLines = podcast ? podcastLinesFor(src) : readLines;
+    if (!recLines.length) { setError("This note is empty, so there's nothing to record."); return null; }
+    const recChunks = buildChunks(recLines);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setDl({ done: 0, total: dlChunks.length });
+    setDl({ done: 0, total: recChunks.length, kind });
     try {
       const parts = [];
       let sampleRate = 24000;
-      for (let i = 0; i < dlChunks.length; i++) {
-        setDl({ done: i, total: dlChunks.length });
-        const res = await getChunk(dlChunks[i].text, podcast, ctrl.signal, 3);
+      for (let i = 0; i < recChunks.length; i++) {
+        setDl({ done: i, total: recChunks.length, kind });
+        const res = await getChunk(recChunks[i].text, podcast, ctrl.signal, 3);
         if (ctrl.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
         parts.push(res.pcm);
         sampleRate = res.rate;
       }
-      const blob = pcmToWav(parts, sampleRate);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${(note.title || "Note").replace(/[\\/:*?"<>|]+/g, "").trim() || "Note"}${podcast ? " (podcast)" : ""}.wav`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const bytes = parts.reduce((n, p) => n + p.length, 0);
+      return { blob: pcmToWav(parts, sampleRate), duration: bytes / 2 / sampleRate, podcast, script: src, lines: podcast ? src : recLines };
     } catch (e) {
-      if (e?.name !== "AbortError") setError(e?.status === 429 ? "Sorry, the voice service is busy right now. Try the download again in a minute." : "Sorry, I couldn't make the audio file. You can still listen here.");
+      if (e?.name !== "AbortError") setError(e?.status === 429 ? "Sorry, the voice service is busy right now. Try again in a minute." : "Sorry, I couldn't make the audio. You can still listen here.");
+      return null;
     } finally {
       setDl(null);
       abortRef.current = null;
+    }
+  };
+  const fileTitle = (podcast) => `${(note.title || "Note").replace(/[\\/:*?"<>|]+/g, "").trim() || "Note"}${podcast ? " (podcast)" : ""}`;
+  const download = async () => {
+    const rec = await makeRecording("download");
+    if (!rec) return;
+    const url = URL.createObjectURL(rec.blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileTitle(rec.podcast) + ".wav";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const versionKey = mode + "|" + (mode === "podcast" ? JSON.stringify(script || null) : note.content || "");
+  const save = async () => {
+    if (!onSave) return;
+    const rec = await makeRecording("save");
+    if (!rec) return;
+    try {
+      await onSave({ title: `${note.title || "Untitled note"}${rec.podcast ? " — podcast" : " — read aloud"}`, noteId: note.id, mode: rec.podcast ? "podcast" : "read", lines: rec.lines, blob: rec.blob, duration: rec.duration });
+      setSavedKey(rec.podcast ? "podcast|" + JSON.stringify(rec.script) : versionKey);
+      setNotice("Saved — find it in Notes → Podcasts.");
+    } catch {
+      setError("Sorry, I couldn't save it on this device.");
     }
   };
 
@@ -18919,10 +18976,21 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
       )}
 
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.border}` }}>
-        <button onClick={dl ? () => abortRef.current?.abort() : download} disabled={writing} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, border: `1px solid ${col.primary}`, background: "transparent", color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5 }}>
-          <TablerIcon id="download" size={15} />
-          {dl ? `Making audio… ${Math.min(dl.done + 1, dl.total)}/${dl.total} (cancel)` : `Download audio${mode === "podcast" ? " (podcast)" : ""}`}
-        </button>
+        {dl ? (
+          <button onClick={() => abortRef.current?.abort()} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, border: `1px solid ${col.primary}`, background: "transparent", color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5 }}>
+            {dl.kind === "save" ? "Saving" : "Making audio"}… {Math.min(dl.done + 1, dl.total)}/{dl.total} (cancel)
+          </button>
+        ) : (<>
+          {onSave && (
+            <button onClick={save} disabled={writing || savedKey === versionKey} title="Keep this exact version in Notes → Podcasts" style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: savedKey === versionKey ? "default" : "pointer", fontWeight: 700, fontSize: 12.5, opacity: savedKey === versionKey ? 0.6 : 1 }}>
+              {savedKey === versionKey ? "Saved ✓" : "Save to Podcasts"}
+            </button>
+          )}
+          <button onClick={download} disabled={writing} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, border: `1px solid ${col.primary}`, background: "transparent", color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5 }}>
+            <TablerIcon id="download" size={15} />
+            Download
+          </button>
+        </>)}
         {!canSpeak && <span style={{ fontSize: 11.5, color: T.textMuted }}>This browser can&apos;t play speech here — download the audio instead.</span>}
       </div>
       {notice && !error && <div style={{ marginTop: 10, fontSize: 12, color: T.textMuted }}>{notice}</div>}
@@ -18932,7 +19000,104 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
   );
 }
 
-function NotesPage({ listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+// Notes > Podcasts: audio saved from the Listen player. Plays from this device's copy (or
+// downloads it from the cloud the first time on a new device), with the transcript underneath.
+function fmtDuration(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+function SavedAudioItem({ item, loadBlob, onDelete, onRename, note, onOpenNote, requestConfirm, col, T, isDark }) {
+  const [url, setUrl] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [showText, setShowText] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(item.title);
+  const urlRef = useRef(null);
+  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
+  const ensure = async () => {
+    if (urlRef.current) return urlRef.current;
+    setLoading(true); setFailed(false);
+    try {
+      const blob = await loadBlob(item);
+      if (!blob) { setFailed(true); return null; }
+      urlRef.current = URL.createObjectURL(blob);
+      setUrl(urlRef.current);
+      return urlRef.current;
+    } catch { setFailed(true); return null; } finally { setLoading(false); }
+  };
+  const download = async () => {
+    const u = await ensure();
+    if (!u) return;
+    const a = document.createElement("a");
+    a.href = u;
+    a.download = `${item.title.replace(/[\\/:*?"<>|]+/g, "").trim() || "Audio"}.wav`;
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  const commitRename = () => { const t = draft.trim(); if (t && t !== item.title) onRename(item.id, t); setRenaming(false); };
+  const link = { background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600, padding: "4px 6px" };
+  const date = new Date(item.created);
+  return (
+    <div data-audio-id={item.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16, padding: "14px 16px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ width: 38, height: 38, borderRadius: 12, background: col.primary + "1f", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <TablerIcon id="listen" size={19} color={col.primary} />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {renaming ? (
+            <input autoFocus value={draft} onChange={e => setDraft(e.target.value)} onBlur={commitRename}
+              onKeyDown={e => { if (e.key === "Enter") commitRename(); if (e.key === "Escape") { setDraft(item.title); setRenaming(false); } }}
+              style={{ width: "100%", fontSize: 14, fontWeight: 700, color: T.text, background: T.inputBg, border: `1px solid ${col.primary}`, borderRadius: 6, padding: "3px 6px", outline: "none" }} />
+          ) : (
+            <div style={{ fontSize: 14, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</div>
+          )}
+          <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>
+            {item.mode === "podcast" ? "Podcast" : "Read aloud"} · {fmtDuration(item.duration)} · {isNaN(date) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+          </div>
+        </div>
+      </div>
+      <div style={{ marginTop: 10 }}>
+        {url ? (
+          <audio controls autoPlay src={url} style={{ width: "100%", height: 40 }} />
+        ) : (
+          <button onClick={ensure} disabled={loading} aria-label={`Play ${item.title}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: loading ? "default" : "pointer", fontWeight: 700, fontSize: 12.5 }}>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2l10 6-10 6z" /></svg>
+            {loading ? "Loading…" : "Play"}
+          </button>
+        )}
+        {failed && <div style={{ fontSize: 12, color: "#dc2626", marginTop: 6 }}>Sorry, this recording isn&apos;t on this device and couldn&apos;t be downloaded. Try again when you&apos;re online.</div>}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 2, marginTop: 8, marginLeft: -6 }}>
+        <button style={link} onClick={() => setShowText(v => !v)}>{showText ? "Hide text" : "Show text"}</button>
+        <button style={link} onClick={download}>Download</button>
+        {note && <button style={link} onClick={() => onOpenNote(note)}>Open note</button>}
+        <button style={link} onClick={() => { setDraft(item.title); setRenaming(true); }}>Rename</button>
+        <button style={{ ...link, color: "#ef4444" }} onClick={() => requestConfirm ? requestConfirm({ title: "Delete this recording?", message: `"${item.title}" will be deleted from every device.`, confirmLabel: "Delete", kind: "delete-audio", onConfirm: () => onDelete(item) }) : onDelete(item)}>Delete</button>
+      </div>
+      {showText && (
+        <div style={{ marginTop: 8, maxHeight: 260, overflowY: "auto", fontSize: 13, lineHeight: 1.6, borderTop: `1px solid ${T.border}`, paddingTop: 8, color: T.text }}>
+          {(item.lines || []).map((l, i) => <div key={i} style={{ marginBottom: 4 }}>{l.who && <b style={{ color: col.primary }}>{l.who}: </b>}{l.text}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+function SavedAudioList({ items, loadBlob, onDelete, onRename, notes, onOpenNote, requestConfirm, col, T, isDark }) {
+  if (!items.length) return (
+    <div style={{ textAlign: "center", padding: "48px 20px", color: T.textMuted, border: `1px dashed ${T.border}`, borderRadius: 16 }}>
+      <TablerIcon id="listen" size={28} color={T.textMuted} />
+      <div style={{ fontWeight: 700, color: T.text, marginTop: 10 }}>No saved podcasts yet</div>
+      <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>Open a note, press the headphones button, then press &ldquo;Save to Podcasts&rdquo; to keep that version here.</div>
+    </div>
+  );
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {items.map(it => <SavedAudioItem key={it.id} item={it} loadBlob={loadBlob} onDelete={onDelete} onRename={onRename} note={notes.find(n => n.id === it.noteId)} onOpenNote={onOpenNote} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />)}
+    </div>
+  );
+}
+
+function NotesPage({ savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -19006,6 +19171,7 @@ function NotesPage({ listenRequest, clearListenRequest, onEditorOpenChange, note
   const [editing, setEditing] = useState(false);
   // Listen / Podcast panel for the open note: { mode, focus, download, nonce } or null.
   const [listen, setListen] = useState(null);
+  const [notesTab, setNotesTab] = useState("notes"); // "notes" | "podcasts" (saved audio)
   const [title, setTitle] = useState(""); const [content, setContent] = useState("");
   // Highlight-and-comment annotations, separate from editing the note's actual text — read
   // mode only. Kept on the note object itself (`marks: [{ id, text, lineIndex, style, color,
@@ -21021,7 +21187,7 @@ function NotesPage({ listenRequest, clearListenRequest, onEditorOpenChange, note
       {listen && (
         <NoteListenPanel key={`${activeNote.id || "new"}-${listen.nonce}`} note={{ ...activeNote, title, content }}
           initialMode={listen.mode} initialFocus={listen.focus} autoDownload={listen.download}
-          onClose={() => setListen(null)} col={col} T={T} isDark={isDark} />
+          onClose={() => setListen(null)} onSave={saveAudio} col={col} T={T} isDark={isDark} />
       )}
       {editing && (
         <div style={{ padding: mobile ? "10px 16px 0" : "14px 28px 0" }}>
@@ -21262,6 +21428,23 @@ function NotesPage({ listenRequest, clearListenRequest, onEditorOpenChange, note
     </div>
   );
 
+  if (notesTab === "podcasts") return (
+    <div style={{ padding: "32px 24px", paddingBottom: mobile ? 96 : 24, maxWidth: "max(720px, 67%)", margin: "0 auto", position: "relative" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 10, flexWrap: "wrap" }}>
+        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
+      </div>
+      <div role="tablist" aria-label="Notes or saved podcasts" style={{ display: "flex", gap: 4, marginBottom: 16, borderBottom: `1px solid ${T.border}` }}>
+        {[["notes", "Notes", notes.length], ["podcasts", "Podcasts", savedAudio.length]].map(([k, label, n]) => (
+          <button key={k} role="tab" aria-selected={notesTab === k} onClick={() => setNotesTab(k)} style={{ padding: "8px 14px", background: "none", border: "none", borderBottom: `2px solid ${notesTab === k ? col.primary : "transparent"}`, marginBottom: -1, cursor: "pointer", fontSize: 13.5, fontWeight: 700, color: notesTab === k ? col.primary : T.textMuted }}>
+            {label}{n ? <span style={{ marginLeft: 6, fontSize: 11.5, fontWeight: 600, opacity: 0.8 }}>{n}</span> : null}
+          </button>
+        ))}
+      </div>
+      <SavedAudioList items={savedAudio} loadBlob={loadAudioBlob} onDelete={deleteAudio} onRename={renameAudio} notes={notes}
+        onOpenNote={(n) => { setNotesTab("notes"); openNote(n, false); }} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
+    </div>
+  );
+
   return (
     <div {...pageDropZoneProps} style={{ padding: "32px 24px", paddingBottom: mobile ? 96 : 24, maxWidth: "max(720px, 67%)", margin: "0 auto", position: "relative" }}>
       {pageDropActive && (
@@ -21279,6 +21462,13 @@ function NotesPage({ listenRequest, clearListenRequest, onEditorOpenChange, note
           <FolderMenuButton importable={importableFolders} onImport={f => importFolderToTab(f, "notes")} onNewFolder={() => setAddingFolder(true)} folderColors={folderColors} col={col} isDark={isDark} T={T} />
           <Btn col={col} onClick={newNote}>+ New Note</Btn>
         </div>
+      </div>
+      <div role="tablist" aria-label="Notes or saved podcasts" style={{ display: "flex", gap: 4, marginBottom: 16, borderBottom: `1px solid ${T.border}` }}>
+        {[["notes", "Notes", notes.length], ["podcasts", "Podcasts", savedAudio.length]].map(([k, label, n]) => (
+          <button key={k} role="tab" aria-selected={notesTab === k} onClick={() => setNotesTab(k)} style={{ padding: "8px 14px", background: "none", border: "none", borderBottom: `2px solid ${notesTab === k ? col.primary : "transparent"}`, marginBottom: -1, cursor: "pointer", fontSize: 13.5, fontWeight: 700, color: notesTab === k ? col.primary : T.textMuted }}>
+            {label}{n ? <span style={{ marginLeft: 6, fontSize: 11.5, fontWeight: 600, opacity: 0.8 }}>{n}</span> : null}
+          </button>
+        ))}
       </div>
 
       {/* Bulk-action bar — appears once at least one note is checked. */}
