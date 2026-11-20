@@ -7595,6 +7595,100 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 // Lets the Library search box double as a color filter — typing "green" surfaces every
 // folder you've colored green, not just ones whose name/subject literally says "green".
 const FOLDER_COLOR_NAMES = { "#60a5fa": "blue", "#4ade80": "green", "#f97316": "orange", "#c084fc": "purple", "#fb7185": "pink", "#34d399": "teal", "#94a3b8": "gray" };
+// ---- Printable double-sided flashcards ----
+// Opens a print-ready page: Letter paper, 2 x 4 cards per sheet with dashed cut lines. Each
+// sheet of terms is followed by a sheet of answers laid out MIRRORED, so after double-sided
+// printing every answer lands exactly behind its own term:
+//  - "flip on long edge" (the usual duplex default): columns swap left <-> right
+//  - "flip on short edge": rows swap top <-> bottom
+// The grid uses equal margins on every side, so the mirror lines up on the paper itself.
+// Every card's text is shrunk until it fits its box (never cut off).
+function printFlashcards(set) {
+  const cards = (set.cards || []).filter(c => (c.term || "").trim() || (c.def || "").trim() || c.image);
+  if (!cards.length) return false;
+  const esc = (t) => String(t || "").replace(/\{\{\/?[a-z]+(?::[^}]*)?\}\}/gi, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  const data = JSON.stringify(cards.map(c => ({ t: esc(c.term), d: esc(c.def), img: typeof c.image === "string" && /^(data:image\/|https:)/.test(c.image) ? c.image : "" }))).replace(/</g, "\\u003c");
+  const title = esc(set.title || "Flashcards");
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title} — printable flashcards</title>
+<style>
+  @page { size: letter; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #e9e9e9; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: #111; }
+  .bar { position: sticky; top: 0; z-index: 2; background: #fff; border-bottom: 1px solid #ccc; padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 14px; }
+  .bar button { font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 8px; border: none; background: #0f766e; color: #fff; cursor: pointer; }
+  .bar .tip { color: #555; font-size: 13px; }
+  .sheet { width: 8.5in; height: 11in; margin: 20px auto; background: #fff; position: relative; box-shadow: 0 2px 12px rgba(0,0,0,0.15); page-break-after: always; break-after: page; overflow: hidden; }
+  .label { position: absolute; top: 0.18in; left: 0; right: 0; text-align: center; font-size: 8pt; color: #999; }
+  .card { position: absolute; width: 3.75in; height: 2.5in; border: 1px dashed #b5b5b5; padding: 0.22in; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; }
+  .card .txt { width: 100%; max-height: 100%; overflow: hidden; line-height: 1.25; overflow-wrap: anywhere; }
+  .card.front .txt { font-weight: 700; }
+  .card img { max-width: 100%; max-height: 1.1in; object-fit: contain; margin-bottom: 0.08in; }
+  .card .num { position: absolute; bottom: 0.08in; right: 0.12in; font-size: 7pt; color: #aaa; font-weight: 400; }
+  .card .side { position: absolute; top: 0.08in; left: 0.12in; font-size: 6.5pt; color: #bbb; letter-spacing: 0.05em; text-transform: uppercase; }
+  @media print {
+    html, body { background: #fff; }
+    .bar { display: none; }
+    .sheet { margin: 0; box-shadow: none; }
+  }
+</style></head><body>
+<div class="bar">
+  <button onclick="window.print()">Print / Save as PDF</button>
+  <label>Double-sided flip:
+    <select id="flip"><option value="long">Long edge (most printers' default)</option><option value="short">Short edge</option></select>
+  </label>
+  <span class="tip">Print at 100% scale (not "fit to page"), double-sided, with the same flip setting. Then cut along the dashed lines.</span>
+</div>
+<div id="pages"></div>
+<script>
+  var CARDS = ${data};
+  var COLS = 2, ROWS = 4, PER = COLS * ROWS, W = 3.75, H = 2.5;
+  var MX = (8.5 - COLS * W) / 2, MY = (11 - ROWS * H) / 2;
+  function pos(r, c) { return "left:" + (MX + c * W) + "in;top:" + (MY + r * H) + "in;"; }
+  function render() {
+    var flip = document.getElementById("flip").value, out = "";
+    var sheets = Math.ceil(CARDS.length / PER);
+    for (var s = 0; s < sheets; s++) {
+      var front = "", back = "";
+      for (var k = 0; k < PER; k++) {
+        var i = s * PER + k, c = CARDS[i];
+        if (!c) continue;
+        var r = Math.floor(k / COLS), col = k % COLS;
+        var br = flip === "short" ? ROWS - 1 - r : r, bc = flip === "short" ? col : COLS - 1 - col;
+        front += '<div class="card front" style="' + pos(r, col) + '"><span class="side">Term</span>' + (c.img ? '<img src="' + c.img + '">' : "") + '<div class="txt">' + (c.t || "") + '</div><span class="num">' + (i + 1) + '</span></div>';
+        back += '<div class="card back" style="' + pos(br, bc) + '"><span class="side">Answer</span><div class="txt">' + (c.d || "") + '</div><span class="num">' + (i + 1) + '</span></div>';
+      }
+      out += '<div class="sheet"><div class="label">${title} — terms (sheet ' + (s + 1) + ' of ' + sheets + ', front)</div>' + front + '</div>';
+      out += '<div class="sheet"><div class="label">${title} — answers (sheet ' + (s + 1) + ' of ' + sheets + ', back)</div>' + back + '</div>';
+    }
+    document.getElementById("pages").innerHTML = out;
+    fitAll();
+  }
+  // Shrink each card's text until it fits inside its box.
+  function fitAll() {
+    var cards = document.querySelectorAll(".card");
+    for (var j = 0; j < cards.length; j++) {
+      var card = cards[j], t = card.querySelector(".txt"), img = card.querySelector("img");
+      var len = (t.textContent || "").length;
+      var size = card.classList.contains("front") ? (len < 20 ? 26 : len < 60 ? 20 : 16) : (len < 40 ? 18 : len < 120 ? 14 : 12);
+      if (img) size = Math.min(size, 14);
+      t.style.fontSize = size + "pt";
+      var room = function () { return card.clientHeight - 0.44 * 96 - (img ? img.offsetHeight + 8 : 0); };
+      while (size > 5 && (t.scrollHeight > room() || t.scrollWidth > t.clientWidth + 1)) { size -= 0.5; t.style.fontSize = size + "pt"; }
+    }
+  }
+  document.getElementById("flip").addEventListener("change", render);
+  render();
+  var imgs = document.images; for (var q = 0; q < imgs.length; q++) imgs[q].addEventListener("load", fitAll);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitAll);
+</script></body></html>`;
+  const w = window.open("", "_blank");
+  if (!w) return null;
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  return true;
+}
+
 function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager, folderTabs, importFolderToTab, onUploadFiles }) {
   const mobile = useContext(MobileModeContext);
   const setFileInputRef = useRef(null);
@@ -7919,6 +8013,7 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
                 <div onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 8, top: "calc(100% + 2px)", zIndex: 20, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", minWidth: 110 }}>
                   <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
                   <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Share</button>
+                  <button onClick={() => { setOpenMenu(null); const ok = printFlashcards(s); if (ok === false) addNotification("This set has no cards to print yet."); else if (ok === null) addNotification("Your browser blocked the print window — allow pop-ups for this site and try again."); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Print flashcards</button>
                   <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Reset progress</button>
                   <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", kind: "delete-set", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#ef4444" }}>Delete</button>
                 </div>
@@ -8119,6 +8214,7 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
                     <div data-menu-root style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
                       <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
                       <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Share</button>
+                  <button onClick={() => { setOpenMenu(null); const ok = printFlashcards(s); if (ok === false) addNotification("This set has no cards to print yet."); else if (ok === null) addNotification("Your browser blocked the print window — allow pop-ups for this site and try again."); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Print flashcards</button>
                       <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Reset progress</button>
                       <button onClick={() => { setOpenMenu(null); requestConfirm({ title: `Delete "${s.title}"?`, message: `All ${s.cards.length} card${s.cards.length === 1 ? "" : "s"} in it go too. This can't be undone.`, confirmLabel: "Delete", kind: "delete-set", onConfirm: () => { setSets(prev => prev.filter(x => x.id !== s.id)); addNotification("Set deleted"); } }); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#ef4444" }}>Delete</button>
                     </div>,
