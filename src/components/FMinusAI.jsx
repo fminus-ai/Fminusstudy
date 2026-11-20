@@ -18343,9 +18343,86 @@ function NoteTabRail({ tabs, activeTabId, hasRealTabs, mobile, onSwitch, onAdd, 
 // ---- Listen / Podcast (Notes) ----
 // "Read my note" reads the note aloud as written; "Podcast" has the AI turn it into a two-host
 // conversation (Alex explains, Sam asks the questions a student would) that explains it in more
-// depth. Playback is the browser's own speech voices (starts instantly, no quota); "Download
-// audio" makes a real .wav with Gemini's voices through /api/ai (tts), chunk by chunk.
-const PODCAST_HOSTS = [{ name: "Alex", voice: "Kore" }, { name: "Sam", voice: "Puck" }];
+// depth. Playback uses Gemini's natural voices through /api/ai (tts), chunk by chunk, with the
+// next chunk fetched while the current one plays (or the browser's own voices, if the student
+// picks "Device voice" or the natural voice is busy). "Download audio" stitches the same chunks
+// into a .wav — anything already listened to is reused, not fetched again.
+const PODCAST_HOSTS = [{ name: "Alex", voice: "Sulafat" }, { name: "Sam", voice: "Achird" }];
+const READ_VOICE = "Sulafat";
+
+// ---- Saying things the way a person would ----
+// Voices read "1215" as "one thousand two hundred fifteen" and "e.g." as "e g". This rewrites
+// only the SPOKEN text (the transcript on screen stays as written): years as people say them
+// ("twelve fifteen", "nineteen oh five", "two thousand eight"), decades, year ranges, BC/AD,
+// regnal numbers ("Henry VIII" → "Henry the Eighth"), common abbreviations and symbols.
+const SAY_ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const SAY_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const say99 = (n) => (n < 20 ? SAY_ONES[n] : SAY_TENS[Math.floor(n / 10)] + (n % 10 ? "-" + SAY_ONES[n % 10] : ""));
+function sayYear(y) {
+  if (y >= 2000 && y < 2010) return y === 2000 ? "two thousand" : "two thousand " + SAY_ONES[y - 2000];
+  const hi = Math.floor(y / 100), lo = y % 100;
+  if (lo === 0) return say99(hi) + " hundred";
+  return say99(hi) + " " + (lo < 10 ? "oh " + SAY_ONES[lo] : say99(lo));
+}
+function sayDecade(y) {
+  if (y % 100 === 0) return y === 2000 ? "two thousands" : say99(y / 100) + " hundreds";
+  const w = sayYear(y);
+  return w.endsWith("y") ? w.slice(0, -1) + "ies" : w + "s";
+}
+const ROMAN_ORD = { I: "First", II: "Second", III: "Third", IV: "Fourth", V: "Fifth", VI: "Sixth", VII: "Seventh", VIII: "Eighth", IX: "Ninth", X: "Tenth", XI: "Eleventh", XII: "Twelfth", XIII: "Thirteenth", XIV: "Fourteenth", XV: "Fifteenth", XVI: "Sixteenth", XVII: "Seventeenth", XVIII: "Eighteenth" };
+// Words that take a plain number after them ("Part II", "Type II", "World War II" is handled first).
+const ROMAN_NOT_REGNAL = /^(Part|Chapter|Unit|Section|Phase|Type|Act|Title|Article|Book|Volume|Vol|Stage|Class|Level|Grade|Appendix|Figure|Fig|Table|Step|Lesson|Module|Exam|Paper|Question|Q|Round|Period|Year|Schedule|Amendment|Category|Tier|Group|Mark|Mk|Apollo|Vatican|Super|Rocky)$/;
+const YEAR_UNITS = "(?:%|percent|km|kg|mg|g|m|cm|mm|nm|mi|lbs?|ft|ml|kj|kcal|mph|hz|°|people|persons|men|women|soldiers|troops|deaths|casualties|years|miles|meters|metres|feet|kilometers|kilometres|calories|dollars|pounds|tons|tonnes|times|units|words|pages|cells|students|copies|ships|acres|votes|members|workers)\\b";
+function speakable(text) {
+  let s = String(text || "");
+  const yr = "(1\\d{3}|20\\d{2})";
+  s = s.replace(/\bc(?:a)?\.\s*(?=\d)/gi, "circa ");
+  s = s.replace(/\b(\d{1,4})\s*(B\.?C\.?E\.?|B\.?C\.?|C\.?E\.?|A\.?D\.?)(?=[\s,;:)!?]|$)/g, (_, n, era) => `${n} ${era.replace(/\./g, "").split("").join(" ")}${era.endsWith(".") ? "." : ""}`);
+  s = s.replace(/\bA\.?D\.?\s+(\d{1,4})\b/g, "A D $1");
+  s = s.replace(new RegExp(`\\b(1\\d|20)(\\d)0s\\b`, "g"), (m, a, b) => sayDecade(Number(a + b + "0")));
+  // Ranges: 1914–1918, 1914-18
+  s = s.replace(new RegExp(`(?<![\\d$£€#.,])${yr}\\s*[-–—]\\s*(\\d{4}|\\d{2})\\b(?!\\s*${YEAR_UNITS})`, "gi"), (m, a, b) => {
+    const A = Number(a);
+    let B = Number(b);
+    if (b.length === 2) B = Math.floor(A / 100) * 100 + B;
+    if (B < A || B > 2099) return m;
+    return `${sayYear(A)} to ${sayYear(B)}`;
+  });
+  // Lone years (not money, not counts with units, not part of a bigger number).
+  s = s.replace(new RegExp(`(?<![\\d$£€#.,:/×x*])${yr}(?![\\d,.:]\\d|\\d)(?!\\s*${YEAR_UNITS})`, "gi"), (m, y, off, all) => {
+    if (/(page|pg|p\.|room|no\.|number|#)\s*$/i.test(all.slice(Math.max(0, off - 8), off))) return m;
+    return sayYear(Number(y));
+  });
+  s = s.replace(/\bWW(II|I|2|1)\b/g, (_, n) => `World War ${n === "I" || n === "1" ? "One" : "Two"}`);
+  s = s.replace(/\bWorld War (II|I|2|1)\b/g, (_, n) => `World War ${n === "I" || n === "1" ? "One" : "Two"}`);
+  s = s.replace(/\b([A-Z][a-z]+)\s+(XVIII|XVII|XVI|XV|XIV|XIII|XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)\b(?=(\s+[a-z]|\s*[,.;:)!?'’]|$))/g, (m, name, rn, after) => {
+    if (ROMAN_NOT_REGNAL.test(name)) return m;
+    // A lone "I" is usually just "I" ("Then I went") — only treat it as "the First" before "of" or punctuation.
+    if (rn === "I" && !/^(\s+of\b|\s*[,.;:)]|$)/.test(after)) return m;
+    return `${name} the ${ROMAN_ORD[rn]}`;
+  });
+  s = s
+    .replace(/\be\.g\.,?/gi, "for example,")
+    .replace(/\bi\.e\.,?/gi, "that is,")
+    .replace(/\betc\./gi, "et cetera")
+    .replace(/\bvs\.?(?=\s)/gi, "versus")
+    .replace(/\bapprox\.?(?=\s)/gi, "approximately")
+    .replace(/\bw\/(?=\s|\w)/gi, "with ")
+    .replace(/\bb\/c\b/gi, "because")
+    .replace(/\s*&\s*/g, " and ")
+    .replace(/(\d)\s*%/g, "$1 percent")
+    .replace(/~\s*(?=\d)/g, "about ")
+    .replace(/\s*(→|->|⇒|=>)\s*/g, " leads to ")
+    .replace(/\s*(←|<-)\s*/g, " comes from ")
+    .replace(/\s*≈\s*/g, " is about ")
+    .replace(/\s+=\s+/g, " equals ")
+    .replace(/\s*≥\s*/g, " is at least ")
+    .replace(/\s*≤\s*/g, " is at most ");
+  // Parentheses read as an aside, not swallowed or spelled out.
+  s = s.replace(/\s*\(([^()]{1,120})\)/g, ", $1,").replace(/\s*[[\]{}]\s*/g, " ");
+  s = s.replace(/,\s*([,.;:!?])/g, "$1").replace(/^\s*,\s*/, "").replace(/,\s*$/, "").replace(/\s{2,}/g, " ");
+  return s.trim();
+}
 
 // Note text as something worth hearing: no image placeholders, no markdown symbols.
 function noteSpeechLines(n) {
@@ -18365,25 +18442,40 @@ function noteSpeechLines(n) {
 }
 
 // Long lines get split at sentence ends so each spoken piece stays short (browsers cut very long
-// utterances off, and it makes "back"/"next" useful).
+// utterances off, and it makes "back"/"next" useful). "e.g." / "Dr." etc. aren't sentence ends.
 function splitSpoken(text, max = 240) {
   if (text.length <= max) return [text];
   const out = [];
   let cur = "";
-  for (const s of text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [text]) {
+  for (const s of text.match(/(?:[^.!?]|\b(?:e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St|c|ca|approx|No)\.|\d\.\d)+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [text]) {
     if ((cur + s).length > max && cur) { out.push(cur.trim()); cur = ""; }
     cur += s;
   }
   if (cur.trim()) out.push(cur.trim());
   return out;
 }
+const readLinesFor = (note) => noteSpeechLines(note).flatMap(t => splitSpoken(t).map(text => ({ who: null, text })));
+const podcastLinesFor = (script) => (script || []).flatMap(l => splitSpoken(l.text).map(text => ({ who: l.who, text })));
+
+// Phrases that instantly sound like a chatbot — stripped from the start of a line if the model
+// uses them anyway.
+const PODCAST_CLICHE = /^(?:(?:great|good|excellent|fantastic|awesome|wonderful) question[!.,]*\s*|absolutely[!.,]+\s*|exactly[!]+\s*|fascinating[!.,]+\s*|that'?s (?:a )?(?:great|fantastic|excellent) (?:point|question)[!.,]*\s*)/i;
 
 async function writePodcastScript(note, focus) {
   const notes = noteTextForAI(note).replace(/\[image[^\]]*\]/gi, "").slice(0, 60000);
   const words = notes.split(/\s+/).filter(Boolean).length;
   const target = Math.max(350, Math.min(2600, Math.round(words * 1.8)));
+  const [A, B] = PODCAST_HOSTS.map(h => h.name);
   const raw = await callAI(
-    `You write a study podcast script from a student's notes. Two hosts: ${PODCAST_HOSTS[0].name} (the teacher, who explains) and ${PODCAST_HOSTS[1].name} (a curious student, who asks the questions a real student would and sometimes sums things up). Cover EVERYTHING in the notes, in order, but explain it more deeply than the notes do: why it matters, how the pieces connect, simple analogies, a quick example, and common mix-ups to avoid. Stay strictly accurate — never invent facts that contradict the notes. Friendly and natural, not cheesy. Open with a one-line intro of the topic and end with a short recap of the key points.${focus ? ` The student asked: "${focus}" — follow that.` : ""} About ${target} words. Write ONLY lines in the form "${PODCAST_HOSTS[0].name}: ..." or "${PODCAST_HOSTS[1].name}: ..." — no titles, no stage directions, no sound effects, no markdown, no emojis. Say math and symbols the way you'd say them out loud.`,
+    `You write a study podcast script from a student's notes. Two hosts: ${A} (knows the material and explains it) and ${B} (a sharp classmate who asks the questions a real student would, pushes back when something's confusing, and sometimes sums it up in their own words). Cover EVERYTHING in the notes, in order, but explain it more deeply than the notes do: why it matters, how the pieces connect, simple analogies, a quick example, and common mix-ups to avoid. Stay strictly accurate — never invent facts that contradict the notes. Open with a quick, casual intro of the topic and end with a short recap of the key points.${focus ? ` The student asked: "${focus}" — follow that.` : ""} About ${target} words.
+
+It will be read out loud by voices, so write the way two real people actually talk, not the way people write:
+- Contractions, plain words, mostly short sentences with some longer ones. Turns of different lengths — sometimes just "Wait, so...?" or "Oh, okay, that makes sense."
+- Real reactions and the odd "yeah", "right", "okay so", "hmm" — sparingly, not every line.
+- Never use stock chatbot lines: no "Great question!", "Absolutely!", "Exactly!", "Fascinating!", "Let's dive in", "buckle up", "In conclusion", "It's important to note".
+- Write dates and numbers the way people say them: years like "twelve fifteen" not "1215", "nineteen oh five", "the eighteen hundreds"; "Henry the Eighth"; work dates into the sentence instead of putting them in brackets. No parentheses, abbreviations, or symbols — say math out loud.
+
+Write ONLY lines in the form "${A}: ..." or "${B}: ..." — no titles, no stage directions, no sound effects, no markdown, no emojis.`,
     `Notes titled "${note.title || "Untitled note"}":\n\n${notes}`,
     8000
   );
@@ -18394,7 +18486,8 @@ async function writePodcastScript(note, focus) {
     const m = l.match(re);
     if (m) {
       const who = PODCAST_HOSTS.find(h => h.name.toLowerCase() === m[1].toLowerCase()).name;
-      lines.push({ who, text: m[2].replace(/[*_`#]+/g, "").trim() });
+      const text = m[2].replace(/[*_`#]+/g, "").replace(/\[[^\]]*\]|\((?:laughs?|pause|chuckles?|sighs?)\)/gi, "").trim().replace(PODCAST_CLICHE, "").trim();
+      if (text) lines.push({ who, text: text[0].toUpperCase() + text.slice(1) });
     } else if (lines.length && l.trim()) {
       lines[lines.length - 1].text += " " + l.replace(/[*_`#]+/g, "").trim();
     }
@@ -18403,49 +18496,51 @@ async function writePodcastScript(note, focus) {
   return lines;
 }
 
-// Groups script lines into request-sized chunks for the voice model.
-function chunkForTts(lines, max = 1500) {
+// Groups lines into request-sized chunks for the voice model. The first chunk is short so
+// playback starts quickly; the rest are bigger (fewer requests, smoother voice). `lens` lets the
+// player work out which line is being said from how far into the chunk's audio it is.
+function buildChunks(lines, first = 380, max = 1400) {
   const chunks = [];
-  let cur = [];
-  let len = 0;
-  for (const l of lines) {
-    const s = l.who ? `${l.who}: ${l.text}` : l.text;
-    if (len + s.length > max && cur.length) { chunks.push(cur.join("\n")); cur = []; len = 0; }
-    cur.push(s);
-    len += s.length + 1;
-  }
-  if (cur.length) chunks.push(cur.join("\n"));
+  let cur = null;
+  lines.forEach((l, i) => {
+    const s = (l.who ? `${l.who}: ` : "") + speakable(l.text);
+    const cap = chunks.length ? max : first;
+    if (cur && cur.text.length + s.length > cap) { chunks.push(cur); cur = null; }
+    if (!cur) cur = { start: i, end: i, text: "", lens: [] };
+    cur.text += (cur.text ? "\n" : "") + s;
+    cur.end = i;
+    cur.lens.push(s.length + 1);
+  });
+  if (cur) chunks.push(cur);
   return chunks;
 }
 
-// Calls /api/ai (tts) for each chunk and stitches the PCM into one .wav Blob.
-async function synthesizeWav(chunks, podcast, onProgress, signal) {
-  const parts = [];
-  let rate = 24000;
-  for (let i = 0; i < chunks.length; i++) {
-    onProgress && onProgress(i, chunks.length);
-    let resp = null;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      resp = await fetch(AI_ENDPOINT, {
-        method: "POST",
-        headers: await aiHeaders(),
-        body: JSON.stringify({ tts: true, text: chunks[i], ...(podcast ? { speakers: PODCAST_HOSTS } : { voice: "Kore" }) }),
-        signal,
-      });
-      if (resp.status !== 429 && resp.status !== 503) break;
-      await sleep(12000 * (attempt + 1)); // voice quota is per minute — wait it out
-    }
-    if (!resp.ok) {
-      let msg = "";
-      try { msg = (await resp.json())?.error?.message || ""; } catch { /* not JSON */ }
-      const err = new Error(msg || `status ${resp.status}`);
-      err.status = resp.status;
-      throw err;
-    }
-    rate = Number(resp.headers.get("X-Sample-Rate")) || rate;
-    parts.push(new Uint8Array(await resp.arrayBuffer()));
+// One chunk through /api/ai (tts) → raw 16-bit PCM. `retries` waits out the per-minute voice
+// quota (the download uses it; live playback doesn't, it falls back to the device voice instead).
+async function ttsChunk(text, podcast, signal, retries = 0) {
+  let resp = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    resp = await fetch(AI_ENDPOINT, {
+      method: "POST",
+      headers: await aiHeaders(),
+      body: JSON.stringify({ tts: true, text, ...(podcast ? { speakers: PODCAST_HOSTS } : { voice: READ_VOICE }) }),
+      signal,
+    });
+    if ((resp.status !== 429 && resp.status !== 503) || attempt === retries) break;
+    await sleep(12000 * (attempt + 1));
   }
-  onProgress && onProgress(chunks.length, chunks.length);
+  if (!resp.ok) {
+    let msg = "";
+    try { msg = (await resp.json())?.error?.message || ""; } catch { /* not JSON */ }
+    const err = new Error(msg || `status ${resp.status}`);
+    err.status = resp.status;
+    throw err;
+  }
+  const rate = Number(resp.headers.get("X-Sample-Rate")) || 24000;
+  return { pcm: new Uint8Array(await resp.arrayBuffer()), rate };
+}
+
+function pcmToWav(parts, rate) {
   const dataLen = parts.reduce((n, p) => n + p.length, 0);
   const buf = new ArrayBuffer(44 + dataLen);
   const v = new DataView(buf);
@@ -18460,15 +18555,47 @@ async function synthesizeWav(chunks, podcast, onProgress, signal) {
   return new Blob([buf], { type: "audio/wav" });
 }
 
-// Two different-sounding browser voices for the two hosts (one for plain reading).
-function pickSpeechVoices() {
+// Device voices, best first. Skips the joke/robot voices macOS ships (Zarvox, Bad News, Fred,
+// the Eloquence set...), prefers Premium/Enhanced/Natural ones, and gives the two podcast hosts
+// two genuinely different voices (a woman's and a man's when the device has both).
+const SPEECH_NOVELTY = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Kathy|Ralph|Grandma|Grandpa|Eddy|Flo|Reed|Rocko|Sandy|Shelley)\b/i;
+const SPEECH_FEMALE = /Samantha|Ava|Zoe|Allison|Susan|Joelle|Noelle|Serena|Karen|Moira|Tessa|Aria|Jenny|Libby|Sonia|Martha|Catherine|Fiona|Veena|Victoria|Nicky|Emma|Michelle|Female|Google US English/i;
+const SPEECH_MALE = /Daniel|Evan|Nathan|Tom|Aaron|Arthur|Gordon|Rishi|Guy|Ryan|Christopher|Eric|Roger|Steffan|Lee|Oliver|Brian|Andrew|Male|\bAlex\b/i;
+function rankSpeechVoices() {
   const all = (typeof window !== "undefined" && window.speechSynthesis?.getVoices()) || [];
-  const en = all.filter(v => /^en(-|_|$)/i.test(v.lang));
+  const en = all.filter(v => /^en(-|_|$)/i.test(v.lang) && !SPEECH_NOVELTY.test(v.name));
   const pool = en.length ? en : all;
-  const prefer = (re) => pool.find(v => re.test(v.name));
-  const a = prefer(/Samantha|Google US English|Aria|Jenny|Ava|Allison/i) || pool.find(v => v.default) || pool[0] || null;
-  const b = prefer(/Daniel|Alex|Google UK English Male|Guy|Tom|Fred|Arthur/i) || pool.find(v => v !== a) || a;
+  const score = (v) =>
+    (/Premium/i.test(v.name) ? 60 : 0) + (/Enhanced|Neural|Natural/i.test(v.name) ? 45 : 0) + (/Online|Google/i.test(v.name) ? 25 : 0) +
+    (SPEECH_FEMALE.test(v.name) || SPEECH_MALE.test(v.name) ? 15 : 0) + (/^en[-_]US/i.test(v.lang) ? 8 : /^en[-_](GB|AU|CA|IE)/i.test(v.lang) ? 5 : 0) + (v.default ? 2 : 0);
+  return [...pool].sort((a, b) => score(b) - score(a));
+}
+function pickSpeechVoices() {
+  const ranked = rankSpeechVoices();
+  const a = ranked[0] || null;
+  if (!a) return [null, null];
+  const other = SPEECH_MALE.test(a.name) && !SPEECH_FEMALE.test(a.name) ? SPEECH_FEMALE : SPEECH_MALE;
+  const b = ranked.find(v => v !== a && other.test(v.name)) || ranked.find(v => v !== a && v.name.split(" ")[0] !== a.name.split(" ")[0]) || a;
   return [a, b];
+}
+
+const LISTEN_ENGINE_KEY = "fminus-listen-voice";
+// Points the player's <audio> at a new clip (kept outside the component: it mutates the element).
+function loadAudio(a, src, rate, handlers = {}) {
+  a.onended = handlers.onended || null;
+  a.ontimeupdate = handlers.ontimeupdate || null;
+  a.onloadedmetadata = handlers.onloadedmetadata || null;
+  a.onerror = handlers.onerror || null;
+  a.src = src;
+  a.playbackRate = rate;
+  return a.play();
+}
+function seekAudio(a, t) { a.currentTime = t; }
+function setAudioRate(a, r) { a.playbackRate = r; }
+function stopAudio(a) {
+  if (!a) return;
+  a.onended = null; a.ontimeupdate = null; a.onloadedmetadata = null; a.onerror = null;
+  try { a.pause(); } catch { /* ignore */ }
 }
 
 function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDownload = false, onClose, col, T, isDark }) {
@@ -18477,47 +18604,151 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
   const [script, setScript] = useState(null); // podcast lines [{who,text}]
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [playing, setPlaying] = useState(false);
+  const [loadingVoice, setLoadingVoice] = useState(false);
   const [idx, setIdx] = useState(0);
   const [rate, setRate] = useState(1);
+  // "ai" = Gemini's natural voices (what the download uses too); "device" = the browser's own
+  // voices (instant, works offline, sounds more robotic). The student picks; it's remembered.
+  const [engine, setEngine] = useState(() => { try { return localStorage.getItem(LISTEN_ENGINE_KEY) === "device" ? "device" : "ai"; } catch { return "ai"; } });
   const [dl, setDl] = useState(null); // { done, total } while making the file
   const [showText, setShowText] = useState(false);
   const playingRef = useRef(false);
+  const tokenRef = useRef(0);
+  const rateRef = useRef(1);
+  const audioRef = useRef(null);
+  const cacheRef = useRef(new Map()); // chunk text → Promise<{pcm, rate}>, shared by playback and download
+  const lifeRef = useRef(null);
   const abortRef = useRef(null);
   const autoRef = useRef(autoDownload);
 
-  const readLines = useMemo(() => noteSpeechLines(note).flatMap(t => splitSpoken(t).map(text => ({ who: null, text }))), [note]);
-  const podcastLines = useMemo(() => (script || []).flatMap(l => splitSpoken(l.text).map(text => ({ who: l.who, text }))), [script]);
+  const readLines = useMemo(() => readLinesFor(note), [note]);
+  const podcastLines = useMemo(() => podcastLinesFor(script), [script]);
   const lines = mode === "podcast" ? podcastLines : readLines;
+  const chunks = useMemo(() => buildChunks(lines), [lines]);
   const canSpeak = typeof window !== "undefined" && !!window.speechSynthesis;
 
+  const getChunk = (text, podcast, signal, retries = 0) => {
+    const key = (podcast ? "P|" : "R|") + text;
+    let p = cacheRef.current.get(key);
+    if (!p) {
+      p = ttsChunk(text, podcast, signal, retries);
+      cacheRef.current.set(key, p);
+      p.catch(() => { if (cacheRef.current.get(key) === p) cacheRef.current.delete(key); });
+    }
+    return p;
+  };
+
+  const haltAudio = () => stopAudio(audioRef.current);
   const stopSpeech = () => {
+    tokenRef.current++;
     playingRef.current = false;
     setPlaying(false);
+    setLoadingVoice(false);
+    haltAudio();
     try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
   };
-  useEffect(() => () => { playingRef.current = false; try { window.speechSynthesis.cancel(); } catch { /* ignore */ } abortRef.current?.abort(); }, []);
+  useEffect(() => {
+    lifeRef.current = new AbortController();
+    const life = lifeRef.current;
+    return () => {
+      tokenRef.current++;
+      playingRef.current = false;
+      try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+      stopAudio(audioRef.current);
+      life.abort();
+      abortRef.current?.abort();
+    };
+  }, []);
 
-  const speakFrom = (start) => {
-    if (!canSpeak || !lines.length) return;
+  const speakDevice = (start, token) => {
+    if (!canSpeak) { playingRef.current = false; setPlaying(false); return; }
     try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
-    playingRef.current = true;
-    setPlaying(true);
     const [va, vb] = pickSpeechVoices();
     const step = (i) => {
-      if (!playingRef.current) return;
+      if (!playingRef.current || tokenRef.current !== token) return;
       if (i >= lines.length) { playingRef.current = false; setPlaying(false); setIdx(0); return; }
       setIdx(i);
-      const u = new SpeechSynthesisUtterance(lines[i].text);
+      const u = new SpeechSynthesisUtterance(speakable(lines[i].text));
       const voice = lines[i].who === PODCAST_HOSTS[1].name ? vb : va;
-      if (voice) u.voice = voice;
-      u.rate = rate;
-      u.pitch = lines[i].who === PODCAST_HOSTS[1].name ? 1.08 : 1;
+      if (voice) { u.voice = voice; u.lang = voice.lang; }
+      u.rate = rateRef.current;
       u.onend = () => step(i + 1);
       u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") step(i + 1); };
       window.speechSynthesis.speak(u);
     };
     step(start);
+  };
+
+  const playAi = (start, token) => {
+    const podcast = mode === "podcast";
+    // Safari only lets audio play from a click — start the (shared) element silently now, inside
+    // the click, so the real audio can play on it once it arrives.
+    const a = audioRef.current || (audioRef.current = new Audio());
+    try {
+      const silent = URL.createObjectURL(pcmToWav([new Uint8Array(480)], 24000));
+      loadAudio(a, silent, 1).catch(() => {}).finally(() => setTimeout(() => URL.revokeObjectURL(silent), 1000));
+    } catch { /* ignore */ }
+    const run = async (ci, fromLine) => {
+      const ch = chunks[ci];
+      if (tokenRef.current !== token) return;
+      if (!ch) { playingRef.current = false; setPlaying(false); setIdx(0); return; }
+      setIdx(fromLine);
+      setLoadingVoice(true);
+      let res;
+      try {
+        res = await getChunk(ch.text, podcast, lifeRef.current?.signal);
+      } catch (e) {
+        if (tokenRef.current !== token || e?.name === "AbortError") return;
+        setLoadingVoice(false);
+        setNotice(e?.status === 429 || e?.status === 503
+          ? "The natural voice is busy right now, so this part is using your device's voice."
+          : "Couldn't load the natural voice, so this part is using your device's voice.");
+        speakDevice(fromLine, token);
+        return;
+      }
+      if (tokenRef.current !== token) return;
+      setLoadingVoice(false);
+      if (chunks[ci + 1]) getChunk(chunks[ci + 1].text, podcast, lifeRef.current?.signal).catch(() => {});
+      const url = URL.createObjectURL(pcmToWav([res.pcm], res.rate));
+      const total = ch.lens.reduce((n, l) => n + l, 0) || 1;
+      const cum = [];
+      ch.lens.reduce((n, l) => { cum.push(n); return n + l; }, 0);
+      const skipFrac = (cum[fromLine - ch.start] || 0) / total;
+      haltAudio();
+      try {
+        await loadAudio(a, url, rateRef.current, {
+          onloadedmetadata: () => { if (skipFrac > 0 && isFinite(a.duration)) seekAudio(a, a.duration * skipFrac); },
+          ontimeupdate: () => {
+            if (tokenRef.current !== token || !a.duration || !isFinite(a.duration)) return;
+            const at = (a.currentTime / a.duration) * total;
+            let k = 0;
+            while (k + 1 < cum.length && cum[k + 1] <= at) k++;
+            setIdx(ch.start + k);
+          },
+          onended: () => { URL.revokeObjectURL(url); if (tokenRef.current === token) run(ci + 1, ch.end + 1); },
+          onerror: () => { URL.revokeObjectURL(url); if (tokenRef.current === token) speakDevice(fromLine, token); },
+        });
+      } catch {
+        if (tokenRef.current !== token) return;
+        setNotice("Your browser blocked the audio, so this part is using your device's voice.");
+        speakDevice(fromLine, token);
+      }
+    };
+    const ci = chunks.findIndex(c => start >= c.start && start <= c.end);
+    run(Math.max(0, ci), ci < 0 ? 0 : start);
+  };
+
+  const speakFrom = (start, useEngine = engine) => {
+    if (!lines.length) return;
+    stopSpeech();
+    const token = tokenRef.current;
+    playingRef.current = true;
+    setPlaying(true);
+    setNotice("");
+    if (useEngine === "ai") playAi(start, token);
+    else speakDevice(start, token);
   };
 
   const makeScript = async () => {
@@ -18537,19 +18768,30 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
 
   const download = async () => {
     setError("");
-    let src = mode === "podcast" ? script : readLines;
-    if (mode === "podcast" && !src) { src = await makeScript(); if (!src) return; }
-    if (!src || !src.length) { setError("This note is empty, so there's nothing to record."); return; }
-    const chunks = chunkForTts(src);
+    const podcast = mode === "podcast";
+    let src = podcast ? script : true;
+    if (podcast && !src) { src = await makeScript(); if (!src) return; }
+    const dlLines = podcast ? podcastLinesFor(src) : readLines;
+    if (!dlLines.length) { setError("This note is empty, so there's nothing to record."); return; }
+    const dlChunks = buildChunks(dlLines);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setDl({ done: 0, total: chunks.length });
+    setDl({ done: 0, total: dlChunks.length });
     try {
-      const blob = await synthesizeWav(chunks, mode === "podcast", (done, total) => setDl({ done, total }), ctrl.signal);
+      const parts = [];
+      let sampleRate = 24000;
+      for (let i = 0; i < dlChunks.length; i++) {
+        setDl({ done: i, total: dlChunks.length });
+        const res = await getChunk(dlChunks[i].text, podcast, ctrl.signal, 3);
+        if (ctrl.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        parts.push(res.pcm);
+        sampleRate = res.rate;
+      }
+      const blob = pcmToWav(parts, sampleRate);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${(note.title || "Note").replace(/[\\/:*?"<>|]+/g, "").trim() || "Note"}${mode === "podcast" ? " (podcast)" : ""}.wav`;
+      a.download = `${(note.title || "Note").replace(/[\\/:*?"<>|]+/g, "").trim() || "Note"}${podcast ? " (podcast)" : ""}.wav`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (e) {
@@ -18611,10 +18853,24 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
             <button style={iconBtn} title="Next" aria-label="Next" onClick={() => { const i = Math.min(lines.length - 1, idx + 1); if (playing) speakFrom(i); else setIdx(i); }}>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11 2h2v12h-2zM2 2v12l8-6z" /></svg>
             </button>
-            <select value={rate} onChange={e => { const r = Number(e.target.value); setRate(r); if (playing) setTimeout(() => speakFrom(idx), 0); }} title="Speed" style={{ height: 34, borderRadius: 8, border: `1px solid ${T.border}`, background: T.surface, color: T.text, fontSize: 12.5, padding: "0 6px" }}>
+            <select value={rate} onChange={e => {
+              const r = Number(e.target.value);
+              setRate(r); rateRef.current = r;
+              if (audioRef.current && !audioRef.current.paused) setAudioRate(audioRef.current, r);
+              else if (playing) setTimeout(() => speakFrom(idx), 0);
+            }} title="Speed" style={{ height: 34, borderRadius: 8, border: `1px solid ${T.border}`, background: T.surface, color: T.text, fontSize: 12.5, padding: "0 6px" }}>
               {[0.75, 1, 1.25, 1.5, 1.75, 2].map(r => <option key={r} value={r}>{r}x</option>)}
             </select>
-            <span style={{ fontSize: 11.5, color: T.textMuted }}>{lines.length ? `${idx + 1} / ${lines.length}` : ""}</span>
+            <select value={engine} onChange={e => {
+              const v = e.target.value;
+              setEngine(v);
+              try { localStorage.setItem(LISTEN_ENGINE_KEY, v); } catch { /* ignore */ }
+              if (playing) speakFrom(idx, v);
+            }} title="Voice" aria-label="Voice" style={{ height: 34, borderRadius: 8, border: `1px solid ${T.border}`, background: T.surface, color: T.text, fontSize: 12.5, padding: "0 6px" }}>
+              <option value="ai">Natural voice</option>
+              <option value="device">Device voice (instant)</option>
+            </select>
+            <span style={{ fontSize: 11.5, color: T.textMuted }}>{loadingVoice ? "Loading voice…" : lines.length ? `${idx + 1} / ${lines.length}` : ""}</span>
             <div style={{ flex: 1 }} />
             {mode === "podcast" && <button onClick={() => { stopSpeech(); setScript(null); }} title="Write a new version" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>Redo</button>}
             <button onClick={() => setShowText(s => !s)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>{showText ? "Hide text" : "Show text"}</button>
@@ -18638,6 +18894,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
         </button>
         {!canSpeak && <span style={{ fontSize: 11.5, color: T.textMuted }}>This browser can&apos;t play speech here — download the audio instead.</span>}
       </div>
+      {notice && !error && <div style={{ marginTop: 10, fontSize: 12, color: T.textMuted }}>{notice}</div>}
       {error && <div style={{ marginTop: 10, fontSize: 12.5, color: "#dc2626" }}>{error}</div>}
     </div>,
     document.body

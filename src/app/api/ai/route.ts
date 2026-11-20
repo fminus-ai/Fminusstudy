@@ -321,7 +321,7 @@ function upstreamFailure(e: unknown): NextResponse {
 const TTS_MODELS = [process.env.GEMINI_TTS_MODEL, "gemini-2.5-flash-preview-tts", "gemini-2.5-flash-tts", "gemini-2.5-pro-preview-tts"].filter(Boolean) as string[];
 const TTS_TIMEOUT_MS = Number(process.env.AI_TTS_TIMEOUT_MS) || 120000;
 const TTS_MAX_CHARS = 4000;
-const TTS_VOICES = new Set(["Kore", "Puck", "Charon", "Aoede", "Fenrir", "Leda", "Orus", "Zephyr", "Sulafat", "Achird"]);
+const TTS_VOICES = new Set(["Kore", "Puck", "Charon", "Aoede", "Fenrir", "Leda", "Orus", "Zephyr", "Sulafat", "Achird", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager"]);
 
 async function ttsResponse(body: { text?: unknown; speakers?: unknown; voice?: unknown }, apiKey: string) {
   const text = String(body.text || "").trim().slice(0, TTS_MAX_CHARS);
@@ -337,8 +337,8 @@ async function ttsResponse(body: { text?: unknown; speakers?: unknown; voice?: u
     ? { multiSpeakerVoiceConfig: { speakerVoiceConfigs: speakers.map((sp) => ({ speaker: sp.name, voiceConfig: { prebuiltVoiceConfig: { voiceName: sp.voice } } })) } }
     : { voiceConfig: { prebuiltVoiceConfig: { voiceName: pick(body.voice, "Kore") } } };
   const prompt = multi
-    ? `TTS the following conversation between ${speakers[0].name} and ${speakers[1].name}, as a warm, natural, upbeat study podcast:\n${text}`
-    : `Read aloud in a clear, friendly, natural voice, like a teacher reading notes to a student:\n${text}`;
+    ? `Two friends who know this subject well are chatting on a casual study podcast. Read it like real people talking, not like an announcer or an audiobook: relaxed, normal speed, natural rhythm and pauses, genuine little reactions, no over-the-top enthusiasm. ${speakers[0].name} explains, ${speakers[1].name} asks and reacts.\n${text}`
+    : `Read this like a real person casually reading their own study notes out loud to a friend: relaxed, normal speed, natural pauses between points, plain conversational tone, not like an announcer or a robot:\n${text}`;
   const payload = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig } };
 
   let lastStatus = 502, lastMessage = "Couldn't make the audio.";
