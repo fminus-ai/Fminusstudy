@@ -314,6 +314,57 @@ function upstreamFailure(e: unknown): NextResponse {
   );
 }
 
+// ---- Text-to-speech ----
+// Gemini's TTS models: one voice for "read my note", or two voices for a podcast conversation
+// (lines written as "Alex: ..." / "Sam: ..."). Tried in order, so a retired preview model name
+// just falls through to the next one. GEMINI_TTS_MODEL overrides the first choice.
+const TTS_MODELS = [process.env.GEMINI_TTS_MODEL, "gemini-2.5-flash-preview-tts", "gemini-2.5-flash-tts", "gemini-2.5-pro-preview-tts"].filter(Boolean) as string[];
+const TTS_TIMEOUT_MS = Number(process.env.AI_TTS_TIMEOUT_MS) || 120000;
+const TTS_MAX_CHARS = 4000;
+const TTS_VOICES = new Set(["Kore", "Puck", "Charon", "Aoede", "Fenrir", "Leda", "Orus", "Zephyr", "Sulafat", "Achird"]);
+
+async function ttsResponse(body: { text?: unknown; speakers?: unknown; voice?: unknown }, apiKey: string) {
+  const text = String(body.text || "").trim().slice(0, TTS_MAX_CHARS);
+  if (!text) return NextResponse.json({ error: { message: "Nothing to read." } }, { status: 400 });
+  const pick = (v: unknown, d: string) => (typeof v === "string" && TTS_VOICES.has(v) ? v : d);
+  const speakers = Array.isArray(body.speakers)
+    ? (body.speakers as { name?: unknown; voice?: unknown }[]).slice(0, 2)
+        .map((sp, i) => ({ name: String(sp?.name || "").replace(/[^A-Za-z]/g, "").slice(0, 20), voice: pick(sp?.voice, i === 0 ? "Kore" : "Puck") }))
+        .filter((sp) => sp.name)
+    : [];
+  const multi = speakers.length === 2;
+  const speechConfig = multi
+    ? { multiSpeakerVoiceConfig: { speakerVoiceConfigs: speakers.map((sp) => ({ speaker: sp.name, voiceConfig: { prebuiltVoiceConfig: { voiceName: sp.voice } } })) } }
+    : { voiceConfig: { prebuiltVoiceConfig: { voiceName: pick(body.voice, "Kore") } } };
+  const prompt = multi
+    ? `TTS the following conversation between ${speakers[0].name} and ${speakers[1].name}, as a warm, natural, upbeat study podcast:\n${text}`
+    : `Read aloud in a clear, friendly, natural voice, like a teacher reading notes to a student:\n${text}`;
+  const payload = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig } };
+
+  let lastStatus = 502, lastMessage = "Couldn't make the audio.";
+  for (const model of TTS_MODELS) {
+    let resp: Response;
+    try {
+      resp = await fetchWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, payload, apiKey, TTS_TIMEOUT_MS);
+    } catch (e) {
+      return upstreamFailure(e);
+    }
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      lastStatus = resp.status;
+      lastMessage = data?.error?.message || lastMessage;
+      if (resp.status === 404 || resp.status === 400) continue; // unknown/retired model — try the next one
+      return NextResponse.json({ error: { message: lastMessage } }, { status: resp.status });
+    }
+    const part = (data?.candidates?.[0]?.content?.parts || []).find((p: { inlineData?: { data?: string } }) => p?.inlineData?.data);
+    if (!part) { lastMessage = "The voice model returned no audio."; continue; }
+    const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || "")?.[1]) || 24000;
+    const bytes = Buffer.from(part.inlineData.data, "base64");
+    return new Response(new Uint8Array(bytes), { headers: { "Content-Type": "application/octet-stream", "X-Sample-Rate": String(rate), "Cache-Control": "no-store" } });
+  }
+  return NextResponse.json({ error: { message: lastMessage } }, { status: lastStatus });
+}
+
 export async function POST(req: NextRequest) {
   const userId = await authedUserId(req);
   if (REQUIRE_AUTH && !userId) {
@@ -442,6 +493,10 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+
+  // Text-to-speech (Notes' Listen / Podcast download). Returns raw 16-bit mono PCM bytes; the
+  // client stitches the chunks together into one downloadable .wav.
+  if (body?.tts === true) return ttsResponse(body, apiKey);
 
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   if (messages.length > MAX_MESSAGES) {

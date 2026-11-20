@@ -293,6 +293,8 @@ function normalizeEventTime(raw) {
 // back WITHOUT a <create_event> tag deserves a focused second try (see TutorPage).
 // "Rename this file to X", "move my bio set into Science", "delete this card" — a direct
 // request to change something in the app (see the <app_action> retry in TutorPage).
+// Asking for a note to be read aloud / turned into a podcast or audio file.
+const AUDIO_INTENT = /\b(podcast|read\b[^.?!]{0,40}\b(out loud|aloud|out|to me)|(say|speak) (it|this|that|my notes?)\b|audio( file| version)?|recording|record (it|this|that|my notes?)|listen to (it|this|that|my notes?|the notes?)|narrat(e|ion))\b/i;
 const APP_CHANGE_INTENT = /\b((split|separate|break)\b[^.?!]*\b(sets?|deck|apart|up|out)|(add|put|write|throw|stick)\b[^.?!]*\b(check ?list|to-?do( list)?|todo)|(cross|check|tick) (off|it off)|(remove|delete|take)\b[^.?!]*\b(from|off) (my |the )?(check ?list|to-?do)|rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
 // Every tag that makes something actually happen in the app (see the Tutor's system prompt).
 const TUTOR_ACTION_TAG = /<(append_to_note|app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
@@ -3706,6 +3708,8 @@ export default function FMinusAI() {
     setTutorChats(prev => prev.map(c => c.id === id ? { ...c, name: name.trim() || null } : c));
   };
   const [tutorPrompt, setTutorPrompt] = useState(null); // {text, mode} sent from Notes highlight → Tutor
+  // Tutor -> Notes: "read this note out loud" / "make it a podcast" opens that note's player.
+  const [listenRequest, setListenRequest] = useState(null);
   const [tutorNoteId, setTutorNoteId] = useState(null); // note the tutor is currently "looking at"
   const [tutorFileId, setTutorFileId] = useState(null); // bin file the tutor is currently "looking at"
   // Whichever note is simply open on screen in Notes right now — set/cleared by NotesPage
@@ -5463,7 +5467,11 @@ export default function FMinusAI() {
     }, 2500);
     return () => clearTimeout(t);
   }, [account, wakeWordOn, micMuted, micReady]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sharedProps = { checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
+  const onListenNote = (noteId, mode, focus, download) => {
+    setListenRequest({ noteId, mode, focus, download, nonce: Date.now() });
+    if (page !== "notes") navigate("notes");
+  };
+  const sharedProps = { onListenNote, checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -5569,7 +5577,7 @@ export default function FMinusAI() {
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
-    notes:    <NotesPage onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
+    notes:    <NotesPage listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} {...sharedProps} />,
@@ -6402,7 +6410,7 @@ const TABLER_ICON_MAP = {
   progress: "ti-chart-line", settings: "ti-settings", search: "ti-search", bell: "ti-bell",
   flame: "ti-flame", flashcards: "ti-cards", plus: "ti-plus", star: "ti-star", chevron: "ti-chevron-right",
   history: "ti-history", print: "ti-printer", download: "ti-download", edit: "ti-edit",
-  writing: "ti-feather",
+  writing: "ti-feather", listen: "ti-headphones",
 };
 function TablerIcon({ id, size = 16, color = "currentColor", style }) {
   return <i className={`ti ${TABLER_ICON_MAP[id] || "ti-circle"}`} style={{ fontSize: size, color, lineHeight: 1, ...style }} aria-hidden="true" />;
@@ -14808,7 +14816,7 @@ function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
   );
 }
 
-function TutorPage({ checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
+function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -15232,6 +15240,30 @@ function TutorPage({ checklist, timer, onTimer,onAppActions, micMuted, tutorName
     // and the Tutor has no idea editing is even possible.
     const viewingNote = (!anote && !namedEditNote && ambientNoteId) ? (notes || []).find(n => n.id === ambientNoteId) : null;
     const editTargetNote = anote || namedEditNote || viewingNote;
+    // "Read this note out loud" / "make my note into a podcast" / "give me an audio file of it":
+    // opens the note's Listen player straight away (and starts the download if they asked for
+    // a file), instead of the model just describing it.
+    if (onListenNote && AUDIO_INTENT.test(raw) && !/^(what|how|why|is|are|does|can you tell)\b.*\?$/i.test(raw)) {
+      const titled = (notes || []).filter(n => (n.title || "").trim().length >= 3 && raw.toLowerCase().includes(n.title.trim().toLowerCase()))
+        .sort((a, b) => b.title.length - a.title.length)[0];
+      const target = titled || editTargetNote;
+      if (target) {
+        const mode = /podcast|explain|teach|walk me through|discuss/i.test(raw) ? "podcast" : "read";
+        const download = /download|file|recording|record\b|mp3|wav|save (?:it|the audio)|audio(?: file)?/i.test(raw);
+        onListenNote(target.id, mode, mode === "podcast" ? raw : "", download);
+        setMessages(prev => [...prev, { role: "ai", text: mode === "podcast"
+          ? `Making a podcast of "${target.title || "your note"}"${download ? " — the audio file will download when it's ready" : ". It'll show up in the player at the bottom; press play when it's ready"}.`
+          : `${download ? "Making an audio file of" : "Opened the player for"} "${target.title || "your note"}"${download ? " — it'll download when it's ready." : ". Press play at the bottom to hear it."}` }]);
+        if (soundOn) playSound("receive");
+        setLoading(false);
+        return;
+      }
+      if (/podcast/i.test(raw)) {
+        setMessages(prev => [...prev, { role: "ai", text: "Sorry, I can't tell which note you mean — open the note (or say its name) and ask again." }]);
+        setLoading(false);
+        return;
+      }
+    }
     // Whether to still OFFER the "Writing notes" (<make_notes>) tool this turn — explicit
     // edit intent (anote: the student actually attached this note via "Ask Tutor about this
     // note"; namedEditNote: they named it by title) really does mean "everything I say now is
@@ -18308,7 +18340,311 @@ function NoteTabRail({ tabs, activeTabId, hasRealTabs, mobile, onSwitch, onAdd, 
   );
 }
 
-function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+// ---- Listen / Podcast (Notes) ----
+// "Read my note" reads the note aloud as written; "Podcast" has the AI turn it into a two-host
+// conversation (Alex explains, Sam asks the questions a student would) that explains it in more
+// depth. Playback is the browser's own speech voices (starts instantly, no quota); "Download
+// audio" makes a real .wav with Gemini's voices through /api/ai (tts), chunk by chunk.
+const PODCAST_HOSTS = [{ name: "Alex", voice: "Kore" }, { name: "Sam", voice: "Puck" }];
+
+// Note text as something worth hearing: no image placeholders, no markdown symbols.
+function noteSpeechLines(n) {
+  return noteTextForAI(n)
+    .split("\n")
+    .map(l => l
+      .replace(/^\s*\[image[^\]]*\]\s*$/i, "")
+      .replace(/^\s*#{1,6}\s*/, "")
+      .replace(/^\s*>\s*/, "")
+      .replace(/^\s*[-*•]\s*\[[ xX]\]\s*/, "")
+      .replace(/^\s*[-*•▸]\s+/, "")
+      .replace(/^```.*$/, "")
+      .replace(/[*_`~]+/g, "")
+      .replace(/\$+/g, "")
+      .trim())
+    .filter(l => l && !/^[-=|\s]+$/.test(l));
+}
+
+// Long lines get split at sentence ends so each spoken piece stays short (browsers cut very long
+// utterances off, and it makes "back"/"next" useful).
+function splitSpoken(text, max = 240) {
+  if (text.length <= max) return [text];
+  const out = [];
+  let cur = "";
+  for (const s of text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [text]) {
+    if ((cur + s).length > max && cur) { out.push(cur.trim()); cur = ""; }
+    cur += s;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+async function writePodcastScript(note, focus) {
+  const notes = noteTextForAI(note).replace(/\[image[^\]]*\]/gi, "").slice(0, 60000);
+  const words = notes.split(/\s+/).filter(Boolean).length;
+  const target = Math.max(350, Math.min(2600, Math.round(words * 1.8)));
+  const raw = await callAI(
+    `You write a study podcast script from a student's notes. Two hosts: ${PODCAST_HOSTS[0].name} (the teacher, who explains) and ${PODCAST_HOSTS[1].name} (a curious student, who asks the questions a real student would and sometimes sums things up). Cover EVERYTHING in the notes, in order, but explain it more deeply than the notes do: why it matters, how the pieces connect, simple analogies, a quick example, and common mix-ups to avoid. Stay strictly accurate — never invent facts that contradict the notes. Friendly and natural, not cheesy. Open with a one-line intro of the topic and end with a short recap of the key points.${focus ? ` The student asked: "${focus}" — follow that.` : ""} About ${target} words. Write ONLY lines in the form "${PODCAST_HOSTS[0].name}: ..." or "${PODCAST_HOSTS[1].name}: ..." — no titles, no stage directions, no sound effects, no markdown, no emojis. Say math and symbols the way you'd say them out loud.`,
+    `Notes titled "${note.title || "Untitled note"}":\n\n${notes}`,
+    8000
+  );
+  const names = PODCAST_HOSTS.map(h => h.name).join("|");
+  const re = new RegExp(`^\\s*\\**(${names})\\**\\s*:\\s*(.+)$`, "i");
+  const lines = [];
+  for (const l of String(raw || "").split("\n")) {
+    const m = l.match(re);
+    if (m) {
+      const who = PODCAST_HOSTS.find(h => h.name.toLowerCase() === m[1].toLowerCase()).name;
+      lines.push({ who, text: m[2].replace(/[*_`#]+/g, "").trim() });
+    } else if (lines.length && l.trim()) {
+      lines[lines.length - 1].text += " " + l.replace(/[*_`#]+/g, "").trim();
+    }
+  }
+  if (lines.length < 2) throw new Error("no script");
+  return lines;
+}
+
+// Groups script lines into request-sized chunks for the voice model.
+function chunkForTts(lines, max = 1500) {
+  const chunks = [];
+  let cur = [];
+  let len = 0;
+  for (const l of lines) {
+    const s = l.who ? `${l.who}: ${l.text}` : l.text;
+    if (len + s.length > max && cur.length) { chunks.push(cur.join("\n")); cur = []; len = 0; }
+    cur.push(s);
+    len += s.length + 1;
+  }
+  if (cur.length) chunks.push(cur.join("\n"));
+  return chunks;
+}
+
+// Calls /api/ai (tts) for each chunk and stitches the PCM into one .wav Blob.
+async function synthesizeWav(chunks, podcast, onProgress, signal) {
+  const parts = [];
+  let rate = 24000;
+  for (let i = 0; i < chunks.length; i++) {
+    onProgress && onProgress(i, chunks.length);
+    let resp = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      resp = await fetch(AI_ENDPOINT, {
+        method: "POST",
+        headers: await aiHeaders(),
+        body: JSON.stringify({ tts: true, text: chunks[i], ...(podcast ? { speakers: PODCAST_HOSTS } : { voice: "Kore" }) }),
+        signal,
+      });
+      if (resp.status !== 429 && resp.status !== 503) break;
+      await sleep(12000 * (attempt + 1)); // voice quota is per minute — wait it out
+    }
+    if (!resp.ok) {
+      let msg = "";
+      try { msg = (await resp.json())?.error?.message || ""; } catch { /* not JSON */ }
+      const err = new Error(msg || `status ${resp.status}`);
+      err.status = resp.status;
+      throw err;
+    }
+    rate = Number(resp.headers.get("X-Sample-Rate")) || rate;
+    parts.push(new Uint8Array(await resp.arrayBuffer()));
+  }
+  onProgress && onProgress(chunks.length, chunks.length);
+  const dataLen = parts.reduce((n, p) => n + p.length, 0);
+  const buf = new ArrayBuffer(44 + dataLen);
+  const v = new DataView(buf);
+  const str = (o, s) => { for (let k = 0; k < s.length; k++) v.setUint8(o + k, s.charCodeAt(k)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + dataLen, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, dataLen, true);
+  let off = 44;
+  const out = new Uint8Array(buf);
+  for (const p of parts) { out.set(p, off); off += p.length; }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+// Two different-sounding browser voices for the two hosts (one for plain reading).
+function pickSpeechVoices() {
+  const all = (typeof window !== "undefined" && window.speechSynthesis?.getVoices()) || [];
+  const en = all.filter(v => /^en(-|_|$)/i.test(v.lang));
+  const pool = en.length ? en : all;
+  const prefer = (re) => pool.find(v => re.test(v.name));
+  const a = prefer(/Samantha|Google US English|Aria|Jenny|Ava|Allison/i) || pool.find(v => v.default) || pool[0] || null;
+  const b = prefer(/Daniel|Alex|Google UK English Male|Guy|Tom|Fred|Arthur/i) || pool.find(v => v !== a) || a;
+  return [a, b];
+}
+
+function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDownload = false, onClose, col, T, isDark }) {
+  const [mode, setMode] = useState(initialMode);
+  const [focus, setFocus] = useState(initialFocus);
+  const [script, setScript] = useState(null); // podcast lines [{who,text}]
+  const [writing, setWriting] = useState(false);
+  const [error, setError] = useState("");
+  const [playing, setPlaying] = useState(false);
+  const [idx, setIdx] = useState(0);
+  const [rate, setRate] = useState(1);
+  const [dl, setDl] = useState(null); // { done, total } while making the file
+  const [showText, setShowText] = useState(false);
+  const playingRef = useRef(false);
+  const abortRef = useRef(null);
+  const autoRef = useRef(autoDownload);
+
+  const readLines = useMemo(() => noteSpeechLines(note).flatMap(t => splitSpoken(t).map(text => ({ who: null, text }))), [note]);
+  const podcastLines = useMemo(() => (script || []).flatMap(l => splitSpoken(l.text).map(text => ({ who: l.who, text }))), [script]);
+  const lines = mode === "podcast" ? podcastLines : readLines;
+  const canSpeak = typeof window !== "undefined" && !!window.speechSynthesis;
+
+  const stopSpeech = () => {
+    playingRef.current = false;
+    setPlaying(false);
+    try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+  };
+  useEffect(() => () => { playingRef.current = false; try { window.speechSynthesis.cancel(); } catch { /* ignore */ } abortRef.current?.abort(); }, []);
+
+  const speakFrom = (start) => {
+    if (!canSpeak || !lines.length) return;
+    try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+    playingRef.current = true;
+    setPlaying(true);
+    const [va, vb] = pickSpeechVoices();
+    const step = (i) => {
+      if (!playingRef.current) return;
+      if (i >= lines.length) { playingRef.current = false; setPlaying(false); setIdx(0); return; }
+      setIdx(i);
+      const u = new SpeechSynthesisUtterance(lines[i].text);
+      const voice = lines[i].who === PODCAST_HOSTS[1].name ? vb : va;
+      if (voice) u.voice = voice;
+      u.rate = rate;
+      u.pitch = lines[i].who === PODCAST_HOSTS[1].name ? 1.08 : 1;
+      u.onend = () => step(i + 1);
+      u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") step(i + 1); };
+      window.speechSynthesis.speak(u);
+    };
+    step(start);
+  };
+
+  const makeScript = async () => {
+    setWriting(true); setError("");
+    try {
+      const s = await writePodcastScript(note, focus.trim());
+      setScript(s);
+      setIdx(0);
+      return s;
+    } catch {
+      setError("Sorry, I couldn't write the podcast. Try again in a moment.");
+      return null;
+    } finally {
+      setWriting(false);
+    }
+  };
+
+  const download = async () => {
+    setError("");
+    let src = mode === "podcast" ? script : readLines;
+    if (mode === "podcast" && !src) { src = await makeScript(); if (!src) return; }
+    if (!src || !src.length) { setError("This note is empty, so there's nothing to record."); return; }
+    const chunks = chunkForTts(src);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setDl({ done: 0, total: chunks.length });
+    try {
+      const blob = await synthesizeWav(chunks, mode === "podcast", (done, total) => setDl({ done, total }), ctrl.signal);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(note.title || "Note").replace(/[\\/:*?"<>|]+/g, "").trim() || "Note"}${mode === "podcast" ? " (podcast)" : ""}.wav`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      if (e?.name !== "AbortError") setError(e?.status === 429 ? "Sorry, the voice service is busy right now. Try the download again in a minute." : "Sorry, I couldn't make the audio file. You can still listen here.");
+    } finally {
+      setDl(null);
+      abortRef.current = null;
+    }
+  };
+
+  // Opened from the Tutor ("make me a podcast of this", "download it as audio"): get straight to it.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (autoRef.current) { autoRef.current = false; download(); }
+      else if (initialMode === "podcast") makeScript();
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const switchMode = (m) => { stopSpeech(); setIdx(0); setError(""); setMode(m); };
+  const iconBtn = { width: 36, height: 36, borderRadius: "50%", border: `1px solid ${T.border}`, background: T.surface, color: T.text, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, flexShrink: 0 };
+  const cur = lines[idx];
+  const needsScript = mode === "podcast" && !script;
+
+  return createPortal(
+    <div role="dialog" aria-label="Listen to note" style={{ position: "fixed", left: "50%", bottom: 20, transform: "translateX(-50%)", zIndex: 600, width: "min(560px, calc(100vw - 32px))", background: isDark ? "#1b2230" : "#ffffff", border: `1px solid ${T.border}`, borderRadius: 18, boxShadow: "0 18px 50px rgba(15,23,42,0.22)", padding: 16, color: T.text, fontFamily: "inherit" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+        <TablerIcon id="listen" size={18} color={col.primary} />
+        <div style={{ fontWeight: 700, fontSize: 14, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Listen to &ldquo;{note.title || "Untitled note"}&rdquo;</div>
+        <button onClick={() => { stopSpeech(); abortRef.current?.abort(); onClose(); }} title="Close" aria-label="Close" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
+      </div>
+      <div role="tablist" style={{ display: "flex", gap: 4, background: isDark ? "#ffffff10" : "#f1f2f4", borderRadius: 10, padding: 3, marginBottom: 12 }}>
+        {[["read", "Read my note"], ["podcast", "Podcast — explains it more"]].map(([m, label]) => (
+          <button key={m} role="tab" aria-selected={mode === m} onClick={() => switchMode(m)} style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12.5, fontWeight: 700, background: mode === m ? col.primary : "transparent", color: mode === m ? "#fff" : T.textMuted }}>{label}</button>
+        ))}
+      </div>
+
+      {needsScript ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontSize: 12.5, color: T.textMuted }}>The AI turns your note into a two-host podcast that explains everything in more depth, with examples.</div>
+          <input value={focus} onChange={e => setFocus(e.target.value)} placeholder="Anything to focus on? (optional — e.g. &quot;explain it simply&quot;, &quot;quiz me at the end&quot;)" style={{ padding: "9px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.surface, color: T.text, fontSize: 13 }} />
+          <button onClick={makeScript} disabled={writing} style={{ padding: "10px 14px", borderRadius: 10, border: "none", cursor: writing ? "default" : "pointer", background: col.primary, color: "#fff", fontWeight: 700, fontSize: 13, opacity: writing ? 0.7 : 1 }}>{writing ? "Writing your podcast…" : "Make podcast"}</button>
+        </div>
+      ) : (
+        <>
+          <div style={{ minHeight: 44, maxHeight: 88, overflowY: "auto", fontSize: 13.5, lineHeight: 1.5, padding: "8px 12px", borderRadius: 10, background: isDark ? "#ffffff0a" : "#f7f8fa", marginBottom: 12 }}>
+            {lines.length ? (<>{cur?.who && <b style={{ color: col.primary }}>{cur.who}: </b>}{cur?.text}</>) : <span style={{ color: T.textMuted }}>This note is empty.</span>}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <button style={iconBtn} title="Back" aria-label="Back" onClick={() => { const i = Math.max(0, idx - 1); if (playing) speakFrom(i); else setIdx(i); }}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2h2v12H3zM14 2v12L6 8z" /></svg>
+            </button>
+            <button style={{ ...iconBtn, width: 44, height: 44, background: col.primary, color: "#fff", border: "none" }} disabled={!canSpeak || !lines.length} title={playing ? "Pause" : "Play"} aria-label={playing ? "Pause" : "Play"} onClick={() => playing ? stopSpeech() : speakFrom(idx)}>
+              {playing
+                ? <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2h3v12H4zM9 2h3v12H9z" /></svg>
+                : <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2l10 6-10 6z" /></svg>}
+            </button>
+            <button style={iconBtn} title="Next" aria-label="Next" onClick={() => { const i = Math.min(lines.length - 1, idx + 1); if (playing) speakFrom(i); else setIdx(i); }}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11 2h2v12h-2zM2 2v12l8-6z" /></svg>
+            </button>
+            <select value={rate} onChange={e => { const r = Number(e.target.value); setRate(r); if (playing) setTimeout(() => speakFrom(idx), 0); }} title="Speed" style={{ height: 34, borderRadius: 8, border: `1px solid ${T.border}`, background: T.surface, color: T.text, fontSize: 12.5, padding: "0 6px" }}>
+              {[0.75, 1, 1.25, 1.5, 1.75, 2].map(r => <option key={r} value={r}>{r}x</option>)}
+            </select>
+            <span style={{ fontSize: 11.5, color: T.textMuted }}>{lines.length ? `${idx + 1} / ${lines.length}` : ""}</span>
+            <div style={{ flex: 1 }} />
+            {mode === "podcast" && <button onClick={() => { stopSpeech(); setScript(null); }} title="Write a new version" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>Redo</button>}
+            <button onClick={() => setShowText(s => !s)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>{showText ? "Hide text" : "Show text"}</button>
+          </div>
+          {showText && (
+            <div style={{ marginTop: 10, maxHeight: 200, overflowY: "auto", fontSize: 12.5, lineHeight: 1.55, borderTop: `1px solid ${T.border}`, paddingTop: 8 }}>
+              {lines.map((l, i) => (
+                <div key={i} onClick={() => { if (playing) speakFrom(i); else setIdx(i); }} style={{ cursor: "pointer", padding: "2px 4px", borderRadius: 6, background: i === idx ? col.primary + "1f" : "transparent" }}>
+                  {l.who && <b style={{ color: col.primary }}>{l.who}: </b>}{l.text}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.border}` }}>
+        <button onClick={dl ? () => abortRef.current?.abort() : download} disabled={writing} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, border: `1px solid ${col.primary}`, background: "transparent", color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5 }}>
+          <TablerIcon id="download" size={15} />
+          {dl ? `Making audio… ${Math.min(dl.done + 1, dl.total)}/${dl.total} (cancel)` : `Download audio${mode === "podcast" ? " (podcast)" : ""}`}
+        </button>
+        {!canSpeak && <span style={{ fontSize: 11.5, color: T.textMuted }}>This browser can&apos;t play speech here — download the audio instead.</span>}
+      </div>
+      {error && <div style={{ marginTop: 10, fontSize: 12.5, color: "#dc2626" }}>{error}</div>}
+    </div>,
+    document.body
+  );
+}
+
+function NotesPage({ listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -18380,6 +18716,8 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
   };
   const [activeNote, setActiveNote] = useState(null);
   const [editing, setEditing] = useState(false);
+  // Listen / Podcast panel for the open note: { mode, focus, download, nonce } or null.
+  const [listen, setListen] = useState(null);
   const [title, setTitle] = useState(""); const [content, setContent] = useState("");
   // Highlight-and-comment annotations, separate from editing the note's actual text — read
   // mode only. Kept on the note object itself (`marks: [{ id, text, lineIndex, style, color,
@@ -19838,8 +20176,22 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
   // the explicit "Ask Tutor about this note" attachment, so just opening/closing a note here
   // never fires that button's chip or chat announcement.
   const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); setViewingNoteId && setViewingNoteId(n.id || null); };
+  // The Tutor asked to read a note aloud / make it a podcast: open that note and its player.
+  useEffect(() => {
+    if (!listenRequest) return;
+    const t = setTimeout(() => {
+      const n = (notes || []).find(x => x.id === listenRequest.noteId);
+      if (n) {
+        if (!activeNote || activeNote.id !== n.id) openNote(n, false);
+        setListen({ mode: listenRequest.mode, focus: listenRequest.focus || "", download: !!listenRequest.download, nonce: listenRequest.nonce });
+      }
+      clearListenRequest && clearListenRequest();
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listenRequest]);
   const newNote = () => { setActiveNote({}); setTitle(""); setContent(""); setEditing(true); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); setViewingNoteId && setViewingNoteId(null); };
-  const closeNote = () => { flushAutosave(); setActiveNote(null); setShareTarget(null); setWriterMessages([]); setWriterInput(""); setSelection(null); setViewingNoteId && setViewingNoteId(null); };
+  const closeNote = () => { flushAutosave(); setListen(null); setActiveNote(null); setShareTarget(null); setWriterMessages([]); setWriterInput(""); setSelection(null); setViewingNoteId && setViewingNoteId(null); };
   // Navigating to a different top-level page (sidebar click, etc.) while a note is open
   // unmounts this component without ever calling closeNote — clear the ambient id on the way
   // out so the Tutor doesn't keep "seeing" a note the student can no longer even see.
@@ -20370,6 +20722,7 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
               </select>
               {activeNote.id && <IconActionBtn id="tutor" label="Ask Tutor about this note" onClick={() => openNoteInTutor(activeNote.id)} col={col} isDark={isDark} />}
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
+              <IconActionBtn id="listen" label="Listen — read it aloud, or make it a podcast" active={!!listen} onClick={() => setListen(l => l ? null : { mode: "read", focus: "", download: false, nonce: Date.now() })} col={col} isDark={isDark} />
               <IconActionBtn id="print" label="Print" onClick={printNote} col={col} isDark={isDark} />
               <IconActionBtn id="download" label="Download" onClick={downloadNoteAsText} col={col} isDark={isDark} />
               <IconActionBtn id="edit" label="Edit" onClick={() => setEditing(true)} col={col} isDark={isDark} />
@@ -20377,6 +20730,11 @@ function NotesPage({ onEditorOpenChange, notes, setNotes, setSets, setActiveSet,
             </div>}
       </div>
 
+      {listen && (
+        <NoteListenPanel key={`${activeNote.id || "new"}-${listen.nonce}`} note={{ ...activeNote, title, content }}
+          initialMode={listen.mode} initialFocus={listen.focus} autoDownload={listen.download}
+          onClose={() => setListen(null)} col={col} T={T} isDark={isDark} />
+      )}
       {editing && (
         <div style={{ padding: mobile ? "10px 16px 0" : "14px 28px 0" }}>
           {toolbar}
