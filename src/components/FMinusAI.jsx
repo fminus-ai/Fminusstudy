@@ -312,6 +312,10 @@ const TUTOR_APP_NOUN = /\b(calendar|event|reminder|quiz|test|exam|homework|assig
 const TUTOR_CLAIMS_DONE = /(^|[.!]\s+)(done|added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\bi'?ve (now |just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked|set|made|put|started|opened|built)\b|\bi (just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\b(it'?s|that'?s|they'?re|those are) (now )?(been )?(added|removed|deleted|gone|scheduled|on your calendar|off your calendar|updated|renamed|moved)\b/i;
 // …or says it's about to ("Let me clean that up", "I'll delete it").
 const TUTOR_CLAIMS_WILL = /\b(let me|i'?ll|i will|i'?m (now )?going to|i'?m)\s+(go ahead and |now )?(add|delet|remov|creat|schedul|renam|mov|clean|clear|cancel|book|updat|fix)/i;
+// Changing/removing EXISTING calendar items ("move my overdue assignments to Friday", "push the
+// chem test back a day", "delete all my overdue homework") — checked before the generic
+// rename/move app-action net, which only knows files/sets/notes.
+const CALENDAR_CHANGE_INTENT = /\b(move|reschedule|push|postpone|shift|change|update|edit|rename|extend|delay|bump|delete|remove|clear|cancel|get rid of|mark)\b[^.?!]*\b(overdue|past|late|missed|events?|assignments?|homework|hw|tests?|quiz(zes)?|exams?|finals?|deadlines?|projects?|essays?|labs?|presentations?|reminders?|calendar)\b/i;
 const CALENDAR_ADD_INTENT = /\b(add|put|schedule|create|make|set( up)?|log|save)\b[^.?!]*\b(calendar|event|reminder|schedule)\b|\bremind me\b|\bon my calendar\b/i;
 
 // "Set a 25 minute timer", "pomodoro", "pause my timer" — read straight from the student's
@@ -1345,9 +1349,9 @@ const SUBJECT_OPTIONS = Object.entries(PREMADE_LIBRARY).flatMap(([folder, subs])
 const STREAK_REWARDS = [
   { days: 3,   label: "Warm Up",    xp: 15,  freeze: 0 },
   { days: 7,   label: "One Week",   xp: 30,  freeze: 1, avatar: "flame" },
-  { days: 14,  label: "Two Weeks",  xp: 50,  freeze: 0 },
+  { days: 14,  label: "Two Weeks",  xp: 50,  freeze: 0, avatar: "headphones" },
   { days: 30,  label: "One Month",  xp: 100, freeze: 1, avatar: "crown" },
-  { days: 60,  label: "Two Months", xp: 150, freeze: 1 },
+  { days: 60,  label: "Two Months", xp: 150, freeze: 1, avatar: "shades" },
   { days: 100, label: "Century",    xp: 300, freeze: 2, avatar: "star" },
 ];
 
@@ -1758,6 +1762,32 @@ function pickTopicFolder(folders, texts) {
     if (entry) { const hit = cands.find(f => entry[0].test(folderLeafName(f))); if (hit) return hit; }
   }
   return "";
+}
+// AI fallback for pickTopicFolder: picks which of the student's own (non-generic) folders a new
+// set/note belongs in, or "" when none clearly fits. Only ever returns an existing folder name.
+async function aiPickTopicFolder(folders, kind, item) {
+  const cands = (folders || []).filter(f => {
+    const leaf = folderLeafName(String(f || "")).trim().toLowerCase();
+    return leaf.length >= 2 && !GENERIC_FOLDER_NAMES.has(leaf);
+  });
+  if (!cands.length) return "";
+  const sample = kind === "set"
+    ? (item.cards || []).slice(0, 12).map(c => `${c.term} — ${String(c.def || "").slice(0, 80)}`).join("\n")
+    : String(item.content || "").replace(/\{\{\/?\w+(?::[^}]*)?\}\}/g, "").slice(0, 1200);
+  const quick = pickTopicFolder(cands, [item.title, sample]);
+  if (quick) return quick;
+  try {
+    const raw = await callAI(
+      `You file a student's new ${kind === "set" ? "flashcard set" : "note"} into one of their existing folders. Pick the folder whose subject it clearly belongs to (e.g. Spanish vocabulary -> a Spanish folder, photosynthesis -> Biology or Science, the Cold War -> History). If none clearly fits, pick none. Reply with ONLY JSON: {"folder":"exact folder name from the list, or empty string"}.\n\nFolders:\n${cands.map(f => `- ${f}`).join("\n")}`,
+      `Title: ${item.title || ""}\n${item.subject ? `Subject: ${item.subject}\n` : ""}\n${sample}`,
+      300
+    );
+    const v = parseAiJson(raw);
+    const name = String(v?.folder || "").trim();
+    return cands.find(f => f === name) || cands.find(f => f.toLowerCase() === name.toLowerCase()) || "";
+  } catch {
+    return "";
+  }
 }
 function isFolderDescendant(name, ancestor) {
   return name === ancestor || name.startsWith(ancestor + "/");
@@ -3455,7 +3485,21 @@ export default function FMinusAI() {
     const newNote = notes.find(x => !prev.has(x.id) && (x.folder || "").trim());
     if (newSet) setOpenFolderRequest(newSet.folder.trim());
     if (newNote) setOpenNotesFolderRequest(newNote.folder.trim());
-  }, [sets, notes]);
+    // Anything generated that landed in a catch-all ("From Tutor", "From Bin", "From Notes", or
+    // a set with no folder) gets one AI look: if it clearly belongs in one of the student's
+    // own folders (a Spanish deck -> "Spanish", photosynthesis notes -> "Biology"), it's moved there.
+    const catchAll = (f) => /^from (bin|tutor|notes)$/i.test(String(f || "").trim());
+    sets.filter(x => !prev.has(x.id) && (!(x.folder || "").trim() || catchAll(x.folder))).slice(0, 5).forEach(x => fileIntoTopicFolder("set", x));
+    notes.filter(x => !prev.has(x.id) && catchAll(x.folder)).slice(0, 5).forEach(x => fileIntoTopicFolder("note", x));
+  }, [sets, notes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fileIntoTopicFolder = async (kind, item) => {
+    const from = item.folder || "";
+    const target = await aiPickTopicFolder(folders, kind, item);
+    if (!target || target === from) return;
+    const upd = (prev) => prev.map(x => x.id === item.id && (x.folder || "") === from ? { ...x, folder: target } : x);
+    if (kind === "set") { setSets(upd); setOpenFolderRequest(target); } else { setNotes(upd); setOpenNotesFolderRequest(target); }
+    addNotification(`Filed "${item.title}" in your "${folderLeafName(target)}" folder.`);
+  };
   // Progress's "Things to Learn" list — a running checklist of specific topics/skills, not tied
   // to any flashcard set. { id, text, status: "to_learn"|"learned", source: "tutor"|"manual",
   // createdAt, learnedAt }. Anything can end up here: a topic the Tutor was just asked about, a
@@ -4435,7 +4479,51 @@ export default function FMinusAI() {
   // system-prompt context) — never overwrites a field the student didn't ask to change. Keeps
   // the previous version around so "undo" restores it exactly, same safety net as any other
   // AI-driven edit in the app.
-  const editEventFromTutor = (evt) => {
+  // One Tutor edit applied to one existing event (null if nothing valid changes).
+  const mergeEventEdit = (existing, evt) => {
+    if (!existing || !evt) return null;
+    const patch = {};
+    if (evt.title !== undefined && String(evt.title).trim()) patch.title = String(evt.title).trim();
+    if (evt.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(evt.date)) patch.date = evt.date;
+    if (evt.description !== undefined) patch.description = String(evt.description).trim();
+    if (evt.type !== undefined && EVENT_TYPES.includes(evt.type)) { patch.type = evt.type; patch.color = colorForEventType(evt.type); }
+    if (evt.time !== undefined) { const t = normalizeEventTime(evt.time); if (t || !evt.time) patch.time = t; }
+    if (evt.endTime !== undefined) { const t = normalizeEventTime(evt.endTime); if (t || !evt.endTime) patch.endTime = t; }
+    if (evt.endDate !== undefined) { const d = normalizeEventDate(evt.endDate); if (d || !evt.endDate) patch.endDate = d; }
+    if (evt.remind !== undefined) patch.remind = normalizeRemind(evt.remind) ?? "";
+    if (!Object.keys(patch).length) return null;
+    const merged = { ...existing, ...patch };
+    if (patch.time && patch.endTime === undefined && existing.time && existing.endTime) {
+      const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+      const len = toMin(existing.endTime) - toMin(existing.time);
+      const end = Math.min(toMin(patch.time) + len, 23 * 60 + 59);
+      merged.endTime = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+    }
+    if (patch.date && patch.endDate === undefined && existing.endDate && existing.endDate > existing.date) {
+      const span = (new Date(existing.endDate + "T00:00:00") - new Date(existing.date + "T00:00:00")) / 86400000;
+      merged.endDate = localDateStr(new Date(new Date(patch.date + "T00:00:00").getTime() + span * 86400000));
+    }
+    if (merged.endDate && !(merged.endDate > merged.date)) merged.endDate = "";
+    if (merged.endDate) { merged.time = ""; merged.endTime = ""; }
+    if (!merged.time || !(merged.endTime > merged.time)) merged.endTime = "";
+    return merged;
+  };
+  const editEventFromTutor = (evtOrList) => {
+    if (Array.isArray(evtOrList)) {
+      const list = evtOrList.filter(e => e && e.id);
+      if (list.length <= 1) { if (list[0]) editEventFromTutor(list[0]); return; }
+      const before = testEvents;
+      const merged = list.map(e => mergeEventEdit(testEvents.find(x => x.id === String(e.id).trim()), e)).filter(Boolean);
+      if (!merged.length) return;
+      const byId = new Map(merged.map(m => [m.id, m]));
+      setTestEvents(prev => prev.map(e => byId.get(e.id) || e));
+      addNotification(`Updated ${merged.length} events on your calendar.`);
+      setLastTutorAction({ type: "events_snapshot", previous: before, title: `updating ${merged.length} calendar events`, fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+      navigate("calendar");
+      setTutorOpen(true);
+      return;
+    }
+    const evt = evtOrList;
     const id = String(evt?.id || "").trim();
     const existing = testEvents.find(e => e.id === id);
     if (!existing) return;
@@ -4778,6 +4866,9 @@ export default function FMinusAI() {
       const ids = a.eventIds || (a.eventId ? [a.eventId] : []);
       setTestEvents(prev => prev.filter(e => !ids.includes(e.id)));
       label = `adding "${a.title}" to your calendar`;
+    } else if (a.type === "events_snapshot") {
+      setTestEvents(a.previous);
+      label = a.title || "those calendar changes";
     } else if (a.type === "edit_event") {
       setTestEvents(prev => prev.map(e => e.id === a.eventId ? a.previous : e));
       label = `editing "${a.previous.title}" on your calendar`;
@@ -5702,7 +5793,7 @@ export default function FMinusAI() {
     notes:    <NotesPage listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} {...sharedProps} />,
+    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -6051,8 +6142,8 @@ export default function FMinusAI() {
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
               <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
               {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
-                <button onClick={() => navigate("settings")} title="Profile" style={{ width: 30, height: 30, borderRadius: "50%", background: "#fff", border: `2px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", padding: 0 }}>
-                  <AvatarGlyph id={av.id} size={24} color="#15212e" />
+                <button onClick={() => navigate("settings")} title="Profile" style={{ width: 30, height: 30, borderRadius: "50%", background: av.bg || "#fff", border: `2px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", padding: 0 }}>
+                  <AvatarGlyph id={av.id} size={26} />
                 </button>
               ); })()}
             </div>
@@ -6226,8 +6317,8 @@ export default function FMinusAI() {
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
                 width: 24, height: 24, borderRadius: "50%", background: isDark ? "#ffffff14" : "#F7F7F5", border: "none", cursor: "pointer",
                 display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 11, fontWeight: 600, color: T.text,
-              } : { width: 36, height: 36, borderRadius: "50%", background: "#fff", border: `2.5px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-sm)", overflow: "hidden", padding: 0 }}>
-                {minimalMode ? (userName || "?").slice(0, 1).toUpperCase() : <AvatarGlyph id={av.id} size={30} color="#15212e" />}
+              } : { width: 36, height: 36, borderRadius: "50%", background: av.bg || "#fff", border: `2.5px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-sm)", overflow: "hidden", padding: 0 }}>
+                {minimalMode ? (userName || "?").slice(0, 1).toUpperCase() : <AvatarGlyph id={av.id} size={31} />}
               </button>
             ); })()}
           </div>
@@ -7301,98 +7392,135 @@ function BadgeIcon({ id, color = "currentColor", size = 22 }) {
   return glyphs[id] || <svg {...p}><circle cx="12" cy="12" r="8"/></svg>;
 }
 
-// ── Profile characters (selectable avatars) — bold ink line-art on a colored ring ──
+// ── Profile pictures — little filled portraits (background, face, hair, outfit, accessory) ──
+// Every one is built from the same few parts (see AvatarGlyph), so adding more is one line.
+// Free ones are open from day one; the rest unlock for good from a streak milestone
+// (`requireDays`, checked against claimedStreakMilestones — see STREAK_REWARDS) or a badge
+// (`requireBadge`, checked against earnedBadges).
+const SKIN = { a: "#f9d7b8", b: "#eebd94", c: "#d39a6a", d: "#a86d43", e: "#7a4a2a", f: "#5a3520" };
 const AVATARS = [
-  { id: "bob",      color: "#60a5fa" },
-  { id: "smiley",   color: "#f59e0b" },
-  { id: "curly",    color: "#ef4444" },
-  { id: "freckles", color: "#ec4899" },
-  { id: "cap",      color: "#22c55e" },
-  { id: "bun",      color: "#8b5cf6" },
-  { id: "bot",      color: "#0ea5e9" },
-  { id: "specs",    color: "#14b8a6" },
-  // Limited-edition — locked until you actually reach that streak milestone (see
-  // STREAK_REWARDS' `avatar` field and the claim effect that checks this `requireDays`
-  // against `claimedStreakMilestones`), unlike the 8 above which are free from day one.
-  { id: "flame", color: "#f97316", requireDays: 7 },
-  { id: "crown", color: "#eab308", requireDays: 30 },
-  { id: "star",  color: "#a855f7", requireDays: 100 },
+  { id: "bob",      color: "#60a5fa", bg: "#dbeafe", skin: SKIN.b, hair: "bob",    hairColor: "#3b2416", shirt: "#3b82f6" },
+  { id: "smiley",   color: "#f59e0b", bg: "#fef3c7", skin: SKIN.a, hair: "short",  hairColor: "#a1622b", shirt: "#f59e0b", eyes: "happy" },
+  { id: "curly",    color: "#ef4444", bg: "#fee2e2", skin: SKIN.d, hair: "curly",  hairColor: "#1f1410", shirt: "#ef4444" },
+  { id: "freckles", color: "#ec4899", bg: "#fce7f3", skin: SKIN.a, hair: "long",   hairColor: "#c2410c", shirt: "#ec4899", extra: "freckles" },
+  { id: "cap",      color: "#22c55e", bg: "#dcfce7", skin: SKIN.c, hair: "cap",    hairColor: "#16a34a", shirt: "#22c55e" },
+  { id: "bun",      color: "#8b5cf6", bg: "#ede9fe", skin: SKIN.b, hair: "bun",    hairColor: "#2b1a12", shirt: "#8b5cf6" },
+  { id: "bot",      color: "#0ea5e9", bg: "#e0f2fe", bot: true, shirt: "#0ea5e9" },
+  { id: "specs",    color: "#14b8a6", bg: "#ccfbf1", skin: SKIN.e, hair: "short",  hairColor: "#111", shirt: "#14b8a6", extra: "glasses" },
+  { id: "pony",     color: "#f43f5e", bg: "#ffe4e6", skin: SKIN.b, hair: "pony",   hairColor: "#e0b04f", shirt: "#f43f5e" },
+  { id: "afro",     color: "#a855f7", bg: "#f3e8ff", skin: SKIN.e, hair: "afro",   hairColor: "#1a0f0a", shirt: "#a855f7", eyes: "happy" },
+  { id: "spiky",    color: "#06b6d4", bg: "#cffafe", skin: SKIN.a, hair: "spiky",  hairColor: "#f4c542", shirt: "#0891b2" },
+  { id: "beanie",   color: "#64748b", bg: "#e2e8f0", skin: SKIN.c, hair: "beanie", hairColor: "#475569", shirt: "#334155" },
+  { id: "braids",   color: "#d946ef", bg: "#fae8ff", skin: SKIN.f, hair: "braids", hairColor: "#140c08", shirt: "#c026d3" },
+  { id: "buzz",     color: "#84cc16", bg: "#ecfccb", skin: SKIN.d, hair: "buzz",   hairColor: "#2a1a10", shirt: "#65a30d", eyes: "wink" },
+  { id: "hijab",    color: "#0d9488", bg: "#ccfbf1", skin: SKIN.c, hair: "hijab",  hairColor: "#0f766e", shirt: "#115e59" },
+  { id: "wavy",     color: "#fb923c", bg: "#ffedd5", skin: SKIN.b, hair: "wavy",   hairColor: "#7c2d12", shirt: "#ea580c", extra: "blush" },
+  // Streak milestones
+  { id: "flame",      color: "#f97316", bg: "#ffedd5", skin: SKIN.b, hair: "spiky",  hairColor: "#ea580c", shirt: "#f97316", extra: "flame", requireDays: 7 },
+  { id: "headphones", color: "#6366f1", bg: "#e0e7ff", skin: SKIN.d, hair: "short",  hairColor: "#1e1b4b", shirt: "#4f46e5", extra: "headphones", requireDays: 14 },
+  { id: "crown",      color: "#eab308", bg: "#fef9c3", skin: SKIN.a, hair: "long",   hairColor: "#a16207", shirt: "#ca8a04", extra: "crown", requireDays: 30 },
+  { id: "shades",     color: "#0f172a", bg: "#cbd5e1", skin: SKIN.c, hair: "wavy",   hairColor: "#0f172a", shirt: "#1e293b", extra: "shades", requireDays: 60 },
+  { id: "star",       color: "#a855f7", bg: "#f3e8ff", skin: SKIN.e, hair: "afro",   hairColor: "#3b0764", shirt: "#9333ea", extra: "star", eyes: "happy", requireDays: 100 },
+  // Badges
+  { id: "gradcap", color: "#1d4ed8", bg: "#dbeafe", skin: SKIN.b, hair: "short", hairColor: "#422006", shirt: "#1e40af", extra: "gradcap", requireBadge: "b3" },
+  { id: "owl",     color: "#4338ca", bg: "#c7d2fe", skin: SKIN.d, hair: "bob",   hairColor: "#1e1b4b", shirt: "#3730a3", extra: "nightcap", eyes: "sleepy", requireBadge: "b4" },
+  { id: "racer",   color: "#dc2626", bg: "#fee2e2", skin: SKIN.a, hair: "none",  shirt: "#b91c1c", extra: "helmet", requireBadge: "b6" },
+  { id: "pencil",  color: "#ca8a04", bg: "#fef9c3", skin: SKIN.c, hair: "bun",   hairColor: "#713f12", shirt: "#a16207", extra: "pencil", requireBadge: "b16" },
+  { id: "laurel",  color: "#15803d", bg: "#dcfce7", skin: SKIN.b, hair: "short", hairColor: "#57534e", shirt: "#166534", extra: "laurel", requireBadge: "b26" },
+  { id: "birdie",  color: "#0284c7", bg: "#e0f2fe", skin: SKIN.f, hair: "curly", hairColor: "#140c08", shirt: "#0369a1", extra: "bird", eyes: "happy", requireBadge: "b49" },
 ];
-function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
-  const p = { width: size, height: size, viewBox: "0 0 48 48", fill: "none", stroke: color, strokeWidth: 2.3, strokeLinecap: "round", strokeLinejoin: "round" };
-  const dot = (cx, cy, r = 2.1) => <circle cx={cx} cy={cy} r={r} fill={color} stroke="none" />;
-  const g = {
-    bob: <svg {...p}>
-      <path d="M10 24C10 9 38 9 38 24c-1-4-3-6-5-7-2 2-4 3-9 3s-7-1-9-3c-2 1-4 3-5 7z" fill={color} stroke="none"/>
-      <path d="M10 23q-2 9 3 14M38 23q2 9-3 14"/>
-      <path d="M15 23l5 1M33 23l-5 1"/>
-      {dot(19, 27)}{dot(29, 27)}
-      <path d="M20 33q4 3 8 0"/>
-    </svg>,
-    smiley: <svg {...p}>
-      <path d="M22 12q2-5 4 0"/>
-      {dot(18, 24)}{dot(30, 24)}
-      <path d="M14 24q1-3 4-1M30 23q3-2 4 1"/>
-      <path d="M16 30q8 9 16 0"/>
-    </svg>,
-    curly: <svg {...p}>
-      <circle cx="13" cy="15" r="4.5"/><circle cx="20" cy="11" r="4.5"/><circle cx="28" cy="11" r="4.5"/><circle cx="35" cy="15" r="4.5"/>
-      {dot(19, 27)}{dot(29, 27)}
-      <path d="M18 32q6 5 12 0"/>
-    </svg>,
-    freckles: <svg {...p}>
-      <path d="M21 13q3-5 6 0"/>
-      {dot(18, 23)}{dot(30, 23)}
-      {dot(13, 28, 0.9)}{dot(16, 30, 0.9)}{dot(13, 31, 0.9)}
-      {dot(35, 28, 0.9)}{dot(32, 30, 0.9)}{dot(35, 31, 0.9)}
-      <path d="M16 30q8 10 16 0"/>
-    </svg>,
-    cap: <svg {...p}>
-      <path d="M9 20C12 8 36 8 39 20Z" fill={color} stroke="none"/>
-      <path d="M37 20l8 2q-4 3-8 1z" fill={color} stroke="none"/>
-      {dot(18, 28)}{dot(30, 28)}
-      <path d="M19 33q5 3 10 0"/>
-    </svg>,
-    bun: <svg {...p}>
-      <circle cx="24" cy="9" r="5"/>
-      <path d="M13 21q11-9 22 0"/>
-      <path d="M13 21q-2 9 2 14M35 21q2 9-2 14"/>
-      {dot(19, 27)}{dot(29, 27)}
-      <path d="M20 32q4 3 8 0"/>
-    </svg>,
-    bot: <svg {...p}>
-      <rect x="11" y="15" width="26" height="23" rx="6"/>
-      <path d="M24 15V9"/>{dot(24, 7, 2)}
-      <path d="M11 24H8M37 24h3"/>
-      {dot(18, 26, 2.4)}{dot(30, 26, 2.4)}
-      <path d="M18 33h12"/>
-    </svg>,
-    specs: <svg {...p}>
-      <path d="M10 17C15 8 33 8 38 16q-9-5-22-1z" fill={color} stroke="none"/>
-      <circle cx="18" cy="27" r="5.5"/><circle cx="31" cy="27" r="5.5"/>
-      <path d="M23.5 26h2M12.5 25l-3-1"/>
-      {dot(18, 27, 1.6)}{dot(31, 27, 1.6)}
-      <path d="M20 36q4 2 8 0"/>
-    </svg>,
-    // Limited-edition (streak-unlocked) — same minimal "accessory + eyes + mouth" style as
-    // cap/bun above, no separate head outline (none of the other 8 draw one either).
-    flame: <svg {...p}>
-      <path d="M24 5c5 5 8 9 8 13a8 8 0 1 1-16 0c0-2 1-4 2-5 1 3 3 4 4 4-1-4-1-8 2-12z" fill={color} stroke="none"/>
-      {dot(18, 29)}{dot(30, 29)}
-      <path d="M19 34q5 3 10 0"/>
-    </svg>,
-    crown: <svg {...p}>
-      <path d="M9 19l6 9 5-11 4 7 4-7 5 11 6-9v10H9z" fill={color} stroke="none"/>
-      {dot(18, 31)}{dot(30, 31)}
-      <path d="M19 36q5 3 10 0"/>
-    </svg>,
-    star: <svg {...p}>
-      <path d="M24 4l3.5 8 8.5 1-6.5 6 1.5 8.5-7-4-7 4 1.5-8.5-6.5-6 8.5-1z" fill={color} stroke="none"/>
-      {dot(18, 30)}{dot(30, 30)}
-      <path d="M19 35q5 3 10 0"/>
-    </svg>,
+const avatarLockReason = (a, claimedStreakMilestones, earnedBadges) => {
+  if (a.requireDays && !(claimedStreakMilestones || []).includes(a.requireDays)) return `Reach a ${a.requireDays}-day streak to unlock`;
+  if (a.requireBadge && !(earnedBadges || []).includes(a.requireBadge)) {
+    const b = BADGES.find(x => x.id === a.requireBadge);
+    return `Earn the "${b ? b.name : a.requireBadge}" badge to unlock${b ? ` (${b.desc.charAt(0).toLowerCase() + b.desc.slice(1)})` : ""}`;
+  }
+  return "";
+};
+function AvatarGlyph({ id, size = 22 }) {
+  const a = AVATARS.find(x => x.id === id) || AVATARS[0];
+  const ink = "#1f2937";
+  const skin = a.skin || SKIN.b;
+  const hc = a.hairColor || "#2b1a12";
+  const eyes = a.eyes || "dot";
+  const hairBack = {
+    bob: <path d="M11.5 23c0-10 5.5-15 12.5-15s12.5 5 12.5 15v8.5h-5V24H16.5v7.5h-5z" fill={hc} />,
+    long: <path d="M11 23c0-11 6-16 13-16s13 5 13 16v16H11z" fill={hc} />,
+    afro: <circle cx="24" cy="18" r="15" fill={hc} />,
+    pony: <ellipse cx="36" cy="25" rx="3.4" ry="8" fill={hc} />,
+    braids: <g fill={hc}><rect x="10.5" y="18" width="5" height="20" rx="2.5" /><rect x="32.5" y="18" width="5" height="20" rx="2.5" /></g>,
+    hijab: <path d="M9.5 27c0-12.5 6.5-19 14.5-19s14.5 6.5 14.5 19v12c-4 3.5-9 5-14.5 5s-10.5-1.5-14.5-5z" fill={hc} />,
+    wavy: <path d="M11.5 22c0-10 5.5-14.5 12.5-14.5S36.5 12 36.5 22c1 4-1 7 0 10-2 1-4 0-5-2V23h-15v7c-1 2-3 3-5 2 1-3-1-6 0-10z" fill={hc} />,
   };
-  return g[id] || g.smiley;
+  const hairTop = {
+    short: <path d="M13 20.5c0-8 5-12.5 11-12.5s11 4.5 11 12.5c-2-4-5-6.5-11-6.5s-9 2.5-11 6.5z" fill={hc} />,
+    bob: <path d="M13 19.5c1-7 5-10.5 11-10.5s10 3.5 11 10.5c-3.5-3-7-4-11-4s-7.5 1-11 4z" fill={hc} />,
+    long: <path d="M13 19.5c1-7 5-10.5 11-10.5s10 3.5 11 10.5c-4-1-6-4-7-6-2 3-8 5-15 6z" fill={hc} />,
+    curly: <g fill={hc}><circle cx="15" cy="15" r="4.2" /><circle cx="19.5" cy="10.8" r="4.4" /><circle cx="25.5" cy="9.6" r="4.6" /><circle cx="31.2" cy="12" r="4.3" /><circle cx="34.2" cy="17" r="3.8" /><circle cx="13.4" cy="19.6" r="3.2" /></g>,
+    bun: <g fill={hc}><circle cx="24" cy="6.8" r="4.6" /><path d="M13 20.5c0-8 5-12.5 11-12.5s11 4.5 11 12.5c-2-4-5-6-11-6s-9 2-11 6z" /></g>,
+    pony: <path d="M13 20.5c0-8 5-12.5 11-12.5s11 4.5 11 12.5c-3-3-6-5-12-5-4 0-7 2-10 5z" fill={hc} />,
+    afro: null,
+    spiky: <path d="M12.5 20l1.5-8.5 3.2 3.8 2.8-7.3 3.5 6 3.2-6.5 3 7 3.6-4.2 1.7 9.7c-3-3.2-7-4.5-11.5-4.5s-8.2 1.3-11 4.5z" fill={hc} />,
+    buzz: <path d="M13.6 18.8c1-6.3 5-9.6 10.4-9.6s9.4 3.3 10.4 9.6c-3-2-6.2-3-10.4-3s-7.4 1-10.4 3z" fill={hc} opacity="0.85" />,
+    beanie: <g><path d="M12.4 19c0-8.5 5-12.6 11.6-12.6S35.6 10.5 35.6 19z" fill={hc} /><rect x="11.6" y="16.5" width="24.8" height="4.6" rx="2.3" fill={hc} style={{ filter: "brightness(0.8)" }} /><circle cx="24" cy="5.6" r="3" fill="#f8fafc" /></g>,
+    cap: <g fill={hc}><path d="M12.6 19.5c0-8 5-12 11.4-12s11.4 4 11.4 12z" /><path d="M33.5 18.5l9 1.6c-1.2 2.4-5 3-9 1.6z" /></g>,
+    braids: <path d="M13 20.5c0-8 5-12.5 11-12.5s11 4.5 11 12.5c-3-3-6-4.5-11-4.5s-8 1.5-11 4.5z" fill={hc} />,
+    hijab: null,
+    wavy: <path d="M13 20c1-7.5 5-11 11-11s10 3.5 11 11c-2-2-4-3-6-2-2-2-4-2-6 0-2-1.5-4-1-6 0-2-1-3 0-4 2z" fill={hc} />,
+    none: null,
+  };
+  const eyeL = 20, eyeR = 28, eyeY = 22.4;
+  const eyeEls = {
+    dot: <g fill={ink}><circle cx={eyeL} cy={eyeY} r="1.45" /><circle cx={eyeR} cy={eyeY} r="1.45" /></g>,
+    happy: <g fill="none" stroke={ink} strokeWidth="1.5" strokeLinecap="round"><path d={`M${eyeL - 1.7} ${eyeY + 0.6}q1.7-2 3.4 0`} /><path d={`M${eyeR - 1.7} ${eyeY + 0.6}q1.7-2 3.4 0`} /></g>,
+    wink: <g><circle cx={eyeL} cy={eyeY} r="1.45" fill={ink} /><path d={`M${eyeR - 1.7} ${eyeY}h3.4`} stroke={ink} strokeWidth="1.5" strokeLinecap="round" /></g>,
+    sleepy: <g fill="none" stroke={ink} strokeWidth="1.5" strokeLinecap="round"><path d={`M${eyeL - 1.7} ${eyeY}q1.7 1.6 3.4 0`} /><path d={`M${eyeR - 1.7} ${eyeY}q1.7 1.6 3.4 0`} /></g>,
+  };
+  const extras = {
+    freckles: <g fill="#b45309" opacity="0.55"><circle cx="17.6" cy="25.4" r="0.6" /><circle cx="19.2" cy="26.3" r="0.6" /><circle cx="17.4" cy="27.1" r="0.6" /><circle cx="30.4" cy="25.4" r="0.6" /><circle cx="28.8" cy="26.3" r="0.6" /><circle cx="30.6" cy="27.1" r="0.6" /></g>,
+    blush: <g fill="#fb7185" opacity="0.35"><ellipse cx="17.6" cy="26" rx="2" ry="1.2" /><ellipse cx="30.4" cy="26" rx="2" ry="1.2" /></g>,
+    glasses: <g fill="none" stroke={ink} strokeWidth="1.3"><circle cx={eyeL} cy={eyeY} r="3.3" /><circle cx={eyeR} cy={eyeY} r="3.3" /><path d={`M${eyeL + 3.3} ${eyeY}h1.4`} /></g>,
+    shades: <g fill={ink}><rect x="15.6" y="20" width="7.6" height="4.6" rx="2" /><rect x="24.8" y="20" width="7.6" height="4.6" rx="2" /><rect x="22.8" y="21" width="2.4" height="1.2" /></g>,
+    headphones: <g><path d="M12 22c0-9 5.4-14 12-14s12 5 12 14" fill="none" stroke="#312e81" strokeWidth="2.4" /><rect x="9.6" y="19.5" width="5" height="8" rx="2.4" fill="#6366f1" /><rect x="33.4" y="19.5" width="5" height="8" rx="2.4" fill="#6366f1" /></g>,
+    crown: <path d="M15.5 11.5l2.2-6 3.6 3.6L24 3.6l2.7 5.5 3.6-3.6 2.2 6z" fill="#facc15" stroke="#ca8a04" strokeWidth="0.8" strokeLinejoin="round" />,
+    flame: <path d="M24 1.8c3.6 3.2 5 6 4 8.6-.5 1.3-1.6 2.2-3 2.5.8-1.6.4-3.2-1-4.6-.2 2-1.4 3.2-2.8 4-1.6-1.2-2.2-3-1.4-5 .4 1 1.2 1.6 2 1.8-.6-2.6.4-5 2.2-7.3z" fill="#f97316" />,
+    star: <path d="M24 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L24 11.4l-3.8 2 .7-4.3-3.1-3 4.3-.6z" fill="#facc15" stroke="#ca8a04" strokeWidth="0.7" strokeLinejoin="round" />,
+    gradcap: <g><path d="M8.5 12.5L24 6l15.5 6.5L24 19z" fill="#111827" /><path d="M16.5 15.5v4c4 2.4 11 2.4 15 0v-4L24 19z" fill="#1f2937" /><path d="M37 13.5v7" stroke="#facc15" strokeWidth="1.2" /><circle cx="37" cy="21" r="1.2" fill="#facc15" /></g>,
+    nightcap: <g><path d="M13 18c1-8 6-11.5 12-11.5 4 0 8 2 10 5 1.5 2.5 3 6 5 7-3 1.5-6-.5-7-3-1.5 1-1.5 2.5-1 4z" fill="#4338ca" /><circle cx="40.5" cy="19.5" r="2.4" fill="#f8fafc" /><path d="M13 18.2c3-2 7-3 11-3 3 0 6 .8 8.6 2.4" stroke="#f8fafc" strokeWidth="2.2" fill="none" strokeLinecap="round" /></g>,
+    helmet: <g><path d="M11.6 24c0-10.5 5.6-16 12.4-16s12.4 5.5 12.4 16c-3-1.6-7-2.4-12.4-2.4S14.6 22.4 11.6 24z" fill="#dc2626" /><path d="M15 9.6c3-1.6 6-2 9-2" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" /><rect x="14.5" y="18.4" width="19" height="3" rx="1.5" fill="#1f2937" opacity="0.85" /></g>,
+    pencil: <g transform="rotate(-35 35 15)"><rect x="32" y="6" width="3.4" height="16" rx="0.8" fill="#facc15" stroke="#a16207" strokeWidth="0.6" /><path d="M32 22h3.4l-1.7 3.4z" fill="#fde68a" /><rect x="32" y="5" width="3.4" height="2.2" fill="#f472b6" /></g>,
+    laurel: <g fill="#16a34a">{[0, 1, 2, 3].map(i => <ellipse key={"l" + i} cx={14.2 - i * 0.2} cy={13 + i * 3.4} rx="1.6" ry="2.8" transform={`rotate(${-35 + i * 12} ${14.2 - i * 0.2} ${13 + i * 3.4})`} />)}{[0, 1, 2, 3].map(i => <ellipse key={"r" + i} cx={33.8 + i * 0.2} cy={13 + i * 3.4} rx="1.6" ry="2.8" transform={`rotate(${35 - i * 12} ${33.8 + i * 0.2} ${13 + i * 3.4})`} />)}</g>,
+    bird: <g><ellipse cx="27" cy="7.2" rx="4.4" ry="3.2" fill="#38bdf8" /><circle cx="30" cy="5.4" r="2.2" fill="#38bdf8" /><path d="M32 5.2l2.2.7-2.1.9z" fill="#f59e0b" /><circle cx="30.6" cy="4.9" r="0.5" fill={ink} /><path d="M23 7.4l-3.2-1.2 1.6 2.8z" fill="#0284c7" /></g>,
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" style={{ display: "block" }}>
+      <rect width="48" height="48" fill={a.bg || "#e5e7eb"} />
+      <path d="M5 52c0-11.5 8-17.5 19-17.5S43 40.5 43 52z" fill={a.shirt || "#64748b"} />
+      {a.bot ? (
+        <g>
+          <rect x="21" y="29" width="6" height="7" fill="#94a3b8" />
+          <rect x="12" y="11" width="24" height="21" rx="6" fill="#cbd5e1" stroke="#64748b" strokeWidth="1.2" />
+          <path d="M24 11V5.5" stroke="#64748b" strokeWidth="1.4" /><circle cx="24" cy="4.6" r="2" fill="#0ea5e9" />
+          <rect x="15.5" y="16.5" width="17" height="9" rx="4" fill="#0f172a" />
+          <circle cx="20.4" cy="21" r="1.8" fill="#38bdf8" /><circle cx="27.6" cy="21" r="1.8" fill="#38bdf8" />
+          <path d="M20 28.6h8" stroke="#64748b" strokeWidth="1.4" strokeLinecap="round" />
+          <rect x="9.5" y="18" width="2.6" height="6" rx="1.2" fill="#64748b" /><rect x="35.9" y="18" width="2.6" height="6" rx="1.2" fill="#64748b" />
+        </g>
+      ) : (
+        <g>
+          {hairBack[a.hair]}
+          <rect x="20.6" y="28.5" width="6.8" height="7.5" rx="2.5" fill={skin} style={{ filter: "brightness(0.92)" }} />
+          <circle cx="13.6" cy="22.6" r="2.3" fill={skin} /><circle cx="34.4" cy="22.6" r="2.3" fill={skin} />
+          <ellipse cx="24" cy="21.5" rx="10.4" ry="11.4" fill={skin} />
+          {a.hair === "hijab" && <path d="M12.6 21c0-7.6 5-12.4 11.4-12.4S35.4 13.4 35.4 21c-2.6-3-6.6-4.6-11.4-4.6S15.2 18 12.6 21z" fill={hc} />}
+          {hairTop[a.hair]}
+          {eyeEls[eyes]}
+          <path d={eyes === "happy" ? "M20.6 26.8q3.4 3.4 6.8 0" : "M21.2 27.2q2.8 2.2 5.6 0"} fill="none" stroke={ink} strokeWidth="1.4" strokeLinecap="round" />
+        </g>
+      )}
+      {a.extra && extras[a.extra]}
+    </svg>
+  );
 }
 
 // ── Input / Select helpers ──
@@ -15196,8 +15324,9 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
     el.style.scrollBehavior = "auto"; // the global smooth rule would fight every per-frame write
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { el.scrollTop = bottom(); el.style.scrollBehavior = prevBehavior; return; }
     const start = el.scrollTop;
-    const duration = Math.min(2000, 600 + Math.sqrt(bottom() - start) * 9);
-    const ease = cubicBezierEase(0.3, 0, 0.1, 1);
+    // A touch longer, with a slightly softer landing at the bottom.
+    const duration = Math.min(2200, 680 + Math.sqrt(bottom() - start) * 9.5);
+    const ease = cubicBezierEase(0.3, 0, 0.06, 1);
     let raf = 0, last = 0, elapsed = 0;
     const stop = () => { cancelAnimationFrame(raf); el.style.scrollBehavior = prevBehavior; scrollAnimRef.current = null; };
     const step = (now) => {
@@ -15506,7 +15635,7 @@ Creating a calendar event: create one whenever a test, quiz, exam, assignment, p
 
 Reading a schedule, planner, or syllabus for events: when what the student pasted, typed, or attached reads like a schedule of any kind — a planner page, a syllabus, a weekly agenda, a list of due dates, even a messy handwritten-style one — don't just wait for an explicit "add these" request; actively read through the WHOLE thing yourself and pull out every distinct dated item you find, the same as above. Students write these in their own shorthand, not full sentences — "hw" is homework, "q" or "quiz" is a quiz, "proj" a project, "ch" or "pg" a chapter/page reference, "due" or "@" marking when something's due, "w/" meaning "with", and plenty of other abbreviations you'll never find in a fixed list — read it the way a person skimming a classmate's planner would, using real context (what subject, what section of the page, what the surrounding items look like) to figure out what a clipped word or stray line actually means, not by only matching it against the literal full word. A test, quiz, or exam mentioned anywhere in material like this is always a real event, no matter how abbreviated the line is. Push yourself to actually infer rather than playing it safe and skipping anything that isn't spelled out in full — genuine reasoning about what's clearly implied is the goal here, you don't have to be perfect. The one line you don't cross is inventing specifics that aren't actually there: still only create an event for something with a date you can genuinely resolve (an explicit date, a weekday, "tomorrow", "in 3 days", and the like) — a line too vague to place on a calendar at all, or that's obviously just a topic heading with nothing due, gets skipped rather than guessed at. A single planner line often crams several separate things together behind their own shorthand labels — "IC: group activity. HW: return PR, IC: Test 3 on Wed" is actually three distinct items (an in-class activity, a homework hand-in, and a test), not one blob — read it as those three separate pieces, each with its own meaning, instead of merging them; only the piece that's actually graded/formally due gets an event, same rule as always. And whenever the material itself gives you a real date anywhere — a header, a dated column, a date written on the page, a photo of a planner that's organized by date — that's the ground truth for what day an entry actually belongs to; use it directly rather than recalculating from a bare weekday name, which is only ever a fallback for when nothing on the page actually says what date it is. Getting the actual date right matters far more than getting the weekday label right — a mismatched weekday name next to a correct date is just a labeling slip, but a wrong date is a wrong event entirely, so when the two genuinely conflict, trust the real date. The due date always wins over the page/section it's written on, too — a planner or journal is often organized by the day something was written down, not the day it's actually due (an entry under "Monday" that itself says "test due Friday" belongs on Friday, not Monday) — whenever an item states its own date that differs from the date of the page/section/day it's filed under, use THAT item's own stated date, never the surrounding section's.
 
-Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","time":"HH:MM","endTime":"HH:MM","endDate":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — "time"/"endTime" are 24-hour start/end times (use them to move an event to another time or make it longer/shorter; "" makes it all-day again), "endDate" is the last day of a multi-day event, "remind" is minutes before to notify them (0 = at the start, "off" = none, "" = default); include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. Do this immediately when it's clear which single event they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
+Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","time":"HH:MM","endTime":"HH:MM","endDate":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — "time"/"endTime" are 24-hour start/end times (use them to move an event to another time or make it longer/shorter; "" makes it all-day again), "endDate" is the last day of a multi-day event, "remind" is minutes before to notify them (0 = at the start, "off" = none, "" = default); include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. For several events at once ("move all my overdue assignments to Friday", "push every test this week back a day"), use a JSON ARRAY of those objects inside one <edit_event> tag, one per event — "overdue"/"past" means every event above dated before today. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
 
 Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <delete_event>{"id":"..."}</delete_event>; for more than one — "delete all my overdue events," "clear everything from last week," "remove the chem test and the essay" — a JSON ARRAY of that same object shape instead, one entry per event: <delete_event>[{"id":"..."},{"id":"..."}]</delete_event>. "Overdue"/"past" means anything on the calendar events list above with a date before today's date given earlier — go through that whole list yourself and match every one that qualifies, don't stop at the first. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
@@ -15941,7 +16070,7 @@ Formatting rules (important):
       // call that does nothing but pull the event(s) out of this conversation, while the chat
       // says it's still working on it. Skipped when the reply is a question back (e.g. asking
       // what date), since then there's genuinely nothing to add yet.
-      if (!(eventsToCreate && eventsToCreate.length) && CALENDAR_ADD_INTENT.test(raw) && !/\?\s*$/.test(reply.trim())) {
+      if (!(eventsToCreate && eventsToCreate.length) && CALENDAR_ADD_INTENT.test(raw) && !(CALENDAR_CHANGE_INTENT.test(raw) && testEvents.length) && !/\?\s*$/.test(reply.trim())) {
         setLoadingLabel("Still adding it to your calendar…");
         try {
           const recent = history.slice(-6).map(m => `${m.role === "user" ? "Student" : "Tutor"}: ${typeof m.content === "string" ? m.content : ""}`).join("\n");
@@ -15956,9 +16085,41 @@ Formatting rules (important):
         } catch { /* leave the original reply as-is */ }
         setLoadingLabel(null);
       }
+      // Changing calendar items that already exist (overdue assignments included): the reply
+      // came back without a usable edit/delete tag — one focused call turns the request into
+      // exact edits/deletions against the real event list.
+      let calendarHandled = false;
+      const calendarChange = CALENDAR_CHANGE_INTENT.test(raw) && testEvents.length > 0 && !/\?\s*$/.test(reply.trim());
+      if (calendarChange && !(eventToEdit && (eventToEdit.id || eventToEdit.length)) && !(eventsToDelete && eventsToDelete.length) && !(eventsToCreate && eventsToCreate.length)) {
+        setLoadingLabel("Still updating your calendar…");
+        try {
+          const today = localDateStr();
+          const evList = testEvents.map(e => `[id:${e.id}] "${e.title}" (${e.type || "event"}) on ${e.date}${e.endDate ? ` through ${e.endDate}` : ""}${e.time ? ` at ${e.time}${e.endTime ? `-${e.endTime}` : ""}` : ""}${(e.endDate || e.date) < today ? " — OVERDUE" : ""}`).join("\n");
+          const recent = history.slice(-4).map(m => `${m.role === "user" ? "Student" : "Tutor"}: ${typeof m.content === "string" ? m.content : ""}`).join("\n");
+          const extracted = await callAI(
+            `You turn a student's request into changes to their EXISTING calendar events. Today is ${todayWeekdayForChat}, ${today}. "Overdue"/"late"/"past"/"missed" means events marked OVERDUE below. Resolve relative dates ("tomorrow", "Friday", "next week", "a day later") to exact dates. Reply with ONLY a JSON array, no other text, one object per event to change: {"op":"edit","id":"...","date":"YYYY-MM-DD","time":"HH:MM","endTime":"HH:MM","endDate":"YYYY-MM-DD","title":"...","type":"..."} (include ONLY id and the fields that change) or {"op":"delete","id":"..."}. Use ids exactly as listed. If it's unclear which events they mean, reply [].\n\nCalendar events:\n${evList}`,
+            `${recent ? recent + "\n" : ""}Student: ${raw}`,
+            8000
+          );
+          const parsed = parseAiJson(extracted);
+          const ops = (Array.isArray(parsed) ? parsed : [parsed]).filter(o => o && o.id && testEvents.some(e => e.id === String(o.id)));
+          const edits = ops.filter(o => o.op !== "delete").map(({ op, ...rest }) => rest); // eslint-disable-line no-unused-vars
+          const dels = ops.filter(o => o.op === "delete").map(o => ({ id: String(o.id) }));
+          if (edits.length) eventToEdit = edits.length === 1 ? edits[0] : edits;
+          if (dels.length) eventsToDelete = dels;
+          if (ops.length) {
+            calendarHandled = true;
+            const parts = [];
+            if (edits.length) parts.push(edits.length === 1 ? `updated "${testEvents.find(e => e.id === String(edits[0].id))?.title}"` : `updated ${edits.length} events`);
+            if (dels.length) parts.push(dels.length === 1 ? `removed "${testEvents.find(e => e.id === dels[0].id)?.title}"` : `removed ${dels.length} events`);
+            reply = `Done — ${parts.join(" and ")} on your calendar.`;
+          }
+        } catch { /* leave as-is */ }
+        setLoadingLabel(null);
+      }
       // Same safety net for "rename/move/delete this": the student clearly asked for a change in
       // the app but no usable <app_action> came back — one focused extraction call does it.
-      if (!appActions.length && APP_CHANGE_INTENT.test(raw) && !/\?\s*$/.test(reply.trim())) {
+      if (!appActions.length && !calendarHandled && APP_CHANGE_INTENT.test(raw) && !/\?\s*$/.test(reply.trim())) {
         setLoadingLabel("Still making that change…");
         try {
           const lists = `Resource Bin files: ${(binFiles || []).map(f => `"${f.name}"`).join(", ") || "none"}\nSets: ${sets.map(x => `"${x.title}"`).join(", ") || "none"}\nNotes: ${notes.map(n => `"${n.title}"`).join(", ") || "none"}\nFolders: ${(folders || []).map(f => `"${f}"`).join(", ") || "none"}\nChecklist: ${(checklist || []).map(i => `"${i.text}"`).join(", ") || "empty"}\nCurrently viewing: ${currentContext || "unknown"}`;
@@ -15976,7 +16137,7 @@ Formatting rules (important):
       if (appActions.length && onAppActions) appResult = onAppActions(appActions);
       // Last line of defense: the reply says it did something, but no action of any kind is
       // going to run — tell the student the truth instead of a fake "Done!".
-      const anyAction = folderToOpen || studyToStart || pageToOpen || (eventsToCreate && eventsToCreate.length) || (eventToEdit && eventToEdit.id) || (eventsToDelete && eventsToDelete.length) || setToDelete || noteToDelete || settingsToChange || timerCmd || testToMake || notesToMake || worksheetToMake || imagePrompt || findImageQuery || shouldFlipCard || appActions.length || noteEdited;
+      const anyAction = folderToOpen || studyToStart || pageToOpen || (eventsToCreate && eventsToCreate.length) || (eventToEdit && (eventToEdit.id || eventToEdit.length)) || (eventsToDelete && eventsToDelete.length) || setToDelete || noteToDelete || settingsToChange || timerCmd || testToMake || notesToMake || worksheetToMake || imagePrompt || findImageQuery || shouldFlipCard || appActions.length || noteEdited;
       if (!anyAction && (TUTOR_CLAIMS_DONE.test(reply) || (TUTOR_CLAIMS_WILL.test(reply) && !/\d\s*[-+*/x×]\s*\d/.test(raw)))) reply = "Sorry, I couldn't do that one — nothing changed.";
       // The model is asked for a confirming sentence alongside every action tag, but a fast
       // model asked to juggle four different tag formats often just emits the bare tag and
@@ -15997,6 +16158,7 @@ Formatting rules (important):
         if (eventsToCreate && eventsToCreate.length === 1) said.push(`Added "${eventsToCreate[0].title}" to your calendar for ${eventsToCreate[0].date}.`);
         else if (eventsToCreate && eventsToCreate.length > 1) said.push(`Added ${eventsToCreate.length} events to your calendar.`);
         if (eventToEdit && eventToEdit.id) said.push("Updated that calendar event.");
+        else if (eventToEdit && eventToEdit.length) said.push(`Updated ${eventToEdit.length} calendar events.`);
         if (eventsToDelete && eventsToDelete.length === 1) said.push("Removed that calendar event.");
         else if (eventsToDelete && eventsToDelete.length > 1) said.push(`Removed ${eventsToDelete.length} calendar events.`);
         if (setToDelete && setToDelete.title) said.push(`Deleted "${setToDelete.title}".`);
@@ -16031,7 +16193,7 @@ Formatting rules (important):
       if (studyToStart) onStartStudy && onStartStudy(studyToStart.setId, studyToStart.mode);
       else if (pageToOpen) onNavigate && onNavigate(pageToOpen);
       if (typeof goToCalendar === "function") goToCalendar();
-      if (eventToEdit && eventToEdit.id) onEditEvent && onEditEvent(eventToEdit);
+      if (eventToEdit && (eventToEdit.id || eventToEdit.length)) onEditEvent && onEditEvent(eventToEdit);
       if (eventsToDelete && eventsToDelete.length) onDeleteEvent && onDeleteEvent(eventsToDelete);
       if (setToDelete && setToDelete.title) onDeleteSet && onDeleteSet(setToDelete.title);
       if (noteToDelete && noteToDelete.title) onDeleteNote && onDeleteNote(noteToDelete.title);
@@ -17354,7 +17516,9 @@ function markStyle(mark) {
     case "underline": return { background: "transparent", borderBottom: `2.5px solid ${color}`, paddingBottom: 1 };
     case "strike": return { background: "transparent", textDecoration: "line-through", textDecorationColor: color, textDecorationThickness: "2px" };
     case "comment": return { background: "transparent", borderBottom: `1.5px dotted ${color}` };
-    default: return { background: color + "66", borderRadius: 3, padding: "0 1px" };
+    // No padding: it used to nudge every highlighted word (and everything after it) sideways.
+    // A same-color shadow gives the soft edge without taking up any space.
+    default: return { background: color + "66", borderRadius: 2, padding: 0, boxShadow: `0 0 0 1px ${color}66`, boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" };
   }
 }
 function renderMarkedRun(text, marks, onMarkClick, lineIndex) {
@@ -22264,6 +22428,81 @@ function describeTestScores(subjects) {
   }).join("; ");
 }
 
+// Reads a graded test (photo, scan, PDF, Word/text) and pulls out the score and every problem
+// that was marked wrong, for Progress > Test Scores' "Import a test".
+async function readGradedTest(file, subjectNames) {
+  const today = localDateStr();
+  const system = `You read a student's graded test, quiz, or assignment (a photo, scan, or document) and pull out the results. Today is ${today}. If a page is rotated, read it anyway.
+Reply with ONLY this JSON:
+{"subject":"the class/subject — reuse one of these exact names if it fits: ${subjectNames.length ? subjectNames.map(n => `"${n}"`).join(", ") : "(none yet)"}; otherwise a short subject name like Biology or Algebra 2",
+ "name":"short test name, e.g. Unit 3 Test or Ch. 5 Quiz",
+ "date":"YYYY-MM-DD if a date is shown, else empty",
+ "score": points earned as a number (or null if not shown),
+ "outOf": total points as a number (if only a percentage is shown use the percentage and 100; null if unknown),
+ "problems":["one entry per problem the student got wrong or lost points on: the question number and what it tested and what went wrong, short — e.g. 'Q4: factoring quadratics — sign error'. Empty list if none are marked."]}`;
+  const kind = fileKind(file);
+  const tooLarge = mediaTooLargeReason(file, kind);
+  if (tooLarge) throw new Error(tooLarge);
+  let raw = "";
+  if (kind.image) {
+    const { base64, mediaType } = await resizeImageForAI(file);
+    const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 2000, system, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: mediaType, data: base64 } }, { type: "text", text: "Read this graded test." }] }] });
+    raw = data.content?.[0]?.text || "";
+  } else {
+    const unsupported = unsupportedFormatReason(file);
+    if (unsupported) throw new Error(unsupported);
+    const text = (await extractFileText(file) || "").trim();
+    if (!text && kind.label === "PDF") {
+      const images = await scannedPdfPageImages(file);
+      if (!images.length) throw new Error("empty");
+      const blocks = images.map(img => ({ type: "image", source: { type: "base64", media_type: "image/png", data: img } }));
+      const data = await postAI({ model: "claude-sonnet-4-6", max_tokens: 2000, system, messages: [{ role: "user", content: [...blocks, { type: "text", text: "Read this graded test." }] }] });
+      raw = data.content?.[0]?.text || "";
+    } else if (text) {
+      raw = await callAI(system, `Graded test:\n\n${text.slice(0, 30000)}`, 2000);
+    } else throw new Error("empty");
+  }
+  const v = parseAiJson(raw);
+  if (!v || typeof v !== "object") throw new Error("unreadable");
+  return v;
+}
+
+// Average score per subject as bars (subjects along the bottom). One series, so one color;
+// the value sits on each bar, and hovering a bar shows how many tests it averages.
+function TestScoresChart({ subjects, col, isDark, T }) {
+  const [hover, setHover] = useState(null);
+  const rows = subjects.map(s => ({ id: s.id, name: s.name, avg: subjectAvg(s), n: (s.tests || []).filter(t => testPct(t) !== null).length })).filter(r => r.avg !== null);
+  if (!rows.length) return <div style={{ fontSize: 12.5, color: T.textMuted, padding: "18px 0", textAlign: "center" }}>Add a test with a score to see the chart.</div>;
+  const H = 180;
+  const grid = isDark ? "#ffffff14" : "#0f172a12";
+  return (
+    <div role="img" aria-label={`Average test score by subject: ${rows.map(r => `${r.name} ${r.avg}%`).join(", ")}`} style={{ position: "relative", padding: "6px 0 0 30px" }}>
+      {[0, 50, 100].map(v => (
+        <div key={v} style={{ position: "absolute", left: 30, right: 0, top: 6 + H - (v / 100) * H, borderTop: `1px ${v === 0 ? "solid" : "dashed"} ${v === 0 ? (isDark ? "#ffffff33" : "#0f172a33") : grid}` }}>
+          <span style={{ position: "absolute", left: -30, top: -7, width: 24, textAlign: "right", fontSize: 10, color: T.textMuted }}>{v}%</span>
+        </div>
+      ))}
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: H, position: "relative" }}>
+        {rows.map(r => (
+          <div key={r.id} onMouseEnter={() => setHover(r.id)} onMouseLeave={() => setHover(null)} onClick={() => setHover(h => h === r.id ? null : r.id)}
+            style={{ flex: 1, minWidth: 0, height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", position: "relative", cursor: "default" }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: T.text, marginBottom: 4 }}>{r.avg}%</div>
+            <div style={{ width: "min(46px, 70%)", height: `${Math.max(1, r.avg)}%`, maxHeight: H - 22, background: col.primary, opacity: hover && hover !== r.id ? 0.55 : 1, borderRadius: "4px 4px 0 0", transition: "opacity .15s" }} />
+            {hover === r.id && (
+              <div style={{ position: "absolute", bottom: `calc(${Math.min(r.avg, 80)}% + 26px)`, left: "50%", transform: "translateX(-50%)", background: isDark ? "#0b1220" : "#111827", color: "#fff", fontSize: 11.5, padding: "6px 9px", borderRadius: 8, whiteSpace: "nowrap", zIndex: 2, pointerEvents: "none" }}>
+                <b>{r.name}</b>: {r.avg}% average · {r.n} test{r.n === 1 ? "" : "s"}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 2, marginTop: 6 }}>
+        {rows.map(r => <div key={r.id} title={r.name} style={{ flex: 1, minWidth: 0, textAlign: "center", fontSize: 11.5, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</div>)}
+      </div>
+    </div>
+  );
+}
+
 function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDark, T }) {
   const [newSubject, setNewSubject] = useState("");
   const [openSubjectId, setOpenSubjectId] = useState(null);
@@ -22271,6 +22510,38 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
   const [testStep, setTestStep] = useState(0);
   const [adding, setAdding] = useState(null); // { subjectId, name, date, score, outOf }
   const [focusDraft, setFocusDraft] = useState("");
+  const [view, setView] = useState(() => { try { return localStorage.getItem("fminus-scores-view") === "chart" ? "chart" : "list"; } catch { return "list"; } });
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState("");
+  const importRef = useRef(null);
+  const importTest = async (file) => {
+    if (!file) return;
+    setImporting(true); setImportMsg("");
+    try {
+      const v = await readGradedTest(file, (subjects || []).map(x => x.name));
+      const subjName = String(v.subject || "").trim() || "Other";
+      const num = (x) => (x === null || x === undefined || x === "" || !isFinite(Number(x)) ? "" : String(Number(x)));
+      const test = {
+        id: "tst" + Date.now(), name: String(v.name || "").trim() || file.name.replace(/\.[^.]+$/, ""),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(v.date || "") ? v.date : localDateStr(),
+        score: num(v.score), outOf: num(v.outOf) || "100",
+        focus: (Array.isArray(v.problems) ? v.problems : []).map(String).map(t => t.trim()).filter(Boolean).slice(0, 40).map((text, i) => ({ id: "fc" + Date.now() + i, text, done: false })),
+        notes: "",
+      };
+      const existing = (subjects || []).find(x => x.name.toLowerCase() === subjName.toLowerCase());
+      const sid = existing ? existing.id : "sub" + Date.now();
+      setSubjects(prev => existing
+        ? (prev || []).map(x => x.id === sid ? { ...x, tests: [test, ...(x.tests || [])] } : x)
+        : [...(prev || []), { id: sid, name: subjName, color: SCORE_SUBJECT_COLORS[(prev || []).length % SCORE_SUBJECT_COLORS.length], tests: [test] }]);
+      setView("list"); setOpenSubjectId(sid); setOpenTestId(test.id); setTestStep(0);
+      setImportMsg(`Imported "${test.name}" into ${subjName}${test.focus.length ? ` with ${test.focus.length} problem${test.focus.length === 1 ? "" : "s"} to work on` : ""}. Check the numbers below.`);
+    } catch (e) {
+      setImportMsg(e?.message && !/^(empty|unreadable)$/.test(e.message) && e.message.length < 200 ? e.message : "Sorry, I couldn't read a score from that file. Try a clearer photo of the graded test.");
+    } finally {
+      setImporting(false);
+    }
+  };
+  const setViewSaved = (v) => { setView(v); try { localStorage.setItem("fminus-scores-view", v); } catch { /* ignore */ } };
   const field = { padding: "8px 10px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, outline: "none", minWidth: 0, fontFamily: "inherit" };
   const soft = isDark ? "#ffffff0a" : "#f8fafc";
 
@@ -22293,8 +22564,21 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
 
   return (
     <div className="card rise" style={panel}>
-      <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>Test Scores</div>
-      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Log your scores by subject and write down what to work on for each test — the Tutor can see these too.</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text, flex: 1 }}>Test Scores</div>
+        <button onClick={() => importRef.current?.click()} disabled={importing} title="Upload a photo or file of a graded test — the score and every problem you missed get added" style={{ padding: "5px 11px", borderRadius: 8, border: `1px solid ${col.primary}`, background: "transparent", color: col.primary, cursor: importing ? "default" : "pointer", fontSize: 12, fontWeight: 700 }}>{importing ? "Reading test…" : "Import a test"}</button>
+        <div role="tablist" aria-label="Test scores view" style={{ display: "flex", gap: 2, background: isDark ? "#ffffff10" : "#f1f2f4", borderRadius: 8, padding: 2 }}>
+          {[["list", "List"], ["chart", "Chart"]].map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={view === k} onClick={() => setViewSaved(k)} style={{ padding: "4px 10px", borderRadius: 6, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: view === k ? col.primary : "transparent", color: view === k ? "#fff" : T.textMuted }}>{label}</button>
+          ))}
+        </div>
+        <input ref={importRef} type="file" accept="image/*,.pdf,.docx,.txt,.md" style={{ display: "none" }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; importTest(f); }} />
+      </div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Log your scores by subject and write down what to work on for each test — or import a graded test and the problems you missed are added for you. The Tutor can see these too.</div>
+      {importMsg && <div style={{ fontSize: 12.5, color: T.text, background: isDark ? col.primary + "1f" : col.light, borderRadius: 10, padding: "8px 12px", marginBottom: 12 }}>{importMsg}</div>}
+      {view === "chart" ? (
+        <TestScoresChart subjects={subjects || []} col={col} isDark={isDark} T={T} />
+      ) : (<>
       <div style={{ display: "flex", gap: 8, marginBottom: subjects.length ? 14 : 0 }}>
         <input value={newSubject} onChange={e => setNewSubject(e.target.value)} onKeyDown={e => { if (e.key === "Enter") addSubject(); }} placeholder="Add a subject (e.g. Biology)..." style={{ ...field, flex: 1, padding: "9px 12px", borderRadius: 10 }} />
         <button onClick={addSubject} style={{ padding: "9px 16px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>Add</button>
@@ -22408,6 +22692,7 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
           );
         })}
       </div>
+      </>)}
     </div>
   );
 }
@@ -23291,7 +23576,7 @@ function TutorNameSettings({ tutorName, setTutorName, wakeWordOn, setWakeWordOn,
   );
 }
 
-function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet }) {
+function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -23349,8 +23634,8 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Profile</div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#fff", border: `3px solid ${avObj.color}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-md)", overflow: "hidden", transition: "border-color 0.25s ease" }}>
-            <AvatarGlyph id={avObj.id} size={46} color="#15212e" />
+          <div style={{ width: 60, height: 60, borderRadius: "50%", background: avObj.bg || "#fff", border: `3px solid ${avObj.color}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-md)", overflow: "hidden", transition: "border-color 0.25s ease" }}>
+            <AvatarGlyph id={avObj.id} size={54} />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <input
@@ -23371,14 +23656,16 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
             // A limited-edition avatar checks against claimedStreakMilestones (a milestone
             // ever reached, permanent) rather than the live streak, which can drop back to 0
             // later without taking the unlock away with it.
-            const locked = a.requireDays && !(claimedStreakMilestones || []).includes(a.requireDays);
+            const lockReason = avatarLockReason(a, claimedStreakMilestones, earnedBadges);
+            const locked = !!lockReason;
             return (
               <button
                 key={a.id}
                 onClick={() => { if (locked) return; setAvatar(a.id); earnBadge("b19"); }}
-                title={locked ? `Reach a ${a.requireDays}-day streak to unlock` : a.id}
+                title={locked ? lockReason : a.id}
+                aria-label={locked ? `Locked: ${lockReason}` : `Use ${a.id} as your profile picture`}
                 style={{
-                  position: "relative", width: 50, height: 50, borderRadius: "50%", background: "#fff", cursor: locked ? "default" : "pointer", padding: 0, overflow: "hidden",
+                  position: "relative", width: 50, height: 50, borderRadius: "50%", background: a.bg || "#fff", cursor: locked ? "default" : "pointer", padding: 0, overflow: "hidden",
                   display: "flex", alignItems: "center", justifyContent: "center",
                   border: `${avatar === a.id ? 3 : 2}px solid ${locked ? (isDark ? "#ffffff33" : "#00000022") : a.color}`,
                   boxShadow: avatar === a.id ? `0 0 0 3px ${a.color}55, var(--sh-md)` : "var(--sh-sm)",
@@ -23386,7 +23673,7 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
                   opacity: locked ? 0.45 : 1, filter: locked ? "grayscale(1)" : "none",
                 }}
               >
-                <AvatarGlyph id={a.id} size={38} color="#15212e" />
+                <AvatarGlyph id={a.id} size={46} />
                 {locked && (
                   <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.25)" }}>
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
@@ -23396,7 +23683,7 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
             );
           })}
         </div>
-        <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Locked ones are limited-edition — keep your streak going to unlock them for good.</div>
+        <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Locked ones unlock for good from streak milestones (7, 14, 30, 60, 100 days) and badges — hover one to see how.</div>
       </div>
 
       <TutorNameSettings tutorName={tutorName} setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} panel={panel} col={col} isDark={isDark} T={T} addNotification={addNotification} />

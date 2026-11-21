@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function Terms() {
   return (
-    <LegalPage title="Terms of Service" lastUpdated="August 17, 2026">
+    <LegalPage title="Terms of Service" lastUpdated="November 20, 2026">
       <p>
         F-Minus AI is a free, nonprofit study app. By using it, you agree to these simple
         terms. We’ve kept them short and readable.
@@ -35,11 +35,46 @@ export default function Terms() {
         for everyone.
       </p>
 
+      <h2>Academic honesty</h2>
+      <p>F-Minus is for learning, not for cheating. Please don’t:</p>
+      <ul>
+        <li>Plagiarize — don’t hand in work from F-Minus or its AI as your own where your school doesn’t allow it.</li>
+        <li>Use F-Minus to cheat on tests, quizzes, or assignments, or to share answer keys.</li>
+        <li>Copy other people’s notes, flashcards, or other work and pass it off as yours.</li>
+        <li>Upload or share material you don’t have the right to share (for example, someone else’s copyrighted work).</li>
+      </ul>
+
+      <h2>Respect our work</h2>
+      <p>
+        F-Minus — its code, design, layout, colors, features, ideas, name, logo, and writing —
+        is our original work, made with a lot of care. You may use the app to study, but you may
+        not:
+      </p>
+      <ul>
+        <li>Copy, reproduce, or imitate any part of F-Minus, including its code, design, layout, features, or ideas.</li>
+        <li>Build or publish a copy or clone of F-Minus, or something made to look or work like it.</li>
+        <li>Reverse engineer, scrape, or download the app’s code, content, or data, except your own content.</li>
+        <li>Use our name, logo, or branding without written permission.</li>
+      </ul>
+      <p>
+        Please respect the work that went into F-Minus, the same way we respect yours. If you’d
+        like to use something of ours, just ask us first.
+      </p>
+
       <h2>Your content</h2>
       <p>
         The notes, flashcards, and other content you create are yours. You grant us only the
-        permission needed to store and display that content back to you so the app works. See
+        permission needed to store and display that content back to you so the app works. If you
+        choose to make a set or note public, you also let us show it to other students in Explore
+        (it’s checked by AI first) until you make it private again. See
         our <a href="/privacy">Privacy Policy</a> for how your data is handled.
+      </p>
+
+      <h2>Your feedback</h2>
+      <p>
+        We read and use your feedback to make F-Minus better. When you send us ideas or
+        suggestions, you agree we may use them to improve F-Minus freely, without owing you
+        anything for them. Thank you — it genuinely shapes what we build.
       </p>
 
       <h2>The AI tutor</h2>
