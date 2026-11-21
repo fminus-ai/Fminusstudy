@@ -1844,7 +1844,7 @@ async function aiPickTopicFolder(folders, kind, item) {
     return leaf.length >= 2 && !GENERIC_FOLDER_NAMES.has(leaf);
   });
   if (!cands.length) return "";
-  const sample = kind === "set"
+  const sample = item.cards
     ? (item.cards || []).slice(0, 12).map(c => `${c.term} — ${String(c.def || "").slice(0, 80)}`).join("\n")
     : String(item.content || "").replace(/\{\{\/?\w+(?::[^}]*)?\}\}/g, "").slice(0, 1200);
   const quick = pickTopicFolder(cands, [item.title, sample]);
@@ -1862,6 +1862,10 @@ async function aiPickTopicFolder(folders, kind, item) {
     return "";
   }
 }
+// Folder for something just generated: an exact name/language match first, otherwise the AI
+// picks one of the student's own folders (or none). Used at every place that creates a set or
+// note from the Bin, the Tutor, Notes or Create Set.
+const topicFolderFor = (folders, kind, title, text) => aiPickTopicFolder(folders, kind, { title, content: String(text || "").slice(0, 3000) });
 function isFolderDescendant(name, ancestor) {
   return name === ancestor || name.startsWith(ancestor + "/");
 }
@@ -4047,6 +4051,8 @@ export default function FMinusAI() {
   }, [bgOpt.hex]);
   const isDark = bgOpt.dark;
   const T = th(isDark, minimalMode);
+  const solidGlass = { backgroundColor: bgOpt.hex, backgroundImage: `linear-gradient(${T.header}, ${T.header})` };
+  const sidebarHoverTimer = useRef(null);
 
   // Wraps the module-level track() with whatever app-wide settings are active right now, so
   // every call site below just names the event — it never has to remember to attach context
@@ -5242,7 +5248,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], testScores: [], tutorName: "Tutor",
-    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, studyLog: {}, seasonalUnlocks: [], notesAutosave: true,
+    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, studyLog: {}, seasonalUnlocks: [], cookieConsent: null, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
     colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
@@ -5300,6 +5306,9 @@ export default function FMinusAI() {
     setSavedAudio(Array.isArray(d.savedAudio) ? d.savedAudio.map(x => x && x.status === "making" ? { ...x, status: "failed" } : x) : []);
     setStudyLog(d.studyLog && typeof d.studyLog === "object" && !Array.isArray(d.studyLog) ? d.studyLog : {});
     setSeasonalUnlocks(Array.isArray(d.seasonalUnlocks) ? d.seasonalUnlocks : []);
+    // The account's own answer wins; an answer given on this device before it was saved to the
+    // account is kept (and gets saved to it).
+    if (d.cookieConsent === "accepted" || d.cookieConsent === "rejected") { setCookieConsent(d.cookieConsent); setCookieConsentState(d.cookieConsent); }
     setListenMarks(d.listenMarks && typeof d.listenMarks === "object" && !Array.isArray(d.listenMarks) ? d.listenMarks : {});
     setUserName(d.name || "Student");
     setTourDone(d.tourDone !== false); // missing = an account from before the tour existed → don't ambush them
@@ -5451,7 +5460,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, notesAutosave, uiZoom,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, notesAutosave, uiZoom,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -5493,7 +5502,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Bring in changes saved from another tab/device: when this tab comes back into view or gets
   // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
@@ -6022,7 +6031,6 @@ export default function FMinusAI() {
             onGetStarted={() => { setAuthMode("signup"); setShowAuth(true); }}
             onSignIn={() => { setAuthMode("signin"); setShowAuth(true); }}
           />
-          {cookieConsent == null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
         </>
       );
     }
@@ -6033,7 +6041,6 @@ export default function FMinusAI() {
         {!bootLoaded
           ? <div style={{ color: T.textMuted, fontSize: 14 }}>Loading your account<Dots /></div>
           : <AuthScreen col={col} isDark={isDark} T={T} onSignUp={signUp} onSignIn={signInExisting} onResetPassword={resetPassword} initialMode={authMode} onBack={() => setShowAuth(false)} />}
-        {cookieConsent == null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
       </div>
     );
   }
@@ -6273,21 +6280,25 @@ export default function FMinusAI() {
       {sidebarOverlays && <div style={{ width: 56, flexShrink: 0, flexGrow: 0 }} />}
 
       {/* ── SIDEBAR ── */}
+      {/* (solidGlass: the sidebar's tint laid over the page color, so when it slides over the
+          page nothing shows through it.) */}
       <aside
-        onMouseEnter={() => !isMobile && !isTablet && setSidebarHovered(true)}
-        onMouseLeave={() => !isMobile && !isTablet && setSidebarHovered(false)}
+        // A short hover delay both ways, so just brushing past the rail doesn't make it flicker
+        // open and shut.
+        onMouseEnter={() => { if (isMobile || isTablet) return; clearTimeout(sidebarHoverTimer.current); sidebarHoverTimer.current = setTimeout(() => setSidebarHovered(true), 90); }}
+        onMouseLeave={() => { if (isMobile || isTablet) return; clearTimeout(sidebarHoverTimer.current); sidebarHoverTimer.current = setTimeout(() => setSidebarHovered(false), 140); }}
         style={(isMobile || isTablet) ? {
           position: "fixed", top: 0, bottom: 0, left: 0, width: sidebarW,
           transform: mobileNavOpen ? "translateX(0)" : "translateX(-100%)",
           transition: "transform 0.26s cubic-bezier(.4,0,.2,1)",
-          background: T.header, borderRight: `1px solid ${T.border}`,
+          ...solidGlass, borderRight: `1px solid ${T.border}`,
           display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 200,
           boxShadow: mobileNavOpen ? "0 12px 40px rgba(0,0,0,0.35)" : "none",
           backdropFilter: minimalMode ? "none" : "blur(12px)",
         } : sidebarOverlays ? {
           position: "fixed", top: 0, bottom: 0, left: 0, width: sidebarW, willChange: "width",
           transition: "width 0.24s cubic-bezier(.4,0,.2,1)",
-          background: T.header, borderRight: `1px solid ${T.border}`,
+          ...solidGlass, borderRight: `1px solid ${T.border}`,
           display: "flex", flexDirection: "column",
           overflow: "hidden", zIndex: 60,
           boxShadow: sidebarHovered ? "var(--sh-lg)" : "none",
@@ -6366,7 +6377,7 @@ export default function FMinusAI() {
               <span className="stat-num" style={{ marginLeft: "auto" }}>Lvl {level}</span>
             </div>
           )}
-          {isTablet && focusSupported && !focusMode && (
+          {isTablet && !isMobile && focusSupported && !focusMode && (
             <button onClick={() => { setMobileNavOpen(false); enterFocusMode(); }} title="Focus mode" {...navHover(false)} style={{
               display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 44, padding: "8px 10px",
               borderRadius: 8, border: "none", cursor: "pointer", background: navBg(false), color: T.textMuted, whiteSpace: "nowrap",
@@ -6763,7 +6774,9 @@ export default function FMinusAI() {
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
-      {cookieConsent == null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
+      {/* Asked once per account (right after signing up), and remembered with the account so it
+          never comes back on another visit, browser or device. */}
+      {bootLoaded && account && cookieConsent == null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
     </div>
     </FocusModeContext.Provider>
     </ZoomContext.Provider>
@@ -9207,7 +9220,7 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
       // still watching and wants to tweak it before it's used.
       if (!titleAtStart && uploadedFile) derivedTitle = await smartTitle(uploadedFile.name, cardsSample(built), "flashcard set", signal);
       const finalTitle = titleAtStart || derivedTitle || (topic.trim() ? topic.trim() : "Untitled Set");
-      const setFolder = folderAtStart.trim() ? folderAtStart : pickTopicFolder(folders, [finalTitle, topic, uploadedFile?.name, subjectAtStart, cardsSample(built)]);
+      const setFolder = folderAtStart.trim() ? folderAtStart : await topicFolderFor(folders, "set", finalTitle, [topic, uploadedFile?.name, subjectAtStart, cardsSample(built)].filter(Boolean).join("\n"));
       if (setFolder.trim()) createFolder(setFolder, { silent: true, tab: "library" });
       const newSet = {
         id: "s" + Date.now(), title: finalTitle, subject: subjectAtStart, folder: setFolder, color: colorAtStart,
@@ -12087,7 +12100,7 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
       // now just updates this same set instead of creating a duplicate (see saveReview).
       if (files.length === 1 && !fileKind(files[0]).link) title = await smartTitle(files[0].name, cardsSample(cards), isQuiz ? "quiz" : "flashcard set", signal);
       const savedSet = {
-        id: "s" + Date.now(), title: title.trim() || "New Set", subject: "Other", folder: pickTopicFolder(folders, [title, files.map(f => f.name).join(" "), cardsSample(cards)]) || "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
+        id: "s" + Date.now(), title: title.trim() || "New Set", subject: "Other", folder: (await topicFolderFor(folders, "set", title, files.map(f => f.name).join(" ") + "\n" + cardsSample(cards))) || "From Bin", color: isQuiz ? "#f59e0b" : "#c084fc",
         cards: tidyCards(cards).map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, type: c.type || "def", note: c.note || "", confidence: 0 })),
       };
       setSets(prev => [savedSet, ...prev]);
@@ -12183,7 +12196,7 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
       // leaving this page mid-generation shouldn't lose a result that already finished. Still
       // opens the same editable review below for whoever's still watching — saving there now
       // just updates these same notes instead of creating duplicates (see saveNoteReview).
-      const noteFolder = pickTopicFolder(folders, [drafts.map(d => d.title).join(" "), files.map(f => f.name).join(" "), drafts.map(d => d.content).join("\n").slice(0, 3000)]) || "From Bin";
+      const noteFolder = (await topicFolderFor(folders, "note", drafts.map(d => d.title).join(" "), files.map(f => f.name).join(" ") + "\n" + drafts.map(d => d.content).join("\n"))) || "From Bin";
       const stamp = Date.now();
       const savedNotes = drafts.map((d, i) => ({ id: `n${stamp}${i}`, title: d.title.trim() || "New Note", content: d.content.trim(), subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() }));
       setNotes(prev => [...savedNotes, ...prev]);
@@ -15319,7 +15332,7 @@ function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
       style={{
         position: "fixed", top, right, zIndex: 2000, width: "min(300px, calc(100vw - 32px))",
         display: "flex", alignItems: "center", gap: 12, padding: "12px 14px",
-        background: isDark ? "rgba(30,32,38,0.86)" : "rgba(255,255,255,0.88)",
+        background: isDark ? "rgba(30,32,38,0.95)" : "rgba(255,255,255,0.95)",
         backdropFilter: "blur(18px) saturate(1.6)", WebkitBackdropFilter: "blur(18px) saturate(1.6)",
         border: `1px solid ${T.border}`, borderRadius: 18, boxShadow: "0 18px 44px rgba(15,23,42,0.22)",
         color: T.text, transformOrigin: "top right",
@@ -16708,7 +16721,7 @@ Formatting rules (important):
       if (n) cards = cards.slice(0, n);
       if (!cards.length) throw new Error("empty");
       const title = source ? `Test: ${await smartTitle(source.name, cardsSample(cards), "quiz")}` : `Test: ${topic || "Review"}`;
-      const setFolder = matchExistingFolder(folder) || pickTopicFolder(folders, [title, topic, cardsSample(cards)]) || "From Tutor";
+      const setFolder = matchExistingFolder(folder) || (await topicFolderFor(folders, "set", title, topic + "\n" + cardsSample(cards))) || "From Tutor";
       const set = { id: "s" + Date.now(), title, subject: "Other", folder: setFolder, color: "#a78bfa", cards };
       setSets(prev => [set, ...prev]);
       trackEvent("set_created", { source: "tutor_make_test", cardCount: cards.length });
@@ -16769,7 +16782,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       // used for, which have no bold concept at all — wrong here, where it silently throws
       // the bolding away instead of actually applying it).
       content = cleanTutor(convertStrayMarkdownBold(content));
-      const noteFolder = matchExistingFolder(folder) || pickTopicFolder(folders, [title, topic, String(content || "").slice(0, 3000)]) || "From Tutor";
+      const noteFolder = matchExistingFolder(folder) || (await topicFolderFor(folders, "note", title, topic + "\n" + String(content || ""))) || "From Tutor";
       const note = { id: "n" + Date.now(), title, content, subject: "Other", folder: noteFolder, updated: new Date().toLocaleDateString() };
       setNotes(prev => [note, ...prev]);
       trackEvent("note_created", { source: "tutor_make_notes" });
@@ -19306,6 +19319,16 @@ function pickSpeechVoices() {
 
 const LISTEN_ENGINE_KEY = "fminus-listen-voice";
 // Points the player's <audio> at a new clip (kept outside the component: it mutates the element).
+// iPhone Safari: an inline, preloading element (kept in the page) is the most reliable to play.
+function makePlayerAudio() {
+  const a = new Audio();
+  a.setAttribute("playsinline", "");
+  a.setAttribute("webkit-playsinline", "");
+  a.preload = "auto";
+  try { a.style.display = "none"; document.body.appendChild(a); } catch { /* fine without */ }
+  return a;
+}
+function removePlayerAudio(a) { try { a && a.remove(); } catch { /* ignore */ } }
 function loadAudio(a, src, rate, handlers = {}) {
   a.onended = handlers.onended || null;
   a.ontimeupdate = handlers.ontimeupdate || null;
@@ -19443,6 +19466,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
       playingRef.current = false;
       try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
       stopAudio(audioRef.current);
+      removePlayerAudio(audioRef.current);
       life.abort();
       abortRef.current?.abort();
     };
@@ -19471,7 +19495,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
     const podcast = mode === "podcast";
     // Safari only lets audio play from a click — start the (shared) element silently now, inside
     // the click, so the real audio can play on it once it arrives.
-    const a = audioRef.current || (audioRef.current = new Audio());
+    const a = audioRef.current || (audioRef.current = makePlayerAudio());
     try {
       const silent = URL.createObjectURL(pcmToWav([new Uint8Array(480)], 24000));
       loadAudio(a, silent, 1).catch(() => {}).finally(() => setTimeout(() => URL.revokeObjectURL(silent), 1000));
@@ -21032,8 +21056,8 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // real, fixed off-white fill + blur, so it stays visible no matter what's behind it — the
   // blur is also what gives it the actual "frosted"/foggy look over whatever text it covers.
   const glassPanel = {
-    background: "rgba(246, 246, 244, 0.72)",
-    backdropFilter: "blur(14px) saturate(160%)",
+    background: "rgba(246, 246, 244, 0.93)",
+    backdropFilter: "blur(16px) saturate(160%)",
     WebkitBackdropFilter: "blur(14px) saturate(160%)",
     border: "1px solid rgba(0,0,0,0.08)",
     boxShadow: "0 10px 30px rgba(15,23,42,0.14)",
@@ -21239,7 +21263,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         // for a short, clean title from what the content is actually about instead, falling
         // back to the cleaned-up filename only if that call fails for some reason.
         const finalTitle = await smartTitle(file.name, content, "study note");
-        const note = { id: "n" + Date.now() + made, title: finalTitle, content, folder: pickTopicFolder(folders, [finalTitle, file.name, content.slice(0, 3000)]), updated: new Date().toLocaleDateString() };
+        const note = { id: "n" + Date.now() + made, title: finalTitle, content, folder: await topicFolderFor(folders, "note", finalTitle, file.name + "\n" + content), updated: new Date().toLocaleDateString() };
         setNotes(prev => [note, ...prev]);
         trackEvent("note_created", { source: "notes_transcribe" });
         made++;
@@ -21819,7 +21843,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       if (!cards.length) throw new Error("no cards");
       const title = multi ? `${group.length} Notes` : primary.title;
       const set = {
-        id: "s" + Date.now(), title, subject: "Other", folder: (primary.folder || "").trim() || pickTopicFolder(folders, [title, material.slice(0, 3000)]) || "From Notes", color: "#a78bfa",
+        id: "s" + Date.now(), title, subject: "Other", folder: (primary.folder || "").trim() || (await topicFolderFor(folders, "set", title, material)) || "From Notes", color: "#a78bfa",
         cards: tidyCards(cards).map((c, i) => ({ id: "c" + Date.now() + i, term: c.term, def: c.def, confidence: 0 })),
       };
       setSets(prev => [set, ...prev]);
