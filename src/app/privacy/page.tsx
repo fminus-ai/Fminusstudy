@@ -55,10 +55,18 @@ export default function Privacy() {
         is 100% secure, and we cannot guarantee absolute security.
       </p>
 
-      <h2>Cookies</h2>
+      <h2>Cookies and Local Storage</h2>
       <p>
-        The App uses only essential cookies needed for basic functionality, such as keeping you
-        signed in. We do not use advertising or tracking cookies.
+        The App uses only essential local storage needed for basic functionality, such as keeping
+        you signed in. We do not use advertising or tracking cookies.
+      </p>
+      <p>
+        With your consent (asked the first time you visit, and changeable anytime in Settings),
+        the App also logs anonymous, aggregate usage events — such as which pages get used and how
+        long a study session lasts — to help us understand and improve F-Minus. This data is never
+        sold, never shared with advertisers, and is never tied back to you individually by anyone
+        outside the team maintaining the App. Declining has no effect on anything the App itself
+        does for you.
       </p>
 
       <h2>Children&rsquo;s Privacy</h2>
