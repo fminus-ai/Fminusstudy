@@ -3459,30 +3459,9 @@ const ZOOM_SAFE_PAGES = new Set(["home", "calendar", "progress", "badges", "sett
 // the file viewer and note editor stay at 1x (see the comment above), and the app shell
 // drops their zoom whenever either is open.
 const PAGE_ZOOM_SCALE = { library: 1.1, bin: 1.1, notes: 1.1, progress: 1.1, badges: 1.15 };
-// Disguise mode (see globals.css): an ugly raw-webpage look so people seeing your screen can't
-// copy the design. Toggled in Settings > Thematics (remembered per browser), or ?testskin=1/0.
-// NEXT_PUBLIC_TEST_SKIN=1 forces it on for a whole deployment.
-const TEST_SKIN_FORCED = process.env.NEXT_PUBLIC_TEST_SKIN === "1";
-function setTestSkin(on) {
-  try { if (on) localStorage.setItem("fminus-test-skin", "1"); else localStorage.removeItem("fminus-test-skin"); } catch { /* storage blocked */ }
-  applyTestSkin();
-}
-function applyTestSkin() {
-  if (typeof window === "undefined") return;
-  let on = TEST_SKIN_FORCED;
-  if (!on) {
-    try {
-      const q = new URLSearchParams(window.location.search).get("testskin");
-      if (q === "1") localStorage.setItem("fminus-test-skin", "1");
-      if (q === "0") localStorage.removeItem("fminus-test-skin");
-      on = localStorage.getItem("fminus-test-skin") === "1";
-    } catch { /* storage blocked — stays off */ }
-  }
-  if (on) document.documentElement.dataset.testSkin = "on";
-  else delete document.documentElement.dataset.testSkin;
-}
 export default function FMinusAI() {
-  useEffect(() => { applyTestSkin(); }, []);
+  // Disguise mode was removed — clear it for anyone who still had it switched on.
+  useEffect(() => { try { localStorage.removeItem("fminus-test-skin"); } catch { /* ignore */ } delete document.documentElement.dataset.testSkin; }, []);
   const [page, setPage] = useState("home");
   // Every tab opens at its top. <main> is the one shared scroll box for all pages, so without
   // this, scrolling halfway down Notes and switching to the Resource Bin left the Bin scrolled
@@ -4060,6 +4039,12 @@ export default function FMinusAI() {
   // Night mode only ever swaps a LIGHT background choice to a dark one — if the student already
   // picked a dark background, or night mode isn't active, their own bgKey is used as-is.
   const bgOpt = (!bgSchedule.enabled && nightActive && !BG_OPTIONS[activeBgKey].dark) ? BG_OPTIONS.midnight : BG_OPTIONS[activeBgKey];
+  // The page behind the app wears the app's own background, so a scroll bounce (or any sliver
+  // the app doesn't cover) shows the same color instead of a white strip.
+  useEffect(() => {
+    const el = [document.documentElement, document.body];
+    el.forEach(e => { e.style.backgroundColor = bgOpt.hex; e.style.overscrollBehavior = "none"; });
+  }, [bgOpt.hex]);
   const isDark = bgOpt.dark;
   const T = th(isDark, minimalMode);
 
@@ -6209,6 +6194,11 @@ export default function FMinusAI() {
            the parent .flip-card's own rotateY transform in the same 3D context, it fights that
            rotation instead of just nudging the card, which is the other half of the flip glitch. */
         .flip-card .lift:hover { transform: none; }
+        .badge-flip { display: grid; transition: transform .12s ease-in-out; will-change: transform; user-select: none; -webkit-user-select: none; }
+        .badge-flip.squash { transform: scaleX(0.02); }
+        .badge-flip > .bface { grid-row: 1; grid-column: 1; display: flex; justify-content: center; }
+        .badge-flip > .bface.off { visibility: hidden; pointer-events: none; }
+        .badge-flip .lift:hover { transform: none; }
         /* Flashcard fullscreen (Quizlet-style) */
         @keyframes fcEnter { from { opacity: 0; transform: scale(0.94) translateY(10px); } to { opacity: 1; transform: none; } }
         .fc-enter { animation: fcEnter .28s cubic-bezier(.22,.68,.28,1); }
@@ -6480,7 +6470,7 @@ export default function FMinusAI() {
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
-        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
+        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto", scrollbarGutter: "stable", overscrollBehaviorY: "contain", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
           {/* See DESKTOP_ZOOM_SCALE's own comment — a plain CSS zoom around just the current
               page's content, scoped to pages confirmed to have nothing that computes its own
               on-screen pixel position. Sits inside <main>'s own overflow-y:auto, which is why
@@ -17457,14 +17447,10 @@ function publicItemHash(kind, it) {
 // ============================================================
 // EXPLORE PAGE
 // ============================================================
-// Opens/closes by smoothly sliding its height (instead of the content popping in and the card
-// jumping to its new size).
+// Explore's open/close: content simply appears/disappears (the height-sliding version felt
+// choppy and was reverted).
 function Collapse({ open, children }) {
-  return (
-    <div style={{ display: "grid", gridTemplateRows: open ? "1fr" : "0fr", transition: "grid-template-rows .28s cubic-bezier(.22,.61,.36,1)" }}>
-      <div style={{ overflow: "hidden", minHeight: 0, visibility: open ? "visible" : "hidden", transition: open ? "none" : "visibility 0s .28s" }}>{children}</div>
-    </div>
-  );
+  return open ? children : null;
 }
 
 // Explore's community section: everything students have shared (public_items, via Supabase —
@@ -17563,7 +17549,7 @@ function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotif
                       {it.kind === "set" ? `${it.size} cards` : `${it.size} words`}{it.owner_name ? ` · by ${it.owner_name}` : ""}{isNaN(date) ? "" : ` · ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
                     </div>
                   </div>
-                  <span style={{ color: T.textMuted, fontSize: 11, display: "inline-block", transition: "transform .25s ease", transform: open ? "rotate(180deg)" : "none" }}>▼</span>
+                  <span style={{ color: T.textMuted, fontSize: 11 }}>{open ? "▲" : "▼"}</span>
                 </button>
                 <Collapse open={open}>
                   <div style={{ padding: "0 14px 12px" }}>
@@ -17657,7 +17643,7 @@ function ExplorePage({ sets, setSets, notes, setNotes, myId, col, isDark, T, nav
             <button onClick={() => setExpandedFolder(expandedFolder === folder ? null : folder)} style={{ width: "100%", padding: minimal ? "10px 12px" : "14px 16px 14px 20px", display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
               <span style={{ fontWeight: minimal ? 500 : 700, fontSize: minimal ? 14 : 14, flex: 1, color: T.text }}>{folder}</span>
               <span style={{ color: T.textMuted, fontSize: 12 }}>{subs.length} sets</span>
-              <span style={{ color: minimal ? T.textMuted : (folderColors[folder] || col.primary), fontSize: 11, display: "inline-block", transition: "transform .25s ease", transform: isFolderOpen(folder) ? "rotate(180deg)" : "none" }}>▼</span>
+              <span style={{ color: minimal ? T.textMuted : (folderColors[folder] || col.primary), fontSize: 11 }}>{isFolderOpen(folder) ? "▲" : "▼"}</span>
             </button>
             <Collapse open={isFolderOpen(folder)}>
               <div style={{ padding: "0 16px 14px" }}>
@@ -22135,10 +22121,16 @@ function NotesPage({ onPublish, publishing = {}, listenMarks = {}, toggleListenM
     </div>
   );
 
+  // Same header (title + buttons) as the Notes tab, so switching tabs never moves anything.
   if (notesTab === "podcasts") return (
     <div style={{ padding: "32px 24px", paddingBottom: mobile ? 96 : 24, maxWidth: "max(720px, 67%)", margin: "0 auto", position: "relative" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Notes</div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Btn col={col} variant="secondary" onClick={() => { setNotesTab("notes"); setSelectMode(true); }}>Select</Btn>
+          <FolderMenuButton importable={importableFolders} onImport={f => { setNotesTab("notes"); importFolderToTab(f, "notes"); }} onNewFolder={() => { setNotesTab("notes"); setAddingFolder(true); }} folderColors={folderColors} col={col} isDark={isDark} T={T} />
+          <Btn col={col} onClick={() => { setNotesTab("notes"); newNote(); }}>+ New Note</Btn>
+        </div>
       </div>
       <div role="tablist" aria-label="Notes or saved podcasts" style={{ display: "flex", gap: 4, marginBottom: 16, borderBottom: `1px solid ${T.border}` }}>
         {[["notes", "Notes", notes.length], ["podcasts", "Podcasts", savedAudio.length]].map(([k, label, n]) => (
@@ -23245,25 +23237,32 @@ function nextTierFor(badgeId, earnedBadges) {
 // Click an earned badge to flip it over and see when you earned it.
 function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge }) {
   const minimal = useContext(MinimalModeContext);
-  const [flipped, setFlipped] = useState(false);
+  // A quick, flat card-turn (squash to a line, swap sides, open back up) instead of a 3D
+  // rotateY: the 3D version lagged with a whole grid of badges and could make a card vanish
+  // when tapped quickly. Both sides stay in the same grid cell (the hidden one is just
+  // invisible) so the card never changes size, and any number of fast taps lands on the
+  // right side — each tap flips the target, and the swap happens once the squash finishes.
+  const [showBack, setShowBack] = useState(false);
+  const [squash, setSquash] = useState(false);
+  const targetRef = useRef(false);
+  const flipTimer = useRef(null);
+  useEffect(() => () => clearTimeout(flipTimer.current), []);
   const canFlip = earned && !hidden;
-  // Same 600ms flip transition as flashcards (.flip-card below) — without this guard, spam-tapping
-  // a badge reverses the rotation mid-flight on every extra click, which is the "glitch."
-  const flipLock = useRef(false);
   const toggleFlip = () => {
-    if (!canFlip || flipLock.current) return;
-    flipLock.current = true;
-    setFlipped(f => !f);
-    setTimeout(() => { flipLock.current = false; }, 600);
+    if (!canFlip) return;
+    targetRef.current = !targetRef.current;
+    clearTimeout(flipTimer.current);
+    setSquash(true);
+    flipTimer.current = setTimeout(() => { setShowBack(targetRef.current); setSquash(false); }, 120);
   };
 
   if (minimal) {
     // Single-accent system: unlocked badges get the app's one accent color, locked
     // badges are grayscale outlines at reduced opacity — no rainbow rarity tiers.
     return (
-      <div className="flip-scene rise" style={{ animationDelay: `${i * 30}ms` }}>
+      <div className="rise" style={{ animationDelay: `${i * 30}ms` }}>
         <div
-          className={`flip-card${flipped ? " is-flipped" : ""}`}
+          className={`badge-flip${squash ? " squash" : ""}`}
           onClick={toggleFlip}
           // .flip-face is position:absolute in the shared CSS (both faces overlaid for the 3D
           // flip) — which takes it out of flow, so .flip-card's own height used to come ONLY
@@ -23288,7 +23287,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
               one-line description, instead of every card's header lining up. Overriding to
               flex-start here pins every card's content to the top, so the header row is
               always at the same level regardless of how long the description runs. */}
-          <div className="flip-face" style={{
+          <div className={`bface${showBack ? " off" : ""}`} style={{
             background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8,
             padding: 16, textAlign: "center", opacity: earned ? 1 : 0.45, alignItems: "flex-start",
             position: "static", gridRow: 1, gridColumn: 1,
@@ -23313,7 +23312,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
             </div>
           </div>
           {canFlip && (
-            <div className="flip-face flip-back" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", alignItems: "flex-start", overflow: "hidden" }}>
+            <div className={`bface${showBack ? "" : " off"}`} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", alignItems: "flex-start", overflow: "hidden" }}>
               <div>
                 <div style={{ width: 40, height: 40, borderRadius: "50%", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: col.light, color: col.primary }}>
                   <BadgeIcon id={b.id} color="currentColor" size={20} />
@@ -23335,9 +23334,9 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
   }
 
   return (
-    <div className="flip-scene rise" style={{ animationDelay: `${i * 30}ms` }}>
+    <div className="rise" style={{ animationDelay: `${i * 30}ms` }}>
       <div
-        className={`flip-card${flipped ? " is-flipped" : ""}`}
+        className={`badge-flip${squash ? " squash" : ""}`}
         onClick={toggleFlip}
         // display:grid + both faces sharing gridRow/gridColumn 1/1, plus height:100% to fill
         // whatever the grid row stretched .flip-scene to — see the minimal-mode version's
@@ -23351,7 +23350,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
             multi-line description (Dual Mastery, Polymath, ...) has its icon/name centered
             lower or higher than a badge with a short one-liner, instead of every card's
             header sitting at the same level. */}
-        <div className={`flip-face card${earned ? " lift" : ""}`} style={{
+        <div className={`bface card${earned ? " lift" : ""}${showBack ? " off" : ""}`} style={{
           background: earned ? T.surface : T.surface2,
           borderRadius: 16, padding: 16, textAlign: "center", opacity: earned ? 1 : 0.6,
           boxShadow: earned ? `0 8px 22px ${rc}33` : "var(--sh-sm)", alignItems: "flex-start",
@@ -23376,7 +23375,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
           </div>
         </div>
         {canFlip && (
-          <div className="flip-face flip-back card" style={{
+          <div className={`bface card${showBack ? "" : " off"}`} style={{
             background: `linear-gradient(135deg, ${rc}22, ${rc}0d)`, borderRadius: 16, padding: 16, textAlign: "center", alignItems: "flex-start",
             overflow: "hidden",
           }}>
@@ -23796,48 +23795,24 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
 
 // Settings → "Your Tutor": its name, and the "Hey <name>" wake word. The name is committed on
 // blur/Enter (not every keystroke) so a half-typed name never becomes the live wake word.
-function TutorNameSettings({ tutorName, setTutorName, wakeWordOn, setWakeWordOn, panel, col, isDark, T, addNotification }) {
+// Account tab: just the Tutor's name. Turning "Hey <name>" on/off lives in Permissions only
+// (it's a microphone permission), so it isn't in two places.
+function TutorNameSettings({ tutorName, setTutorName, panel, T, addNotification }) {
   const [draft, setDraft] = useState(tutorName);
   useEffect(() => { setDraft(tutorName); }, [tutorName]);
-  const supported = typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   const commit = () => {
     const name = draft.trim().slice(0, 24);
     if (!name) { setDraft(tutorName); return; }
     if (name !== tutorName) { setTutorName(name); addNotification && addNotification(`Your Tutor is now called ${name}.`); }
     setDraft(name);
   };
-  const toggleWake = () => {
-    if (wakeWordOn) { setWakeWordOn(false); return; }
-    // Ask for the mic up front, from this click, so the browser's permission prompt shows
-    // here rather than at some random later moment.
-    const go = () => { setWakeWordOn(true); addNotification && addNotification(`Listening for "Hey ${tutorName}" while the app is open.`); };
-    if (navigator.mediaDevices?.getUserMedia) {
-      acquireMic()
-        .then(() => { releaseMic(); go(); })
-        .catch(() => addNotification && addNotification(`"Hey ${tutorName}" needs microphone access. ${browserPermissionHelp("microphone")}`));
-    } else go();
-  };
   return (
     <div className="card rise" style={panel}>
       <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>Your Tutor</div>
-      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 10 }}>Give your AI tutor a name — it'll answer to it.</div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 10 }}>Give your AI tutor a name — it'll answer to it. (&ldquo;Hey {tutorName}&rdquo; can be turned on in Permissions.)</div>
       <input value={draft} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
         maxLength={24} placeholder="e.g. Bob"
         style={{ width: "100%", maxWidth: 280, boxSizing: "border-box", fontSize: 14, padding: "9px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.text, outline: "none" }} />
-      {supported && (<>
-        <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>"Hey {tutorName}"</div>
-            <div style={{ fontSize: 12, color: T.textMuted }}>
-              Say "{tutorName}" or "Hey {tutorName}" to open the Tutor and start dictating.
-            </div>
-          </div>
-          <button onClick={toggleWake} aria-pressed={!!wakeWordOn} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: wakeWordOn ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative" }}>
-            <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: wakeWordOn ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
-          </button>
-        </div>
-      </>)}
     </div>
   );
 }
@@ -23856,7 +23831,6 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
   const stepZoom = (dir) => setUiZoom(APP_ZOOM_LEVELS[Math.max(0, Math.min(APP_ZOOM_LEVELS.length - 1, zoomIdx + dir))]);
   // Two tabs keep settings on one screen instead of one long scroll.
   const [tab, setTab] = useState("account");
-  const [disguiseOn, setDisguiseOn] = useState(() => typeof document !== "undefined" && document.documentElement.dataset.testSkin === "on");
   const TABS = [
     { id: "account", label: "Account Details" },
     { id: "thematics", label: "Thematics" },
@@ -24100,18 +24074,6 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
           </button>
         </div>
 
-        {!TEST_SKIN_FORCED && <>
-        <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Disguise Mode</div>
-            <div style={{ fontSize: 12, color: T.textMuted }}>Makes the app look plain and ugly so people seeing your screen can&apos;t copy the design</div>
-          </div>
-          <button onClick={() => { setTestSkin(!disguiseOn); setDisguiseOn(!disguiseOn); }} style={{ width: 48, height: 26, borderRadius: 13, background: disguiseOn ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
-            <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: disguiseOn ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
-          </button>
-        </div>
-        </>}
 
         <div style={{ height: 1, background: T.border, margin: "16px 0" }} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
