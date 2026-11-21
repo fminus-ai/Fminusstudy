@@ -1482,6 +1482,7 @@ const BADGES = [
   { id: "b47", name: "Sharer", desc: "Make a set public", icon: "SH", xp: 25, rarity: "rare", cat: "Special" },
   { id: "b48", name: "On Demand", desc: "Ask the Tutor to build you a test", icon: "OD", xp: 25, rarity: "rare", cat: "Special" },
   { id: "b49", name: "Early Bird", desc: "Study before 6 AM", icon: "EB", xp: 15, rarity: "common", cat: "Special" },
+  { id: "b50", name: "Birthday Star", desc: "Open F-Minus on your birthday (add it in Settings)", icon: "BD", xp: 50, rarity: "rare", cat: "Special" },
 ];
 
 const THEMES = {
@@ -3651,7 +3652,8 @@ export default function FMinusAI() {
   // Tutor is open, the tab is visible, and you've touched something in the last 2 minutes.
   // Holiday profile pictures unlock from this (SEASONS); kept to the last ~4 months.
   const [studyLog, setStudyLog] = useState({});
-  const [seasonalUnlocks, setSeasonalUnlocks] = useState([]); // SEASONS ids unlocked for good // Notes > Podcasts: [{ id, title, noteId, mode, lines, duration, size, created, storagePath }] — the audio bytes live in IndexedDB + Storage, not here
+  const [seasonalUnlocks, setSeasonalUnlocks] = useState([]); // SEASONS ids unlocked for good
+  const [birthday, setBirthday] = useState(""); // "MM-DD" (no year) — for the Birthday Star badge // Notes > Podcasts: [{ id, title, noteId, mode, lines, duration, size, created, storagePath }] — the audio bytes live in IndexedDB + Storage, not here
   const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
   const [notesAutosave, setNotesAutosave] = useState(true); // Notes editor: silently persist edits as you type, vs. only on an explicit Save — see the switch next to Save
   const [soundOn, setSoundOn] = useState(true);
@@ -5248,7 +5250,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], testScores: [], tutorName: "Tutor",
-    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, studyLog: {}, seasonalUnlocks: [], cookieConsent: null, notesAutosave: true,
+    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, studyLog: {}, seasonalUnlocks: [], cookieConsent: null, birthday: "", notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
     colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
@@ -5306,6 +5308,7 @@ export default function FMinusAI() {
     setSavedAudio(Array.isArray(d.savedAudio) ? d.savedAudio.map(x => x && x.status === "making" ? { ...x, status: "failed" } : x) : []);
     setStudyLog(d.studyLog && typeof d.studyLog === "object" && !Array.isArray(d.studyLog) ? d.studyLog : {});
     setSeasonalUnlocks(Array.isArray(d.seasonalUnlocks) ? d.seasonalUnlocks : []);
+    setBirthday(/^\d{2}-\d{2}$/.test(d.birthday || "") ? d.birthday : "");
     // The account's own answer wins; an answer given on this device before it was saved to the
     // account is kept (and gets saved to it).
     if (d.cookieConsent === "accepted" || d.cookieConsent === "rejected") { setCookieConsent(d.cookieConsent); setCookieConsentState(d.cookieConsent); }
@@ -5460,7 +5463,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, notesAutosave, uiZoom,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, birthday, notesAutosave, uiZoom,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -5502,7 +5505,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, birthday, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Bring in changes saved from another tab/device: when this tab comes back into view or gets
   // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
@@ -5769,6 +5772,17 @@ export default function FMinusAI() {
     addNotification(`Happy ${season.label}! You studied 15 minutes today and unlocked the ${season.label} profile picture — pick it in Settings.`);
   }, [studyLog]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Birthday Star: opening the app on your birthday (Settings > Account) earns it, once.
+  useEffect(() => {
+    if (!bootLoaded || !account || !birthday) return;
+    const now = new Date();
+    const today = `${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    if (today === birthday && !earnedBadges.includes("b50")) {
+      earnBadge("b50");
+      setTimeout(() => addNotification(`Happy birthday, ${userName || "friend"}! 🎂 You earned the Birthday Star badge.`), 600);
+    }
+  }, [bootLoaded, account, birthday]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- Explore: real public sets & notes ----
   // Making something Public sends it to /api/publish, which checks size, personal info and runs
   // an AI review (appropriate / useful / matches its title) before it's shared — see that route
@@ -5960,7 +5974,7 @@ export default function FMinusAI() {
     notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} xpNeeded={xpNeeded} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
+    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} birthday={birthday} setBirthday={setBirthday} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -7567,6 +7581,7 @@ function BadgeIcon({ id, color = "currentColor", size = 22 }) {
     // grid — not a sizing/overflow issue, just a missing icon.
     b43:<svg {...p}><circle cx="8" cy="9" r="6"/><circle cx="16" cy="15" r="6"/><path d="M5.5 9l1.8 1.8L10.5 7"/><path d="M13.5 15l1.8 1.8L18.5 12"/></svg>,
     b35:<svg {...p}><circle cx="7" cy="7" r="4"/><circle cx="17" cy="7" r="4"/><circle cx="7" cy="17" r="4"/><circle cx="17" cy="17" r="4"/><path d="M5.3 7l1.2 1.2L9.3 5.8"/><path d="M15.3 7l1.2 1.2L19.3 5.8"/><path d="M5.3 17l1.2 1.2L9.3 15.8"/><path d="M15.3 17l1.2 1.2L19.3 15.8"/></svg>,
+    b50:<svg {...p}><path d="M4 20h16v-7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2z"/><path d="M4 15c2 1.5 4 1.5 5.3 0 1.4 1.5 4 1.5 5.4 0 1.3 1.5 3.3 1.5 5.3 0"/><path d="M12 11V7"/><path d="M12 3.5c.9 1 1.2 1.8.6 2.5-.4.4-.8.4-1.2 0-.6-.7-.3-1.5.6-2.5z"/></svg>,
     mystery:<svg {...p}><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.5 1.5c0 1.6-2 2-2 3.2"/><path d="M12 17.5h.01"/></svg>,
   };
   return glyphs[id] || <svg {...p}><circle cx="12" cy="12" r="8"/></svg>;
@@ -7605,6 +7620,7 @@ const AVATARS = [
   { id: "laurel",  color: "#16a34a", requireBadge: "b26" },
   { id: "halo",    color: "#fbbf24", requireBadge: "b36" },
   { id: "birdie",  color: "#0284c7", requireBadge: "b49" },
+  { id: "birthday", color: "#f472b6", requireBadge: "b50" },
   // Holidays
   { id: "newyear",      color: "#a855f7", season: "newyear" },
   { id: "valentine",    color: "#e11d48", season: "valentine" },
@@ -7644,194 +7660,89 @@ const avatarLockReason = (a, claimedStreakMilestones, earnedBadges, seasonalUnlo
   return "";
 };
 function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
-  const a = AVATARS.find(x => x.id === id);
-  const accent = a?.color || color;
-  const p = { width: size, height: size, viewBox: "0 0 48 48", fill: "none", stroke: color, strokeWidth: 2.3, strokeLinecap: "round", strokeLinejoin: "round" };
-  const dot = (cx, cy, r = 2.1) => <circle cx={cx} cy={cy} r={r} fill={color} stroke="none" />;
-  // The shared face for the decoration-only ones: two eyes and a smile, lower in the circle.
-  const face = (y = 29) => <>{dot(18, y)}{dot(30, y)}<path d={`M19 ${y + 5}q5 3 10 0`} /></>;
-  const g = {
-    bob: <svg {...p}>
-      <path d="M10 24C10 9 38 9 38 24c-1-4-3-6-5-7-2 2-4 3-9 3s-7-1-9-3c-2 1-4 3-5 7z" fill={color} stroke="none"/>
-      <path d="M10 23q-2 9 3 14M38 23q2 9-3 14"/>
-      <path d="M15 23l5 1M33 23l-5 1"/>
-      {dot(19, 27)}{dot(29, 27)}
-      <path d="M20 33q4 3 8 0"/>
-    </svg>,
-    smiley: <svg {...p}>
-      <path d="M22 12q2-5 4 0"/>
-      {dot(18, 24)}{dot(30, 24)}
-      <path d="M14 24q1-3 4-1M30 23q3-2 4 1"/>
-      <path d="M16 30q8 9 16 0"/>
-    </svg>,
-    curly: <svg {...p}>
-      <circle cx="13" cy="15" r="4.5"/><circle cx="20" cy="11" r="4.5"/><circle cx="28" cy="11" r="4.5"/><circle cx="35" cy="15" r="4.5"/>
-      {dot(19, 27)}{dot(29, 27)}
-      <path d="M18 32q6 5 12 0"/>
-    </svg>,
-    freckles: <svg {...p}>
-      <path d="M21 13q3-5 6 0"/>
-      {dot(18, 23)}{dot(30, 23)}
-      {dot(13, 28, 0.9)}{dot(16, 30, 0.9)}{dot(13, 31, 0.9)}
-      {dot(35, 28, 0.9)}{dot(32, 30, 0.9)}{dot(35, 31, 0.9)}
-      <path d="M16 30q8 10 16 0"/>
-    </svg>,
-    cap: <svg {...p}>
-      <path d="M9 20C12 8 36 8 39 20Z" fill={color} stroke="none"/>
-      <path d="M37 20l8 2q-4 3-8 1z" fill={color} stroke="none"/>
-      {dot(18, 28)}{dot(30, 28)}
-      <path d="M19 33q5 3 10 0"/>
-    </svg>,
-    bun: <svg {...p}>
-      <circle cx="24" cy="9" r="5"/>
-      <path d="M13 21q11-9 22 0"/>
-      <path d="M13 21q-2 9 2 14M35 21q2 9-2 14"/>
-      {dot(19, 27)}{dot(29, 27)}
-      <path d="M20 32q4 3 8 0"/>
-    </svg>,
-    bot: <svg {...p}>
-      <rect x="11" y="15" width="26" height="23" rx="6"/>
-      <path d="M24 15V9"/>{dot(24, 7, 2)}
-      <path d="M11 24H8M37 24h3"/>
-      {dot(18, 26, 2.4)}{dot(30, 26, 2.4)}
-      <path d="M18 33h12"/>
-    </svg>,
-    specs: <svg {...p}>
-      <path d="M10 17C15 8 33 8 38 16q-9-5-22-1z" fill={color} stroke="none"/>
-      <circle cx="18" cy="27" r="5.5"/><circle cx="31" cy="27" r="5.5"/>
-      <path d="M23.5 26h2M12.5 25l-3-1"/>
-      {dot(18, 27, 1.6)}{dot(31, 27, 1.6)}
-      <path d="M20 36q4 2 8 0"/>
-    </svg>,
-    // Limited-edition (streak-unlocked) — same minimal "accessory + eyes + mouth" style as
-    // cap/bun above, no separate head outline (none of the other 8 draw one either).
-    flame: <svg {...p}>
-      <path d="M24 5c5 5 8 9 8 13a8 8 0 1 1-16 0c0-2 1-4 2-5 1 3 3 4 4 4-1-4-1-8 2-12z" fill={color} stroke="none"/>
-      {dot(18, 29)}{dot(30, 29)}
-      <path d="M19 34q5 3 10 0"/>
-    </svg>,
-    crown: <svg {...p}>
-      <path d="M9 19l6 9 5-11 4 7 4-7 5 11 6-9v10H9z" fill={color} stroke="none"/>
-      {dot(18, 31)}{dot(30, 31)}
-      <path d="M19 36q5 3 10 0"/>
-    </svg>,
-    star: <svg {...p}>
-      <path d="M24 4l3.5 8 8.5 1-6.5 6 1.5 8.5-7-4-7 4 1.5-8.5-6.5-6 8.5-1z" fill={color} stroke="none"/>
-      {dot(18, 30)}{dot(30, 30)}
-      <path d="M19 35q5 3 10 0"/>
-    </svg>,
-    beanie: <svg {...p}>
-      <path d="M12 21c0-9 5-14 12-14s12 5 12 14z" fill={color} stroke="none"/>
-      <rect x="10.5" y="19" width="27" height="4.5" rx="2.2" fill={color} stroke="none"/>
-      <circle cx="24" cy="5.6" r="3" fill={color} stroke="none"/>
-      {face(30)}
-    </svg>,
-    party: <svg {...p}>
-      <path d="M17.5 21L24 4l6.5 17z" fill={accent} stroke="none"/>
-      <path d="M20.5 13.5l7 3M19 18l9.5 2.5" stroke="#fff" strokeWidth="1.6"/>
-      <circle cx="24" cy="4" r="2.6" fill={color} stroke="none"/>
-      {face(29)}
-    </svg>,
-    bow: <svg {...p}>
-      <path d="M24 14l-9-6v12zM24 14l9-6v12z" fill={accent} stroke="none"/>
-      <circle cx="24" cy="14" r="2.6" fill={color} stroke="none"/>
-      {face(29)}
-    </svg>,
-    wizard: <svg {...p}>
-      <path d="M17 20L24 3l7 17z" fill={accent} stroke="none"/>
-      <path d="M11 21h26" strokeWidth="3"/>
-      <path d="M24 10.5l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z" fill="#fde047" stroke="none"/>
-      {face(30)}
-    </svg>,
-    headphones: <svg {...p}>
-      <path d="M10 27c0-11 6-17 14-17s14 6 14 17" strokeWidth="3"/>
-      <rect x="7" y="23" width="6" height="11" rx="3" fill={accent} stroke="none"/>
-      <rect x="35" y="23" width="6" height="11" rx="3" fill={accent} stroke="none"/>
-      {face(29)}
-    </svg>,
-    shades: <svg {...p}>
-      <path d="M11 17c4-6 22-6 26 0" />
-      <rect x="11.5" y="23" width="11" height="7" rx="3" fill={color} stroke="none"/>
-      <rect x="25.5" y="23" width="11" height="7" rx="3" fill={color} stroke="none"/>
-      <path d="M22.5 25h3"/>
-      <path d="M20 35q5 2 9-1"/>
-    </svg>,
-    gradcap: <svg {...p}>
-      <path d="M7 14l17-7 17 7-17 7z" fill={color} stroke="none"/>
-      <path d="M15 17v4c5 3 13 3 18 0v-4"/>
-      <path d="M38 15v8" stroke={accent} strokeWidth="1.8"/><circle cx="38" cy="24" r="1.8" fill={accent} stroke="none"/>
-      {face(30)}
-    </svg>,
-    moon: <svg {...p}>
-      <path d="M27 4a8.5 8.5 0 1 0 7.5 12.5A7 7 0 1 1 27 4z" fill={accent} stroke="none"/>
-      <path d="M15.5 29q2.5 2 5 0M27.5 29q2.5 2 5 0"/>
-      <path d="M20 34.5q4 2.5 8 0"/>
-    </svg>,
-    bolt: <svg {...p}>
-      <path d="M27 2l-9 12h5.5l-2.5 9 10-12.5h-5.5z" fill={accent} stroke={color} strokeWidth="1.4"/>
-      {face(30)}
-    </svg>,
-    pencil: <svg {...p}>
-      <g transform="rotate(35 30 12)"><rect x="27" y="1" width="5.5" height="18" rx="1" fill={accent} stroke={color} strokeWidth="1.4"/><path d="M27 19h5.5l-2.75 4.5z" fill="#fff" stroke={color} strokeWidth="1.4"/></g>
-      {face(30)}
-    </svg>,
-    laurel: <svg {...p}>
-      {[0, 1, 2, 3].map(i => <ellipse key={"l" + i} cx={11 + i * 0.6} cy={10 + i * 4.6} rx="2" ry="3.6" transform={`rotate(${-40 + i * 14} ${11 + i * 0.6} ${10 + i * 4.6})`} fill={accent} stroke="none"/>)}
-      {[0, 1, 2, 3].map(i => <ellipse key={"r" + i} cx={37 - i * 0.6} cy={10 + i * 4.6} rx="2" ry="3.6" transform={`rotate(${40 - i * 14} ${37 - i * 0.6} ${10 + i * 4.6})`} fill={accent} stroke="none"/>)}
-      {face(29)}
-    </svg>,
-    halo: <svg {...p}>
-      <ellipse cx="24" cy="10" rx="10" ry="3.4" stroke={accent} strokeWidth="3"/>
-      {face(29)}
-    </svg>,
-    birdie: <svg {...p}>
-      <ellipse cx="22" cy="14" rx="7" ry="5" fill={accent} stroke="none"/>
-      <circle cx="28" cy="10" r="3.6" fill={accent} stroke="none"/>
-      <path d="M31 9.5l3.5 1-3.4 1.4z" fill="#f59e0b" stroke="none"/>
-      <circle cx="28.8" cy="9.2" r="0.9" fill={color} stroke="none"/>
-      <path d="M15.5 14l-5-2 2.5 4.5z" fill={accent} stroke="none"/>
-      {face(30)}
-    </svg>,
-    newyear: <svg {...p}>
-      {[0, 45, 90, 135, 180, 225, 270, 315].map(r => <path key={r} d="M24 4v4" transform={`rotate(${r} 24 11)`} stroke={accent} strokeWidth="2.2"/>)}
-      <circle cx="24" cy="11" r="2.2" fill={accent} stroke="none"/>
-      <circle cx="11" cy="8" r="1.4" fill={color} stroke="none"/><circle cx="37" cy="7" r="1.4" fill={color} stroke="none"/><circle cx="39" cy="17" r="1.2" fill={accent} stroke="none"/><circle cx="9" cy="18" r="1.2" fill={accent} stroke="none"/>
-      {face(30)}
-    </svg>,
-    valentine: <svg {...p}>
-      <path d="M24 20s-9-5.5-9-11a4.6 4.6 0 0 1 9-1.5A4.6 4.6 0 0 1 33 9c0 5.5-9 11-9 11z" fill={accent} stroke="none"/>
-      {face(30)}
-    </svg>,
-    piday: <svg {...p}>
-      <path d="M14 8.5h20" strokeWidth="3"/>
-      <path d="M19.5 8.5v12M28.5 8.5v9q0 3 3.5 3" strokeWidth="3" stroke={accent}/>
-      {face(30)}
-    </svg>,
-    earthday: <svg {...p}>
-      <path d="M24 21v-9" stroke={color}/>
-      <path d="M24 13c-1-5-5-8-10-8 0 5 4 8 10 8z" fill={accent} stroke="none"/>
-      <path d="M24 11c1-4 4-6 8-6 0 4-3 6-8 6z" fill={accent} stroke="none"/>
-      {face(30)}
-    </svg>,
-    halloween: <svg {...p}>
-      <path d="M17 20l5-13c2-4 7-5 10-2-3-.5-5 1.5-5.5 4.5L29 20z" fill={accent} stroke="none"/>
-      <path d="M10 21h28" strokeWidth="3" stroke={color}/>
-      <path d="M18 17.5h11" stroke="#fde047" strokeWidth="2"/>
-      {face(30)}
-    </svg>,
-    thanksgiving: <svg {...p}>
-      <path d="M24 3l2.2 5 4.2-2.3-1 5 4.6.8-4 3 1.6 3.2-4.4-1-1.4 3.3h-3.6l-1.4-3.3-4.4 1 1.6-3.2-4-3 4.6-.8-1-5 4.2 2.3z" fill={accent} stroke="none"/>
-      <path d="M24 19v3"/>
-      {face(30)}
-    </svg>,
-    christmas: <svg {...p}>
-      <path d="M11 20c1-8 6-13 13-13 6 0 10 4 12 9-3 0-5 1-6 3l-1 1z" fill={accent} stroke="none"/>
-      <rect x="9.5" y="18.5" width="26" height="5" rx="2.5" fill="#fff" stroke={color} strokeWidth="1.6"/>
-      <circle cx="37" cy="17" r="3" fill="#fff" stroke={color} strokeWidth="1.6"/>
-      {face(31)}
-    </svg>,
+  const a = AVATARS.find(x => x.id === id) || AVATARS[0];
+  const ink = color;
+  const acc = a.color;
+  const S = { stroke: ink, strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" };
+  const cx = 24, cy = 28, r = 13;
+  // ── the shared cute face: round head, shiny eyes, rosy cheeks, tiny smile ──
+  const eyeL = 19.6, eyeR = 28.4, eyeY = 27.6;
+  const eye = (x, kind) => {
+    if (kind === "happy") return <path key={x} d={`M${x - 2} ${eyeY + 0.8}q2-2.6 4 0`} fill="none" {...S} strokeWidth={1.9} />;
+    if (kind === "sleepy") return <path key={x} d={`M${x - 2} ${eyeY - 0.2}q2 2.2 4 0`} fill="none" {...S} strokeWidth={1.9} />;
+    if (kind === "heart") return <path key={x} d={`M${x} ${eyeY + 2}s-2.6-1.6-2.6-3.3a1.3 1.3 0 0 1 2.6-.4 1.3 1.3 0 0 1 2.6.4c0 1.7-2.6 3.3-2.6 3.3z`} fill="#e11d48" />;
+    if (kind === "star") return <path key={x} d={`M${x} ${eyeY - 2.4}l.75 1.6 1.75.25-1.27 1.22.3 1.73L${x} ${eyeY + 1.6}l-1.53.8.3-1.73-1.27-1.22 1.75-.25z`} fill={ink} />;
+    return <g key={x}><ellipse cx={x} cy={eyeY} rx="1.9" ry="2.3" fill={ink} /><circle cx={x + 0.6} cy={eyeY - 0.8} r="0.7" fill="#fff" /></g>;
   };
-  return g[id] || g.smiley;
+  const face = ({ eyes = "dot", winkRight = false, mouth = "smile", cheeks = "blush" } = {}) => (
+    <g>
+      <circle cx={cx} cy={cy} r={r} fill="#fff" {...S} />
+      {eye(eyeL, eyes)}
+      {winkRight ? <path d={`M${eyeR - 2} ${eyeY + 0.6}q2-2.2 4 0`} fill="none" {...S} strokeWidth={1.9} /> : eye(eyeR, eyes)}
+      {cheeks === "blush" && <g fill="#fb7185" opacity="0.4"><ellipse cx="16.4" cy="31.6" rx="2.3" ry="1.4" /><ellipse cx="31.6" cy="31.6" rx="2.3" ry="1.4" /></g>}
+      {cheeks === "freckles" && <g fill="#c2410c" opacity="0.55"><circle cx="15.8" cy="31" r="0.6" /><circle cx="17.4" cy="32" r="0.6" /><circle cx="15.9" cy="32.9" r="0.6" /><circle cx="32.2" cy="31" r="0.6" /><circle cx="30.6" cy="32" r="0.6" /><circle cx="32.1" cy="32.9" r="0.6" /></g>}
+      {mouth === "open"
+        ? <path d="M22 31.6q2 3.2 4 0z" fill={ink} stroke={ink} strokeWidth="1" strokeLinejoin="round" />
+        : mouth === "cat"
+          ? <path d="M21.4 31.4q1.3 1.4 2.6 0q1.3 1.4 2.6 0" fill="none" {...S} strokeWidth={1.7} />
+          : mouth === "o" ? <ellipse cx="24" cy="32.4" rx="1.3" ry="1.6" fill={ink} />
+            : <path d="M22 31.6q2 2 4 0" fill="none" {...S} strokeWidth={1.8} />}
+    </g>
+  );
+  // A hair "cap" that hugs the top of the head (side part, fringe...).
+  const hairCap = (d) => <path d={d} fill={ink} />;
+  const capShort = "M11.2 26c0-8 5.8-13 12.8-13s12.8 5 12.8 13c-1.8-3.4-4.6-5.6-8-6.3-1.4 1.7-3.6 2.5-6 2.5-3 0-5.8-1.1-7.6-3-2.2 1.3-3.4 3.6-4 6.8z";
+  const D = {
+    bob: { pre: <path d="M10 28c0-9.5 6.2-15.6 14-15.6S38 18.5 38 28v6.5h-3.4V27H13.4v7.5H10z" fill={ink} />, post: hairCap("M11.2 25.5c0-7.6 5.8-12.6 12.8-12.6s12.8 5 12.8 12.6c-3.2-3.4-7.6-5.2-12.8-5.2s-9.6 1.8-12.8 5.2z") },
+    smiley: { post: <path d="M24 15.2c-.4-3.4 1.4-5.8 4.4-6.4" fill="none" {...S} />, face: { eyes: "happy", mouth: "open" } },
+    curly: { post: <g fill={ink}><circle cx="14.4" cy="20.6" r="3.6" /><circle cx="18.2" cy="16.6" r="3.8" /><circle cx="23.6" cy="15" r="4" /><circle cx="29.2" cy="16.4" r="3.8" /><circle cx="33.4" cy="20.4" r="3.6" /></g> },
+    freckles: { post: <path d="M20 15.6q2-4 4-1.4 2-2.6 4 1.4" fill="none" {...S} />, face: { cheeks: "freckles", mouth: "cat" } },
+    cap: { post: <g><path d="M11 24c0-7 5.8-11.6 13-11.6S37 17 37 24z" fill={acc} stroke={ink} strokeWidth="1.6" strokeLinejoin="round" /><path d="M35.5 23.2h8c-.4 2-3.6 3-8 2.7z" fill={acc} stroke={ink} strokeWidth="1.6" strokeLinejoin="round" /><circle cx="24" cy="12.6" r="1.4" fill={ink} /></g> },
+    bun: { post: <g><circle cx="24" cy="11" r="4.4" fill={ink} />{hairCap("M11.2 25.5c0-7.6 5.8-12.6 12.8-12.6s12.8 5 12.8 12.6c-3.2-3-7.6-4.6-12.8-4.6s-9.6 1.6-12.8 4.6z")}<path d="M21 9.6l3-1.2 3 1.2" fill="none" stroke={acc} strokeWidth="1.6" strokeLinecap="round" /></g> },
+    specs: { post: <g>{hairCap(capShort)}<g fill="none" stroke={ink} strokeWidth="1.5"><circle cx={eyeL} cy={eyeY} r="3.7" /><circle cx={eyeR} cy={eyeY} r="3.7" /><path d={`M${eyeL + 3.7} ${eyeY}h1.4`} /></g></g> },
+    beanie: { post: <g><path d="M10.6 24c0-7.4 6-12 13.4-12s13.4 4.6 13.4 12z" fill={acc} /><rect x="10" y="21" width="28" height="4.6" rx="2.3" fill={acc} stroke={ink} strokeWidth="1.4" /><circle cx="24" cy="10.4" r="3.2" fill="#fff" stroke={ink} strokeWidth="1.4" /></g>, face: { eyes: "happy" } },
+    party: { post: <g><path d="M18.6 16.2L24 2.6l5.4 13.6z" fill={acc} stroke={ink} strokeWidth="1.4" strokeLinejoin="round" /><path d="M21.6 9.6l4.6 1.8M20.2 13.4l7.6 2" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" /><circle cx="24" cy="2.8" r="2.1" fill="#fde047" stroke={ink} strokeWidth="1" /></g>, face: { mouth: "open" } },
+    bow: { post: <g>{hairCap(capShort)}<path d="M30.4 15.4l-5.4-3.6v7.2zM30.4 15.4l5.4-3.6v7.2z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><circle cx="30.4" cy="15.4" r="1.7" fill={acc} stroke={ink} strokeWidth="1.3" /></g>, face: { mouth: "cat" } },
+    wizard: { post: <g><path d="M16.4 17.4L24.6 1.6l7 15.8z" fill={acc} stroke={ink} strokeWidth="1.4" strokeLinejoin="round" /><path d="M10.6 17.6h26.8" stroke={ink} strokeWidth="3" strokeLinecap="round" /><path d="M24.6 7.8l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2-1.45-1.4 2-.3z" fill="#fde047" /></g>, face: { eyes: "star" } },
+    bot: { bot: true },
+    flame: { post: <g>{hairCap(capShort)}<path d="M24 1.6c3.6 3.4 5 6.6 4 9.2-.6 1.6-2.1 2.6-4 2.6s-3.5-1-4.1-2.6c-.7-2 .2-3.8 1.6-5.1.3 1.4 1 2.3 2 2.5-.6-2.4 0-4.6.5-6.6z" fill={acc} stroke={ink} strokeWidth="1.2" strokeLinejoin="round" /></g>, face: { eyes: "happy", mouth: "open" } },
+    headphones: { post: <g>{hairCap(capShort)}<path d="M9.4 29c0-10.4 6.6-16.6 14.6-16.6S38.6 18.6 38.6 29" fill="none" stroke={ink} strokeWidth="2.6" /><rect x="6.4" y="25" width="6" height="10" rx="3" fill={acc} stroke={ink} strokeWidth="1.4" /><rect x="35.6" y="25" width="6" height="10" rx="3" fill={acc} stroke={ink} strokeWidth="1.4" /></g>, face: { eyes: "happy" } },
+    crown: { post: <path d="M14.6 16.4l1.6-8 4.4 4.2L24 6l3.4 6.6 4.4-4.2 1.6 8z" fill={acc} stroke={ink} strokeWidth="1.4" strokeLinejoin="round" />, face: { mouth: "open" } },
+    shades: { post: <g>{hairCap(capShort)}<rect x="14.8" y="24.6" width="8.4" height="5.4" rx="2.4" fill={ink} /><rect x="24.8" y="24.6" width="8.4" height="5.4" rx="2.4" fill={ink} /><path d="M23.2 26.2h1.6" stroke={ink} strokeWidth="1.4" /><path d="M16.6 26l2-1" stroke="#fff" strokeWidth="1" strokeLinecap="round" /></g>, face: { mouth: "cat" } },
+    star: { post: <path d="M24 2.2l2.3 4.7 5.2.75-3.75 3.65.9 5.15L24 14l-4.65 2.45.9-5.15L16.5 7.65l5.2-.75z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" />, face: { eyes: "star", mouth: "open" } },
+    gradcap: { post: <g><path d="M8 16.4L24 9.6l16 6.8-16 6.6z" fill={ink} /><path d="M15.6 19.6v3.2c5 2.6 11.8 2.6 16.8 0v-3.2" fill={ink} /><path d="M37.4 17.4v7" stroke={acc} strokeWidth="1.6" strokeLinecap="round" /><circle cx="37.4" cy="25.4" r="1.6" fill={acc} /></g>, face: { eyes: "happy" } },
+    moon: { post: <g>{hairCap(capShort)}<path d="M33 4.6a6 6 0 1 0 6 8.4 4.8 4.8 0 1 1-6-8.4z" fill={acc} stroke={ink} strokeWidth="1.2" /><path d="M14 10.4l.5 1 1 .3-1 .3-.5 1-.5-1-1-.3 1-.3z" fill={acc} /></g>, face: { eyes: "sleepy", mouth: "o" } },
+    bolt: { post: <g>{hairCap(capShort)}<path d="M26.6 1.6l-7.2 9.6h4.6l-2.2 7.4 8.2-10.4h-4.6z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /></g>, face: { eyes: "happy", mouth: "open" } },
+    pencil: { post: <g>{hairCap(capShort)}<g transform="rotate(38 33 13)"><rect x="31" y="2" width="4.6" height="15" rx="1" fill={acc} stroke={ink} strokeWidth="1.3" /><path d="M31 17h4.6l-2.3 3.8z" fill="#fde68a" stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><rect x="31" y="1" width="4.6" height="2.4" rx="0.8" fill="#f9a8d4" stroke={ink} strokeWidth="1.1" /></g></g> },
+    laurel: { post: <g>{hairCap(capShort)}{[0, 1, 2, 3].map(i => <ellipse key={"l" + i} cx={10.6 + i * 0.4} cy={18 + i * 4.4} rx="1.8" ry="3.2" transform={`rotate(${-38 + i * 14} ${10.6 + i * 0.4} ${18 + i * 4.4})`} fill={acc} stroke={ink} strokeWidth="0.9" />)}{[0, 1, 2, 3].map(i => <ellipse key={"r" + i} cx={37.4 - i * 0.4} cy={18 + i * 4.4} rx="1.8" ry="3.2" transform={`rotate(${38 - i * 14} ${37.4 - i * 0.4} ${18 + i * 4.4})`} fill={acc} stroke={ink} strokeWidth="0.9" />)}</g>, face: { eyes: "happy" } },
+    halo: { post: <g>{hairCap(capShort)}<ellipse cx="24" cy="7.6" rx="9.4" ry="3" fill="none" stroke={acc} strokeWidth="2.6" /></g>, face: { eyes: "sleepy" } },
+    birdie: { post: <g>{hairCap(capShort)}<ellipse cx="22.6" cy="10.4" rx="5.4" ry="4" fill={acc} stroke={ink} strokeWidth="1.2" /><circle cx="27.4" cy="7.6" r="3" fill={acc} stroke={ink} strokeWidth="1.2" /><path d="M30.2 7.4l2.8.7-2.7 1.1z" fill="#f59e0b" /><circle cx="28.2" cy="7" r="0.7" fill={ink} /></g>, face: { mouth: "o" } },
+    newyear: { post: <g>{[0, 60, 120, 180, 240, 300].map(rot => <path key={rot} d="M24 3.4v3" transform={`rotate(${rot} 24 8.4)`} stroke={acc} strokeWidth="1.8" strokeLinecap="round" />)}<circle cx="24" cy="8.4" r="1.6" fill={acc} />{hairCap("M11.2 26c0-7 5.6-12 12.8-12s12.8 5 12.8 12c-3.4-3.2-7.8-4.6-12.8-4.6s-9.4 1.4-12.8 4.6z")}</g>, face: { eyes: "star", mouth: "open" } },
+    valentine: { post: <g>{hairCap(capShort)}<path d="M33.4 15s-4-2.6-4-5.2a2 2 0 0 1 4-.6 2 2 0 0 1 4 .6c0 2.6-4 5.2-4 5.2z" fill={acc} stroke={ink} strokeWidth="1.1" /></g>, face: { eyes: "heart" } },
+    piday: { post: <g>{hairCap(capShort)}<path d="M16.4 6.6h15.2M20.6 6.6v8.6M27.6 6.6v6.4q0 2.2 2.4 2.2" fill="none" stroke={acc} strokeWidth="2.4" strokeLinecap="round" /></g>, face: { eyes: "happy" } },
+    earthday: { post: <g><path d="M24 15.4V9" stroke={ink} strokeWidth="1.6" strokeLinecap="round" /><path d="M24 10.4c-.8-3.8-3.8-6-7.6-6 0 3.8 3 6 7.6 6z" fill={acc} stroke={ink} strokeWidth="1.1" /><path d="M24 9c.8-3 3.2-4.6 6.2-4.6 0 3-2.4 4.6-6.2 4.6z" fill={acc} stroke={ink} strokeWidth="1.1" /></g>, face: { eyes: "happy" } },
+    halloween: { post: <g><path d="M16.4 17.4l4.6-12c1.8-3.6 6.4-4.4 9.2-1.8-2.8-.3-4.6 1.4-5 4.2l3 9.6z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><path d="M9.6 17.8h28.8" stroke={ink} strokeWidth="3" strokeLinecap="round" /><path d="M17.4 15.2h11.4" stroke="#fde047" strokeWidth="1.8" /></g>, face: { eyes: "dot", winkRight: true, mouth: "cat" } },
+    thanksgiving: { post: <g>{hairCap(capShort)}<path d="M33 3.4l1.5 3.3 2.8-1.5-.7 3.3 3.1.5-2.7 2 1.1 2.1-3-.7-1 2.2h-2.4l-1-2.2-3 .7 1.1-2.1-2.7-2 3.1-.5-.7-3.3 2.8 1.5z" fill={acc} stroke={ink} strokeWidth="1" strokeLinejoin="round" /></g>, face: { eyes: "happy" } },
+    christmas: { post: <g><path d="M11 22.4c1.2-7 6.4-11 13-11 5.6 0 9.6 3 11.6 7.6l-2.4 1.4c-1-2.6-3-4.4-5.4-4.6z" fill={acc} /><path d="M11 22.4c1.2-7 6.4-11 13-11 5.6 0 9.6 3 11.6 7.6-2.4.2-4.2 1.4-5.2 3.4z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><rect x="9.6" y="20" width="28.8" height="5" rx="2.5" fill="#fff" stroke={ink} strokeWidth="1.4" /><circle cx="37.4" cy="18.4" r="3" fill="#fff" stroke={ink} strokeWidth="1.4" /></g>, face: { eyes: "happy", mouth: "open" } },
+    birthday: { post: <g><path d="M16.4 16.2h15.2v-4.2a1.6 1.6 0 0 0-1.6-1.6H18a1.6 1.6 0 0 0-1.6 1.6z" fill={acc} stroke={ink} strokeWidth="1.3" /><path d="M16.4 13q1.9 1.4 3.8 0 1.9 1.4 3.8 0 1.9 1.4 3.8 0 1.9 1.4 3.8 0" fill="none" stroke="#fff" strokeWidth="1.2" /><path d="M24 10.4V6.6" stroke={ink} strokeWidth="1.4" /><path d="M24 2.6c1 1.2 1.3 2.1.6 2.8-.4.4-.8.4-1.2 0-.7-.7-.4-1.6.6-2.8z" fill="#f97316" /></g>, face: { eyes: "happy", mouth: "open" } },
+  };
+  const d = D[id] || D.smiley;
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" style={{ display: "block" }}>
+      {d.bot ? (
+        <g>
+          <path d="M24 14.4V8.6" {...S} /><circle cx="24" cy="7" r="2.2" fill={acc} stroke={ink} strokeWidth="1.4" />
+          <rect x="10.6" y="14.4" width="26.8" height="24" rx="8" fill="#fff" {...S} />
+          <rect x="7.6" y="22.4" width="3.2" height="8" rx="1.6" fill={ink} /><rect x="37.2" y="22.4" width="3.2" height="8" rx="1.6" fill={ink} />
+          {eye(19.4, "dot")}{eye(28.6, "dot")}
+          <g fill="#fb7185" opacity="0.4"><ellipse cx="15.8" cy="32" rx="2.2" ry="1.3" /><ellipse cx="32.2" cy="32" rx="2.2" ry="1.3" /></g>
+          <path d="M21.4 32.2q2.6 2 5.2 0" fill="none" {...S} strokeWidth={1.8} />
+        </g>
+      ) : (
+        <g>{d.pre}{face(d.face)}{d.post}</g>
+      )}
+    </svg>
+  );
 }
 
 // ── Input / Select helpers ──
@@ -23942,7 +23853,7 @@ function TutorNameSettings({ tutorName, setTutorName, panel, T, addNotification 
   );
 }
 
-function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, seasonalUnlocks, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
+function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, seasonalUnlocks, birthday = "", setBirthday, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -24060,6 +23971,31 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
       </div>
 
       <TutorNameSettings tutorName={tutorName} setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} panel={panel} col={col} isDark={isDark} T={T} addNotification={addNotification} />
+
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Birthday</div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, marginBottom: 10 }}>Open F-Minus on your birthday to get the Birthday Star badge. Only the month and day are saved.</div>
+        {(() => {
+          const [bm, bd] = (birthday || "-").split("-");
+          const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+          const days = bm ? new Date(2024, Number(bm), 0).getDate() : 31;
+          const sel = { padding: "8px 10px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.text, fontSize: 13.5 };
+          const update = (m, d) => setBirthday && setBirthday(m && d ? `${m}-${String(Math.min(Number(d), new Date(2024, Number(m), 0).getDate())).padStart(2, "0")}` : "");
+          return (
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <select aria-label="Birthday month" value={bm || ""} onChange={e => update(e.target.value, bd || "01")} style={sel}>
+                <option value="">Month</option>
+                {months.map((m, i) => <option key={m} value={String(i + 1).padStart(2, "0")}>{m}</option>)}
+              </select>
+              <select aria-label="Birthday day" value={bd || ""} onChange={e => update(bm || "01", e.target.value)} style={sel}>
+                <option value="">Day</option>
+                {Array.from({ length: days }, (_, i) => String(i + 1).padStart(2, "0")).map(d => <option key={d} value={d}>{Number(d)}</option>)}
+              </select>
+              {birthday && <button onClick={() => setBirthday && setBirthday("")} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>Clear</button>}
+            </div>
+          );
+        })()}
+      </div>
 
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Time Zone</div>
