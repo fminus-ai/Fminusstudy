@@ -3660,7 +3660,10 @@ export default function FMinusAI() {
   // Holiday profile pictures unlock from this (SEASONS); kept to the last ~4 months.
   const [studyLog, setStudyLog] = useState({});
   const [seasonalUnlocks, setSeasonalUnlocks] = useState([]); // SEASONS ids unlocked for good
-  const [birthday, setBirthday] = useState(""); // "MM-DD" (no year) — for the Birthday Star badge // Notes > Podcasts: [{ id, title, noteId, mode, lines, duration, size, created, storagePath }] — the audio bytes live in IndexedDB + Storage, not here
+  const [birthday, setBirthday] = useState(""); // "MM-DD" (no year) — for the Birthday Star badge
+  // Server-decided profile-picture perks: first 100 accounts, and the developers (/api/perks).
+  // "early" is kept with the account once granted; "developer" is re-checked each visit.
+  const [perks, setPerks] = useState({ early: false, developer: false }); // Notes > Podcasts: [{ id, title, noteId, mode, lines, duration, size, created, storagePath }] — the audio bytes live in IndexedDB + Storage, not here
   const [markColorLabels, setMarkColorLabels] = useState({}); // { "#fbbf24": "Definitions", ... } — a color code for file annotations
   const [notesAutosave, setNotesAutosave] = useState(true); // Notes editor: silently persist edits as you type, vs. only on an explicit Save — see the switch next to Save
   const [soundOn, setSoundOn] = useState(true);
@@ -5257,7 +5260,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], testScores: [], tutorName: "Tutor",
-    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, studyLog: {}, seasonalUnlocks: [], cookieConsent: null, birthday: "", notesAutosave: true,
+    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, studyLog: {}, seasonalUnlocks: [], cookieConsent: null, birthday: "", earlyAdopter: false, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
     colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
@@ -5316,6 +5319,7 @@ export default function FMinusAI() {
     setStudyLog(d.studyLog && typeof d.studyLog === "object" && !Array.isArray(d.studyLog) ? d.studyLog : {});
     setSeasonalUnlocks(Array.isArray(d.seasonalUnlocks) ? d.seasonalUnlocks : []);
     setBirthday(/^\d{2}-\d{2}$/.test(d.birthday || "") ? d.birthday : "");
+    setPerks(prev => ({ ...prev, early: !!d.earlyAdopter }));
     // The account's own answer wins; an answer given on this device before it was saved to the
     // account is kept (and gets saved to it).
     if (d.cookieConsent === "accepted" || d.cookieConsent === "rejected") { setCookieConsent(d.cookieConsent); setCookieConsentState(d.cookieConsent); }
@@ -5470,7 +5474,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, birthday, notesAutosave, uiZoom,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, birthday, earlyAdopter: perks.early, notesAutosave, uiZoom,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -5512,7 +5516,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, birthday, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, birthday, perks, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Bring in changes saved from another tab/device: when this tab comes back into view or gets
   // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
@@ -5790,6 +5794,20 @@ export default function FMinusAI() {
     }
   }, [bootLoaded, account, birthday]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!bootLoaded || !account) return;
+    let on = true;
+    (async () => {
+      try {
+        const r = await fetch("/api/perks", { headers: await aiHeaders() });
+        if (!r.ok) return;
+        const j = await r.json();
+        if (on) setPerks(prev => ({ early: prev.early || !!j.early, developer: !!j.developer }));
+      } catch { /* offline — try next visit */ }
+    })();
+    return () => { on = false; };
+  }, [bootLoaded, account]);
+
   // ---- Explore: real public sets & notes ----
   // Making something Public sends it to /api/publish, which checks size, personal info and runs
   // an AI review (appropriate / useful / matches its title) before it's shared — see that route
@@ -5981,7 +5999,7 @@ export default function FMinusAI() {
     notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} xpNeeded={xpNeeded} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} birthday={birthday} setBirthday={setBirthday} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
+    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} perks={perks} birthday={birthday} setBirthday={setBirthday} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -7628,6 +7646,9 @@ const AVATARS = [
   { id: "halo",    color: "#fbbf24", requireBadge: "b36" },
   { id: "birdie",  color: "#0284c7", requireBadge: "b49" },
   { id: "birthday", color: "#f472b6", requireBadge: "b50" },
+  // Special — decided by the server (/api/perks), not something you can earn
+  { id: "early100", color: "#d97706", requirePerk: "early" },
+  { id: "dev",      color: "#10b981", requirePerk: "developer" },
   // Holidays
   { id: "newyear",      color: "#a855f7", season: "newyear" },
   { id: "valentine",    color: "#e11d48", season: "valentine" },
@@ -7651,7 +7672,9 @@ const SEASONS = [
   { id: "christmas",    label: "Christmas",       on: (y) => new Date(y, 11, 25) },
 ];
 const seasonToday = (d = new Date()) => SEASONS.find(s => localDateStr(s.on(d.getFullYear())) === localDateStr(d)) || null;
-const avatarLockReason = (a, claimedStreakMilestones, earnedBadges, seasonalUnlocks) => {
+const avatarLockReason = (a, claimedStreakMilestones, earnedBadges, seasonalUnlocks, perks) => {
+  if (a.requirePerk === "early" && !perks?.early) return "Only for the first 100 people who joined F-Minus";
+  if (a.requirePerk === "developer" && !perks?.developer) return "Only for the F-Minus developers";
   if (a.requireDays && !(claimedStreakMilestones || []).includes(a.requireDays)) return `Reach a ${a.requireDays}-day streak to unlock`;
   if (a.requireBadge && !(earnedBadges || []).includes(a.requireBadge)) {
     const b = BADGES.find(x => x.id === a.requireBadge);
@@ -7731,6 +7754,8 @@ function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
     halloween: { post: <g><path d="M16.4 17.4l4.6-12c1.8-3.6 6.4-4.4 9.2-1.8-2.8-.3-4.6 1.4-5 4.2l3 9.6z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><path d="M9.6 17.8h28.8" stroke={ink} strokeWidth="3" strokeLinecap="round" /><path d="M17.4 15.2h11.4" stroke="#fde047" strokeWidth="1.8" /></g>, face: { eyes: "dot", winkRight: true, mouth: "cat" } },
     thanksgiving: { post: <g>{hairCap(capShort)}<path d="M33 3.4l1.5 3.3 2.8-1.5-.7 3.3 3.1.5-2.7 2 1.1 2.1-3-.7-1 2.2h-2.4l-1-2.2-3 .7 1.1-2.1-2.7-2 3.1-.5-.7-3.3 2.8 1.5z" fill={acc} stroke={ink} strokeWidth="1" strokeLinejoin="round" /></g>, face: { eyes: "happy" } },
     christmas: { post: <g><path d="M11 22.4c1.2-7 6.4-11 13-11 5.6 0 9.6 3 11.6 7.6l-2.4 1.4c-1-2.6-3-4.4-5.4-4.6z" fill={acc} /><path d="M11 22.4c1.2-7 6.4-11 13-11 5.6 0 9.6 3 11.6 7.6-2.4.2-4.2 1.4-5.2 3.4z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><rect x="9.6" y="20" width="28.8" height="5" rx="2.5" fill="#fff" stroke={ink} strokeWidth="1.4" /><circle cx="37.4" cy="18.4" r="3" fill="#fff" stroke={ink} strokeWidth="1.4" /></g>, face: { eyes: "happy", mouth: "open" } },
+    early100: { post: <g><path d="M18.6 3l3.2 7.6M29.4 3l-3.2 7.6" stroke={acc} strokeWidth="3" strokeLinecap="round" /><circle cx="24" cy="12.2" r="5.6" fill="#fde68a" stroke={ink} strokeWidth="1.4" /><text x="24" y="14.2" textAnchor="middle" fontSize="5.2" fontWeight="800" fontFamily="system-ui, sans-serif" fill={ink}>100</text></g>, face: { eyes: "star", mouth: "open" } },
+    dev: { post: <g>{hairCap(capShort)}<path d="M15.6 5.4l-4 3.6 4 3.6M32.4 5.4l4 3.6-4 3.6M26.2 3.6l-4.4 10.8" fill="none" stroke={acc} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /><g fill="none" stroke={ink} strokeWidth="1.5"><rect x={eyeL - 3.8} y={eyeY - 3} width="7.6" height="6" rx="1.6" /><rect x={eyeR - 3.8} y={eyeY - 3} width="7.6" height="6" rx="1.6" /><path d={`M${eyeL + 3.8} ${eyeY}h1.2`} /></g></g>, face: { mouth: "cat" } },
     birthday: { post: <g><path d="M16.4 16.2h15.2v-4.2a1.6 1.6 0 0 0-1.6-1.6H18a1.6 1.6 0 0 0-1.6 1.6z" fill={acc} stroke={ink} strokeWidth="1.3" /><path d="M16.4 13q1.9 1.4 3.8 0 1.9 1.4 3.8 0 1.9 1.4 3.8 0 1.9 1.4 3.8 0" fill="none" stroke="#fff" strokeWidth="1.2" /><path d="M24 10.4V6.6" stroke={ink} strokeWidth="1.4" /><path d="M24 2.6c1 1.2 1.3 2.1.6 2.8-.4.4-.8.4-1.2 0-.7-.7-.4-1.6.6-2.8z" fill="#f97316" /></g>, face: { eyes: "happy", mouth: "open" } },
   };
   const d = D[id] || D.smiley;
@@ -23858,7 +23883,7 @@ function TutorNameSettings({ tutorName, setTutorName, panel, T, addNotification 
   );
 }
 
-function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, seasonalUnlocks, birthday = "", setBirthday, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
+function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, seasonalUnlocks, perks, birthday = "", setBirthday, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -23938,7 +23963,7 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
             // A limited-edition avatar checks against claimedStreakMilestones (a milestone
             // ever reached, permanent) rather than the live streak, which can drop back to 0
             // later without taking the unlock away with it.
-            const lockReason = avatarLockReason(a, claimedStreakMilestones, earnedBadges, seasonalUnlocks);
+            const lockReason = avatarLockReason(a, claimedStreakMilestones, earnedBadges, seasonalUnlocks, perks);
             const locked = !!lockReason;
             return (
               <button
