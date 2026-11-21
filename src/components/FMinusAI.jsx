@@ -6250,8 +6250,7 @@ export default function FMinusAI() {
            the parent .flip-card's own rotateY transform in the same 3D context, it fights that
            rotation instead of just nudging the card, which is the other half of the flip glitch. */
         .flip-card .lift:hover { transform: none; }
-        .badge-flip { display: grid; transition: transform .12s ease-in-out; will-change: transform; user-select: none; -webkit-user-select: none; }
-        .badge-flip.squash { transform: scaleX(0.02); }
+        .badge-flip { display: grid; will-change: transform; user-select: none; -webkit-user-select: none; }
         .badge-flip > .bface { grid-row: 1; grid-column: 1; display: flex; justify-content: center; }
         .badge-flip > .bface.off { visibility: hidden; pointer-events: none; }
         .badge-flip .lift:hover { transform: none; }
@@ -17573,9 +17572,11 @@ function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotif
   const count = (k) => all.filter(it => it.kind === k).length;
   const chip = { fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 };
   const link = { background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600, padding: "4px 6px" };
-  if (problem === "setup") return null; // table not created yet — nothing to show
+  // Nothing at all until the list has loaded, and nothing if there's nothing shared — no
+  // "Loading…" placeholder that appears and then vanishes or jumps.
+  if (items === null || problem || !(items || []).length) return null;
   return (
-    <div style={{ marginBottom: 28 }}>
+    <div style={{ marginTop: 24, marginBottom: 28 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
         <div style={{ fontWeight: 700, fontSize: 14, color: T.text, flex: 1 }}>Shared by students</div>
         <div role="tablist" style={{ display: "flex", gap: 4, background: isDark ? "#ffffff10" : "#f1f2f4", borderRadius: 10, padding: 3 }}>
@@ -17688,15 +17689,13 @@ function ExplorePage({ sets, setSets, notes, setNotes, myId, col, isDark, T, nav
   return (
     <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Sets and notes other students have shared (every one checked by AI first), plus free pre-made flashcard sets for every subject.</p>
+      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Free pre-made flashcard sets for every subject, plus notes students have made public.</p>
 
       {/* Search — instead of scrolling every folder to find a topic */}
       <div data-tour="explore" style={{ position: "relative", marginBottom: 20 }}>
         <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
         <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic — e.g. "Quadratic Formula" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 13, background: T.inputBg, color: T.inputColor, outline: "none" }} />
       </div>
-
-      <ExploreCommunity q={q} myId={myId} setSets={setSets} setNotes={setNotes} col={col} isDark={isDark} T={T} addNotification={addNotification} addXP={addXP} trackEvent={trackEvent} />
 
       <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10, color: T.text }}>Flashcard Sets</div>
       <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 10 }}>
@@ -17736,6 +17735,10 @@ function ExplorePage({ sets, setSets, notes, setNotes, myId, col, isDark, T, nav
         ))}
         {!filteredLibrary.length && <EmptyState T={T} col={col} title="No topics found" hint={`Nothing matches "${query}" — try a different search.`} />}
       </div>
+      {/* Below the pre-made sets, and only once it has something to show — so opening Explore
+          looks and animates exactly like it always did, with nothing loading in above and
+          pushing the list down. */}
+      <ExploreCommunity q={q} myId={myId} setSets={setSets} setNotes={setNotes} col={col} isDark={isDark} T={T} addNotification={addNotification} addXP={addXP} trackEvent={trackEvent} />
     </div>
   );
 }
@@ -23349,18 +23352,33 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
   // when tapped quickly. Both sides stay in the same grid cell (the hidden one is just
   // invisible) so the card never changes size, and any number of fast taps lands on the
   // right side — each tap flips the target, and the swap happens once the squash finishes.
+  // A real-looking 3D turn done in two halves on ONE element: rotate to edge-on (90°), swap
+  // which side is shown, then rotate back in from the other side (-90° -> 0°). No
+  // backface-visibility / preserve-3d (what made cards vanish and lag), just a perspective
+  // rotateY with a soft shadow. Fast taps simply re-aim it; it always ends on the right side.
   const [showBack, setShowBack] = useState(false);
-  const [squash, setSquash] = useState(false);
+  const [turn, setTurn] = useState({ deg: 0, anim: false, half: "" });
   const targetRef = useRef(false);
   const flipTimer = useRef(null);
-  useEffect(() => () => clearTimeout(flipTimer.current), []);
+  const flipRaf = useRef(0);
+  useEffect(() => () => { clearTimeout(flipTimer.current); cancelAnimationFrame(flipRaf.current); }, []);
   const canFlip = earned && !hidden;
   const toggleFlip = () => {
     if (!canFlip) return;
     targetRef.current = !targetRef.current;
     clearTimeout(flipTimer.current);
-    setSquash(true);
-    flipTimer.current = setTimeout(() => { setShowBack(targetRef.current); setSquash(false); }, 120);
+    cancelAnimationFrame(flipRaf.current);
+    setTurn({ deg: 90, anim: true, half: "out" });
+    flipTimer.current = setTimeout(() => {
+      setShowBack(targetRef.current);
+      setTurn({ deg: -90, anim: false, half: "" });
+      flipRaf.current = requestAnimationFrame(() => { flipRaf.current = requestAnimationFrame(() => setTurn({ deg: 0, anim: true, half: "in" })); });
+    }, 150);
+  };
+  const squash = false;
+  const turnStyle = {
+    transform: `perspective(900px) rotateY(${turn.deg}deg)${turn.deg ? " scale(1.03)" : ""}`,
+    transition: turn.anim ? (turn.half === "out" ? "transform .15s cubic-bezier(.55,0,.9,.4)" : "transform .26s cubic-bezier(.15,.75,.3,1)") : "none",
   };
 
   if (minimal) {
@@ -23386,7 +23404,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
           // The 3D flip itself is unaffected — backface-visibility/transform-style don't care
           // what positioning scheme a face uses, only that they share the same 3D space via
           // the parent.
-          style={{ minHeight: 160, height: "100%", cursor: canFlip ? "pointer" : "default", display: "grid" }}
+          style={{ minHeight: 160, height: "100%", cursor: canFlip ? "pointer" : "default", display: "grid", ...turnStyle }}
         >
           {/* .flip-face's own CSS centers its content vertically (align-items: center) — fine
               for a fixed-height card, but it means a badge with a longer description (more
@@ -23450,7 +23468,7 @@ function BadgeCard({ b, earned, earnedDate, hidden, rc, col, T, i, nextTierBadge
         // comment above for the full why. In short: the box grows to fit a 2-line name or long
         // description instead of text overflowing a fixed-height card, AND every card in a row
         // reads as the same size, a short one just carrying empty space at the bottom.
-        style={{ minHeight: 164, height: "100%", cursor: canFlip ? "pointer" : "default", display: "grid" }}
+        style={{ minHeight: 164, height: "100%", cursor: canFlip ? "pointer" : "default", display: "grid", ...turnStyle }}
       >
         {/* Overriding .flip-face's own centered alignment to flex-start — see the comment on
             the minimal-mode version of this card above. Without it, a badge with a longer,
@@ -23938,6 +23956,7 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
   const stepZoom = (dir) => setUiZoom(APP_ZOOM_LEVELS[Math.max(0, Math.min(APP_ZOOM_LEVELS.length - 1, zoomIdx + dir))]);
   // Two tabs keep settings on one screen instead of one long scroll.
   const [tab, setTab] = useState("account");
+  const [avatarHint, setAvatarHint] = useState(null); // { id, text, pinned } — how to unlock the hovered/tapped picture
   const TABS = [
     { id: "account", label: "Account Details" },
     { id: "thematics", label: "Thematics" },
@@ -24008,7 +24027,9 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
             return (
               <button
                 key={a.id}
-                onClick={() => { if (locked) return; setAvatar(a.id); earnBadge("b19"); }}
+                onClick={() => { if (locked) { setAvatarHint({ id: a.id, text: lockReason, pinned: true }); return; } setAvatar(a.id); earnBadge("b19"); }}
+                onMouseEnter={() => setAvatarHint(h => h?.pinned ? h : { id: a.id, text: locked ? lockReason : "" })}
+                onMouseLeave={() => setAvatarHint(h => h?.pinned ? h : null)}
                 title={locked ? lockReason : a.id}
                 aria-label={locked ? `Locked: ${lockReason}` : `Use ${a.id} as your profile picture`}
                 style={{
@@ -24030,7 +24051,12 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
             );
           })}
         </div>
-        <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Locked ones unlock for good from streak milestones (7, 14, 30, 60, 100 days), badges, and holidays (study 15 minutes on the day) — hover one to see how.</div>
+        {/* How to get the one you're pointing at (or tapped, on a phone). */}
+        <div aria-live="polite" style={{ marginTop: 10, minHeight: 36, fontSize: 12.5, lineHeight: 1.4, borderRadius: 10, padding: avatarHint?.text ? "9px 12px" : "0", background: avatarHint?.text ? (isDark ? "#ffffff10" : "#f1f2f4") : "transparent", color: avatarHint?.text ? T.text : T.textMuted, display: "flex", alignItems: "center", gap: 8 }}>
+          {avatarHint?.text
+            ? <><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>{avatarHint.text}</>
+            : "Locked ones unlock for good from streak milestones, badges, and holidays — point at (or tap) one to see how."}
+        </div>
       </div>
 
       <TutorNameSettings tutorName={tutorName} setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} panel={panel} col={col} isDark={isDark} T={T} addNotification={addNotification} />
