@@ -5297,7 +5297,7 @@ export default function FMinusAI() {
     setNotesAutosave(d.notesAutosave !== false); // missing = an account from before this switch existed → keep the safe default (on)
     setUiZoom(typeof d.uiZoom === "number" ? d.uiZoom : null);
     setMarkColorLabels(d.markColorLabels && typeof d.markColorLabels === "object" ? d.markColorLabels : {});
-    setSavedAudio(Array.isArray(d.savedAudio) ? d.savedAudio : []);
+    setSavedAudio(Array.isArray(d.savedAudio) ? d.savedAudio.map(x => x && x.status === "making" ? { ...x, status: "failed" } : x) : []);
     setStudyLog(d.studyLog && typeof d.studyLog === "object" && !Array.isArray(d.studyLog) ? d.studyLog : {});
     setSeasonalUnlocks(Array.isArray(d.seasonalUnlocks) ? d.seasonalUnlocks : []);
     setListenMarks(d.listenMarks && typeof d.listenMarks === "object" && !Array.isArray(d.listenMarks) ? d.listenMarks : {});
@@ -5640,19 +5640,65 @@ export default function FMinusAI() {
   // offline, no waiting) and up to Storage (bin-files/<user>/audio/<id>.wav) so it's on every
   // device; the account blob only keeps the small details + transcript.
   const audioKey = (id) => `audio:${account?.id || "local"}:${id}`;
-  const saveAudio = async ({ title, noteId, mode, lines, blob, duration }) => {
-    const id = "a" + Date.now();
-    const item = { id, title, noteId: noteId || null, mode, lines: (lines || []).map(l => ({ who: l.who || null, text: l.text })), duration: Math.round(duration || 0), size: blob.size, created: new Date().toISOString(), storagePath: null };
+  const [audioJobs, setAudioJobs] = useState({}); // saved-audio id -> { done, total } while its audio is being made
+  const audioJobIds = useRef(new Set());
+  const deletedAudioIds = useRef(new Set());
+  const storeAudioBlob = async (id, blob) => {
     await fileDbPut(audioKey(id), blob);
-    setSavedAudio(prev => [item, ...prev]);
     if (account?.id && blob.size < 50 * 1024 * 1024) { // the bucket's per-file cap — bigger ones stay on this device
       const path = `${account.id}/audio/${id}.wav`;
       supabase.storage.from(BIN_BUCKET).upload(path, blob, { upsert: true, contentType: "audio/wav" })
         .then(({ error }) => { if (!error) setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, storagePath: path } : x)); })
         .catch(() => {});
     }
+  };
+  // Makes a saved recording's audio in the background: two parts at a time, reusing parts the
+  // player already fetched. The item shows its progress in Notes → Podcasts meanwhile.
+  const runAudioJob = async (item) => {
+    const { id, chunks = [], podcast } = item;
+    if (!chunks.length || audioJobIds.current.has(id)) return;
+    audioJobIds.current.add(id);
+    setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, status: "making" } : x));
+    setAudioJobs(j => ({ ...j, [id]: { done: 0, total: chunks.length } }));
+    try {
+      const results = new Array(chunks.length);
+      let next = 0, done = 0;
+      const worker = async () => {
+        while (next < chunks.length) {
+          const i = next++;
+          const key = (podcast ? "P|" : "R|") + chunks[i];
+          results[i] = TTS_DONE.get(key) || await ttsChunk(chunks[i], podcast, undefined, 3);
+          rememberTts(key, results[i]);
+          done++;
+          setAudioJobs(j => ({ ...j, [id]: { done, total: chunks.length } }));
+        }
+      };
+      await Promise.all([worker(), worker()]);
+      if (deletedAudioIds.current.has(id)) return;
+      const rate = results[0].rate;
+      const blob = pcmToWav(results.map(r => r.pcm), rate);
+      const duration = results.reduce((n, r) => n + r.pcm.length, 0) / 2 / rate;
+      await storeAudioBlob(id, blob);
+      setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, status: "ready", chunks: undefined, duration: Math.round(duration), size: blob.size } : x));
+      addNotification(`"${item.title}" is ready to play in Notes → Podcasts.`);
+    } catch (e) {
+      if (deletedAudioIds.current.has(id)) return;
+      setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, status: "failed" } : x));
+      addNotification(e?.status === 429 ? `Sorry, the voice service is busy, so "${item.title}" isn't finished. Press Retry on it in Notes → Podcasts in a minute.` : `Sorry, "${item.title}" couldn't be finished. Press Retry on it in Notes → Podcasts.`);
+    } finally {
+      audioJobIds.current.delete(id);
+      setAudioJobs(j => { const n = { ...j }; delete n[id]; return n; });
+    }
+  };
+  const saveAudio = ({ title, noteId, mode, lines, blob, duration, chunks, podcast }) => {
+    const id = "a" + Date.now();
+    const item = { id, title, noteId: noteId || null, mode, lines: (lines || []).map(l => ({ who: l.who || null, text: l.text })), duration: Math.round(duration || 0), size: blob ? blob.size : 0, created: new Date().toISOString(), storagePath: null, status: blob ? "ready" : "making", chunks: blob ? undefined : chunks, podcast: !!podcast };
+    setSavedAudio(prev => [item, ...prev]);
+    if (blob) storeAudioBlob(id, blob);
+    else runAudioJob(item);
     return item;
   };
+  const retryAudio = (item) => runAudioJob(item);
   const loadAudioBlob = async (item) => {
     const local = await fileDbGet(audioKey(item.id));
     if (local instanceof Blob) return local;
@@ -5664,6 +5710,7 @@ export default function FMinusAI() {
     return blob;
   };
   const deleteAudio = (item) => {
+    deletedAudioIds.current.add(item.id);
     setSavedAudio(prev => prev.filter(x => x.id !== item.id));
     fileDbDelete(audioKey(item.id));
     if (item.storagePath) supabase.storage.from(BIN_BUCKET).remove([item.storagePath]).catch(() => {});
@@ -5901,7 +5948,7 @@ export default function FMinusAI() {
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} setNotes={setNotes} myId={account?.id || null} {...sharedProps} />,
-    notes:    <NotesPage listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
+    notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} xpNeeded={xpNeeded} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
@@ -6150,6 +6197,8 @@ export default function FMinusAI() {
            so trim the horizontal padding of each page's root wrapper (top/bottom keep theirs). */
         @media (max-width: 700px) {
           .fm-main > div { padding-left: 14px !important; padding-right: 14px !important; }
+          /* Phones: folder rows give the name the room (count + icon box hidden). */
+          .fm-main [data-fcount], .fm-main [data-ficon] { display: none !important; }
         }
         /* Depth system: cards lead with shadow, not borders */
         /* Notion-style restraint: flat cards with a hairline border, not a shadow, by
@@ -6470,7 +6519,7 @@ export default function FMinusAI() {
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
-        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto", scrollbarGutter: "stable", overscrollBehaviorY: "contain", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
+        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto", scrollbarGutter: isMobile ? "auto" : "stable", overscrollBehaviorY: "contain", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
           {/* See DESKTOP_ZOOM_SCALE's own comment — a plain CSS zoom around just the current
               page's content, scoped to pages confirmed to have nothing that computes its own
               on-screen pixel position. Sits inside <main>'s own overflow-y:auto, which is why
@@ -7780,6 +7829,7 @@ function Input({ T, style = {}, ...props }) {
 function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   const minimal = useContext(MinimalModeContext);
   const dark = useContext(DarkModeContext);
+  const mobile = useContext(MobileModeContext);
   const styles = minimal ? {
     // Flat buttons invert on dark backgrounds so they stay visible.
     primary: { background: dark ? "#e6e6e4" : "#191919", color: dark ? "#191919" : "#fff", border: "none", boxShadow: "none" },
@@ -7790,7 +7840,9 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
     secondary: { background: "transparent", color: col.primary, border: `1px solid ${col.primary}` },
     ghost: { background: "transparent", color: "inherit", border: "1px solid #e2e8f033" },
   };
-  return <button style={{ minHeight: variant === "primary" ? (minimal ? 38 : 48) : (minimal ? 34 : 44), padding: minimal ? "8px 16px" : "12px 20px", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: minimal ? 13 : 15, fontWeight: minimal ? 500 : 600, ...styles[variant], ...style }} {...props}>{children}</button>;
+  // Phones: one line, a bit tighter, so a row of header buttons never stacks into tall boxes.
+  const phone = mobile ? { minHeight: minimal ? 36 : 40, padding: minimal ? "7px 12px" : "9px 14px", fontSize: minimal ? 13 : 14, whiteSpace: "nowrap" } : null;
+  return <button style={{ minHeight: variant === "primary" ? (minimal ? 38 : 48) : (minimal ? 34 : 44), padding: minimal ? "8px 16px" : "12px 20px", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: minimal ? 13 : 15, fontWeight: minimal ? 500 : 600, ...styles[variant], ...phone, ...style, ...(mobile ? { whiteSpace: "nowrap" } : null) }} {...props}>{children}</button>;
 }
 
 // A small round icon-only button for a row of secondary utility actions (Tutor/History/Print/
@@ -8778,7 +8830,7 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
                       <span onPointerDown={startDrag(f, folderLeafName(f), "folder")} title="Drag to reorder or nest into another folder" style={{ cursor: "grab", touchAction: "none", color: T.textMuted, flexShrink: 0, padding: "0 2px", fontSize: 15, lineHeight: 1, userSelect: "none" }}>⠿</span>
                     )}
                     <button onClick={() => !isRenaming && toggleFolderOpen(f)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "4px 0", background: "none", border: "none", cursor: isRenaming ? "default" : "pointer", textAlign: "left" }}>
-                      <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: folderColors[f] ? folderColors[f] + "22" : col.light, color: folderColors[f] || col.primary }}>
+                      <div data-ficon="" style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: folderColors[f] ? folderColors[f] + "22" : col.light, color: folderColors[f] || col.primary }}>
                         <TablerIcon id="bin" size={16} color={folderColors[f] || col.primary} />
                       </div>
                       {isRenaming ? (
@@ -8792,7 +8844,7 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
                       ) : (
                         <span style={{ fontWeight: 700, fontSize: 15, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folderLeafName(f)}</span>
                       )}
-                      {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted, flexShrink: 0 }}>{items.length} set{items.length !== 1 ? "s" : ""}</span>}
+                      {!isRenaming && <span data-fcount="" style={{ fontSize: 12, color: T.textMuted, flexShrink: 0 }}>{items.length} set{items.length !== 1 ? "s" : ""}</span>}
                       {!isRenaming && <span style={{ fontSize: 11, color: T.textMuted, flexShrink: 0 }}>{open ? "▲" : "▼"}</span>}
                     </button>
                     {!isRenaming && (
@@ -13962,9 +14014,9 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
       {/* On desktop the month/year sits centered in this same top row and the arrows move to
           the calendar's own left/right edges (below), which frees a whole row of height for the
           grid itself. Phones keep the separate month row — there's no room beside the grid. */}
-      <div style={{ display: mobile ? "flex" : "grid", gridTemplateColumns: "1fr auto 1fr", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: mobile ? 20 : 16 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", minWidth: 0 }}>
-          <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{minimal ? "Calendar" : "Study Calendar"}</div>
+      <div style={{ display: mobile ? "flex" : "grid", flexWrap: mobile ? "wrap" : undefined, gridTemplateColumns: "1fr auto 1fr", justifyContent: "space-between", alignItems: "center", gap: mobile ? 10 : 12, marginBottom: mobile ? 16 : 16 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", minWidth: 0, ...(mobile ? { width: "100%", justifyContent: "space-between" } : null) }}>
+          <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text, whiteSpace: "nowrap" }}>{minimal || mobile ? "Calendar" : "Study Calendar"}</div>
           {viewToggle}
         </div>
         {/* Arrows hug the month name instead of sticking out past the grid's edges (they
@@ -13981,7 +14033,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
               confirmLabel: "Delete all",
               kind: "delete-all-calendar-events",
               onConfirm: deleteAllEvents,
-            })} style={{ padding: minimal ? "8px 12px" : "12px 14px", color: "#ef4444", borderColor: "#ef4444", display: "flex", alignItems: "center" }}>
+            })} style={{ padding: minimal ? "8px 12px" : (mobile ? "9px 12px" : "12px 14px"), color: "#ef4444", borderColor: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.5 8h6l.5-8" /></svg>
             </Btn>
           )}
@@ -17470,7 +17522,7 @@ function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotif
         const { data, error } = await supabase.from("public_items").select("id, owner, owner_name, kind, title, subject, size, updated_at").order("updated_at", { ascending: false }).limit(500);
         if (!on) return;
         if (error) { setProblem(/does not exist|could not find/i.test(error.message || "") ? "setup" : "load"); setItems([]); return; }
-        setItems(data || []);
+        setItems(Array.isArray(data) ? data : []);
       } catch { if (on) { setProblem("load"); setItems([]); } }
     })();
     return () => { on = false; };
@@ -19204,6 +19256,15 @@ async function ttsChunk(text, podcast, signal, retries = 0) {
   return { pcm: new Uint8Array(await resp.arrayBuffer()), rate };
 }
 
+// Finished voice chunks (by voice + text), shared between the Listen player and background
+// "Save to Podcasts" jobs, so a part you've already listened to is never fetched twice.
+// Kept small — each entry is raw audio.
+const TTS_DONE = new Map();
+function rememberTts(key, res) {
+  TTS_DONE.delete(key);
+  TTS_DONE.set(key, res);
+  while (TTS_DONE.size > 12) TTS_DONE.delete(TTS_DONE.keys().next().value);
+}
 function pcmToWav(parts, rate) {
   const dataLen = parts.reduce((n, p) => n + p.length, 0);
   const buf = new ArrayBuffer(44 + dataLen);
@@ -19355,8 +19416,10 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
   const getChunk = (text, podcast, signal, retries = 0) => {
     const key = (podcast ? "P|" : "R|") + text;
     let p = cacheRef.current.get(key);
+    if (!p && TTS_DONE.has(key)) { p = Promise.resolve(TTS_DONE.get(key)); cacheRef.current.set(key, p); }
     if (!p) {
       p = ttsChunk(text, podcast, signal, retries);
+      p.then(res => rememberTts(key, res), () => {});
       cacheRef.current.set(key, p);
       p.catch(() => { if (cacheRef.current.get(key) === p) cacheRef.current.delete(key); });
     }
@@ -19559,14 +19622,21 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
   const versionKey = mode + "|" + (mode === "podcast" ? JSON.stringify(script || null) : note.content || "");
+  // Saving is instant: the recording is added to Notes → Podcasts right away and its audio is
+  // made in the background (two parts at a time, reusing anything already played), so you can
+  // keep listening or close this.
   const save = async () => {
     if (!onSave) return;
-    const rec = await makeRecording("save");
-    if (!rec) return;
+    setError("");
+    const podcast = mode === "podcast";
+    let src = podcast ? script : true;
+    if (podcast && !src) { src = await makeScript(); if (!src) return; }
+    const recLines = podcast ? podcastLinesFor(src) : readLines;
+    if (!recLines.length) { setError("This note is empty, so there's nothing to record."); return; }
     try {
-      await onSave({ title: `${note.title || "Untitled note"}${rec.podcast ? " — podcast" : " — read aloud"}`, noteId: note.id, mode: rec.podcast ? "podcast" : "read", lines: rec.lines, blob: rec.blob, duration: rec.duration });
-      setSavedKey(rec.podcast ? "podcast|" + JSON.stringify(rec.script) : versionKey);
-      setNotice("Saved — find it in Notes → Podcasts.");
+      onSave({ title: `${note.title || "Untitled note"}${podcast ? " — podcast" : " — read aloud"}`, noteId: note.id, mode: podcast ? "podcast" : "read", lines: recLines, podcast, chunks: buildChunks(recLines).map(c => c.text) });
+      setSavedKey(podcast ? "podcast|" + JSON.stringify(src) : versionKey);
+      setNotice("Saving — it's in Notes → Podcasts and will be ready to play in a minute. You can keep listening or close this.");
     } catch {
       setError("Sorry, I couldn't save it on this device.");
     }
@@ -19583,6 +19653,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
   }, []);
 
   const switchMode = (m) => { stopSpeech(); setIdx(0); setError(""); setMode(m); };
+  const narrow = typeof window !== "undefined" && window.innerWidth < 520;
   const iconBtn = { width: 36, height: 36, borderRadius: "50%", border: `1px solid ${T.border}`, background: T.surface, color: T.text, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, flexShrink: 0 };
   const cur = lines[idx];
   const needsScript = mode === "podcast" && !script;
@@ -19595,7 +19666,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
         <button onClick={() => { stopSpeech(); abortRef.current?.abort(); onClose(); }} title="Close" aria-label="Close" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
       </div>
       <div role="tablist" style={{ display: "flex", gap: 4, background: isDark ? "#ffffff10" : "#f1f2f4", borderRadius: 10, padding: 3, marginBottom: 12 }}>
-        {[["read", "Read my note"], ["podcast", "Podcast — explains it more"]].map(([m, label]) => (
+        {[["read", "Read my note"], ["podcast", narrow ? "Podcast" : "Podcast — explains it more"]].map(([m, label]) => (
           <button key={m} role="tab" aria-selected={mode === m} onClick={() => switchMode(m)} style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12.5, fontWeight: 700, background: mode === m ? col.primary : "transparent", color: mode === m ? "#fff" : T.textMuted }}>{label}</button>
         ))}
       </div>
@@ -19683,7 +19754,7 @@ function fmtDuration(sec) {
   const s = Math.max(0, Math.round(sec || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
-function SavedAudioItem({ item, loadBlob, onDelete, onRename, note, onOpenNote, requestConfirm, marked = new Set(), onMark, col, T, isDark }) {
+function SavedAudioItem({ job, onRetry, item, loadBlob, onDelete, onRename, note, onOpenNote, requestConfirm, marked = new Set(), onMark, col, T, isDark }) {
   const [url, setUrl] = useState(null);
   const [cur, setCur] = useState(-1);
   const audioElRef = useRef(null);
@@ -19747,12 +19818,24 @@ function SavedAudioItem({ item, loadBlob, onDelete, onRename, note, onOpenNote, 
             <div style={{ fontSize: 14, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</div>
           )}
           <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>
-            {item.mode === "podcast" ? "Podcast" : "Read aloud"} · {fmtDuration(item.duration)} · {isNaN(date) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+            {item.mode === "podcast" ? "Podcast" : "Read aloud"}{item.status === "making" || item.status === "failed" ? "" : ` · ${fmtDuration(item.duration)}`} · {isNaN(date) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
           </div>
         </div>
       </div>
       <div style={{ marginTop: 10 }}>
-        {url ? (
+        {item.status === "making" ? (
+          <div style={{ fontSize: 12.5, color: T.textMuted }}>
+            <div style={{ marginBottom: 6 }}>Making the audio{job ? `… part ${Math.min(job.done + 1, job.total)} of ${job.total}` : "…"} — you can leave this page.</div>
+            <div style={{ height: 6, borderRadius: 3, background: isDark ? "#ffffff14" : "#e5e7eb", overflow: "hidden" }}>
+              <div style={{ width: `${job ? Math.max(4, (job.done / job.total) * 100) : 4}%`, height: "100%", background: col.primary, transition: "width .4s ease" }} />
+            </div>
+          </div>
+        ) : item.status === "failed" ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 12.5, color: "#dc2626" }}>The audio didn&apos;t finish.</span>
+            <button onClick={() => onRetry && onRetry(item)} style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontWeight: 700, fontSize: 12 }}>Retry</button>
+          </div>
+        ) : url ? (
           <audio ref={audioElRef} controls autoPlay src={url} onTimeUpdate={onTime} style={{ width: "100%", height: 40 }} />
         ) : (
           <button onClick={ensure} disabled={loading} aria-label={`Play ${item.title}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: loading ? "default" : "pointer", fontWeight: 700, fontSize: 12.5 }}>
@@ -19764,7 +19847,7 @@ function SavedAudioItem({ item, loadBlob, onDelete, onRename, note, onOpenNote, 
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 2, marginTop: 8, marginLeft: -6 }}>
         <button style={link} onClick={() => setShowText(v => !v)}>{showText ? "Hide text" : "Show text"}</button>
-        <button style={link} onClick={download}>Download</button>
+        {(!item.status || item.status === "ready") && <button style={link} onClick={download}>Download</button>}
         {note && <button style={link} onClick={() => onOpenNote(note)}>Open note</button>}
         <button style={link} onClick={() => { setDraft(item.title); setRenaming(true); }}>Rename</button>
         <button style={{ ...link, color: "#ef4444" }} onClick={() => requestConfirm ? requestConfirm({ title: "Delete this recording?", message: `"${item.title}" will be deleted from every device.`, confirmLabel: "Delete", kind: "delete-audio", onConfirm: () => onDelete(item) }) : onDelete(item)}>Delete</button>
@@ -19775,7 +19858,7 @@ function SavedAudioItem({ item, loadBlob, onDelete, onRename, note, onOpenNote, 
     </div>
   );
 }
-function SavedAudioList({ items, loadBlob, onDelete, onRename, notes, onOpenNote, requestConfirm, listenMarks = {}, onMark, col, T, isDark }) {
+function SavedAudioList({ audioJobs = {}, onRetry, items, loadBlob, onDelete, onRename, notes, onOpenNote, requestConfirm, listenMarks = {}, onMark, col, T, isDark }) {
   if (!items.length) return (
     <div style={{ textAlign: "center", padding: "48px 20px", color: T.textMuted, border: `1px dashed ${T.border}`, borderRadius: 16 }}>
       <TablerIcon id="listen" size={28} color={T.textMuted} />
@@ -19785,12 +19868,12 @@ function SavedAudioList({ items, loadBlob, onDelete, onRename, notes, onOpenNote
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      {items.map(it => <SavedAudioItem key={it.id} item={it} loadBlob={loadBlob} onDelete={onDelete} onRename={onRename} note={notes.find(n => n.id === it.noteId)} onOpenNote={onOpenNote} requestConfirm={requestConfirm} marked={new Set(listenMarks[it.noteId || it.id] || [])} onMark={(t) => onMark && onMark(it.noteId || it.id, t)} col={col} T={T} isDark={isDark} />)}
+      {items.map(it => <SavedAudioItem key={it.id} job={audioJobs[it.id]} onRetry={onRetry} item={it} loadBlob={loadBlob} onDelete={onDelete} onRename={onRename} note={notes.find(n => n.id === it.noteId)} onOpenNote={onOpenNote} requestConfirm={requestConfirm} marked={new Set(listenMarks[it.noteId || it.id] || [])} onMark={(t) => onMark && onMark(it.noteId || it.id, t)} col={col} T={T} isDark={isDark} />)}
     </div>
   );
 }
 
-function NotesPage({ onPublish, publishing = {}, listenMarks = {}, toggleListenMark, savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, listenMarks = {}, toggleListenMark, savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -21843,7 +21926,7 @@ function NotesPage({ onPublish, publishing = {}, listenMarks = {}, toggleListenM
           )}
         </div>
         {editing
-          ? <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+          ? <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0, ...(mobile ? { flexShrink: 1, flexWrap: "wrap", minWidth: 0, width: "100%" } : null) }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }} title={notesAutosave ? "Autosave is on — every change saves on its own; exiting also checkpoints a restorable version" : "Autosave is off — nothing persists until you exit"}>
                 <span style={{ fontSize: 11.5, color: T.textMuted }}>Autosave</span>
                 <button onClick={() => setNotesAutosave(!notesAutosave)} style={{ width: 32, height: 18, borderRadius: 9, flexShrink: 0, background: notesAutosave ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
@@ -21861,7 +21944,7 @@ function NotesPage({ onPublish, publishing = {}, listenMarks = {}, toggleListenM
                   leaving the note entirely is view mode's own Exit, right below. */}
               <Btn col={col} onClick={save} style={{ minHeight: 34, padding: "0 16px", fontSize: 12.5 }}>Exit</Btn>
             </div>
-          : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", flexShrink: 0 }}>
+          : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", flexShrink: 0, ...(mobile ? { flexShrink: 1, minWidth: 0, width: "100%", justifyContent: "flex-start", gap: 6 } : null) }}>
               {/* Zoom was only reachable from the editing toolbar before — just as useful while
                   only reading a note (small print on a phone, projecting a note for a class). */}
               <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} title="Zoom" style={{ height: 34, borderRadius: 8, border: `1px solid ${T.border}`, background: T.surface, color: T.text, fontSize: 12.5, padding: "0 6px", cursor: "pointer" }}>
@@ -22139,7 +22222,7 @@ function NotesPage({ onPublish, publishing = {}, listenMarks = {}, toggleListenM
           </button>
         ))}
       </div>
-      <SavedAudioList listenMarks={listenMarks} onMark={toggleListenMark} items={savedAudio} loadBlob={loadAudioBlob} onDelete={deleteAudio} onRename={renameAudio} notes={notes}
+      <SavedAudioList audioJobs={audioJobs} onRetry={retryAudio} listenMarks={listenMarks} onMark={toggleListenMark} items={savedAudio} loadBlob={loadAudioBlob} onDelete={deleteAudio} onRename={renameAudio} notes={notes}
         onOpenNote={(n) => { setNotesTab("notes"); openNote(n, false); }} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
     </div>
   );
@@ -22436,7 +22519,7 @@ function NotesPage({ onPublish, publishing = {}, listenMarks = {}, toggleListenM
                       {minimal ? (
                         <TablerIcon id="bin" size={14} color={folderColors[f] || T.textMuted} />
                       ) : (
-                        <div style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: folderColors[f] ? folderColors[f] + "22" : col.light, color: folderColors[f] || col.primary }}>
+                        <div data-ficon="" style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: folderColors[f] ? folderColors[f] + "22" : col.light, color: folderColors[f] || col.primary }}>
                           <TablerIcon id="bin" size={16} color={folderColors[f] || col.primary} />
                         </div>
                       )}
@@ -22451,7 +22534,7 @@ function NotesPage({ onPublish, publishing = {}, listenMarks = {}, toggleListenM
                       ) : (
                         <span style={{ fontSize: minimal ? 13 : 15, fontWeight: 600, color: T.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folderLeafName(f)}</span>
                       )}
-                      {!isRenaming && <span style={{ fontSize: 12, color: T.textMuted, flexShrink: 0 }}>{items.length} note{items.length !== 1 ? "s" : ""}</span>}
+                      {!isRenaming && <span data-fcount="" style={{ fontSize: 12, color: T.textMuted, flexShrink: 0 }}>{items.length} note{items.length !== 1 ? "s" : ""}</span>}
                       {!isRenaming && <span style={{ fontSize: minimal ? 10 : 11, color: T.textMuted, flexShrink: 0 }}>{open ? "▲" : "▼"}</span>}
                     </button>
                     {!isRenaming && (
@@ -23433,7 +23516,7 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
               <span style={{ fontSize: 12, color: T.textMuted }}>{unlocked.length}/{list.length}</span>
               {locked.length > 0 && (
                 <button onClick={() => setOpen(o => ({ ...o, [tier.id]: !o[tier.id] }))} style={{ marginLeft: "auto", padding: "5px 12px", borderRadius: 20, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: isOpen ? rc : (isDark ? rc + "22" : rc + "14"), color: isOpen ? "#fff" : rc }}>
-                  {isOpen ? "Show fewer" : `Show all (${locked.length} locked)`}
+                  {isOpen ? "Show fewer" : `Show all (${locked.length})`}
                 </button>
               )}
             </div>
@@ -23840,11 +23923,11 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
     <div style={{ padding: 24, maxWidth: 860, margin: "0 auto" }}>
       <div className={minimalMode ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimalMode ? 30 : 24, marginBottom: 20, color: T.text }}>{tr("Settings")}</div>
 
-      <div style={{ display: "flex", gap: 8, borderBottom: `1px solid ${T.border}`, marginBottom: 22 }}>
+      <div style={{ display: "flex", gap: mobile ? 0 : 8, borderBottom: `1px solid ${T.border}`, marginBottom: 22, overflowX: "auto", scrollbarWidth: "none" }}>
         {TABS.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)} style={{
-            padding: "13px 26px", background: "transparent", border: "none", cursor: "pointer",
-            fontSize: 16, fontWeight: tab === t.id ? 700 : 500, whiteSpace: "nowrap",
+            padding: mobile ? "11px 4px" : "13px 26px", flexShrink: mobile ? 1 : 0, flex: mobile ? 1 : undefined, background: "transparent", border: "none", cursor: "pointer",
+            fontSize: mobile ? 13.5 : 16, fontWeight: tab === t.id ? 700 : 500, whiteSpace: "nowrap",
             color: tab === t.id ? (minimalMode ? T.text : col.primary) : T.textMuted,
             borderBottom: `2.5px solid ${tab === t.id ? (minimalMode ? T.text : col.primary) : "transparent"}`,
             marginBottom: -1, transition: "color 0.15s, border-color 0.15s",
