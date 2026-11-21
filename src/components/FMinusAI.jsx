@@ -3472,9 +3472,16 @@ export default function FMinusAI() {
   // this, scrolling halfway down Notes and switching to the Resource Bin left the Bin scrolled
   // halfway down too. Layout effect so the new page never paints at the old position.
   const mainScrollRef = useRef(null);
+  // behavior "instant" — the global smooth-scroll rule turned this into a glide that the new
+  // page's own layout could interrupt halfway, leaving it part-way down. Re-checked a couple
+  // of frames later in case the page grew/zoomed after its first paint.
   useLayoutEffect(() => {
-    if (mainScrollRef.current) mainScrollRef.current.scrollTop = 0;
-    if (typeof window !== "undefined" && window.scrollY) window.scrollTo(0, 0);
+    const el = mainScrollRef.current;
+    const top = () => { if (el && el.scrollTop) el.scrollTo({ top: 0, behavior: "instant" }); };
+    top();
+    if (typeof window !== "undefined" && window.scrollY) window.scrollTo({ top: 0, behavior: "instant" });
+    const r = requestAnimationFrame(() => { top(); requestAnimationFrame(top); });
+    return () => cancelAnimationFrame(r);
   }, [page]);
   const [sets, setSets] = useState(INITIAL_SETS);
   // Folders are user-defined labels for sorting sets (by subject or however they like) —
@@ -18871,6 +18878,15 @@ function SlashMenu({ items, selected, x, y, col, isDark, T, onPick }) {
 // state for anything defined that way. Docs' own toolbar buttons hover to a flat gray fill
 // rather than this app's usual tinted-primary hover, hence the plain background swap here
 // instead of reaching for col.primary.
+// Pins a scroll box where it is for the next few frames (instant, no smooth glide), so an
+// editing command can't make the page jump.
+function holdScrollPosition(el) {
+  if (!el) return;
+  const top = el.scrollTop;
+  const fix = () => { if (Math.abs(el.scrollTop - top) > 1) el.scrollTo({ top, behavior: "instant" }); };
+  requestAnimationFrame(() => { fix(); requestAnimationFrame(fix); });
+  [60, 160, 320].forEach(ms => setTimeout(fix, ms));
+}
 function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
   const hoverBg = isDark ? "#3c4043" : "#e8eaed";
   return (
@@ -19813,6 +19829,7 @@ function SavedAudioList({ audioJobs = {}, onRetry, items, loadBlob, onDelete, on
 
 function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, listenMarks = {}, toggleListenMark, savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
+  const tabletMode = useContext(TabletModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
   const notesFileInputRef = useRef(null);
@@ -20764,19 +20781,6 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     pendingImageSpot.current = sel.getRangeAt(0).cloneRange();
     imageInputRef.current?.click();
   };
-  const clearInlineFormatting = () => {
-    if (!requireLiveSelectionText()) return;
-    restoreSavedRange();
-    document.execCommand("removeFormat");
-    const sel = window.getSelection();
-    if (sel.rangeCount) {
-      const range = sel.getRangeAt(0);
-      Array.from(contentRef.current.querySelectorAll("span[data-cat]")).forEach(span => {
-        if (range.intersectsNode(span)) { while (span.firstChild) span.parentNode.insertBefore(span.firstChild, span); span.remove(); }
-      });
-    }
-    syncContentFromDom();
-  };
   const setHeading = (level) => { if (!restoreSavedRange()) return; document.execCommand("formatBlock", false, level ? `H${level}` : "P"); syncContentFromDom(); };
   // Line spacing is per-paragraph, not a character-range style — there's no execCommand for
   // it, so apply it straight to each block the selection touches, same approach toggleQuote/
@@ -20978,11 +20982,14 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   };
   const toolbarSelect = { height: 36, borderRadius: 8, border: "none", background: "transparent", color: isDark ? "#e8eaed" : "#3c4043", fontSize: 16, fontWeight: 400, padding: "0 6px", cursor: "pointer", fontFamily: "Arial, sans-serif" };
   const toolbarDivider = <div style={{ width: 1, height: 26, background: T.border, margin: "0 4px" }} />;
+  const holdNoteScroll = () => holdScrollPosition(document.querySelector(".fm-main"));
   const writerQuickBtn = { padding: "5px 9px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: T.text, fontSize: 11, fontWeight: 600, cursor: "pointer" };
   const writingBtn = { padding: "6px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" };
   const thinkingDots = (size = 5) => [0, 1, 2].map(d => <span key={d} style={{ width: size, height: size, borderRadius: "50%", background: col.primary, display: "inline-block", animation: `bounceDot 1.2s ${d * 0.16}s infinite ease-in-out` }} />);
   const toolbar = (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingBottom: 12, marginBottom: 12, borderBottom: `1px solid ${T.border}` }}>
+    // Using any tool (bold, quote, lists, font, size...) keeps the page exactly where it is —
+    // the browser otherwise scrolls the caret into view with a smooth glide every time.
+    <div onMouseDownCapture={holdNoteScroll} onClickCapture={holdNoteScroll} onChangeCapture={holdNoteScroll} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingBottom: 12, marginBottom: 12, borderBottom: `1px solid ${T.border}` }}>
       <ToolbarIconBtn isDark={isDark} title="Undo (Ctrl/Cmd+Z)" onClick={() => { if (restoreSavedRange()) { document.execCommand("undo"); syncContentFromDom(); } }}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h7a4 4 0 1 1 0 8H8" /><path d="M4 9l3.2-3.2M4 9l3.2 3.2" /></svg>
       </ToolbarIconBtn>
@@ -21088,10 +21095,6 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       </ToolbarIconBtn>
       <ToolbarIconBtn isDark={isDark} title="Quote" onClick={toggleQuote}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z" /></svg>
-      </ToolbarIconBtn>
-      {toolbarDivider}
-      <ToolbarIconBtn isDark={isDark} title="Clear formatting — removes bold, colors, sizes, fonts, etc. from the selected text" onClick={clearInlineFormatting}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3.27 5L2 6.27l6.97 6.97L6.5 19h3l1.57-3.66L16.73 21 18 19.73 3.55 5.27 3.27 5zM6 5v.18L8.82 8h2.4l-.72 1.68 2.1 2.1L14.21 8H20V5H6z" /></svg>
       </ToolbarIconBtn>
     </div>
   );
@@ -21843,7 +21846,9 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       {/* A solid color, not T.header (a ~6% translucent tint over the canvas in dark mode) —
           translucent let the white page bleed through crisply as it scrolled underneath,
           instead of looking like an actual opaque bar. */}
-      <div style={{ position: "sticky", top: 0, zIndex: 20, background: isDark ? "#191919" : T.header }}>
+      {/* On desktop the bar runs all the way to the window's right edge (under the floating
+          checklist/mic buttons), while everything inside it stays exactly where it was. */}
+      <div style={{ position: "sticky", top: 0, zIndex: 20, background: isDark ? "#191919" : T.header, ...(!mobile && !tabletMode ? { marginRight: -CHECKLIST_GUTTER, paddingRight: CHECKLIST_GUTTER } : null) }}>
       {/* Google-Docs-style header: Back + title hug the left edge; every control (autosave,
           history, writing mode, save) is a compact cluster pinned to the top-right corner —
           instead of everything crammed into one narrow, centered column. */}
