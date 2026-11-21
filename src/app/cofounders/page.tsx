@@ -13,8 +13,8 @@ const COFOUNDERS: { name: string; role: string; bio: string[] }[] = [
     name: "Jai Rajwat",
     role: "Cofounder",
     bio: [
-      "Jai is a student at Odle Middle School and a cofounder of F-Minus AI. With so many people around him building and publishing their own apps, he wanted to find out what that process was really like — and set out to build something that could genuinely help students study, no matter where they are. He and William hope to eventually reach over 10,000 students and give F-Minus the attention it deserves.",
-      "Outside of F-Minus, he plays soccer and video games with his friends.",
+      "Jai is currently a student at Odle Middle School and a cofounder of F-Minus AI. With so many people around him building and publishing their own apps, I wanted to find out what that process was really like — and set out to build something that could genuinely help students study, no matter where they are.",
+      "Outside of coding, I enjoy playing soccer with my friends.",
     ],
   },
 ];
