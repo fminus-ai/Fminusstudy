@@ -9,7 +9,14 @@ export const metadata: Metadata = {
 // Fill in each bio below — any paragraphs you put in `bio` show up under the name.
 const COFOUNDERS: { name: string; role: string; bio: string[] }[] = [
   { name: "William Hu", role: "Cofounder", bio: [] },
-  { name: "Jai Rajwat", role: "Cofounder", bio: [] },
+  {
+    name: "Jai Rajwat",
+    role: "Cofounder",
+    bio: [
+      "Jai is a student at Odle Middle School and a cofounder of F-Minus AI. He started the project wanting to build a study app that could genuinely help students everywhere, and to learn firsthand what it actually takes to build a company from the ground up.",
+      "Outside of F-Minus, he plays soccer.",
+    ],
+  },
 ];
 
 export default function Cofounders() {

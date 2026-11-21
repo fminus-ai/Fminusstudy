@@ -138,6 +138,45 @@ function getAnalyticsSessionId() {
   return analyticsSessionId;
 }
 
+// Cookie/analytics consent — a real opt-in gate, not just a notice: nothing in `track` below
+// ever fires until this is explicitly "accepted" (never on "rejected" or the undecided null
+// state), matching GDPR/ePrivacy's "ask first, not ask forgiveness" rule for anything beyond
+// strictly-necessary storage. localStorage (not the account blob) because this is a per-
+// browser/device privacy choice that has to apply even before anyone signs in, and has to
+// stick even if they never sign in at all. See CookieConsentBanner for the UI.
+const COOKIE_CONSENT_KEY = "fminus:cookieConsent";
+function getCookieConsent() {
+  try { return localStorage.getItem(COOKIE_CONSENT_KEY); } catch { return null; }
+}
+function setCookieConsent(value) {
+  try { localStorage.setItem(COOKIE_CONSENT_KEY, value); } catch { /* ignore */ }
+}
+
+// The actual consent gate — shown on every screen (landing, auth, and the signed-in app) until
+// the visitor picks one, mounted directly in the main component so it can share its theme
+// tokens rather than hardcoding its own. No "X" to dismiss without choosing: the point is an
+// actual decision, not a notice someone can swipe away and forget.
+function CookieConsentBanner({ onAccept, onReject, col, T, isDark }) {
+  return (
+    <div role="dialog" aria-label="Cookie preferences" style={{
+      position: "fixed", bottom: 16, left: 16, right: 16, zIndex: 2147483000,
+      maxWidth: 520, margin: "0 auto", display: "flex", flexDirection: "column", gap: 12,
+      background: isDark ? "#20242cF2" : "#ffffffF5", border: `1px solid ${T.border}`, borderRadius: 16,
+      boxShadow: "var(--sh-lg)", backdropFilter: "blur(14px)", padding: "18px 20px",
+    }}>
+      <div style={{ fontSize: 13, lineHeight: 1.5, color: T.text }}>
+        F-Minus uses essential local storage to keep you signed in. With your OK, it also logs
+        anonymous, aggregate usage — never sold, never used for ads — to help us see what to
+        improve. Read our <a href="/privacy" style={{ color: col.primary, fontWeight: 600 }}>Privacy Policy</a>.
+      </div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+        <button onClick={onReject} style={{ padding: "8px 16px", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer", border: `1px solid ${T.border}`, background: "transparent", color: T.textMuted }}>Reject</button>
+        <button onClick={onAccept} style={{ padding: "8px 16px", borderRadius: 9, fontSize: 13, fontWeight: 700, cursor: "pointer", border: "none", background: col.primary, color: "#fff" }}>Accept</button>
+      </div>
+    </div>
+  );
+}
+
 // Fire-and-forget usage tracking — insert-only (see supabase/events.sql: no user can read this
 // table back through the public anon key, only the server-side /api/analytics route can, via
 // the service_role key, and only in aggregate). Never throws or blocks the UI: a missing table
@@ -147,6 +186,7 @@ function getAnalyticsSessionId() {
 // every row so a question like "does theme affect study performance" is a plain GROUP BY on
 // that column later, no join against a separate settings-history table required.
 async function track(eventName, metadata, context) {
+  if (getCookieConsent() !== "accepted") return;
   try {
     const { data } = await supabase.auth.getSession();
     await supabase.from("events").insert({
@@ -3907,6 +3947,12 @@ export default function FMinusAI() {
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState("signup"); // which mode AuthScreen opens in
 
+  // Cookie/analytics consent — null until the visitor actually chooses, so the banner (below)
+  // shows on every screen (landing, auth, and the signed-in app) until they do. See
+  // getCookieConsent/track's own comments for why this gates analytics specifically.
+  const [cookieConsent, setCookieConsentState] = useState(() => getCookieConsent());
+  const decideCookieConsent = (value) => { setCookieConsent(value); setCookieConsentState(value); };
+
   // Theme accent and background color apply in minimal mode too — minimal only flattens
   // the surfaces/shadows, it doesn't lock the user out of Thematics.
 
@@ -5702,7 +5748,7 @@ export default function FMinusAI() {
     notes:    <NotesPage listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} {...sharedProps} />,
+    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -5773,6 +5819,7 @@ export default function FMinusAI() {
             onGetStarted={() => { setAuthMode("signup"); setShowAuth(true); }}
             onSignIn={() => { setAuthMode("signin"); setShowAuth(true); }}
           />
+          {cookieConsent == null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
         </>
       );
     }
@@ -5783,6 +5830,7 @@ export default function FMinusAI() {
         {!bootLoaded
           ? <div style={{ color: T.textMuted, fontSize: 14 }}>Loading your account<Dots /></div>
           : <AuthScreen col={col} isDark={isDark} T={T} onSignUp={signUp} onSignIn={signInExisting} onResetPassword={resetPassword} initialMode={authMode} onBack={() => setShowAuth(false)} />}
+        {cookieConsent == null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
       </div>
     );
   }
@@ -6505,6 +6553,7 @@ export default function FMinusAI() {
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
+      {cookieConsent == null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
     </div>
     </FocusModeContext.Provider>
     </ZoomContext.Provider>
@@ -23291,7 +23340,7 @@ function TutorNameSettings({ tutorName, setTutorName, wakeWordOn, setWakeWordOn,
   );
 }
 
-function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet }) {
+function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -23602,6 +23651,20 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Send Feedback</div>
         <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Ideas, bugs, or praise — goes straight to the team.</div>
         <FeedbackPanel col={col} isDark={isDark} T={T} addNotification={addNotification} />
+      </div>
+      )}
+
+      {tab === "account" && (
+      <div className="card rise" style={{ ...panel, marginTop: 16, marginBottom: 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Anonymous Usage Analytics</div>
+            <div style={{ fontSize: 12, color: T.textMuted }}>Aggregate, anonymous usage data that helps us improve F-Minus — never sold, never used for ads. See our <a href="/privacy" style={{ color: col.primary, fontWeight: 600 }}>Privacy Policy</a>.</div>
+          </div>
+          <button onClick={() => setCookieConsent(cookieConsent === "accepted" ? "rejected" : "accepted")} aria-pressed={cookieConsent === "accepted"} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: cookieConsent === "accepted" ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative" }}>
+            <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: cookieConsent === "accepted" ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
+          </button>
+        </div>
       </div>
       )}
     </div>
