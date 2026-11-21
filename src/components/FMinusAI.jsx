@@ -15582,6 +15582,12 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
   // never do, so a glide in progress can't unstick itself.
   const scrollBoxRef = useRef(null);
   const stickRef = useRef(true);
+  // Side padding that keeps the chat in a centered 720px column; on the desktop page the box
+  // also covers the right gutter (chatGutter), so the right side gets that much extra to stay
+  // centered in the visible area.
+  const chatGutter = !inPanel && !mobile && !tablet ? CHECKLIST_GUTTER / (zoom || 1) : 0;
+  const chatSideL = inPanel ? "16px" : `max(16px, calc((100% - ${chatGutter}px - 688px) / 2))`;
+  const chatSideR = inPanel ? "16px" : `calc(${chatSideL} + ${chatGutter}px)`;
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const scrollAnimRef = useRef(null);
   const scrollToLatest = () => {
@@ -17112,6 +17118,9 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       // the page-zoom wrapper's own allowlist was built to avoid.
       zoom: inPanel ? 1 : zoom,
       position: "relative",
+      // Reach into the right-hand gutter (kept clear for the floating checklist/mic) so the
+      // chat's scrollbar sits at the window's very right edge.
+      ...(chatGutter ? { marginRight: -chatGutter } : null),
     }}>
       {/* Full page on desktop: a persistent left column, always visible — exactly the layout
           Claude/ChatGPT use for chat history. On a phone a 260px column would swallow the
@@ -17140,7 +17149,9 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
 
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
       <div
-        style={{ width: "100%", maxWidth: inPanel ? "100%" : 720, margin: "0 auto", display: "flex", flexDirection: "column", flex: 1, minHeight: 0, position: "relative" }}
+        // Full width so the chat's scrollbar sits at the window's right edge; the messages,
+        // suggestions and composer stay in a centered 720px column via side padding (chatSide).
+        style={{ width: "100%", display: "flex", flexDirection: "column", flex: 1, minHeight: 0, position: "relative" }}
         onDragOver={e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setFileDragOver(true); } }}
         onDragLeave={e => { if (e.currentTarget.contains(e.relatedTarget)) return; setFileDragOver(false); }}
         onDrop={e => {
@@ -17216,7 +17227,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         </div>
       ) : (<>
       {/* Messages */}
-      <div ref={scrollBoxRef} style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 3 }}>
+      <div ref={scrollBoxRef} style={{ flex: 1, overflowY: "auto", padding: `16px ${chatSideR} 16px ${chatSideL}`, display: "flex", flexDirection: "column", gap: 3 }}>
         {messages.map((m, i) => {
           // Grouped like a real chat app: consecutive messages from the same speaker sit close
           // together with no repeated avatar; a speaker change gets a bigger gap. Your OWN
@@ -17414,12 +17425,12 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       {renderAttachments()}
 
       {/* Suggestions — auto-scrolls, pausing for 4s after you click one or scroll it yourself */}
-      <div style={{ padding: "8px 16px", borderTop: `1px solid ${T.border}`, flexShrink: 0 }}>
+      <div style={{ padding: `8px ${chatSideR} 8px ${chatSideL}`, borderTop: `1px solid ${T.border}`, flexShrink: 0 }}>
         {renderSuggestions()}
       </div>
 
       {/* Input */}
-      <div style={{ padding: "10px 16px", borderTop: `1px solid ${T.border}`, background: T.header, display: "flex", gap: 8, flexShrink: 0, alignItems: "flex-end" }}>
+      <div style={{ padding: `10px ${chatSideR} 10px ${chatSideL}`, borderTop: `1px solid ${T.border}`, background: T.header, display: "flex", gap: 8, flexShrink: 0, alignItems: "flex-end" }}>
         {renderComposer()}
       </div>
       </>)}
