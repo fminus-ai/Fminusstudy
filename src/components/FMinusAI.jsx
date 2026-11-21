@@ -5511,11 +5511,89 @@ export default function FMinusAI() {
     return out;
   });
   const renameAudio = (id, title) => setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, title } : x));
+  // ---- Explore: real public sets & notes ----
+  // Making something Public sends it to /api/publish, which checks size, personal info and runs
+  // an AI review (appropriate / useful / matches its title) before it's shared — see that route
+  // and supabase/public.sql. `publicHash` remembers exactly what was approved; any later edit
+  // to a public set/note is re-checked automatically (8s after the last change), and if the new
+  // version doesn't pass, it's taken off Explore and set back to private with the reason.
+  const [publishing, setPublishing] = useState({}); // "set:id" -> true while the check runs
+  const publishingRef = useRef(new Set());
+  const autoPubTimersRef = useRef({});
+  const prevPublicRef = useRef(null);
+  const updatePubItem = (kind, id, patch) => (kind === "set" ? setSets : setNotes)(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x));
+  const removeFromExplore = async (kind, id) => {
+    try { await fetch("/api/publish", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ action: "remove", kind, sourceId: id }) }); } catch { /* offline */ }
+  };
+  const publishToExplore = async (kind, it, makePublic, auto = false) => {
+    if (!it?.id) return;
+    const key = kind + ":" + it.id;
+    if (!makePublic) {
+      clearTimeout(autoPubTimersRef.current[key]);
+      updatePubItem(kind, it.id, { public: false, publicHash: null });
+      removeFromExplore(kind, it.id);
+      if (!auto) addNotification(`"${it.title}" is private now — it's off Explore.`);
+      return;
+    }
+    if (publishingRef.current.has(key)) return;
+    publishingRef.current.add(key);
+    setPublishing(p => ({ ...p, [key]: true }));
+    const hash = publicItemHash(kind, it);
+    try {
+      const r = await fetch("/api/publish", {
+        method: "POST",
+        headers: await aiHeaders(),
+        body: JSON.stringify({
+          action: "publish", kind, sourceId: it.id, title: it.title || "", subject: it.subject || "", ownerName: userName, hash,
+          ...(kind === "set" ? { cards: (it.cards || []).map(c => ({ term: c.term, def: c.def })) } : { content: it.content || "" }),
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok) {
+        updatePubItem(kind, it.id, { public: true, publicHash: hash });
+        if (!auto) {
+          addNotification(`"${it.title}" passed the check — it's public in Explore now.`);
+          if (kind === "set") earnBadge && earnBadge("b47"); // Sharer
+        }
+      } else if (j.retry || !r.status) {
+        if (!auto) addNotification(`Sorry, "${it.title}" couldn't be checked right now. ${j.reason || "Try again in a minute."}`);
+      } else {
+        updatePubItem(kind, it.id, { public: false, publicHash: null });
+        if (auto) removeFromExplore(kind, it.id);
+        addNotification(auto
+          ? `"${it.title}" was taken off Explore after your changes: ${j.reason || "it didn't pass the check."}`
+          : `"${it.title}" can't be made public yet: ${j.reason || "it didn't pass the check."}`);
+      }
+    } catch {
+      if (!auto) addNotification("Sorry, I couldn't reach the review. Check your connection and try again.");
+    } finally {
+      publishingRef.current.delete(key);
+      setPublishing(p => { const n = { ...p }; delete n[key]; return n; });
+    }
+  };
+  // Re-check edited public items, and take deleted ones off Explore.
+  useEffect(() => {
+    if (!bootLoaded || !account) return;
+    const live = [...sets.filter(x => x.public).map(x => ["set", x]), ...notes.filter(x => x.public && x.id).map(x => ["note", x])];
+    const timers = autoPubTimersRef.current;
+    live.forEach(([kind, it]) => {
+      const key = kind + ":" + it.id;
+      clearTimeout(timers[key]);
+      if (publicItemHash(kind, it) === it.publicHash) return;
+      timers[key] = setTimeout(() => publishToExplore(kind, it, true, true), 8000);
+    });
+    const now = new Set(live.map(([k, it]) => k + ":" + it.id));
+    const all = new Set([...sets.map(x => "set:" + x.id), ...notes.map(x => "note:" + x.id)]);
+    if (prevPublicRef.current) prevPublicRef.current.forEach(key => {
+      if (!now.has(key) && !all.has(key)) { const [k, ...rest] = key.split(":"); removeFromExplore(k, rest.join(":")); }
+    });
+    prevPublicRef.current = now;
+  }, [sets, notes, bootLoaded, account]); // eslint-disable-line react-hooks/exhaustive-deps
   const onListenNote = (noteId, mode, focus, download) => {
     setListenRequest({ noteId, mode, focus, download, nonce: Date.now() });
     if (page !== "notes") navigate("notes");
   };
-  const sharedProps = { onListenNote, checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
+  const sharedProps = { onPublish: publishToExplore, publishing, onListenNote, checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -5620,7 +5698,7 @@ export default function FMinusAI() {
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
-    explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} {...sharedProps} />,
+    explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} setNotes={setNotes} myId={account?.id || null} {...sharedProps} />,
     notes:    <NotesPage listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
@@ -7746,7 +7824,7 @@ function printFlashcards(set) {
   return true;
 }
 
-function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager, folderTabs, importFolderToTab, onUploadFiles }) {
+function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, openFolderRequest, clearOpenFolderRequest, col, isDark, T, navigate, setActiveSet, setStudyMode, addNotification, onNewSet, onEditSet, earnBadge, requestConfirm, activePalette, openPaletteManager, folderTabs, importFolderToTab, onUploadFiles }) {
   const mobile = useContext(MobileModeContext);
   const setFileInputRef = useRef(null);
   const setFolderInputRef = useRef(null);
@@ -7877,11 +7955,11 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
       addNotification("Couldn't copy the link — try again.");
     }
   };
+  const liveShareSet = shareTarget ? (sets.find(x => x.id === shareTarget.id) || shareTarget) : null;
   const setSetPublic = (set, isPublic) => {
-    setSets(prev => prev.map(x => x.id === set.id ? { ...x, public: isPublic } : x));
-    setShareTarget(prev => (prev && prev.id === set.id) ? { ...prev, public: isPublic } : prev);
-    addNotification(isPublic ? "Set is now public — visible to others in Explore." : "Set set to private.");
-    if (isPublic) earnBadge && earnBadge("b47"); // Sharer
+    const live = sets.find(x => x.id === set.id) || set;
+    if (!!live.public === isPublic) return;
+    onPublish && onPublish("set", live, isPublic);
   };
   // The Tutor can ask to open a folder directly ("open the green folder") — consume that
   // request once by expanding it and clearing any search that would otherwise hide it.
@@ -8414,10 +8492,10 @@ function LibraryPage({ sets, setSets, folders, folderOrder, onFolderDrop, create
             <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14, lineHeight: 1.5 }}>Anyone with the link can import a copy of this set into their own Library — no account needed.</div>
             <Btn col={col} onClick={() => shareTarget && copyShareLink(shareTarget)} style={{ width: "100%", padding: 12, marginBottom: 18 }}>Copy share link</Btn>
             <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Public in Explore</div>
-            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public sets show up for other students browsing Explore. Private sets stay just for you.</div>
+            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12, lineHeight: 1.5 }}>Public sets show up for every student in Explore. Before it goes public (and again whenever you edit it), AI checks that it&apos;s appropriate, useful to study from, and matches its title. Needs at least 8 complete cards.</div>
             <div style={{ display: "flex", gap: 8 }}>
-              <button onClick={() => shareTarget && setSetPublic(shareTarget, false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !shareTarget?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !shareTarget?.public ? "#fff" : T.text }}>Private</button>
-              <button onClick={() => shareTarget && setSetPublic(shareTarget, true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: shareTarget?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: shareTarget?.public ? "#fff" : T.text }}>Public</button>
+              <button onClick={() => shareTarget && setSetPublic(shareTarget, false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !liveShareSet?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !liveShareSet?.public ? "#fff" : T.text }}>Private</button>
+              <button onClick={() => shareTarget && setSetPublic(shareTarget, true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: liveShareSet?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: liveShareSet?.public ? "#fff" : T.text }}>{publishing["set:" + shareTarget?.id] ? "Checking…" : "Public"}</button>
             </div>
           </div>
         </div>
@@ -16937,10 +17015,170 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
   );
 }
 
+// What a public set/note looked like when it was approved — any edit changes this, which is
+// what triggers a fresh review (see publishToExplore in the app).
+function publicItemHash(kind, it) {
+  const str = JSON.stringify(kind === "set"
+    ? [it.title || "", it.subject || "", (it.cards || []).map(c => [c.term || "", c.def || ""])]
+    : [it.title || "", it.subject || "", it.content || ""]);
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(16) + ":" + str.length;
+}
+
 // ============================================================
 // EXPLORE PAGE
 // ============================================================
-function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge, addNotification, addXP, trackEvent }) {
+// Opens/closes by smoothly sliding its height (instead of the content popping in and the card
+// jumping to its new size).
+function Collapse({ open, children }) {
+  return (
+    <div style={{ display: "grid", gridTemplateRows: open ? "1fr" : "0fr", transition: "grid-template-rows .28s cubic-bezier(.22,.61,.36,1)" }}>
+      <div style={{ overflow: "hidden", minHeight: 0, visibility: open ? "visible" : "hidden", transition: open ? "none" : "visibility 0s .28s" }}>{children}</div>
+    </div>
+  );
+}
+
+// Explore's community section: everything students have shared (public_items, via Supabase —
+// readable by any signed-in student; only /api/publish can write it, after the AI review).
+function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotification, addXP, trackEvent }) {
+  const minimal = useContext(MinimalModeContext);
+  const [items, setItems] = useState(null); // null = loading
+  const [problem, setProblem] = useState("");
+  const [tab, setTab] = useState("set");
+  const [openId, setOpenId] = useState(null);
+  const [bodies, setBodies] = useState({});
+  const [reported, setReported] = useState(() => new Set());
+  useEffect(() => {
+    let on = true;
+    (async () => {
+      try {
+        const { data, error } = await supabase.from("public_items").select("id, owner, owner_name, kind, title, subject, size, updated_at").order("updated_at", { ascending: false }).limit(500);
+        if (!on) return;
+        if (error) { setProblem(/does not exist|could not find/i.test(error.message || "") ? "setup" : "load"); setItems([]); return; }
+        setItems(data || []);
+      } catch { if (on) { setProblem("load"); setItems([]); } }
+    })();
+    return () => { on = false; };
+  }, []);
+  const toggle = async (it) => {
+    if (openId === it.id) { setOpenId(null); return; }
+    setOpenId(it.id);
+    if (bodies[it.id]) return;
+    const { data } = await supabase.from("public_items").select("body").eq("id", it.id).maybeSingle();
+    setBodies(b => ({ ...b, [it.id]: data?.body || { missing: true } }));
+  };
+  const importSet = (it) => {
+    const cards = bodies[it.id]?.cards || [];
+    const stamp = Date.now();
+    setSets(prev => [{ id: "s" + stamp, title: it.title, subject: it.subject || "", folder: "", color: "#a78bfa", cards: cards.map((c, i) => ({ term: c.term, def: c.def, id: "c" + stamp + i, confidence: 0 })) }, ...prev]);
+    trackEvent && trackEvent("set_created", { source: "explore_public", cardCount: cards.length });
+    addXP && addXP(10);
+    addNotification(`"${it.title}" added to your Library.`);
+  };
+  const saveNote = (it) => {
+    const content = bodies[it.id]?.content || "";
+    setNotes(prev => [{ id: "n" + Date.now(), title: it.title, content, subject: it.subject || "Other", folder: "", updated: new Date().toLocaleDateString() }, ...prev]);
+    trackEvent && trackEvent("note_created", { source: "explore_public" });
+    addNotification(`"${it.title}" saved to your Notes.`);
+  };
+  const report = async (it) => {
+    setReported(r => new Set(r).add(it.id));
+    try {
+      await fetch("/api/publish", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ action: "report", id: it.id }) });
+      addNotification("Thanks — reported. It's hidden for everyone once a few students report it.");
+    } catch { addNotification("Sorry, the report didn't go through. Try again in a moment."); }
+  };
+  const all = (items || []).filter(it => !reported.has(it.id) && (!q || it.title.toLowerCase().includes(q) || (it.subject || "").toLowerCase().includes(q) || (it.owner_name || "").toLowerCase().includes(q)));
+  const shown = all.filter(it => it.kind === tab);
+  const count = (k) => all.filter(it => it.kind === k).length;
+  const chip = { fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 };
+  const link = { background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600, padding: "4px 6px" };
+  if (problem === "setup") return null; // table not created yet — nothing to show
+  return (
+    <div style={{ marginBottom: 28 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: T.text, flex: 1 }}>Shared by students</div>
+        <div role="tablist" style={{ display: "flex", gap: 4, background: isDark ? "#ffffff10" : "#f1f2f4", borderRadius: 10, padding: 3 }}>
+          {[["set", "Sets"], ["note", "Notes"]].map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setOpenId(null); }} style={{ padding: "5px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: tab === k ? col.primary : "transparent", color: tab === k ? "#fff" : T.textMuted }}>
+              {label} {items ? count(k) : ""}
+            </button>
+          ))}
+        </div>
+      </div>
+      {items === null ? (
+        <div style={{ fontSize: 12.5, color: T.textMuted, padding: "8px 0" }}>Loading<Dots /></div>
+      ) : problem === "load" ? (
+        <div style={{ fontSize: 12.5, color: T.textMuted }}>Sorry, shared sets and notes couldn&apos;t load. Check your connection and reopen Explore.</div>
+      ) : !shown.length ? (
+        <div style={{ fontSize: 12.5, color: T.textMuted, border: `1px dashed ${T.border}`, borderRadius: 14, padding: "16px 14px", lineHeight: 1.5 }}>
+          {q ? `No shared ${tab === "set" ? "sets" : "notes"} match "${q}".` : `No shared ${tab === "set" ? "sets" : "notes"} yet. Make one of yours public from its Share menu — AI checks it first.`}
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {shown.map(it => {
+            const open = openId === it.id;
+            const body = bodies[it.id];
+            const mine = myId && it.owner === myId;
+            const date = new Date(it.updated_at);
+            return (
+              <div key={it.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: minimal ? 8 : 14, overflow: "hidden" }}>
+                <button onClick={() => toggle(it)} aria-expanded={open} style={{ width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: "12px 14px", display: "flex", gap: 10, alignItems: "center" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <span style={{ fontWeight: 700, fontSize: 13.5, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</span>
+                      {it.subject && <span style={chip}>{it.subject}</span>}
+                      {mine && <span style={{ ...chip, color: T.textMuted, background: isDark ? "#ffffff12" : "#f1f2f4" }}>Yours</span>}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>
+                      {it.kind === "set" ? `${it.size} cards` : `${it.size} words`}{it.owner_name ? ` · by ${it.owner_name}` : ""}{isNaN(date) ? "" : ` · ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+                    </div>
+                  </div>
+                  <span style={{ color: T.textMuted, fontSize: 11, display: "inline-block", transition: "transform .25s ease", transform: open ? "rotate(180deg)" : "none" }}>▼</span>
+                </button>
+                <Collapse open={open}>
+                  <div style={{ padding: "0 14px 12px" }}>
+                    {!body ? (
+                      <div style={{ fontSize: 12, color: T.textMuted }}>Loading<Dots /></div>
+                    ) : body.missing ? (
+                      <div style={{ fontSize: 12, color: T.textMuted }}>This one isn&apos;t available any more.</div>
+                    ) : it.kind === "set" ? (
+                      <>
+                        <div style={{ maxHeight: 260, overflowY: "auto", borderTop: `1px solid ${T.border}` }}>
+                          {(body.cards || []).map((c, i) => (
+                            <div key={i} style={{ padding: "6px 0", borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.text }}>
+                              <strong><MathText>{c.term}</MathText></strong> — <MathText>{c.def}</MathText>
+                            </div>
+                          ))}
+                        </div>
+                        <Btn col={col} onClick={() => importSet(it)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Import to Library</Btn>
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ maxHeight: 360, overflowY: "auto", borderTop: `1px solid ${T.border}`, paddingTop: 8 }}>
+                          <NoteText text={body.content || ""} color={T.text} headingColor={col.primary} marks={[]} />
+                        </div>
+                        <Btn col={col} onClick={() => saveNote(it)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Save to my Notes</Btn>
+                      </>
+                    )}
+                    {body && !body.missing && !mine && (
+                      <div style={{ textAlign: "right", marginTop: 4 }}>
+                        <button style={link} onClick={() => report(it)}>Report</button>
+                      </div>
+                    )}
+                  </div>
+                </Collapse>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ExplorePage({ sets, setSets, notes, setNotes, myId, col, isDark, T, navigate, earnBadge, addNotification, addXP, trackEvent }) {
   const minimal = useContext(MinimalModeContext);
   const [query, setQuery] = useState("");
   const [expandedFolder, setExpandedFolder] = useState(null);
@@ -16967,15 +17205,11 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
   const isFolderOpen = (folder) => (q ? true : expandedFolder === folder);
   const isSubOpen = (sub, subsInFolder) => (q ? subsInFolder.length === 1 : expandedSub === sub);
 
-  const publicNotes = (notes || []).filter(n => n.public);
-  const filteredPublicNotes = publicNotes.filter(n => !q || n.title.toLowerCase().includes(q) || (n.subject || "").toLowerCase().includes(q));
-  const publicSets = (sets || []).filter(s => s.public);
-  const filteredPublicSets = publicSets.filter(s => !q || s.title.toLowerCase().includes(q) || (s.subject || "").toLowerCase().includes(q));
 
   return (
     <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Free pre-made flashcard sets for every subject, plus notes students have made public.</p>
+      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Sets and notes other students have shared (every one checked by AI first), plus free pre-made flashcard sets for every subject.</p>
 
       {/* Search — instead of scrolling every folder to find a topic */}
       <div data-tour="explore" style={{ position: "relative", marginBottom: 20 }}>
@@ -16983,47 +17217,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
         <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic — e.g. "Quadratic Formula" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 13, background: T.inputBg, color: T.inputColor, outline: "none" }} />
       </div>
 
-      {publicNotes.length > 0 && (
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2, color: T.text }}>Public Notes</div>
-          <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10 }}>Notes marked public — visible to other F-Minus students once accounts are connected to the cloud.</div>
-          <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 8 }}>
-            {filteredPublicNotes.map((n, ni) => (
-              <div key={n.id} className={minimal ? "" : "card rise"} style={minimal ? {
-                padding: "10px 12px", borderTop: ni > 0 ? `1px solid ${T.border}` : "none",
-              } : { background: T.surface, borderRadius: 14, padding: 14 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                  <div style={{ fontWeight: minimal ? 500 : 700, fontSize: 13, color: T.text }}>{n.title}</div>
-                  {n.subject && <span style={minimal ? { fontSize: 11, color: T.textMuted, whiteSpace: "nowrap", flexShrink: 0 } : { fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 }}>{n.subject}</span>}
-                </div>
-                <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{n.content.slice(0, 110)}{n.content.length > 110 ? "…" : ""}</div>
-              </div>
-            ))}
-            {!filteredPublicNotes.length && <div style={{ fontSize: 12, color: T.textMuted, padding: minimal ? "10px 12px" : 0 }}>No public notes match &quot;{query}&quot;.</div>}
-          </div>
-        </div>
-      )}
-
-      {publicSets.length > 0 && (
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2, color: T.text }}>Public Sets</div>
-          <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 10 }}>Sets marked public — visible to other F-Minus students once accounts are connected to the cloud. Share a link from a set&apos;s menu for an instant copy right now.</div>
-          <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 8 }}>
-            {filteredPublicSets.map((s, si) => (
-              <div key={s.id} className={minimal ? "" : "card rise"} style={minimal ? {
-                padding: "10px 12px", borderTop: si > 0 ? `1px solid ${T.border}` : "none",
-              } : { background: T.surface, borderRadius: 14, padding: 14 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                  <div style={{ fontWeight: minimal ? 500 : 700, fontSize: 13, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</div>
-                  {s.subject && <span style={minimal ? { fontSize: 11, color: T.textMuted, whiteSpace: "nowrap", flexShrink: 0 } : { fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 }}>{s.subject}</span>}
-                </div>
-                <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{s.cards.length} card{s.cards.length === 1 ? "" : "s"}</div>
-              </div>
-            ))}
-            {!filteredPublicSets.length && <div style={{ fontSize: 12, color: T.textMuted, padding: minimal ? "10px 12px" : 0 }}>No public sets match &quot;{query}&quot;.</div>}
-          </div>
-        </div>
-      )}
+      <ExploreCommunity q={q} myId={myId} setSets={setSets} setNotes={setNotes} col={col} isDark={isDark} T={T} addNotification={addNotification} addXP={addXP} trackEvent={trackEvent} />
 
       <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10, color: T.text }}>Flashcard Sets</div>
       <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 10 }}>
@@ -17035,9 +17229,9 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
             <button onClick={() => setExpandedFolder(expandedFolder === folder ? null : folder)} style={{ width: "100%", padding: minimal ? "10px 12px" : "14px 16px 14px 20px", display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
               <span style={{ fontWeight: minimal ? 500 : 700, fontSize: minimal ? 14 : 14, flex: 1, color: T.text }}>{folder}</span>
               <span style={{ color: T.textMuted, fontSize: 12 }}>{subs.length} sets</span>
-              <span style={{ color: minimal ? T.textMuted : (folderColors[folder] || col.primary), fontSize: 11 }}>{isFolderOpen(folder) ? "▲" : "▼"}</span>
+              <span style={{ color: minimal ? T.textMuted : (folderColors[folder] || col.primary), fontSize: 11, display: "inline-block", transition: "transform .25s ease", transform: isFolderOpen(folder) ? "rotate(180deg)" : "none" }}>▼</span>
             </button>
-            {isFolderOpen(folder) && (
+            <Collapse open={isFolderOpen(folder)}>
               <div style={{ padding: "0 16px 14px" }}>
                 {subs.map(([sub, cards]) => (
                   <div key={sub} style={{ border: `1px solid ${T.border}`, borderRadius: 10, marginBottom: 8, overflow: "hidden" }}>
@@ -17045,7 +17239,7 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
                       <span style={{ fontWeight: 600, fontSize: 13, color: T.text }}>{sub}</span>
                       <span style={{ fontSize: 11, color: T.textMuted }}>{cards.length} cards</span>
                     </button>
-                    {isSubOpen(sub, subs) && (
+                    <Collapse open={isSubOpen(sub, subs)}>
                       <div style={{ padding: 10, background: T.surface }}>
                         {cards.map((c, i) => (
                           <div key={i} style={{ padding: "6px 0", borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.text }}>
@@ -17054,11 +17248,11 @@ function ExplorePage({ sets, setSets, notes, col, isDark, T, navigate, earnBadge
                         ))}
                         <Btn col={col} onClick={() => importSet(folder, sub, cards)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Import to Library</Btn>
                       </div>
-                    )}
+                    </Collapse>
                   </div>
                 ))}
               </div>
-            )}
+            </Collapse>
           </div>
         ))}
         {!filteredLibrary.length && <EmptyState T={T} col={col} title="No topics found" hint={`Nothing matches "${query}" — try a different search.`} />}
@@ -19180,7 +19374,7 @@ function SavedAudioList({ items, loadBlob, onDelete, onRename, notes, onOpenNote
   );
 }
 
-function NotesPage({ listenMarks = {}, toggleListenMark, savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+function NotesPage({ onPublish, publishing = {}, listenMarks = {}, toggleListenMark, savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const latexMode = useContext(LatexModeContext);
@@ -21024,12 +21218,12 @@ function NotesPage({ listenMarks = {}, toggleListenMark, savedAudio = [], saveAu
 
   // Publish/unpublish the share menu's note and tag its subject — applies immediately, no
   // separate Save step. Also keeps activeNote in sync when it's the same note.
+  const liveShareNote = shareTarget?.id ? (notes.find(n => n.id === shareTarget.id) || shareTarget) : shareTarget;
   const setNotePublic = (isPublic) => {
     if (!shareTarget?.id) { addNotification("Save the note first before publishing it."); return; }
-    setNotes(prev => prev.map(n => n.id === shareTarget.id ? { ...n, public: isPublic } : n));
-    setShareTarget(prev => ({ ...prev, public: isPublic }));
-    if (activeNote?.id === shareTarget.id) setActiveNote(prev => ({ ...prev, public: isPublic }));
-    addNotification(isPublic ? "Note is now public — visible to others in Explore." : "Note set to private.");
+    const live = notes.find(n => n.id === shareTarget.id) || shareTarget;
+    if (!!live.public === isPublic) return;
+    onPublish && onPublish("note", live, isPublic);
   };
   const setNoteSubject = (subject) => {
     if (!shareTarget?.id) return;
@@ -21057,10 +21251,10 @@ function NotesPage({ listenMarks = {}, toggleListenMark, savedAudio = [], saveAu
           <SearchableSelect col={col} isDark={isDark} T={T} value={shareTarget?.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject — helps you and others find it..." />
         </div>
         <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Share this note</div>
-        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12 }}>Public notes show up for other students in Explore (searchable by the subject above). Private notes stay just for you.</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12, lineHeight: 1.5 }}>Public notes show up for every student in Explore (searchable by the subject above). Before it goes public (and again whenever you edit it), AI checks that it&apos;s appropriate, useful to study from, and matches its title. Needs at least 250 words.</div>
         <div style={{ display: "flex", gap: 8 }}>
-          <button onClick={() => setNotePublic(false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !shareTarget?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !shareTarget?.public ? "#fff" : T.text }}>Private</button>
-          <button onClick={() => setNotePublic(true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: shareTarget?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: shareTarget?.public ? "#fff" : T.text }}>Public</button>
+          <button onClick={() => setNotePublic(false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !liveShareNote?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !liveShareNote?.public ? "#fff" : T.text }}>Private</button>
+          <button onClick={() => setNotePublic(true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: liveShareNote?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: liveShareNote?.public ? "#fff" : T.text }}>{publishing["note:" + shareTarget?.id] ? "Checking…" : "Public"}</button>
         </div>
       </div>
     </div>
