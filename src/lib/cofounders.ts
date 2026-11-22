@@ -4,7 +4,7 @@ export const COFOUNDERS: { name: string; role: string; bio: string[] }[] = [
     name: "William Hu",
     role: "Cofounder",
     bio: [
-      "Born in Hershey, Pennsylvania and now an eighth-grade student at BASIS Independent Bellevue, William Hu is an accomplished young pianist and the co-founder of fminus, an all-in-one study application.",
+      "Born in Hershey, Pennsylvania and now residing in Bellevue, Washington, William Hu is an eighth-grade student at BASIS Independent Bellevue, an accomplished young pianist, and the co-founder of fminus, an all-in-one study application.",
       "William’s artistry has been recognized through numerous competition honors, including multiple Gold Prizes at the Sonafest Piano Competition, the Seattle International Piano Festival (SIPF), and the Classical Viennese International Festival, as well as second place at the Outstanding Artist Piano Competition (OAPC, Washington State Music Teachers Association), and additional honors from the Chopin Northwest Piano Competition, the Performing Arts Festival of the Eastside (PAFE), EMTA, and the Seattle International Bach Festival.",
       "William currently studies with Dr. Sasha Starcevich and has previously worked with Dr. Anastasia Solomatina. He has also participated in masterclasses and lessons with distinguished pianists including Ning An, Spencer Myer, Carol Leone, and Shirley Yoo.",
       "William serves as Vice President of Strategy, Policy, and Civic Affairs for Vancouver Piano Sessions (VPS). Above all, he is a competitive tennis player and performs as a flutist in his school band.",
@@ -15,7 +15,7 @@ export const COFOUNDERS: { name: string; role: string; bio: string[] }[] = [
     name: "Jai Rajwat",
     role: "Cofounder",
     bio: [
-      "Born in Paris, France and now an eighth-grade student at Odle Middle School, Jai Rajwat is a talented public speaker and debater and the co-founder of fminus, an all-in-one study application.",
+      "Born in Paris, France and now residing in Bellevue, Washington, Jai Rajwat is an eighth-grade student at Odle Middle School, a talented public speaker and debater, and the co-founder of fminus, an all-in-one study application.",
       "Jai’s speaking has been recognized on the debate stage, including the 2nd Speaker Award at Capitol Debate.",
       "Jai wanted to build something that all of his friends could use — completely free, with everything in one place. Whenever he found something about studying apps he didn’t like, he fixed it, and at just 13 he spent the summer before eighth grade coding alongside William to turn that into fminus.",
       "Outside of debate and coding, Jai plays flag football, soccer, and many other sports.",
