@@ -7906,11 +7906,10 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 // ============================================================
 // HOME PAGE
 // ============================================================
-function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onReviewDue, onNewSet, onViewEvent, desktopZoomScale = 1 }) {
+function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onReviewDue, onNewSet, onViewEvent }) {
   const minimal = useContext(MinimalModeContext);
   const inFocus = useContext(FocusModeContext);
   const mobile = useContext(MobileModeContext);
-  const homeZoom = desktopZoomScale; // Home is CSS-zoomed by this much (see the app's page wrapper) — divide the window height by it
   // Cards that have been studied before (have a dueDate) and are now due again — the genuine
   // spaced-repetition backlog. Excludes never-touched cards, which isCardDue() also flags.
   const dueForReview = sets.reduce((n, s) => n + s.cards.filter(c => c.dueDate && isCardDue(c)).length, 0);
@@ -7931,12 +7930,8 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
     { label: "Resource Bin",     minimalLabel: "Resource bin", id: "bin",      accent: "#34d399", tabler: "bin" },
   ];
 
-  // Home sits centered in the window (a little below true center) when it's shorter than the
-  // screen — a new account and a full one both look balanced instead of top-heavy with empty
-  // space underneath. Longer than the screen, it just scrolls with normal padding.
   return (
-    <div style={{ padding: mobile ? 24 : "40px 24px 28px", maxWidth: minimal ? 1100 : 820, margin: "0 auto", boxSizing: "border-box", ...(!mobile ? { minHeight: `calc((100dvh - 56px) / ${homeZoom || 1})`, display: "flex", flexDirection: "column", justifyContent: "center" } : null) }}>
-      <div style={{ marginTop: mobile ? 0 : 12 }}>
+    <div style={{ padding: 24, maxWidth: minimal ? 1100 : 820, margin: "0 auto" }}>
       {/* Hero */}
       {minimal ? (
         <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 16 }}>
@@ -8107,7 +8102,6 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
             )}
           </>
         )}
-      </div>
       </div>
     </div>
   );
