@@ -7811,34 +7811,30 @@ const avatarLockReason = (a, claimedStreakMilestones, earnedBadges, seasonalUnlo
   }
   return "";
 };
+// Mix a hex color toward white (amt 0..1 = how much white).
+function tintHex(hex, amt) {
+  const h = String(hex || "#999999").replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
+  const ch = (v) => Math.round(v + (255 - v) * amt);
+  return `rgb(${ch((n >> 16) & 255)}, ${ch((n >> 8) & 255)}, ${ch(n & 255)})`;
+}
 function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
   const a = AVATARS.find(x => x.id === id) || AVATARS[0];
   const ink = color;
   const acc = a.color;
   const S = { stroke: ink, strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" };
   const cx = 24, cy = 28, r = 13;
-  // ── the shared cute face: round head, shiny eyes, rosy cheeks, tiny smile ──
+  const headTint = tintHex(acc, 0.6);
   const eyeL = 19.6, eyeR = 28.4, eyeY = 27.6;
-  const eye = (x, kind) => {
-    if (kind === "happy") return <path key={x} d={`M${x - 2} ${eyeY + 0.8}q2-2.6 4 0`} fill="none" {...S} strokeWidth={1.9} />;
-    if (kind === "sleepy") return <path key={x} d={`M${x - 2} ${eyeY - 0.2}q2 2.2 4 0`} fill="none" {...S} strokeWidth={1.9} />;
-    if (kind === "heart") return <path key={x} d={`M${x} ${eyeY + 2}s-2.6-1.6-2.6-3.3a1.3 1.3 0 0 1 2.6-.4 1.3 1.3 0 0 1 2.6.4c0 1.7-2.6 3.3-2.6 3.3z`} fill="#e11d48" />;
-    if (kind === "star") return <path key={x} d={`M${x} ${eyeY - 2.4}l.75 1.6 1.75.25-1.27 1.22.3 1.73L${x} ${eyeY + 1.6}l-1.53.8.3-1.73-1.27-1.22 1.75-.25z`} fill={ink} />;
-    return <g key={x}><ellipse cx={x} cy={eyeY} rx="1.9" ry="2.3" fill={ink} /><circle cx={x + 0.6} cy={eyeY - 0.8} r="0.7" fill="#fff" /></g>;
-  };
-  const face = ({ eyes = "dot", winkRight = false, mouth = "smile", cheeks = "blush" } = {}) => (
+  // Simple and solid: a filled head (soft tint of the picture's color, no outline), two dots and
+  // a smile. Only the decorations change from picture to picture.
+  const face = ({ cheeks } = {}) => (
     <g>
-      <circle cx={cx} cy={cy} r={r} fill="#fff" {...S} />
-      {eye(eyeL, eyes)}
-      {winkRight ? <path d={`M${eyeR - 2} ${eyeY + 0.6}q2-2.2 4 0`} fill="none" {...S} strokeWidth={1.9} /> : eye(eyeR, eyes)}
-      {cheeks === "blush" && <g fill="#fb7185" opacity="0.4"><ellipse cx="16.4" cy="31.6" rx="2.3" ry="1.4" /><ellipse cx="31.6" cy="31.6" rx="2.3" ry="1.4" /></g>}
-      {cheeks === "freckles" && <g fill="#c2410c" opacity="0.55"><circle cx="15.8" cy="31" r="0.6" /><circle cx="17.4" cy="32" r="0.6" /><circle cx="15.9" cy="32.9" r="0.6" /><circle cx="32.2" cy="31" r="0.6" /><circle cx="30.6" cy="32" r="0.6" /><circle cx="32.1" cy="32.9" r="0.6" /></g>}
-      {mouth === "open"
-        ? <path d="M22 31.6q2 3.2 4 0z" fill={ink} stroke={ink} strokeWidth="1" strokeLinejoin="round" />
-        : mouth === "cat"
-          ? <path d="M21.4 31.4q1.3 1.4 2.6 0q1.3 1.4 2.6 0" fill="none" {...S} strokeWidth={1.7} />
-          : mouth === "o" ? <ellipse cx="24" cy="32.4" rx="1.3" ry="1.6" fill={ink} />
-            : <path d="M22 31.6q2 2 4 0" fill="none" {...S} strokeWidth={1.8} />}
+      <circle cx={cx} cy={cy} r={r} fill={headTint} />
+      <circle cx={eyeL} cy={eyeY} r="1.9" fill={ink} />
+      <circle cx={eyeR} cy={eyeY} r="1.9" fill={ink} />
+      {cheeks === "freckles" && <g fill={ink} opacity="0.3"><circle cx="16" cy="31.2" r="0.6" /><circle cx="17.5" cy="32.2" r="0.6" /><circle cx="32" cy="31.2" r="0.6" /><circle cx="30.5" cy="32.2" r="0.6" /></g>}
+      <path d="M20.6 31.4q3.4 3.6 6.8 0" fill="none" {...S} strokeWidth={2} />
     </g>
   );
   // A hair "cap" that hugs the top of the head (side part, fringe...).
@@ -7886,11 +7882,10 @@ function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
       {d.bot ? (
         <g>
           <path d="M24 14.4V8.6" {...S} /><circle cx="24" cy="7" r="2.2" fill={acc} stroke={ink} strokeWidth="1.4" />
-          <rect x="10.6" y="14.4" width="26.8" height="24" rx="8" fill="#fff" {...S} />
+          <rect x="10.6" y="14.4" width="26.8" height="24" rx="8" fill={headTint} />
           <rect x="7.6" y="22.4" width="3.2" height="8" rx="1.6" fill={ink} /><rect x="37.2" y="22.4" width="3.2" height="8" rx="1.6" fill={ink} />
-          {eye(19.4, "dot")}{eye(28.6, "dot")}
-          <g fill="#fb7185" opacity="0.4"><ellipse cx="15.8" cy="32" rx="2.2" ry="1.3" /><ellipse cx="32.2" cy="32" rx="2.2" ry="1.3" /></g>
-          <path d="M21.4 32.2q2.6 2 5.2 0" fill="none" {...S} strokeWidth={1.8} />
+          <circle cx="19.6" cy="26" r="1.9" fill={ink} /><circle cx="28.4" cy="26" r="1.9" fill={ink} />
+          <path d="M20.6 30.4q3.4 3.6 6.8 0" fill="none" {...S} strokeWidth={2} />
         </g>
       ) : (
         <g>{d.pre}{face(d.face)}{d.post}</g>
@@ -24212,7 +24207,22 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
   const stepZoom = (dir) => setUiZoom(APP_ZOOM_LEVELS[Math.max(0, Math.min(APP_ZOOM_LEVELS.length - 1, zoomIdx + dir))]);
   // Two tabs keep settings on one screen instead of one long scroll.
   const [tab, setTab] = useState("account");
-  const [avatarHint, setAvatarHint] = useState(null); // { id, text, pinned } — how to unlock the hovered/tapped picture
+  const [avatarHint, setAvatarHint] = useState(null); // { id, text, pinned, align } — how to unlock the hovered/tapped picture
+  // The hint stays up for 4s after the pointer leaves a picture, so crossing the gap to the next
+  // one doesn't flash the general text in between.
+  const avatarHintTimer = useRef(null);
+  const holdAvatarHint = (ms = 4000) => {
+    clearTimeout(avatarHintTimer.current);
+    avatarHintTimer.current = setTimeout(() => setAvatarHint(null), ms);
+  };
+  // A tapped picture's bubble closes on the next tap anywhere else.
+  useEffect(() => {
+    if (!avatarHint?.pinned) return;
+    const close = (e) => { if (!e.target.closest?.("[data-avatar-pick]")) setAvatarHint(null); };
+    document.addEventListener("pointerdown", close, true);
+    return () => document.removeEventListener("pointerdown", close, true);
+  }, [avatarHint?.pinned]);
+  useEffect(() => () => clearTimeout(avatarHintTimer.current), []);
   const TABS = [
     { id: "account", label: "Account Details" },
     { id: "thematics", label: "Thematics" },
@@ -24281,12 +24291,22 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
             const lockReason = avatarLockReason(a, claimedStreakMilestones, earnedBadges, seasonalUnlocks, perks);
             const locked = !!lockReason;
             return (
+              <span key={a.id} data-avatar-pick style={{ position: "relative", display: "inline-flex" }}>
               <button
-                key={a.id}
-                onClick={() => { if (locked) { setAvatarHint({ id: a.id, text: lockReason, pinned: true }); return; } setAvatar(a.id); earnBadge("b19"); }}
-                onMouseEnter={() => setAvatarHint(h => h?.pinned ? h : { id: a.id, text: locked ? lockReason : "" })}
-                onMouseLeave={() => setAvatarHint(h => h?.pinned ? h : null)}
-                title={locked ? lockReason : a.id}
+                onClick={(e) => {
+                  if (locked) {
+                    // Bubble right above the tapped picture (that's how phones see it), kept inside the row.
+                    const btn = e.currentTarget, row = btn.parentElement?.parentElement;
+                    const left = btn.parentElement?.offsetLeft || 0, rowW = row?.clientWidth || 0;
+                    const align = left < 100 ? "left" : rowW && left > rowW - 150 ? "right" : "center";
+                    setAvatarHint({ id: a.id, text: lockReason, pinned: true, align });
+                    holdAvatarHint(6000);
+                    return;
+                  }
+                  setAvatar(a.id); earnBadge("b19");
+                }}
+                onMouseEnter={() => { clearTimeout(avatarHintTimer.current); if (locked) setAvatarHint(h => h?.pinned && h.id === a.id ? h : { id: a.id, text: lockReason }); }}
+                onMouseLeave={() => holdAvatarHint()}
                 aria-label={locked ? `Locked: ${lockReason}` : `Use ${a.id} as your profile picture`}
                 style={{
                   position: "relative", width: 50, height: 50, borderRadius: "50%", background: "#fff", cursor: locked ? "default" : "pointer", padding: 0, overflow: "hidden",
@@ -24304,6 +24324,15 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
                   </div>
                 )}
               </button>
+              {avatarHint?.pinned && avatarHint.id === a.id && (
+                <span role="tooltip" style={{
+                  position: "absolute", bottom: "calc(100% + 8px)", zIndex: 30, width: 200, padding: "8px 10px", borderRadius: 10,
+                  fontSize: 12, lineHeight: 1.35, fontWeight: 600, background: isDark ? "#1f2937" : "#15212e", color: "#fff",
+                  boxShadow: "var(--sh-md)", pointerEvents: "none", textAlign: "left",
+                  ...(avatarHint.align === "left" ? { left: 0 } : avatarHint.align === "right" ? { right: 0 } : { left: "50%", transform: "translateX(-50%)" }),
+                }}>{avatarHint.text}</span>
+              )}
+              </span>
             );
           })}
         </div>
