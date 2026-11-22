@@ -15,8 +15,10 @@ export const COFOUNDERS: { name: string; role: string; bio: string[] }[] = [
     name: "Jai Rajwat",
     role: "Cofounder",
     bio: [
-      "Jai is currently a student at Odle Middle School and a cofounder of F-Minus AI. With so many people around him building and publishing their own apps, I wanted to find out what that process was really like — and set out to build something that could genuinely help students study, no matter where they are.",
-      "Outside of coding, I enjoy playing soccer with my friends.",
+      "Jai Rajwat is an eighth-grade student at Odle Middle School and the co-founder of fminus, an all-in-one study application.",
+      "With so many people around him building and publishing their own apps, Jai wanted to find out what that process was really like. At just 13, he spent the summer before eighth grade coding alongside William, turning that curiosity into a real product — learning how an app goes from an idea to something students actually use every day.",
+      "For Jai, fminus is about making good studying possible for everyone. He wants to build something that genuinely helps students study, no matter where they are, and he and William are committed to keeping it free so it can reach students far beyond their own school.",
+      "Outside of coding, Jai enjoys playing soccer with his friends.",
     ],
   },
 ];
