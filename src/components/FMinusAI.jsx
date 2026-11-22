@@ -18721,6 +18721,7 @@ function blockNodeToTokenLines(node) {
   if (indent > 0) lines = lines.map(l => `{{indent:${indent}}}${l}`);
   return lines;
 }
+const NESTED_BLOCK_TAGS = new Set(["DIV", "P", "H1", "H2", "H3", "BLOCKQUOTE", "UL", "OL", "PRE", "HR", "TABLE", "DETAILS"]);
 function blockNodeToTokenLinesInner(node) {
   const tag = node.tagName;
   const inline = (n) => Array.from(n.childNodes).map(inlineNodeToTokens).join("").replace(/\n+$/, "");
@@ -18789,6 +18790,20 @@ function blockNodeToTokenLinesInner(node) {
     const checked = node.getAttribute("data-checked") === "true";
     const text = Array.from(node.childNodes).filter(c => c.nodeName !== "INPUT").map(inlineNodeToTokens).join("");
     return [`[${checked ? "x" : " "}] ${text}`];
+  }
+  // A plain line that has whole blocks inside it (pasting a picture into an empty line puts the
+  // picture's block INSIDE that line's <div>) — read each block on its own line, or the picture
+  // is dropped and the note counts as empty.
+  if ((tag === "DIV" || tag === "P") && !block && Array.from(node.children).some(c => c.getAttribute("data-block") || NESTED_BLOCK_TAGS.has(c.tagName))) {
+    const out = [];
+    let run = [];
+    const flush = () => { const t = run.map(inlineNodeToTokens).join("").replace(/\n+$/, ""); if (t) out.push(...t.split("\n")); run = []; };
+    Array.from(node.childNodes).forEach(c => {
+      if (c.nodeType === 1 && (c.getAttribute("data-block") || NESTED_BLOCK_TAGS.has(c.tagName))) { flush(); out.push(...blockNodeToTokenLines(c)); }
+      else run.push(c);
+    });
+    flush();
+    return out;
   }
   return [inline(node)];
 }
@@ -20986,12 +21001,11 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     return div;
   };
   const onEditorClick = (e) => {
-    // Clicking a picture picks it and shows the size chips (see imgPick below).
+    // Clicking a picture picks it and shows its resize handles (see imgPick below).
     if (e.target?.tagName === "IMG" && contentRef.current?.contains(e.target)) {
       contentRef.current.querySelectorAll("img[data-picked]").forEach(n => n.removeAttribute("data-picked"));
       e.target.setAttribute("data-picked", "");
-      const r = e.target.getBoundingClientRect();
-      setImgPick({ el: e.target, top: r.top, left: r.left + r.width / 2 });
+      setImgPick({ el: e.target, rect: e.target.getBoundingClientRect() });
       return;
     }
     if (imgPick) { imgPick.el?.removeAttribute("data-picked"); setImgPick(null); }
@@ -21110,8 +21124,8 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     syncContentFromDom();
   };
 
-  // The picture picked in the editor (for resizing), and the chip bar above it.
-  const [imgPick, setImgPick] = useState(null); // { el, top, left }
+  // The picture picked in the editor, and the drag handles on its edges for resizing it.
+  const [imgPick, setImgPick] = useState(null); // { el, rect }
   useEffect(() => {
     if (!imgPick) return;
     const close = (ev) => { if (ev.type === "scroll" || !(ev.target?.closest && (ev.target.closest("[data-img-size]") || ev.target === imgPick.el))) { imgPick.el?.removeAttribute("data-picked"); setImgPick(null); } };
@@ -21119,13 +21133,32 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     document.querySelector(".fm-main")?.addEventListener("scroll", close, { passive: true });
     return () => { document.removeEventListener("mousedown", close, true); document.querySelector(".fm-main")?.removeEventListener("scroll", close); };
   }, [imgPick]);
-  const sizePickedImage = (pct) => {
+  // Drag a handle to resize: the width follows the pointer (as a % of the page, 10–100%).
+  const startImgResize = (e) => {
     const el = imgPick?.el;
-    if (!el) return;
-    setImgWidth(el, pct);
-    syncContentFromDom();
-    const r = el.getBoundingClientRect();
-    setImgPick({ el, top: r.top, left: r.left + r.width / 2 });
+    const box = el?.parentElement;
+    if (!el || !box) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const move = (ev) => {
+      const ir = el.getBoundingClientRect(), br = box.getBoundingClientRect();
+      if (!br.width) return;
+      const pct = Math.max(10, Math.min(100, Math.round(((ev.clientX - ir.left) / br.width) * 100)));
+      setImgWidth(el, pct);
+      setImgPick({ el, rect: el.getBoundingClientRect() });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      document.body.style.cursor = "";
+      syncContentFromDom();
+      setImgPick({ el, rect: el.getBoundingClientRect() });
+    };
+    document.body.style.cursor = "ew-resize";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   };
   const onImagePicked = (file) => {
     const spot = pendingImageSpot.current;
@@ -22468,13 +22501,11 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         // contentEditable's own (React-untracked) text stranded inside the bar's divider,
         // drawn one word per line over the note. Different keys force a clean swap.
         <div key="note-edit" style={{ position: "relative" }}>
-          {imgPick && createPortal(
-            <div data-img-size="" onMouseDown={e => e.preventDefault()} style={{ position: "fixed", top: Math.max(8, imgPick.top - 46), left: imgPick.left, transform: "translateX(-50%)", zIndex: 400, display: "flex", gap: 4, padding: 4, borderRadius: 10, background: isDark ? "#1f2937" : "#fff", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)" }}>
-              {[["Small", 33], ["Medium", 50], ["Large", 75], ["Full", 100]].map(([label, pct]) => {
-                const cur = parseInt(imgPick.el?.style.width, 10) || 100;
-                return <button key={pct} type="button" onClick={() => sizePickedImage(pct)} style={{ padding: "5px 10px", borderRadius: 7, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: cur === pct ? col.primary : "transparent", color: cur === pct ? "#fff" : T.text }}>{label}</button>;
-              })}
-            </div>,
+          {imgPick && imgPick.rect && createPortal(
+            <>
+              <div data-img-size="" title="Drag to resize" onPointerDown={startImgResize} style={{ position: "fixed", top: (Math.max(imgPick.rect.top, 0) + Math.min(imgPick.rect.bottom, window.innerHeight)) / 2 - 22, left: imgPick.rect.right - 4, width: 8, height: 44, borderRadius: 6, background: "#fff", border: `2px solid ${col.primary}`, boxShadow: "0 1px 4px rgba(0,0,0,.25)", cursor: "ew-resize", zIndex: 400, touchAction: "none" }} />
+              <div data-img-size="" title="Drag to resize" onPointerDown={startImgResize} style={{ position: "fixed", top: imgPick.rect.bottom - 7, left: imgPick.rect.right - 7, width: 14, height: 14, borderRadius: "50%", background: "#fff", border: `2px solid ${col.primary}`, boxShadow: "0 1px 4px rgba(0,0,0,.25)", cursor: "nwse-resize", zIndex: 400, touchAction: "none" }} />
+            </>,
             document.body
           )}
           {!content.trim() && (
