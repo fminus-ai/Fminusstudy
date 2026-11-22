@@ -21129,9 +21129,22 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   useEffect(() => {
     if (!imgPick) return;
     const close = (ev) => { if (ev.type === "scroll" || !(ev.target?.closest && (ev.target.closest("[data-img-size]") || ev.target === imgPick.el))) { imgPick.el?.removeAttribute("data-picked"); setImgPick(null); } };
+    // Backspace/Delete with a picture picked deletes it.
+    const del = (ev) => {
+      if (ev.key !== "Backspace" && ev.key !== "Delete") return;
+      const el = imgPick.el;
+      if (!el || !contentRef.current?.contains(el)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const blockEl = el.closest('[data-block="img"]');
+      (blockEl && contentRef.current.contains(blockEl) ? blockEl : el).remove();
+      setImgPick(null);
+      syncContentFromDom();
+    };
     document.addEventListener("mousedown", close, true);
+    document.addEventListener("keydown", del, true);
     document.querySelector(".fm-main")?.addEventListener("scroll", close, { passive: true });
-    return () => { document.removeEventListener("mousedown", close, true); document.querySelector(".fm-main")?.removeEventListener("scroll", close); };
+    return () => { document.removeEventListener("mousedown", close, true); document.removeEventListener("keydown", del, true); document.querySelector(".fm-main")?.removeEventListener("scroll", close); };
   }, [imgPick]);
   // Drag a handle to resize: the width follows the pointer (as a % of the page, 10–100%).
   const startImgResize = (e) => {
@@ -21450,6 +21463,29 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   };
 
   const onEditorKeyDown = (e) => {
+    // Backspace at the very start of the line right after a picture deletes that picture
+    // (pictures can't be selected like text, so the browser's own Backspace skips them).
+    if (e.key === "Backspace" && !e.metaKey && !e.ctrlKey && !e.altKey && contentRef.current) {
+      const sel = window.getSelection();
+      if (sel && sel.isCollapsed && sel.rangeCount) {
+        const root = contentRef.current;
+        let n = sel.anchorNode, off = sel.anchorOffset, prev = null;
+        if (n && n.nodeType === 1 && off > 0) prev = n.childNodes[off - 1];
+        else if (n && (n.nodeType !== 3 || off === 0)) {
+          const prevSib = (x) => { let p = x.previousSibling; while (p && p.nodeType === 3 && !p.textContent.trim()) p = p.previousSibling; return p; };
+          while (n && n !== root && !prevSib(n)) n = n.parentNode;
+          prev = n && n !== root ? prevSib(n) : null;
+        }
+        const pic = prev && prev.nodeType === 1 && (prev.getAttribute("data-block") === "img" ? prev : prev.tagName === "IMG" ? prev : null);
+        if (pic && root.contains(pic)) {
+          e.preventDefault();
+          pic.remove();
+          if (imgPick) setImgPick(null);
+          syncContentFromDom();
+          return;
+        }
+      }
+    }
     // Same shortcuts as any real editor's toolbar — Cmd on Mac, Ctrl elsewhere. The browser's
     // own execCommand handles the actual bold/italic/underline toggle and live rendering.
     if (e.metaKey || e.ctrlKey) {
