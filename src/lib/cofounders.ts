@@ -15,10 +15,11 @@ export const COFOUNDERS: { name: string; role: string; bio: string[] }[] = [
     name: "Jai Rajwat",
     role: "Cofounder",
     bio: [
-      "Born in Paris, France and now an eighth-grade student at Odle Middle School, Jai Rajwat is a co-founder of fminus, an all-in-one study application. Outside of school, he plays flag football, soccer, and many other sports.",
-      "Jai is a great public speaker and debater, and his speaking has earned him the 2nd Speaker Award at Capitol Debate.",
-      "With so many people around him building and publishing their own apps, Jai wanted to find out what that process was really like. At just 13, he spent the summer before eighth grade coding alongside William, turning that curiosity into a real product — learning how an app goes from an idea to something students actually use every day.",
-      "For Jai, fminus is about making good studying possible for everyone. He wants to build something that genuinely helps students study, no matter where they are, and he and William are committed to keeping it free so it can reach students far beyond their own school.",
+      "Born in Paris, France and now an eighth-grade student at Odle Middle School, Jai Rajwat is a talented public speaker and debater and the co-founder of fminus, an all-in-one study application.",
+      "Jai’s speaking has been recognized on the debate stage, including the 2nd Speaker Award at Capitol Debate.",
+      "With so many people around him building and publishing their own apps, Jai wanted to find out what that process was really like. At just 13, he spent the summer before eighth grade coding alongside William, turning that curiosity into a real product.",
+      "Outside of debate and coding, Jai plays flag football, soccer, and many other sports.",
+      "Jai wants to build fminus into something that genuinely helps students study, no matter where they are. Alongside co-founder William, he is committed to keeping it free and building it into something that reaches students far beyond their own school.",
     ],
   },
 ];
