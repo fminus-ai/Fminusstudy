@@ -3382,6 +3382,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           <p style={{ fontSize: 15.5, lineHeight: 1.7, color: T.textMuted, margin: "16px auto 0", maxWidth: 620, textWrap: "pretty" }}>
             <strong style={{ color: T.text, fontWeight: 700 }}>F-Minus was built by William Hu, Jai Rajwat, and Ava</strong> — William and Jai were just 13, coding through the summer before 8th grade, with Ava, 15, in the mix. They'd lived the scattered-notes, nothing-sticks version of studying themselves, so they set out to build the tool they wished they'd had: genuinely effective, actually connected, and free for everyone. Their goal is simple — help millions of students around the world learn better, wherever they are. ❤️
           </p>
+          <a href="/cofounders" style={{ display: "inline-block", marginTop: 14, fontSize: 14.5, fontWeight: 700, color: col.primary, textDecoration: "none" }}>Read the co-founders&apos; bios →</a>
         </div>
 
         {/* donate */}
