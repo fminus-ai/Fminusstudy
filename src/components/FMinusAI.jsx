@@ -356,7 +356,7 @@ const TUTOR_CLAIMS_WILL = /\b(let me|i'?ll|i will|i'?m (now )?going to|i'?m)\s+(
 // chem test back a day", "delete all my overdue homework") — checked before the generic
 // rename/move app-action net, which only knows files/sets/notes.
 const CALENDAR_CHANGE_INTENT = /\b(move|reschedule|push|postpone|shift|change|update|edit|rename|extend|delay|bump|delete|remove|clear|cancel|get rid of|mark)\b[^.?!]*\b(overdue|past|late|missed|events?|assignments?|homework|hw|tests?|quiz(zes)?|exams?|finals?|deadlines?|projects?|essays?|labs?|presentations?|reminders?|calendar)\b/i;
-const CALENDAR_ADD_INTENT = /\b(add|put|schedule|create|make|set( up)?|log|save)\b[^.?!]*\b(calendar|event|reminder|schedule)\b|\bremind me\b|\bon my calendar\b/i;
+const CALENDAR_ADD_INTENT = /\b(add|put|schedule|create|make|set( up)?|log|save)\b[^.?!]*\b(calendar|event|reminder|schedule)\b|\bremind me\b|\bon my calendar\b|\b(i have|i've got|i got|i'?ve|there'?s|there is|we have|we've got|add|put|schedule|log|save)\b[^.?!]*\b(tests?|quiz(zes)?|exams?|finals?|midterms?|essays?|projects?|assignments?|homework|hw|presentations?|labs?|deadlines?|appointments?|practice|game|meeting|class)\b[^.?!]*\b(on|next|this|tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?|in \d+ days?|\d{1,2}\/\d{1,2})\b|\b(due|is due)\b[^.?!]*\b(on|next|this|tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
 
 // "Set a 25 minute timer", "pomodoro", "pause my timer" — read straight from the student's
 // message. The Tutor model (a fast flash-lite) often answers a timer request in words without
@@ -6106,7 +6106,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={null} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} setNotes={setNotes} myId={account?.id || null} {...sharedProps} />,
     notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} xpNeeded={xpNeeded} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -6793,7 +6793,7 @@ export default function FMinusAI() {
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
               notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)}
-              attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={viewingNoteId}
+              attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={page === "notes" ? viewingNoteId : null}
               inPanel currentContext={tutorContext}
               {...sharedProps}
             />
@@ -15960,7 +15960,7 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
     // dropped, with nothing ever saved and no error either. Offering BOTH tools here and
     // letting the model's own disambiguation (see the <updated_note> block's note on this)
     // pick the right one fixes that, without reopening the original bug this guarded against.
-    const noteWriteRequest = !!editTargetNote && NOTE_WRITE_INTENT.test(raw) && !NEW_NOTE_INTENT.test(raw);
+    const noteWriteRequest = !!editTargetNote && NOTE_WRITE_INTENT.test(raw) && !NEW_NOTE_INTENT.test(raw) && !(CALENDAR_ADD_INTENT.test(raw) && !/\b(this|my|the|that) note\b|\bnotes?\b/i.test(raw));
     // Looking at a note and asking to add/change something = that note, full stop.
     const explicitEditNote = anote || namedEditNote || (noteWriteRequest ? viewingNote : null);
     // Pasted images are stored inline as huge base64 — sending them made the request too big to
@@ -16219,6 +16219,12 @@ Formatting rules (important):
       }
       // If the tutor edited the open (or just-named) note, save the new version and confirm
       // instead of dumping it in chat.
+      // A calendar request ("I have a bio test next Wednesday") never writes into a note, even
+      // if the model reached for a note tag — the calendar safety net below adds the event.
+      const calendarAsk = CALENDAR_ADD_INTENT.test(raw) && !/\bnotes?\b/i.test(raw);
+      if (calendarAsk && reply && /<(updated_note|append_to_note)>/.test(reply)) {
+        reply = reply.replace(/<(updated_note|append_to_note)>[\s\S]*?(<\/\1>|$)/g, "").trim();
+      }
       let noteEdited = false;
       if (editTargetNote && reply && reply.includes("<updated_note>")) {
         const openTag = "<updated_note>";
@@ -16496,7 +16502,7 @@ Formatting rules (important):
       // call that does nothing but pull the event(s) out of this conversation, while the chat
       // says it's still working on it. Skipped when the reply is a question back (e.g. asking
       // what date), since then there's genuinely nothing to add yet.
-      if (!(eventsToCreate && eventsToCreate.length) && CALENDAR_ADD_INTENT.test(raw) && !(CALENDAR_CHANGE_INTENT.test(raw) && testEvents.length) && !/\?\s*$/.test(reply.trim())) {
+      if (!(eventsToCreate && eventsToCreate.length) && CALENDAR_ADD_INTENT.test(raw) && !(CALENDAR_CHANGE_INTENT.test(raw) && testEvents.length && !/\b(add|new|i have|i've got|there'?s)\b/i.test(raw)) && !/\b(what|which) (day|date|time)\b|\bwhen (is|was|are)\b/i.test(reply) && !/^(what|when|which|do|does|did|is|are|how|whats|what's)\b/i.test(raw.trim())) {
         setLoadingLabel("Still adding it to your calendar…");
         try {
           const recent = history.slice(-6).map(m => `${m.role === "user" ? "Student" : "Tutor"}: ${typeof m.content === "string" ? m.content : ""}`).join("\n");
@@ -16507,7 +16513,11 @@ Formatting rules (important):
           );
           const parsed = parseAiJson(extracted);
           const list = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && e.title && e.date);
-          if (list.length) eventsToCreate = list;
+          if (list.length) {
+            eventsToCreate = list;
+            const fmtDay = (d) => { try { return new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }); } catch { return d; } };
+            reply = list.length === 1 ? `Added "${list[0].title}" to your calendar for ${fmtDay(list[0].date)}.` : `Added ${list.length} events to your calendar.`;
+          }
         } catch { /* leave the original reply as-is */ }
         setLoadingLabel(null);
       }
