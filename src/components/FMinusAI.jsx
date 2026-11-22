@@ -13681,19 +13681,14 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   // ResizeObserver on the full-width wrapper so it follows window resizes and side panels.
   const calWrapRef = useRef(null);
   const [calW, setCalW] = useState(0);
-  // Measured before the first paint (layout effects), so the calendar shows up already at its
-  // final size instead of drawing once and then snapping into place.
-  useLayoutEffect(() => {
+  useEffect(() => {
     const el = calWrapRef.current;
-    if (!el) return;
-    const w0 = el.clientWidth;
-    if (w0) setCalW(w0);
-    if (typeof ResizeObserver === "undefined") return;
+    if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(entries => { const w = entries[0]?.contentRect?.width; if (w) setCalW(w); });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => {
+  }, []);
+  useEffect(() => {
     const fit = () => {
       const el = calGridRef.current;
       if (!el) return;
