@@ -1,4 +1,5 @@
 import Link from "next/link";
+import BackToSite from "@/components/BackToSite";
 import type { ReactNode } from "react";
 
 // Shared shell for the standalone legal pages (Privacy, Terms). Server component —
@@ -59,7 +60,7 @@ export default function LegalPage({
             <span className="legal-badge">F</span>
             F-Minus AI
           </Link>
-          <Link href="/" className="legal-back">← Back to site</Link>
+          <BackToSite className="legal-back" />
         </div>
         <h1>{title}</h1>
         {lastUpdated ? <p className="legal-updated">Last updated: {lastUpdated}</p> : <div style={{ height: 20 }} />}
