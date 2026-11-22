@@ -15,11 +15,11 @@ export const COFOUNDERS: { name: string; role: string; bio: string[] }[] = [
     name: "Jai Rajwat",
     role: "Cofounder",
     bio: [
-      "Born in Paris, France and now residing in Bellevue, Washington, Jai Rajwat is an eighth-grade student at Odle Middle School, a talented public speaker and debater, and the co-founder of fminus, an all-in-one study application.",
-      "Jai’s speaking has been recognized on the debate stage, including the 2nd Speaker Award at Capitol Debate.",
-      "Jai wanted to build something that all of his friends could use — completely free, with everything in one place. Whenever he found something about studying apps he didn’t like, he fixed it, and at just 13 he spent the summer before eighth grade coding alongside William to turn that into fminus.",
-      "Outside of debate and coding, Jai plays flag football, soccer, and many other sports.",
-      "Jai wants to build fminus into something that genuinely helps students study, no matter where they are. Alongside co-founder William, he is committed to keeping it free and building it into something that reaches students far beyond their own school.",
+      "Born in Paris, France and now residing in Bellevue, Washington, Jai Rajwat is an eighth-grade student at Odle Middle School, a public speaker, and the co-founder of fminus, an all-in-one study application.",
+      "Jai is an avid athlete, playing flag football and soccer along with several other sports, and brings that same competitive drive to everything he takes on, from the debate stage to building fminus.",
+      "His public speaking has also been recognized on the debate stage, including the 2nd Speaker Award at Capitol Debate.",
+      "Jai wanted to build something all of his friends could use, completely free, with everything in one place. Whenever he came across something about existing study apps that he didn’t like, he fixed it, and at just thirteen years old, he spent the summer before eighth grade coding alongside William to turn that idea into fminus.",
+      "Jai wants fminus to genuinely help students study, no matter where they are. Alongside co-founder William, he is committed to keeping it free and building it into something that reaches students far beyond their own school.",
     ],
   },
 ];
