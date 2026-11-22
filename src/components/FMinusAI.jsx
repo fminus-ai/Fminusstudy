@@ -14182,7 +14182,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
       ) : (
       <div data-tour="calendar" className="card card-md" style={{ background: T.surface, borderRadius: 16, overflow: "hidden", ...(squareCell ? { width: squareCell * 7, margin: "0 auto", boxSizing: "content-box" } : {}) }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${T.border}` }}>
-          {days.map((d, i) => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em", borderLeft: i === 0 ? "none" : `1px solid ${T.border}` }}>{d}</div>)}
+          {days.map((d, i) => <div key={d} style={{ textAlign: "center", padding: "8px 4px", fontSize: 12, fontWeight: 700, color: T.textMuted, letterSpacing: "0.03em", minWidth: 0, borderRight: i === 6 ? "none" : `1px solid ${T.border}` }}>{d}</div>)}
         </div>
         <div ref={calGridRef} style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
           {/* Only the lines BETWEEN cells are drawn (a right edge on every column but the last,
