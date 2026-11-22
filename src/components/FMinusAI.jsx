@@ -19121,6 +19121,13 @@ function parseNoteImageAlt(alt) {
 // Full-screen zoom for any picture marked data-zoomable (Tutor graphs/diagrams/images, note
 // pictures in read mode): scroll or pinch to zoom toward the pointer, drag to move around,
 // double-click to jump in/out, Esc or the backdrop to close.
+// One zoom step toward a screen point (cx, cy), between 1x and 8x.
+function zoomStep(p, factor, cx, cy) {
+  const k = Math.max(1, Math.min(8, p.k * factor));
+  const f = k / p.k;
+  const ox = cx - window.innerWidth / 2, oy = cy - window.innerHeight / 2;
+  return k === 1 ? { k: 1, x: 0, y: 0 } : { k, x: ox - (ox - p.x) * f, y: oy - (oy - p.y) * f };
+}
 function ImageZoomer({ src, onClose }) {
   const [v, setV] = useState({ k: 1, x: 0, y: 0 });
   const [moving, setMoving] = useState(false);
@@ -19130,11 +19137,10 @@ function ImageZoomer({ src, onClose }) {
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    const onWheel = (e) => { e.preventDefault(); zoomRef.current(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); };
+    const onWheel = (e) => { e.preventDefault(); setV(p => zoomStep(p, e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY)); };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
-  const zoomRef = useRef(null);
   const pts = useRef(new Map());
   const pinch = useRef(null);
   useEffect(() => {
@@ -19142,14 +19148,7 @@ function ImageZoomer({ src, onClose }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  const clampK = (k) => Math.max(1, Math.min(8, k));
-  const zoomAt = (factor, cx, cy) => setV(p => {
-    const k = clampK(p.k * factor);
-    const f = k / p.k;
-    const ox = cx - window.innerWidth / 2, oy = cy - window.innerHeight / 2;
-    return k === 1 ? { k: 1, x: 0, y: 0 } : { k, x: ox - (ox - p.x) * f, y: oy - (oy - p.y) * f };
-  });
-  useEffect(() => { zoomRef.current = zoomAt; });
+  const zoomAt = (factor, cx, cy) => setV(p => zoomStep(p, factor, cx, cy));
   const btn = { width: 40, height: 40, borderRadius: "50%", border: "none", background: "rgba(255,255,255,0.14)", color: "#fff", fontSize: 20, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" };
   return createPortal(
     <div ref={boxRef} role="dialog" aria-label="Zoomed picture" onClick={e => { if (e.target === e.currentTarget) onClose(); }}
