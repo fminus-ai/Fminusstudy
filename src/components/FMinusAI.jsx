@@ -5868,6 +5868,58 @@ export default function FMinusAI() {
 
   useEffect(() => { if (soundOn && bootLoaded) warmAudio(); }, [soundOn, bootLoaded]);
 
+  // Pictures already inside notes (added before they were shrunk on the way in) can make the
+  // account too big to sync — "Failed to fetch". Big ones are shrunk once, quietly, after load.
+  const BIG_NOTE_IMG = 350 * 1024;
+  const shrinkingNotesRef = useRef(false);
+  const shrinkNoteImagesNow = async () => {
+    if (shrinkingNotesRef.current) return;
+    shrinkingNotesRef.current = true;
+    try {
+      const re = /\]\((data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+)\)/g;
+      const swaps = new Map();
+      for (const n of notesRef.current || []) {
+        for (const m of String(n.content || "").matchAll(re)) {
+          const src = m[1];
+          if (src.length < BIG_NOTE_IMG || swaps.has(src) || /^data:image\/(gif|svg)/.test(src)) continue;
+          const out = await shrinkDataUrlImage(src);
+          if (out.length < src.length * 0.9) swaps.set(src, out);
+        }
+      }
+      if (swaps.size) {
+        setNotes(prev => prev.map(n => {
+          let c = String(n.content || "");
+          let changed = false;
+          swaps.forEach((out, src) => { if (c.includes(src)) { c = c.split(src).join(out); changed = true; } });
+          return changed ? { ...n, content: c } : n;
+        }));
+        await new Promise(r => setTimeout(r, 50));
+      }
+    } finally {
+      shrinkingNotesRef.current = false;
+    }
+  };
+  const notesRef = useRef(notes);
+  useEffect(() => { notesRef.current = notes; }, [notes]);
+  useEffect(() => {
+    if (!bootLoaded || !account) return;
+    const t = setTimeout(() => { shrinkNoteImagesNow(); }, 4000);
+    return () => clearTimeout(t);
+  }, [bootLoaded, account]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Click any picture marked data-zoomable to open it full screen (ImageZoomer).
+  const [zoomSrc, setZoomSrc] = useState(null);
+  useEffect(() => {
+    const onClick = (e) => {
+      const img = e.target?.closest?.("img[data-zoomable]");
+      if (!img || img.closest('[contenteditable="true"]')) return;
+      e.preventDefault();
+      setZoomSrc(img.currentSrc || img.src);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
+
   // ---- Explore: real public sets & notes ----
   // Making something Public sends it to /api/publish, which checks size, personal info and runs
   // an AI review (appropriate / useful / matches its title) before it's shared — see that route
@@ -6350,6 +6402,8 @@ export default function FMinusAI() {
            rotation instead of just nudging the card, which is the other half of the flip glitch. */
         .flip-card .lift:hover { transform: none; }
         .badge-flip { display: grid; will-change: transform; user-select: none; -webkit-user-select: none; }
+        [contenteditable] [data-block="img"] img { display: block; max-width: 100%; max-height: var(--note-img-max, 900px); height: auto; object-fit: contain; border-radius: 10px; cursor: pointer; }
+        [contenteditable] [data-block="img"] img[data-picked] { outline: 3px solid var(--fm-accent, #0d9488); outline-offset: 2px; }
         /* A centered/right-aligned list item brings its bullet/number along with the text
            (bullets otherwise stay pinned at the left edge). */
         [contenteditable] li[style*="text-align: right"], [contenteditable] li[style*="text-align: center"],
@@ -6631,7 +6685,7 @@ export default function FMinusAI() {
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
-        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto",  overscrollBehaviorY: "contain", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
+        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto", overflowAnchor: "none",  overscrollBehaviorY: "contain", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
           {/* See DESKTOP_ZOOM_SCALE's own comment — a plain CSS zoom around just the current
               page's content, scoped to pages confirmed to have nothing that computes its own
               on-screen pixel position. Sits inside <main>'s own overflow-y:auto, which is why
@@ -6859,7 +6913,11 @@ export default function FMinusAI() {
                 onClick={async () => {
                   if (!account || !lastBlobRef.current || retryingSave) return;
                   setRetryingSave(true);
-                  try { await saveUserData(account.id, lastBlobRef.current); }
+                  // A save that hung (instead of failing) left "saving" stuck on, so Retry just
+                  // queued behind it and nothing visibly happened. Retry always really retries.
+                  syncRef.current.saving = false;
+                  syncRef.current.queued = null;
+                  try { await shrinkNoteImagesNow(); await saveUserData(account.id, lastBlobRef.current); }
                   finally { setRetryingSave(false); }
                 }}
                 style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 6, background: isDark ? "#7f1d1d" : "#b91c1c", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: retryingSave ? "default" : "pointer", opacity: retryingSave ? 0.75 : 1 }}
@@ -6875,6 +6933,7 @@ export default function FMinusAI() {
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
+      {zoomSrc && <ImageZoomer src={zoomSrc} onClose={() => setZoomSrc(null)} />}
       {/* Asked once per account (right after signing up), and remembered with the account so it
           never comes back on another visit, browser or device. */}
       {bootLoaded && account && cookieConsent == null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
@@ -17383,11 +17442,11 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                     <span style={{ fontSize: 11.5, fontWeight: 700, color: T.textMuted }}>Generating image<Dots /></span>
                   </div>
                 ) : m.image ? (
-                  <img src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated image" style={{ maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
+                  <img data-zoomable="" title="Click to zoom" src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated image" style={{ cursor: "zoom-in", maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
                 ) : m.realImage ? (
                   <div>
-                    <a href={m.realImage.sourceUrl || m.realImage.url} target="_blank" rel="noopener noreferrer">
-                      <img src={m.realImage.url} alt={m.realImage.attribution} style={{ maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
+                    <a href={m.realImage.sourceUrl || m.realImage.url} target="_blank" rel="noopener noreferrer" onClick={e => e.preventDefault()}>
+                      <img data-zoomable="" title="Click to zoom" src={m.realImage.url} alt={m.realImage.attribution} style={{ cursor: "zoom-in", maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
                     </a>
                     <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 5 }}>{m.realImage.attribution}</div>
                   </div>
@@ -17395,7 +17454,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                   // Always on a white card: the drawing uses dark ink, which would vanish on a
                   // dark-mode bubble. As an <img>, nothing inside the SVG can run or load.
                   <div style={{ background: "#fff", borderRadius: 10, padding: 10, border: `1px solid ${T.border}`, animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }}>
-                    <img src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(m.svg)} alt="Diagram" style={{ width: "100%", maxWidth: 640, display: "block", margin: "0 auto" }} />
+                    <img data-zoomable="" title="Click to zoom" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(m.svg)} alt="Diagram" style={{ cursor: "zoom-in", background: "#fff", width: "100%", maxWidth: 640, display: "block", margin: "0 auto" }} />
                   </div>
                 ) : m.interactiveHtml ? (
                   <InteractiveWidget html={m.interactiveHtml} />
@@ -18008,7 +18067,8 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
     // Image: ![alt](data-url)
     if (/^!\[.*\]\(.+\)\s*$/.test(line)) {
       const m = line.match(/^!\[(.*)\]\((.+)\)\s*$/);
-      blocks.push(<img key={i} src={m[2]} alt={m[1] || ""} style={{ maxWidth: "100%", borderRadius: 10, margin: "10px 0", display: "block" }} />);
+      const pa = parseNoteImageAlt(m[1]);
+      blocks.push(<img key={i} src={m[2]} alt={pa.alt} data-zoomable="" title="Click to zoom" style={{ maxWidth: "100%", width: pa.width ? `${pa.width}%` : undefined, maxHeight: "90vh", objectFit: "contain", borderRadius: 10, margin: "10px 0", display: "block", cursor: "zoom-in" }} />);
       i++; continue;
     }
 
@@ -18309,7 +18369,7 @@ function tokensToEditableHtml(text) {
       // onImagePicked) — this is the LOAD path, and a spacer added on every load would show up
       // as a stray extra blank line in editableHtmlToTokens's output every single time the note
       // is reopened, since there's no corresponding line in the original text for it to match.
-      html += `<div data-block="img" contenteditable="false"><img src="${esc(m[2])}" alt="${esc(m[1] || "")}" /></div>`;
+      { const pa = parseNoteImageAlt(m[1]); html += `<div data-block="img" contenteditable="false"><img src="${esc(m[2])}" alt="${esc(pa.alt)}"${pa.width ? ` style="width:${pa.width}%"` : ""} /></div>`; }
       i++; continue;
     }
     if (/^\[bookmark\]\(.+\)\s*$/.test(line)) {
@@ -18565,9 +18625,10 @@ function blockNodeToTokenLinesInner(node) {
     });
     return lines;
   }
-  if (tag === "IMG") return [`![${node.getAttribute("alt") || ""}](${node.getAttribute("src") || ""})`];
+  const imgToken = (img) => { const w = parseInt(img.style?.width, 10); return `![${img.getAttribute("alt") || ""}${w && w < 100 ? `|${w}` : ""}](${img.getAttribute("src") || ""})`; };
+  if (tag === "IMG") return [imgToken(node)];
   const block = node.getAttribute && node.getAttribute("data-block");
-  if (block === "img") { const img = node.querySelector("img"); return img ? [`![${img.getAttribute("alt") || ""}](${img.getAttribute("src") || ""})`] : []; }
+  if (block === "img") { const img = node.querySelector("img"); return img ? [imgToken(img)] : []; }
   if (block === "bookmark") return [`[bookmark](${node.getAttribute("data-url") || ""})`];
   if (block === "callout") return ["!!! " + inline(node)];
   if (block === "check") {
@@ -19026,6 +19087,110 @@ function holdScrollPosition(el) {
   requestAnimationFrame(() => { fix(); requestAnimationFrame(fix); });
   [60, 160, 320].forEach(ms => setTimeout(fix, ms));
 }
+// Note pictures are stored inside the note itself, so a raw phone photo (several MB) made the
+// whole account too big to sync ("Failed to fetch"). Pictures are shrunk to at most 1600px and
+// re-encoded as JPEG before going in; small ones are left exactly as they are.
+async function noteImageDataUrl(file) {
+  const raw = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+  if (!file || file.size < 250 * 1024 || /gif|svg/i.test(file.type || "")) return raw;
+  return shrinkDataUrlImage(raw);
+}
+function shrinkDataUrlImage(src, maxDim = 1600, quality = 0.82) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const k = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+        const c = document.createElement("canvas"); c.width = w; c.height = h;
+        const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+        const out = c.toDataURL("image/jpeg", quality);
+        resolve(out.length < src.length ? out : src);
+      } catch { resolve(src); }
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
+}
+// "![alt|60](src)" — the optional |NN is the picture's width as a % of the page.
+function setImgWidth(el, pct) { el.style.width = pct >= 100 ? "" : `${pct}%`; }
+function parseNoteImageAlt(alt) {
+  const m = String(alt || "").match(/^(.*?)\|(\d{1,3})$/);
+  return m ? { alt: m[1], width: Math.max(10, Math.min(100, +m[2])) } : { alt: String(alt || ""), width: null };
+}
+// Full-screen zoom for any picture marked data-zoomable (Tutor graphs/diagrams/images, note
+// pictures in read mode): scroll or pinch to zoom toward the pointer, drag to move around,
+// double-click to jump in/out, Esc or the backdrop to close.
+function ImageZoomer({ src, onClose }) {
+  const [v, setV] = useState({ k: 1, x: 0, y: 0 });
+  const [moving, setMoving] = useState(false);
+  const drag = useRef(null);
+  const boxRef = useRef(null);
+  // Wheel zoom needs a non-passive listener (React's onWheel can't stop the page scrolling).
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const onWheel = (e) => { e.preventDefault(); zoomRef.current(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  const zoomRef = useRef(null);
+  const pts = useRef(new Map());
+  const pinch = useRef(null);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const clampK = (k) => Math.max(1, Math.min(8, k));
+  const zoomAt = (factor, cx, cy) => setV(p => {
+    const k = clampK(p.k * factor);
+    const f = k / p.k;
+    const ox = cx - window.innerWidth / 2, oy = cy - window.innerHeight / 2;
+    return k === 1 ? { k: 1, x: 0, y: 0 } : { k, x: ox - (ox - p.x) * f, y: oy - (oy - p.y) * f };
+  });
+  useEffect(() => { zoomRef.current = zoomAt; });
+  const btn = { width: 40, height: 40, borderRadius: "50%", border: "none", background: "rgba(255,255,255,0.14)", color: "#fff", fontSize: 20, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" };
+  return createPortal(
+    <div ref={boxRef} role="dialog" aria-label="Zoomed picture" onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+      style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(8,10,14,0.9)", overflow: "hidden", touchAction: "none", animation: "backdropIn .15s ease both" }}>
+      <img src={src} alt="" draggable={false}
+        onDoubleClick={e => zoomAt(v.k > 1 ? 1 / v.k : 2.5, e.clientX, e.clientY)}
+        onPointerDown={e => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setMoving(true);
+          pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (pts.current.size === 2) { const [a, b] = [...pts.current.values()]; pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag.current = null; }
+          else drag.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerMove={e => {
+          if (!pts.current.has(e.pointerId)) return;
+          pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (pts.current.size === 2 && pinch.current) {
+            const [a, b] = [...pts.current.values()];
+            const d = Math.hypot(a.x - b.x, a.y - b.y);
+            zoomAt(d / pinch.current.d, (a.x + b.x) / 2, (a.y + b.y) / 2);
+            pinch.current.d = d;
+          } else if (drag.current) {
+            const dx = e.clientX - drag.current.x, dy = e.clientY - drag.current.y;
+            drag.current = { x: e.clientX, y: e.clientY };
+            setV(p => (p.k > 1 ? { ...p, x: p.x + dx, y: p.y + dy } : p));
+          }
+        }}
+        onPointerUp={e => { pts.current.delete(e.pointerId); if (pts.current.size < 2) pinch.current = null; drag.current = null; if (!pts.current.size) setMoving(false); }}
+        onPointerCancel={e => { pts.current.delete(e.pointerId); pinch.current = null; drag.current = null; if (!pts.current.size) setMoving(false); }}
+        style={{ position: "absolute", left: "50%", top: "50%", maxWidth: "92vw", maxHeight: "88vh", background: /svg/.test(src.slice(0, 30)) ? "#fff" : "transparent", borderRadius: 8, transform: `translate(-50%, -50%) translate(${v.x}px, ${v.y}px) scale(${v.k})`, transformOrigin: "center", cursor: v.k > 1 ? "grab" : "zoom-in", userSelect: "none", transition: moving ? "none" : "transform .12s ease-out" }} />
+      <div style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8 }}>
+        <button style={btn} aria-label="Zoom out" onClick={() => zoomAt(1 / 1.5, window.innerWidth / 2, window.innerHeight / 2)}>−</button>
+        <button style={{ ...btn, width: "auto", padding: "0 12px", fontSize: 13, fontWeight: 700, borderRadius: 20 }} onClick={() => setV({ k: 1, x: 0, y: 0 })}>{Math.round(v.k * 100)}%</button>
+        <button style={btn} aria-label="Zoom in" onClick={() => zoomAt(1.5, window.innerWidth / 2, window.innerHeight / 2)}>+</button>
+        <button style={btn} aria-label="Close" onClick={onClose}>×</button>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 function ToolbarIconBtn({ title, onClick, active, isDark, children }) {
   const hoverBg = isDark ? "#3c4043" : "#e8eaed";
   return (
@@ -20190,6 +20355,8 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       const outerRect = outerEl.getBoundingClientRect();
       const scale = outerEl.offsetWidth ? outerRect.width / outerEl.offsetWidth : 1; // the page-zoom control
       const nominal = (outerEl.clientWidth || 840) * PAGE_ASPECT;
+      // A picture can never be taller than one page's writing area.
+      contentEl.style.setProperty("--note-img-max", `${Math.max(200, nominal - PAGE_PADDING_V * 2 - 24)}px`);
       const Y = (v) => (v - outerEl.getBoundingClientRect().top) / scale;
       const heights = [];
       let sheetTop = 0, sheetH = nominal;
@@ -20337,7 +20504,15 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       raf = 0;
       if (composing) return;
       mo.disconnect();
-      try { measure(); } finally { mo.takeRecords(); observe(); }
+      // Re-measuring briefly takes the page breaks out and puts them back; the browser's
+      // scroll anchoring reacted to that by sliding the page, so every edit made the text
+      // jump up. The scroll position is pinned across the measurement instead.
+      const sc = document.querySelector(".fm-main");
+      const keep = sc ? sc.scrollTop : 0;
+      try { measure(); } finally {
+        if (sc && Math.abs(sc.scrollTop - keep) > 0.5) sc.scrollTop = keep;
+        mo.takeRecords(); observe();
+      }
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(run); };
     // Backspace right after a page break (or Delete right before one) should delete the
@@ -20658,6 +20833,15 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     return div;
   };
   const onEditorClick = (e) => {
+    // Clicking a picture picks it and shows the size chips (see imgPick below).
+    if (e.target?.tagName === "IMG" && contentRef.current?.contains(e.target)) {
+      contentRef.current.querySelectorAll("img[data-picked]").forEach(n => n.removeAttribute("data-picked"));
+      e.target.setAttribute("data-picked", "");
+      const r = e.target.getBoundingClientRect();
+      setImgPick({ el: e.target, top: r.top, left: r.left + r.width / 2 });
+      return;
+    }
+    if (imgPick) { imgPick.el?.removeAttribute("data-picked"); setImgPick(null); }
     const cb = e.target.closest && e.target.closest('input[type="checkbox"]');
     if (!cb || !contentRef.current || !contentRef.current.contains(cb)) return;
     const div = cb.closest('[data-block="check"]');
@@ -20773,18 +20957,33 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     syncContentFromDom();
   };
 
+  // The picture picked in the editor (for resizing), and the chip bar above it.
+  const [imgPick, setImgPick] = useState(null); // { el, top, left }
+  useEffect(() => {
+    if (!imgPick) return;
+    const close = (ev) => { if (ev.type === "scroll" || !(ev.target?.closest && (ev.target.closest("[data-img-size]") || ev.target === imgPick.el))) { imgPick.el?.removeAttribute("data-picked"); setImgPick(null); } };
+    document.addEventListener("mousedown", close, true);
+    document.querySelector(".fm-main")?.addEventListener("scroll", close, { passive: true });
+    return () => { document.removeEventListener("mousedown", close, true); document.querySelector(".fm-main")?.removeEventListener("scroll", close); };
+  }, [imgPick]);
+  const sizePickedImage = (pct) => {
+    const el = imgPick?.el;
+    if (!el) return;
+    setImgWidth(el, pct);
+    syncContentFromDom();
+    const r = el.getBoundingClientRect();
+    setImgPick({ el, top: r.top, left: r.left + r.width / 2 });
+  };
   const onImagePicked = (file) => {
     const spot = pendingImageSpot.current;
     pendingImageSpot.current = null;
     if (!file || !spot || !contentRef.current) return;
-    const reader = new FileReader();
-    reader.onload = () => {
+    noteImageDataUrl(file).then((src) => {
       const sel = window.getSelection();
       sel.removeAllRanges(); sel.addRange(spot);
-      document.execCommand("insertHTML", false, `<div data-block="img" contenteditable="false"><img src="${reader.result}" alt="" /></div><div><br></div>`);
+      document.execCommand("insertHTML", false, `<div data-block="img" contenteditable="false"><img src="${src}" alt="" /></div><div><br></div>`);
       syncContentFromDom();
-    };
-    reader.readAsDataURL(file);
+    }).catch(() => {});
   };
 
   // Word/Docs/Sheets carry real HTML on the clipboard — sanitize it (see sanitizePastedHtml)
@@ -20802,13 +21001,11 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       if (file && contentRef.current) {
         const sel = window.getSelection();
         const savedRange = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-        const reader = new FileReader();
-        reader.onload = () => {
+        noteImageDataUrl(file).then((src) => {
           if (savedRange) { sel.removeAllRanges(); sel.addRange(savedRange); }
-          document.execCommand("insertHTML", false, `<div data-block="img" contenteditable="false"><img src="${reader.result}" alt="" /></div><div><br></div>`);
+          document.execCommand("insertHTML", false, `<div data-block="img" contenteditable="false"><img src="${src}" alt="" /></div><div><br></div>`);
           syncContentFromDom();
-        };
-        reader.readAsDataURL(file);
+        }).catch(() => {});
       }
       return;
     }
@@ -22118,6 +22315,15 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         // contentEditable's own (React-untracked) text stranded inside the bar's divider,
         // drawn one word per line over the note. Different keys force a clean swap.
         <div key="note-edit" style={{ position: "relative" }}>
+          {imgPick && createPortal(
+            <div data-img-size="" onMouseDown={e => e.preventDefault()} style={{ position: "fixed", top: Math.max(8, imgPick.top - 46), left: imgPick.left, transform: "translateX(-50%)", zIndex: 400, display: "flex", gap: 4, padding: 4, borderRadius: 10, background: isDark ? "#1f2937" : "#fff", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)" }}>
+              {[["Small", 33], ["Medium", 50], ["Large", 75], ["Full", 100]].map(([label, pct]) => {
+                const cur = parseInt(imgPick.el?.style.width, 10) || 100;
+                return <button key={pct} type="button" onClick={() => sizePickedImage(pct)} style={{ padding: "5px 10px", borderRadius: 7, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: cur === pct ? col.primary : "transparent", color: cur === pct ? "#fff" : T.text }}>{label}</button>;
+              })}
+            </div>,
+            document.body
+          )}
           {!content.trim() && (
             <div style={{ position: "absolute", top: 0, left: 0, fontSize: 14, lineHeight: 1.8, color: "#787774", pointerEvents: "none" }}>Start writing, or type / for commands, or paste an image...</div>
           )}
