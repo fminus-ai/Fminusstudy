@@ -7834,85 +7834,95 @@ const avatarLockReason = (a, claimedStreakMilestones, earnedBadges, seasonalUnlo
   }
   return "";
 };
-// Mix a hex color toward white (amt 0..1 = how much white).
-function tintHex(hex, amt) {
-  const h = String(hex || "#999999").replace("#", "");
-  const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
-  const ch = (v) => Math.round(v + (255 - v) * amt);
-  return `rgb(${ch((n >> 16) & 255)}, ${ch((n >> 8) & 255)}, ${ch(n & 255)})`;
+// Notion-style avatars: white face, bold ink outline, solid ink hair, dot eyes, small smile,
+// a shirt in the picture's soft accent color. Returns the SVG's inner markup (viewBox 0 0 48 48).
+function avatarSvg(id, acc, ink) {
+  const W = 2.2; // line weight
+  const st = `stroke="${ink}" stroke-width="${W}" stroke-linecap="round" stroke-linejoin="round"`;
+  const tint = (hex, amt) => {
+    const h = String(hex || "#999999").replace("#", "");
+    const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
+    const ch = (v) => Math.round(v + (255 - v) * amt);
+    return `rgb(${ch((n >> 16) & 255)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
+  };
+  const shirt = tint(acc, 0.45);
+  const soft = tint(acc, 0.25);
+  // body + neck + head
+  const body = `<path d="M7 50c0-9.5 7.6-15 17-15s17 5.5 17 15z" fill="${shirt}" ${st}/>`
+    + `<path d="M20.6 31v5.2c1.9 1.3 4.9 1.3 6.8 0V31" fill="#fff" ${st}/>`;
+  const head = `<ellipse cx="24" cy="21.5" rx="10.2" ry="11" fill="#fff" ${st}/>`;
+  const EY = 23.8;
+  const eyesDot = `<circle cx="20.3" cy="${EY}" r="1.35" fill="${ink}"/><circle cx="27.7" cy="${EY}" r="1.35" fill="${ink}"/>`;
+  const eyesHappy = `<path d="M18.9 ${EY + .6}q1.4-1.8 2.8 0M26.3 ${EY + .6}q1.4-1.8 2.8 0" fill="none" ${st} stroke-width="1.6"/>`;
+  const eyesSleepy = `<path d="M18.9 ${EY - .2}q1.4 1.5 2.8 0M26.3 ${EY - .2}q1.4 1.5 2.8 0" fill="none" ${st} stroke-width="1.6"/>`;
+  const smile = `<path d="M21.9 28.2q2.1 1.7 4.2 0" fill="none" ${st} stroke-width="1.7"/>`;
+  const grin = `<path d="M21.4 27.8q2.6 3 5.2 0z" fill="${ink}" stroke="${ink}" stroke-width="1" stroke-linejoin="round"/>`;
+  const oMouth = `<ellipse cx="24" cy="28.6" rx="1.1" ry="1.3" fill="${ink}"/>`;
+  const nose = `<path d="M24.3 24.9l-.9 1.9h1.4" fill="none" stroke="${ink}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const fill = `fill="${ink}"`;
+  // hair shapes (drawn over the head)
+  const H = {
+    short: `<path d="M13.6 21c-.6-7.2 4-12 10.4-12 6.6 0 11 4.6 10.4 12-1.6-3.2-4.2-5-7.6-5.6-2 1.6-5.4 2.2-8.6 1.4-1.6.9-3.2 2.4-4.6 4.2z" ${fill}/>`,
+    bob: `<path d="M12.8 29.4c-1.6-3-2.2-6.6-1.6-10.2C12.2 12.6 17.4 9 24 9s11.8 3.6 12.8 10.2c.6 3.6 0 7.2-1.6 10.2-.8-3.8-1-7.4-.8-10.2-3.4-.4-7.8-2.2-10.4-5-2.6 2.8-7 4.6-10.4 5 .2 2.8 0 6.4-.8 10.2z" ${fill}/>`,
+    curly: [[14.6, 15.6, 3.6], [18.6, 11.6, 3.8], [24, 10.2, 4], [29.4, 11.6, 3.8], [33.4, 15.6, 3.6], [13.8, 20.2, 2.8], [34.2, 20.2, 2.8]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" ${fill}/>`).join(""),
+    bun: `<circle cx="24" cy="8.4" r="4" ${fill}/><path d="M13.8 20.4c-.4-6.6 4.2-10.6 10.2-10.6s10.6 4 10.2 10.6c-2.6-3.2-6-4.8-10.2-4.8s-7.6 1.6-10.2 4.8z" ${fill}/>`,
+    spiky: `<path d="M13.6 21c-.6-7.2 4-12 10.4-12 6.6 0 11 4.6 10.4 12-1.6-3.2-4.2-5-7.6-5.6-2 1.6-5.4 2.2-8.6 1.4-1.6.9-3.2 2.4-4.6 4.2z" ${fill}/><path d="M23.4 9.6c-.8-2.8.6-5 3.6-5.6" fill="none" ${st}/>`,
+    side: `<path d="M13.6 22.4c-1.6-8 3.2-13.4 10.4-13.4 6.8 0 11.6 4.8 10.4 12.6-3.6-.4-9.6-2.2-13.2-6.4-1.8 3-4.6 5.6-7.6 7.2z" ${fill}/>`,
+    long: `<path d="M12.6 34c-2.4-4.6-2.4-10-1.4-14.6C12.6 12.8 17.6 9 24 9s11.4 3.8 12.8 10.4c1 4.6 1 10-1.4 14.6-1.2-4.4-1.4-9-1.2-13.4-4.2-.6-8.6-2.8-11-5.8-2 3-6.6 5.2-10.2 5.8.2 4.4 0 9-.4 13.4z" ${fill}/>`,
+    pony: `<path d="M33.4 14.6c3.6.2 6 2.6 6 6.8 0 3.4-1.6 6.4-3.2 8.6.4-3.2-.2-6.4-1.8-8.8z" ${fill}/><path d="M13.8 20.6c-.4-6.8 4.2-11.4 10.2-11.4s10.6 4.6 10.2 11.4c-2.4-2.8-6-4.4-10.2-4.4s-7.8 1.6-10.2 4.4z" ${fill}/>`,
+  };
+  const def = { hair: "short", eyes: eyesDot, mouth: smile, extra: "", under: "", nose: true };
+  const D = {
+    bob:      { hair: "bob" },
+    smiley:   { hair: "spiky", eyes: eyesHappy, mouth: grin },
+    curly:    { hair: "curly" },
+    freckles: { hair: "pony", extra: `<g fill="${ink}" opacity=".45"><circle cx="18.2" cy="25.2" r=".55"/><circle cx="19.6" cy="26" r=".55"/><circle cx="29.8" cy="25.2" r=".55"/><circle cx="28.4" cy="26" r=".55"/></g>` },
+    cap:      { hair: null, extra: `<path d="M13.6 19.6c0-6.6 4.6-10.8 10.4-10.8s10.4 4.2 10.4 10.8z" fill="${soft}" ${st}/><path d="M33.2 19.4h8.2c0 1.8-3 2.8-8 2.6" fill="${soft}" ${st}/><path d="M24 8.8v3" ${st}/>` },
+    bun:      { hair: "bun" },
+    bot:      { bot: true },
+    specs:    { hair: "side", extra: `<g fill="none" ${st} stroke-width="1.6"><circle cx="20.1" cy="${EY}" r="3.3"/><circle cx="27.9" cy="${EY}" r="3.3"/><path d="M23.4 ${EY}h1.2"/></g>` },
+    beanie:   { hair: null, extra: `<path d="M13.4 18.4c0-6 4.8-10 10.6-10s10.6 4 10.6 10z" fill="${soft}" ${st}/><rect x="12.4" y="16.6" width="23.2" height="4.6" rx="2.3" fill="#fff" ${st}/><circle cx="24" cy="7.4" r="2.6" fill="#fff" ${st}/>`, eyes: eyesHappy },
+    party:    { hair: "short", extra: `<path d="M19 11.6L24.4 0.8l4.4 10.4z" fill="${soft}" ${st}/><circle cx="24.4" cy="1.6" r="1.6" fill="#fff" ${st} stroke-width="1.4"/>`, mouth: grin },
+    bow:      { hair: "long", extra: `<path d="M31.4 11.4l-4.4-2.8v5.6zM31.4 11.4l4.4-2.8v5.6z" fill="${soft}" ${st} stroke-width="1.6"/><circle cx="31.4" cy="11.4" r="1.3" fill="${ink}"/>` },
+    wizard:   { hair: "short", extra: `<path d="M15.4 13.4L24.6 -1l7.6 14.4z" fill="${soft}" ${st}/><path d="M12.4 13.6h23.2" ${st} stroke-width="2.8"/><circle cx="24" cy="7.8" r="1" fill="${ink}"/><circle cx="26.6" cy="4.4" r=".8" fill="${ink}"/>` },
+    flame:    { hair: "spiky", extra: `<path d="M35.6 4.2c2.4 2.2 3.4 4.4 2.8 6.2-.4 1.1-1.5 1.8-2.8 1.8s-2.4-.7-2.8-1.8c-.5-1.4.1-2.6 1.1-3.5.2 1 .7 1.6 1.4 1.7-.4-1.6 0-3.1.3-4.4z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesHappy, mouth: grin },
+    headphones: { hair: "short", extra: `<path d="M11.6 22c0-8.4 5.6-13.4 12.4-13.4S36.4 13.6 36.4 22" fill="none" ${st} stroke-width="2.6"/><rect x="9" y="18.4" width="5.2" height="8.6" rx="2.6" fill="${soft}" ${st} stroke-width="1.8"/><rect x="33.8" y="18.4" width="5.2" height="8.6" rx="2.6" fill="${soft}" ${st} stroke-width="1.8"/>`, eyes: eyesHappy },
+    crown:    { hair: "short", extra: `<path d="M16.2 12.2l1.2-7 3.8 3.6L24 3.2l2.8 5.6 3.8-3.6 1.2 7z" fill="${soft}" ${st} stroke-width="1.8"/>`, mouth: grin },
+    shades:   { hair: "short", extra: `<path d="M15.8 ${EY - 2}h7v2c0 1.5-1.2 2.6-2.6 2.6h-1.8c-1.5 0-2.6-1.1-2.6-2.6zM25.2 ${EY - 2}h7v2c0 1.5-1.1 2.6-2.6 2.6h-1.8c-1.4 0-2.6-1.1-2.6-2.6z" fill="${ink}" ${st} stroke-width="1.2"/><path d="M22.8 ${EY - 1.4}h2.4" ${st} stroke-width="1.4"/><path d="M17.4 ${EY - 1}l1.4-.8" stroke="#fff" stroke-width=".9" stroke-linecap="round"/>`, eyes: "" },
+    star:     { hair: "spiky", extra: `<path d="M37.4 2.6l1.3 2.7 3 .4-2.2 2.1.5 3-2.6-1.4-2.7 1.4.5-3-2.1-2.1 3-.4z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesHappy, mouth: grin },
+    gradcap:  { hair: "short", extra: `<path d="M9.6 11.6L24 5.4l14.4 6.2L24 17.6z" fill="${ink}" ${st} stroke-width="1.6"/><path d="M17 14.6v3c4.2 2 9.8 2 14 0v-3" fill="${ink}" ${st} stroke-width="1.6"/><path d="M35.6 12.6v7" ${st} stroke="${acc}" stroke-width="1.6"/><circle cx="35.6" cy="20.4" r="1.4" fill="${acc}"/>`, eyes: eyesHappy },
+    moon:     { hair: "bob", extra: `<path d="M37 3.4a5 5 0 1 0 5 7 4 4 0 1 1-5-7z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesSleepy, mouth: oMouth },
+    bolt:     { hair: "spiky", extra: `<path d="M38.6 1.6l-5.6 7.2h3.6l-1.8 5.8 6.4-8h-3.6z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesHappy, mouth: grin },
+    pencil:   { hair: "short", extra: `<g transform="rotate(35 36 10)"><rect x="34" y="1" width="4" height="12.4" rx=".8" fill="${soft}" ${st} stroke-width="1.4"/><path d="M34 13.4h4l-2 3.4z" fill="#fff" ${st} stroke-width="1.4"/></g>` },
+    laurel:   { hair: "short", extra: [0, 1, 2].map(i => `<ellipse cx="${12.8 + i * .2}" cy="${11 + i * 4.2}" rx="1.6" ry="2.8" transform="rotate(${-40 + i * 16} ${12.8 + i * .2} ${11 + i * 4.2})" fill="${soft}" ${st} stroke-width="1.1"/><ellipse cx="${35.2 - i * .2}" cy="${11 + i * 4.2}" rx="1.6" ry="2.8" transform="rotate(${40 - i * 16} ${35.2 - i * .2} ${11 + i * 4.2})" fill="${soft}" ${st} stroke-width="1.1"/>`).join(""), eyes: eyesHappy },
+    halo:     { hair: "short", extra: `<ellipse cx="24" cy="4.6" rx="8.6" ry="2.6" fill="none" stroke="${acc}" stroke-width="2.4"/>`, eyes: eyesSleepy },
+    birdie:   { hair: "curly", extra: `<ellipse cx="25" cy="4.8" rx="4.4" ry="3.2" fill="${soft}" ${st} stroke-width="1.4"/><path d="M29.2 4.4l2.6.6-2.4 1" fill="${ink}"/><circle cx="27" cy="4" r=".6" fill="${ink}"/>`, mouth: oMouth },
+    birthday: { hair: "short", extra: `<path d="M18 12.4h12V9a1.4 1.4 0 0 0-1.4-1.4h-9.2A1.4 1.4 0 0 0 18 9z" fill="${soft}" ${st} stroke-width="1.6"/><path d="M24 7.6V4" ${st} stroke-width="1.4"/><path d="M24 .6c.9 1 1.2 1.8.6 2.4-.4.3-.8.3-1.2 0-.6-.6-.3-1.4.6-2.4z" fill="#f97316"/>`, eyes: eyesHappy, mouth: grin },
+    early100: { hair: "side", extra: `<circle cx="36.4" cy="7.6" r="5.4" fill="${soft}" ${st} stroke-width="1.6"/><text x="36.4" y="9.5" text-anchor="middle" font-size="5" font-weight="800" font-family="system-ui,sans-serif" fill="${ink}">100</text>`, mouth: grin },
+    dev:      { hair: "side", extra: `<g fill="none" ${st} stroke-width="1.6"><rect x="16.4" y="${EY - 2.7}" width="7.2" height="5.4" rx="1.6"/><rect x="24.4" y="${EY - 2.7}" width="7.2" height="5.4" rx="1.6"/></g><path d="M34.4 3.2l-3 2.8 3 2.8M40 3.2l3 2.8-3 2.8" fill="none" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>` },
+    newyear:  { hair: "bob", extra: [0, 60, 120, 180, 240, 300].map(r => `<path d="M37 2.4v2.2" transform="rotate(${r} 37 6.4)" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>`).join("") + `<circle cx="37" cy="6.4" r="1.2" fill="${acc}"/>`, eyes: eyesHappy, mouth: grin },
+    valentine: { hair: "long", extra: `<path d="M36.6 11s-3.4-2.2-3.4-4.4a1.7 1.7 0 0 1 3.4-.5 1.7 1.7 0 0 1 3.4.5c0 2.2-3.4 4.4-3.4 4.4z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesHappy },
+    piday:    { hair: "side", extra: `<path d="M32.6 4.4h8.6M35 4.4v6M39 4.4v4.6q0 1.4 1.4 1.4" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linecap="round"/>` },
+    earthday: { hair: "short", extra: `<path d="M24 10V5.4" ${st} stroke-width="1.6"/><path d="M24 6.4c-.6-2.8-2.8-4.4-5.6-4.4 0 2.8 2.2 4.4 5.6 4.4zM24 5.6c.6-2.2 2.4-3.4 4.6-3.4 0 2.2-1.8 3.4-4.6 3.4z" fill="${soft}" ${st} stroke-width="1.3"/>`, eyes: eyesHappy },
+    halloween: { hair: null, extra: `<path d="M16.6 13l5-11c1.6-2.6 5-2.8 7-.8-2.2-.2-3.4 1.2-3.6 3.4l2.8 8.4z" fill="${ink}" ${st} stroke-width="1.6"/><path d="M11.4 13.6h25.2" ${st} stroke-width="2.8"/><path d="M17.6 11.4h12" stroke="${acc}" stroke-width="1.8"/>`, eyes: `<circle cx="20.3" cy="${EY}" r="1.35" fill="${ink}"/><path d="M26.3 ${EY + .6}q1.4-1.8 2.8 0" fill="none" ${st} stroke-width="1.6"/>` },
+    thanksgiving: { hair: "bob", extra: `<path d="M37 1.6l1.2 2.6 2.2-1.2-.6 2.6 2.4.4-2.1 1.6.9 1.6-2.4-.5-.8 1.7h-1.9l-.8-1.7-2.4.5.9-1.6-2.1-1.6 2.4-.4-.6-2.6 2.2 1.2z" fill="${soft}" ${st} stroke-width="1.1"/>`, eyes: eyesHappy },
+    christmas: { hair: null, extra: `<path d="M13.4 17.2c.8-6.8 5.2-10.6 10.6-10.6 4.8 0 8.2 2.6 9.8 6.4-2 .2-3.6 1.2-4.4 3z" fill="${soft}" ${st} stroke-width="1.8"/><rect x="12.4" y="15.2" width="23.2" height="4.4" rx="2.2" fill="#fff" ${st} stroke-width="1.8"/><circle cx="35" cy="13" r="2.4" fill="#fff" ${st} stroke-width="1.6"/>`, eyes: eyesHappy, mouth: grin },
+  };
+  const d = { ...def, ...(D[id] || {}) };
+  if (d.bot) {
+    return body
+      + `<path d="M24 10.4V6" ${st}/><circle cx="24" cy="4.6" r="1.9" fill="${soft}" ${st} stroke-width="1.6"/>`
+      + `<rect x="13.2" y="10.4" width="21.6" height="20.8" rx="6.4" fill="#fff" ${st}/>`
+      + `<rect x="10.4" y="17.4" width="2.8" height="7" rx="1.4" fill="${ink}"/><rect x="34.8" y="17.4" width="2.8" height="7" rx="1.4" fill="${ink}"/>`
+      + `<circle cx="20.2" cy="20.4" r="1.6" fill="${ink}"/><circle cx="27.8" cy="20.4" r="1.6" fill="${ink}"/>`
+      + `<path d="M21.4 25q2.6 1.8 5.2 0" fill="none" ${st} stroke-width="1.7"/>`;
+  }
+  return body + d.under + head + (d.hair ? H[d.hair] : "") + d.eyes + (d.nose ? nose : "") + d.mouth + d.extra;
 }
 function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
   const a = AVATARS.find(x => x.id === id) || AVATARS[0];
-  const ink = color;
-  const acc = a.color;
-  const S = { stroke: ink, strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" };
-  const headTint = tintHex(acc, 0.6);
-  const eyeL = 19.6, eyeR = 28.4, eyeY = 27.6;
-  // Just the little emoji face — two dots and a smile, no head circle. Only the decorations
-  // change from picture to picture.
-  const face = ({ cheeks } = {}) => (
-    <g>
-      <circle cx={eyeL} cy={eyeY} r="1.9" fill={ink} />
-      <circle cx={eyeR} cy={eyeY} r="1.9" fill={ink} />
-      {cheeks === "freckles" && <g fill={ink} opacity="0.3"><circle cx="16" cy="31.2" r="0.6" /><circle cx="17.5" cy="32.2" r="0.6" /><circle cx="32" cy="31.2" r="0.6" /><circle cx="30.5" cy="32.2" r="0.6" /></g>}
-      <path d="M20.6 31.4q3.4 3.6 6.8 0" fill="none" {...S} strokeWidth={2} />
-    </g>
-  );
-  // A hair "cap" that hugs the top of the head (side part, fringe...).
-  const hairCap = (d) => <path d={d} fill={ink} />;
-  const capShort = "M11.2 26c0-8 5.8-13 12.8-13s12.8 5 12.8 13c-1.8-3.4-4.6-5.6-8-6.3-1.4 1.7-3.6 2.5-6 2.5-3 0-5.8-1.1-7.6-3-2.2 1.3-3.4 3.6-4 6.8z";
-  const D = {
-    bob: { pre: <path d="M10 28c0-9.5 6.2-15.6 14-15.6S38 18.5 38 28v6.5h-3.4V25.6H13.4v8.9H10z" fill={ink} />, post: hairCap("M11.2 25.5c0-7.6 5.8-12.6 12.8-12.6s12.8 5 12.8 12.6c-3.2-3.4-7.6-5.2-12.8-5.2s-9.6 1.8-12.8 5.2z") },
-    smiley: { post: <path d="M24 15.2c-.4-3.4 1.4-5.8 4.4-6.4" fill="none" {...S} />, face: { eyes: "happy", mouth: "open" } },
-    curly: { post: <g fill={ink}><circle cx="14.4" cy="20.6" r="3.6" /><circle cx="18.2" cy="16.6" r="3.8" /><circle cx="23.6" cy="15" r="4" /><circle cx="29.2" cy="16.4" r="3.8" /><circle cx="33.4" cy="20.4" r="3.6" /></g> },
-    freckles: { post: <path d="M20 15.6q2-4 4-1.4 2-2.6 4 1.4" fill="none" {...S} />, face: { cheeks: "freckles", mouth: "cat" } },
-    cap: { post: <g><path d="M11 24c0-7 5.8-11.6 13-11.6S37 17 37 24z" fill={acc} stroke={ink} strokeWidth="1.6" strokeLinejoin="round" /><path d="M35.5 23.2h8c-.4 2-3.6 3-8 2.7z" fill={acc} stroke={ink} strokeWidth="1.6" strokeLinejoin="round" /><circle cx="24" cy="12.6" r="1.4" fill={ink} /></g> },
-    bun: { post: <g><circle cx="24" cy="11" r="4.4" fill={ink} />{hairCap("M11.2 25.5c0-7.6 5.8-12.6 12.8-12.6s12.8 5 12.8 12.6c-3.2-3-7.6-4.6-12.8-4.6s-9.6 1.6-12.8 4.6z")}<path d="M21 9.6l3-1.2 3 1.2" fill="none" stroke={acc} strokeWidth="1.6" strokeLinecap="round" /></g> },
-    specs: { post: <g>{hairCap(capShort)}<g fill="none" stroke={ink} strokeWidth="1.5"><circle cx={eyeL} cy={eyeY} r="3.7" /><circle cx={eyeR} cy={eyeY} r="3.7" /><path d={`M${eyeL + 3.7} ${eyeY}h1.4`} /></g></g> },
-    beanie: { post: <g><path d="M10.6 24c0-7.4 6-12 13.4-12s13.4 4.6 13.4 12z" fill={acc} /><rect x="10" y="21" width="28" height="4.6" rx="2.3" fill={acc} stroke={ink} strokeWidth="1.4" /><circle cx="24" cy="10.4" r="3.2" fill="#fff" stroke={ink} strokeWidth="1.4" /></g>, face: { eyes: "happy" } },
-    party: { post: <g><path d="M18.6 16.2L24 2.6l5.4 13.6z" fill={acc} stroke={ink} strokeWidth="1.4" strokeLinejoin="round" /><path d="M21.6 9.6l4.6 1.8M20.2 13.4l7.6 2" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" /><circle cx="24" cy="2.8" r="2.1" fill="#fde047" stroke={ink} strokeWidth="1" /></g>, face: { mouth: "open" } },
-    bow: { post: <g>{hairCap(capShort)}<path d="M30.4 15.4l-5.4-3.6v7.2zM30.4 15.4l5.4-3.6v7.2z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><circle cx="30.4" cy="15.4" r="1.7" fill={acc} stroke={ink} strokeWidth="1.3" /></g>, face: { mouth: "cat" } },
-    wizard: { post: <g><path d="M16.4 17.4L24.6 1.6l7 15.8z" fill={acc} stroke={ink} strokeWidth="1.4" strokeLinejoin="round" /><path d="M10.6 17.6h26.8" stroke={ink} strokeWidth="3" strokeLinecap="round" /><path d="M24.6 7.8l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2-1.45-1.4 2-.3z" fill="#fde047" /></g>, face: { eyes: "star" } },
-    bot: { bot: true },
-    flame: { post: <g>{hairCap(capShort)}<path d="M24 1.6c3.6 3.4 5 6.6 4 9.2-.6 1.6-2.1 2.6-4 2.6s-3.5-1-4.1-2.6c-.7-2 .2-3.8 1.6-5.1.3 1.4 1 2.3 2 2.5-.6-2.4 0-4.6.5-6.6z" fill={acc} stroke={ink} strokeWidth="1.2" strokeLinejoin="round" /></g>, face: { eyes: "happy", mouth: "open" } },
-    headphones: { post: <g>{hairCap(capShort)}<path d="M9.4 29c0-10.4 6.6-16.6 14.6-16.6S38.6 18.6 38.6 29" fill="none" stroke={ink} strokeWidth="2.6" /><rect x="6.4" y="25" width="6" height="10" rx="3" fill={acc} stroke={ink} strokeWidth="1.4" /><rect x="35.6" y="25" width="6" height="10" rx="3" fill={acc} stroke={ink} strokeWidth="1.4" /></g>, face: { eyes: "happy" } },
-    crown: { post: <path d="M14.6 16.4l1.6-8 4.4 4.2L24 6l3.4 6.6 4.4-4.2 1.6 8z" fill={acc} stroke={ink} strokeWidth="1.4" strokeLinejoin="round" />, face: { mouth: "open" } },
-    shades: { post: <g>{hairCap(capShort)}<rect x="14.8" y="24.6" width="8.4" height="5.4" rx="2.4" fill={ink} /><rect x="24.8" y="24.6" width="8.4" height="5.4" rx="2.4" fill={ink} /><path d="M23.2 26.2h1.6" stroke={ink} strokeWidth="1.4" /><path d="M16.6 26l2-1" stroke="#fff" strokeWidth="1" strokeLinecap="round" /></g>, face: { mouth: "cat" } },
-    star: { post: <path d="M24 2.2l2.3 4.7 5.2.75-3.75 3.65.9 5.15L24 14l-4.65 2.45.9-5.15L16.5 7.65l5.2-.75z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" />, face: { eyes: "star", mouth: "open" } },
-    gradcap: { post: <g><path d="M8 16.4L24 9.6l16 6.8-16 6.6z" fill={ink} /><path d="M15.6 19.6v3.2c5 2.6 11.8 2.6 16.8 0v-3.2" fill={ink} /><path d="M37.4 17.4v7" stroke={acc} strokeWidth="1.6" strokeLinecap="round" /><circle cx="37.4" cy="25.4" r="1.6" fill={acc} /></g>, face: { eyes: "happy" } },
-    moon: { post: <g>{hairCap(capShort)}<path d="M33 4.6a6 6 0 1 0 6 8.4 4.8 4.8 0 1 1-6-8.4z" fill={acc} stroke={ink} strokeWidth="1.2" /><path d="M14 10.4l.5 1 1 .3-1 .3-.5 1-.5-1-1-.3 1-.3z" fill={acc} /></g>, face: { eyes: "sleepy", mouth: "o" } },
-    bolt: { post: <g>{hairCap(capShort)}<path d="M26.6 1.6l-7.2 9.6h4.6l-2.2 7.4 8.2-10.4h-4.6z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /></g>, face: { eyes: "happy", mouth: "open" } },
-    pencil: { post: <g>{hairCap(capShort)}<g transform="rotate(38 33 13)"><rect x="31" y="2" width="4.6" height="15" rx="1" fill={acc} stroke={ink} strokeWidth="1.3" /><path d="M31 17h4.6l-2.3 3.8z" fill="#fde68a" stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><rect x="31" y="1" width="4.6" height="2.4" rx="0.8" fill="#f9a8d4" stroke={ink} strokeWidth="1.1" /></g></g> },
-    laurel: { post: <g>{hairCap(capShort)}{[0, 1, 2, 3].map(i => <ellipse key={"l" + i} cx={10.6 + i * 0.4} cy={18 + i * 4.4} rx="1.8" ry="3.2" transform={`rotate(${-38 + i * 14} ${10.6 + i * 0.4} ${18 + i * 4.4})`} fill={acc} stroke={ink} strokeWidth="0.9" />)}{[0, 1, 2, 3].map(i => <ellipse key={"r" + i} cx={37.4 - i * 0.4} cy={18 + i * 4.4} rx="1.8" ry="3.2" transform={`rotate(${38 - i * 14} ${37.4 - i * 0.4} ${18 + i * 4.4})`} fill={acc} stroke={ink} strokeWidth="0.9" />)}</g>, face: { eyes: "happy" } },
-    halo: { post: <g>{hairCap(capShort)}<ellipse cx="24" cy="7.6" rx="9.4" ry="3" fill="none" stroke={acc} strokeWidth="2.6" /></g>, face: { eyes: "sleepy" } },
-    birdie: { post: <g>{hairCap(capShort)}<ellipse cx="22.6" cy="10.4" rx="5.4" ry="4" fill={acc} stroke={ink} strokeWidth="1.2" /><circle cx="27.4" cy="7.6" r="3" fill={acc} stroke={ink} strokeWidth="1.2" /><path d="M30.2 7.4l2.8.7-2.7 1.1z" fill="#f59e0b" /><circle cx="28.2" cy="7" r="0.7" fill={ink} /></g>, face: { mouth: "o" } },
-    newyear: { post: <g>{[0, 60, 120, 180, 240, 300].map(rot => <path key={rot} d="M24 3.4v3" transform={`rotate(${rot} 24 8.4)`} stroke={acc} strokeWidth="1.8" strokeLinecap="round" />)}<circle cx="24" cy="8.4" r="1.6" fill={acc} />{hairCap("M11.2 26c0-7 5.6-12 12.8-12s12.8 5 12.8 12c-3.4-3.2-7.8-4.6-12.8-4.6s-9.4 1.4-12.8 4.6z")}</g>, face: { eyes: "star", mouth: "open" } },
-    valentine: { post: <g>{hairCap(capShort)}<path d="M33.4 15s-4-2.6-4-5.2a2 2 0 0 1 4-.6 2 2 0 0 1 4 .6c0 2.6-4 5.2-4 5.2z" fill={acc} stroke={ink} strokeWidth="1.1" /></g>, face: { eyes: "heart" } },
-    piday: { post: <g>{hairCap(capShort)}<path d="M16.4 6.6h15.2M20.6 6.6v8.6M27.6 6.6v6.4q0 2.2 2.4 2.2" fill="none" stroke={acc} strokeWidth="2.4" strokeLinecap="round" /></g>, face: { eyes: "happy" } },
-    earthday: { post: <g><path d="M24 15.4V9" stroke={ink} strokeWidth="1.6" strokeLinecap="round" /><path d="M24 10.4c-.8-3.8-3.8-6-7.6-6 0 3.8 3 6 7.6 6z" fill={acc} stroke={ink} strokeWidth="1.1" /><path d="M24 9c.8-3 3.2-4.6 6.2-4.6 0 3-2.4 4.6-6.2 4.6z" fill={acc} stroke={ink} strokeWidth="1.1" /></g>, face: { eyes: "happy" } },
-    halloween: { post: <g><path d="M16.4 17.4l4.6-12c1.8-3.6 6.4-4.4 9.2-1.8-2.8-.3-4.6 1.4-5 4.2l3 9.6z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><path d="M9.6 17.8h28.8" stroke={ink} strokeWidth="3" strokeLinecap="round" /><path d="M17.4 15.2h11.4" stroke="#fde047" strokeWidth="1.8" /></g>, face: { eyes: "dot", winkRight: true, mouth: "cat" } },
-    thanksgiving: { post: <g>{hairCap(capShort)}<path d="M33 3.4l1.5 3.3 2.8-1.5-.7 3.3 3.1.5-2.7 2 1.1 2.1-3-.7-1 2.2h-2.4l-1-2.2-3 .7 1.1-2.1-2.7-2 3.1-.5-.7-3.3 2.8 1.5z" fill={acc} stroke={ink} strokeWidth="1" strokeLinejoin="round" /></g>, face: { eyes: "happy" } },
-    christmas: { post: <g><path d="M11 22.4c1.2-7 6.4-11 13-11 5.6 0 9.6 3 11.6 7.6l-2.4 1.4c-1-2.6-3-4.4-5.4-4.6z" fill={acc} /><path d="M11 22.4c1.2-7 6.4-11 13-11 5.6 0 9.6 3 11.6 7.6-2.4.2-4.2 1.4-5.2 3.4z" fill={acc} stroke={ink} strokeWidth="1.3" strokeLinejoin="round" /><rect x="9.6" y="20" width="28.8" height="5" rx="2.5" fill="#fff" stroke={ink} strokeWidth="1.4" /><circle cx="37.4" cy="18.4" r="3" fill="#fff" stroke={ink} strokeWidth="1.4" /></g>, face: { eyes: "happy", mouth: "open" } },
-    early100: { post: <g><path d="M18.6 3l3.2 7.6M29.4 3l-3.2 7.6" stroke={acc} strokeWidth="3" strokeLinecap="round" /><circle cx="24" cy="12.2" r="5.6" fill="#fde68a" stroke={ink} strokeWidth="1.4" /><text x="24" y="14.2" textAnchor="middle" fontSize="5.2" fontWeight="800" fontFamily="system-ui, sans-serif" fill={ink}>100</text></g>, face: { eyes: "star", mouth: "open" } },
-    dev: { post: <g>{hairCap(capShort)}<path d="M15.6 5.4l-4 3.6 4 3.6M32.4 5.4l4 3.6-4 3.6M26.2 3.6l-4.4 10.8" fill="none" stroke={acc} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /><g fill="none" stroke={ink} strokeWidth="1.5"><rect x={eyeL - 3.8} y={eyeY - 3} width="7.6" height="6" rx="1.6" /><rect x={eyeR - 3.8} y={eyeY - 3} width="7.6" height="6" rx="1.6" /><path d={`M${eyeL + 3.8} ${eyeY}h1.2`} /></g></g>, face: { mouth: "cat" } },
-    birthday: { post: <g><path d="M16.4 16.2h15.2v-4.2a1.6 1.6 0 0 0-1.6-1.6H18a1.6 1.6 0 0 0-1.6 1.6z" fill={acc} stroke={ink} strokeWidth="1.3" /><path d="M16.4 13q1.9 1.4 3.8 0 1.9 1.4 3.8 0 1.9 1.4 3.8 0 1.9 1.4 3.8 0" fill="none" stroke="#fff" strokeWidth="1.2" /><path d="M24 10.4V6.6" stroke={ink} strokeWidth="1.4" /><path d="M24 2.6c1 1.2 1.3 2.1.6 2.8-.4.4-.8.4-1.2 0-.7-.7-.4-1.6.6-2.8z" fill="#f97316" /></g>, face: { eyes: "happy", mouth: "open" } },
-  };
-  const d = D[id] || D.smiley;
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" style={{ display: "block" }}>
-      {d.bot ? (
-        <g>
-          <path d="M24 14.4V8.6" {...S} /><circle cx="24" cy="7" r="2.2" fill={acc} stroke={ink} strokeWidth="1.4" />
-          <rect x="10.6" y="14.4" width="26.8" height="24" rx="8" fill={headTint} />
-          <rect x="7.6" y="22.4" width="3.2" height="8" rx="1.6" fill={ink} /><rect x="37.2" y="22.4" width="3.2" height="8" rx="1.6" fill={ink} />
-          <circle cx="19.6" cy="26" r="1.9" fill={ink} /><circle cx="28.4" cy="26" r="1.9" fill={ink} />
-          <path d="M20.6 30.4q3.4 3.6 6.8 0" fill="none" {...S} strokeWidth={2} />
-        </g>
-      ) : (
-        <g>{d.pre}{face(d.face)}{d.post}</g>
-      )}
-    </svg>
-  );
+  // Markup comes only from avatarSvg above (fixed shapes + our own colors), never user input.
+  return <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" style={{ display: "block", overflow: "visible" }} dangerouslySetInnerHTML={{ __html: avatarSvg(a.id, a.color, color) }} />;
 }
 
 // ── Input / Select helpers ──
