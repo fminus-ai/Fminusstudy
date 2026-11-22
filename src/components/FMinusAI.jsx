@@ -7,6 +7,7 @@ import * as mammothNS from "mammoth";
 import DOMPurify from "dompurify";
 import katex from "katex";
 import { supabase } from "@/lib/supabase";
+import { COFOUNDERS } from "@/lib/cofounders";
 import { CONTACT_EMAIL, GITHUB_URL } from "@/app/site";
 
 // pdfjs-dist touches browser-only globals (DOMMatrix, etc.) as soon as its module body runs,
@@ -3379,10 +3380,20 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         <div id="team" style={{ maxWidth: 760, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", textAlign: "center", scrollMarginTop: 80 }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Team</div>
           <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Meet the co-founders</h2>
-          <p style={{ fontSize: 15.5, lineHeight: 1.7, color: T.textMuted, margin: "16px auto 0", maxWidth: 620, textWrap: "pretty" }}>
-            <strong style={{ color: T.text, fontWeight: 700 }}>F-Minus was built by William Hu, Jai Rajwat, and Ava</strong> — William and Jai were just 13, coding through the summer before 8th grade, with Ava, 15, in the mix. They'd lived the scattered-notes, nothing-sticks version of studying themselves, so they set out to build the tool they wished they'd had: genuinely effective, actually connected, and free for everyone. Their goal is simple — help millions of students around the world learn better, wherever they are. ❤️
-          </p>
-          <a href="/cofounders" style={{ display: "inline-block", marginTop: 14, fontSize: 14.5, fontWeight: 700, color: col.primary, textDecoration: "none" }}>Read the co-founders&apos; bios →</a>
+          <div style={{ display: "grid", gap: 16, marginTop: 24, textAlign: "left" }}>
+            {COFOUNDERS.map((c) => (
+              <section key={c.name} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: "clamp(18px, 4vw, 26px)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 12 }}>
+                  <div style={{ width: 48, height: 48, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 17, background: `linear-gradient(135deg, ${col.primary}, ${col.deep || col.primary})` }}>{c.name.split(" ").map((w) => w[0]).join("")}</div>
+                  <div>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: T.text, letterSpacing: "-0.01em" }}>{c.name}</div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: T.textMuted }}>{c.role}</div>
+                  </div>
+                </div>
+                {c.bio.map((para, i) => <p key={i} style={{ fontSize: 15, lineHeight: 1.7, color: T.textMuted, margin: i ? "10px 0 0" : 0, textWrap: "pretty" }}>{para}</p>)}
+              </section>
+            ))}
+          </div>
         </div>
 
         {/* donate */}
