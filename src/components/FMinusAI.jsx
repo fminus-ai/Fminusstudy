@@ -5000,9 +5000,25 @@ export default function FMinusAI() {
   // action (create_event) gets its data removed too, everything else just goes back to
   // wherever the student was right before the action happened. Single-level: only the last
   // action is remembered, not a full history.
-  const undoLastTutorAction = () => {
+  // What the Tutor itself last did, in words — given to it every turn so a follow-up like
+  // "add it back" or "change it to Friday instead" refers to the real thing, not a guess.
+  const evDesc = (e) => `"${e.title}" on ${e.date}${e.time ? ` at ${e.time}` : ""}${e.type ? ` (${e.type})` : ""}`;
+  const lastTutorActionText = !lastTutorAction ? "" : (() => {
+    const a = lastTutorAction;
+    if (a.type === "create_event") return `added ${a.title ? `"${a.title}"` : "an event"} to the calendar`;
+    if (a.type === "delete_event") return `deleted ${a.removed.map(evDesc).join(", ")} from the calendar`;
+    if (a.type === "edit_event") return `edited the calendar event ${evDesc(a.previous)}`;
+    if (a.type === "events_snapshot") return a.title || "changed calendar events";
+    if (a.type === "delete_set") return `deleted the set "${a.removed.title}"`;
+    if (a.type === "delete_note") return `deleted the note "${a.removed.title}"`;
+    if (a.type === "app_actions") return a.title || "changed things in the app";
+    return "";
+  })();
+  const undoLastTutorAction = (opts = {}) => {
     const a = lastTutorAction;
     if (!a) return null;
+    // "Add it back" / "restore it" only undoes a deletion — never some other last action.
+    if (opts.onlyRestore && !(["delete_event", "delete_set", "delete_note"].includes(a.type) || (a.type === "app_actions" && /delet|remov/i.test(a.title || "")))) return null;
     let label = "that";
     if (a.type === "create_event") {
       const ids = a.eventIds || (a.eventId ? [a.eventId] : []);
@@ -6138,7 +6154,7 @@ export default function FMinusAI() {
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={null} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} lastActionText={lastTutorActionText} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={null} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} setNotes={setNotes} myId={account?.id || null} {...sharedProps} />,
     notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} xpNeeded={xpNeeded} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
@@ -6824,7 +6840,7 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} onFlipCard={flipCardFromTutor}
+              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} lastActionText={lastTutorActionText} onFlipCard={flipCardFromTutor}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
@@ -15613,7 +15629,7 @@ function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
   );
 }
 
-function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
+function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, lastActionText, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -16026,6 +16042,17 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
       return;
     }
 
+    // "Add it back" / "put it back" / "restore it" right after the Tutor deleted something brings
+    // back exactly what was deleted (same date, time, everything) — not a guess by the AI.
+    if (/^(can you |could you |please |pls |now |ok(ay)? |actually )*((add|put|bring|get)\s+(it|that|them|those|this|the \w+( \w+)?|"[^"]{1,40}"|\w+)\s+back|restore( it| that| them)?|undelete( it| that)?|un-delete( it| that)?|undo (the |that )?(delete|deletion|removal))\b[\s\w]*[.!?]*$/i.test(raw)) {
+      const restored = onUndo && onUndo({ onlyRestore: true });
+      if (restored) {
+        if (soundOn) playSound("receive");
+        setMessages(prev => [...prev, { role: "ai", text: `Done — I undid ${restored}, so it's back exactly how it was.` }]);
+        return;
+      }
+    }
+
     setLoading(true);
     msgCount.current++;
     if (msgCount.current >= 10) earnBadge("b9");
@@ -16153,6 +16180,7 @@ Full app context — you can see everything the student has in F-Minus, not just
 - Name: ${userName || "Student"}
 - Today's date: ${todayWeekdayForChat}, ${localDateStr()} — use this to resolve relative dates like "today" or "tomorrow". For a bare weekday name with no date attached ("next Friday", "due Monday", "this Tuesday"), do NOT calculate the date yourself — look it up in this table of the next two weeks instead: ${upcomingWeekdaysForChat}. Match the exact weekday name to its date there (the nearest/soonest one, unless context is clearly about a past week).
 - Currently on: ${currentContext || "Home"}
+- Your own last action in the app: ${lastActionText || "nothing yet"}${lastActionText ? " — if they say \"it\", \"that\" or \"add it back\", this is what they mean." : ""}
 - Checklist (top-right to-do list): ${(checklist || []).length ? (checklist || []).map(i => `"${i.text}"${i.done ? " (done)" : ""}`).join(", ") : "empty"}
 - Timer: ${describeTimer(timer)}
 - Level ${level}, ${xp} XP, ${streak || 0}-day streak (${streakFreezes || 0} Streak Freeze${streakFreezes === 1 ? "" : "s"} in reserve)
