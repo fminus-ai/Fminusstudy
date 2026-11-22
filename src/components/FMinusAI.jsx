@@ -335,7 +335,7 @@ function normalizeEventTime(raw) {
 // request to change something in the app (see the <app_action> retry in TutorPage).
 // Asking for a note to be read aloud / turned into a podcast or audio file.
 const AUDIO_INTENT = /\b(podcast|read\b[^.?!]{0,40}\b(out loud|aloud|out|to me)|(say|speak) (it|this|that|my notes?)\b|audio( file| version)?|recording|record (it|this|that|my notes?)|listen to (it|this|that|my notes?|the notes?)|narrat(e|ion))\b/i;
-const APP_CHANGE_INTENT = /\b((split|separate|break)\b[^.?!]*\b(sets?|deck|apart|up|out)|(add|put|write|throw|stick)\b[^.?!]*\b(check ?list|to-?do( list)?|todo)|(cross|check|tick) (off|it off)|(remove|delete|take)\b[^.?!]*\b(from|off) (my |the )?(check ?list|to-?do)|rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
+const APP_CHANGE_INTENT = /\b((add|put|insert|include|append|throw|stick)\b[^.?!]*\b(cards?|flashcards?|terms?|words?|vocab\w*|definitions?)\b[^.?!]*\b(to|into|in|onto)\b|(add|put|insert|include|append|throw|stick)\b[^.?!]*\b(to|into|onto)\b[^.?!]*\b(sets?|deck|flashcards?)\b|(split|separate|break)\b[^.?!]*\b(sets?|deck|apart|up|out)|(add|put|write|throw|stick)\b[^.?!]*\b(check ?list|to-?do( list)?|todo)|(cross|check|tick) (off|it off)|(remove|delete|take)\b[^.?!]*\b(from|off) (my |the )?(check ?list|to-?do)|rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
 // Every tag that makes something actually happen in the app (see the Tutor's system prompt).
 const TUTOR_ACTION_TAG = /<(append_to_note|app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
 // The student wants something written into / changed in a note ("add the definition of osmosis",
@@ -3841,7 +3841,24 @@ export default function FMinusAI() {
   // subsection "in this note" while just reading it (never having clicked that button) landed
   // on no note at all, and the Tutor correctly but unhelpfully said it couldn't edit anything.
   const [viewingNoteId, setViewingNoteId] = useState(null);
-  const [notesEditorOpen, setNotesEditorOpen] = useState(false); // a note (saved or brand-new) is open in NotesPage — turns off its page zoom
+  const [notesEditorOpen, setNotesEditorOpen] = useState(false);
+  // With a note open, its header bar runs to the right edge — the floating checklist/mic
+  // buttons move down just below it instead of sitting on top of it.
+  const [noteHeaderPush, setNoteHeaderPush] = useState(0);
+  useEffect(() => {
+    let ro = null, raf = 0;
+    if (page !== "notes" || !notesEditorOpen) { raf = requestAnimationFrame(() => setNoteHeaderPush(0)); return () => cancelAnimationFrame(raf); }
+    const attach = () => {
+      const el = document.querySelector("[data-note-header]");
+      if (!el) { raf = requestAnimationFrame(attach); return; }
+      const measure = () => setNoteHeaderPush(Math.round(el.getBoundingClientRect().height));
+      measure();
+      ro = new ResizeObserver(measure);
+      ro.observe(el);
+    };
+    attach();
+    return () => { cancelAnimationFrame(raf); ro && ro.disconnect(); };
+  }, [page, notesEditorOpen]); // a note (saved or brand-new) is open in NotesPage — turns off its page zoom
   // A plain increment-to-fire signal — NotesPage watches it and closes whatever note is open
   // (its own local activeNote state, not reachable from here directly). Used by the "Notes"
   // breadcrumb segment: clicking it while a note is open needs to actually close that note,
@@ -4841,6 +4858,18 @@ export default function FMinusAI() {
         if (!n) { failed.push("create a folder (no name given)"); continue; }
         ensureFolder(n, tabFor[kind] || a.tab);
         done.push(`created the "${n}" folder`);
+      } else if (act === "add_cards") {
+        const st = find(sets, a.set || a.target, x => x.title);
+        if (!st) { failed.push(`find a set called "${a.set || a.target}"`); continue; }
+        const have = new Set((st.cards || []).map(c => norm(c.term)));
+        const fresh = (Array.isArray(a.cards) ? a.cards : [])
+          .map(c => ({ term: String(c?.term || "").trim(), def: String(c?.def || c?.definition || "").trim() }))
+          .filter(c => c.term && c.def && !have.has(norm(c.term)))
+          .slice(0, 200);
+        if (!fresh.length) { failed.push(`add cards to "${st.title}" (none were new)`); continue; }
+        const stamp = msSince(0);
+        setSets(prev => prev.map(x => x.id === st.id ? { ...x, cards: [...x.cards, ...tidyCards(fresh.map((c, k) => ({ id: "c" + stamp + "_" + k, term: c.term, def: c.def, confidence: 0 })))] } : x));
+        done.push(`added ${fresh.length} card${fresh.length === 1 ? "" : "s"} to "${st.title}"`);
       } else if (act === "add_card" || act === "edit_card" || act === "delete_card") {
         const st = find(sets, a.set || a.target, x => x.title);
         if (!st) { failed.push(`find a set called "${a.set || a.target}"`); continue; }
@@ -6290,6 +6319,12 @@ export default function FMinusAI() {
            rotation instead of just nudging the card, which is the other half of the flip glitch. */
         .flip-card .lift:hover { transform: none; }
         .badge-flip { display: grid; will-change: transform; user-select: none; -webkit-user-select: none; }
+        /* A centered/right-aligned list item brings its bullet/number along with the text
+           (bullets otherwise stay pinned at the left edge). */
+        [contenteditable] li[style*="text-align: right"], [contenteditable] li[style*="text-align: center"],
+        [contenteditable] li:has(> [style*="text-align: right"]), [contenteditable] li:has(> [style*="text-align: center"]),
+        [contenteditable] ul[style*="text-align: right"] > li, [contenteditable] ul[style*="text-align: center"] > li,
+        [contenteditable] ol[style*="text-align: right"] > li, [contenteditable] ol[style*="text-align: center"] > li { list-style-position: inside; }
         .badge-flip > .bface { grid-row: 1; grid-column: 1; display: flex; justify-content: center; }
         .badge-flip > .bface.off { visibility: hidden; pointer-events: none; }
         .badge-flip .lift:hover { transform: none; }
@@ -6540,8 +6575,8 @@ export default function FMinusAI() {
           </div>
         </header>
         )}
-        {!isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} top={(isTablet ? 14 : 56 + 12) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
-        {!isMobile && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={isTablet ? 14 : 56 + 12} soundOn={soundOn} />}
+        {!isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} top={(isTablet ? 14 : 56 + 12 + noteHeaderPush) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
+        {!isMobile && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={isTablet ? 14 : 56 + 12 + noteHeaderPush} soundOn={soundOn} />}
 
         {/* Tablet's stand-in for the header: a small floating button that opens the same
             sidebar drawer mobile uses. Carries its own unread dot (mirroring the bell's)
@@ -6568,7 +6603,7 @@ export default function FMinusAI() {
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
-        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto", scrollbarGutter: isMobile ? "auto" : "stable", overscrollBehaviorY: "contain", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
+        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto",  overscrollBehaviorY: "contain", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
           {/* See DESKTOP_ZOOM_SCALE's own comment — a plain CSS zoom around just the current
               page's content, scoped to pages confirmed to have nothing that computes its own
               on-screen pixel position. Sits inside <main>'s own overflow-y:auto, which is why
@@ -15943,7 +15978,7 @@ Editing a calendar event: when the student asks you to change, rename, reschedul
 
 Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <delete_event>{"id":"..."}</delete_event>; for more than one — "delete all my overdue events," "clear everything from last week," "remove the chem test and the essay" — a JSON ARRAY of that same object shape instead, one entry per event: <delete_event>[{"id":"..."},{"id":"..."}]</delete_event>. "Overdue"/"past" means anything on the calendar events list above with a date before today's date given earlier — go through that whole list yourself and match every one that qualifies, don't stop at the first. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
-Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}; {"action":"split_set","set":"set title","into":NUMBER_OR_0,"how":"optional, e.g. 'by chapter'"} (breaks one set back into several separate sets — "into" is how many they asked for, 0 if they didn't say); {"action":"add_checklist","items":["item 1","item 2"],"urgency":0-3 (optional; 3 = urgent)}; {"action":"check_checklist","item":"the item's text"}; {"action":"uncheck_checklist","item":"..."}; {"action":"delete_checklist","item":"..."}. The CHECKLIST is the quick to-do list in the app's top-right corner — "add X to my checklist / to-do list / list", "remind me to X" with no date, "cross off X" all use these. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
+Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"add_cards","set":"set title","cards":[{"term":"...","def":"..."}]} (several cards at once — when they ask you to add cards/words/terms to an existing set, write the actual cards yourself, accurate and in the set's style); {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}; {"action":"split_set","set":"set title","into":NUMBER_OR_0,"how":"optional, e.g. 'by chapter'"} (breaks one set back into several separate sets — "into" is how many they asked for, 0 if they didn't say); {"action":"add_checklist","items":["item 1","item 2"],"urgency":0-3 (optional; 3 = urgent)}; {"action":"check_checklist","item":"the item's text"}; {"action":"uncheck_checklist","item":"..."}; {"action":"delete_checklist","item":"..."}. The CHECKLIST is the quick to-do list in the app's top-right corner — "add X to my checklist / to-do list / list", "remind me to X" with no date, "cross off X" all use these. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
 
 If something is genuinely beyond what you can do, say so plainly and briefly like a person would — e.g. "Sorry, I can't do that one." — and, if it helps, one short line on what you CAN do instead. Never tell the student to "try rephrasing" or "say it again"; that's your problem to figure out, not theirs.
 
@@ -16428,7 +16463,7 @@ Formatting rules (important):
         try {
           const lists = `Resource Bin files: ${(binFiles || []).map(f => `"${f.name}"`).join(", ") || "none"}\nSets: ${sets.map(x => `"${x.title}"`).join(", ") || "none"}\nNotes: ${notes.map(n => `"${n.title}"`).join(", ") || "none"}\nFolders: ${(folders || []).map(f => `"${f}"`).join(", ") || "none"}\nChecklist: ${(checklist || []).map(i => `"${i.text}"`).join(", ") || "empty"}\nCurrently viewing: ${currentContext || "unknown"}`;
           const extracted = await callAI(
-            `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}, {"action":"split_set","set":"...","into":0}, {"action":"add_checklist","items":["..."]}, {"action":"check_checklist","item":"..."}, {"action":"delete_checklist","item":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
+            `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"add_cards","set":"...","cards":[{"term":"...","def":"..."}]} (write the real cards yourself when they ask to add cards/words/terms/vocab to an EXISTING set — match its language and style; if they want a brand-new set instead, don't use this), {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}, {"action":"split_set","set":"...","into":0}, {"action":"add_checklist","items":["..."]}, {"action":"check_checklist","item":"..."}, {"action":"delete_checklist","item":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
             raw,
             8000
           );
@@ -21060,7 +21095,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   const toolbar = (
     // Using any tool (bold, quote, lists, font, size...) keeps the page exactly where it is —
     // the browser otherwise scrolls the caret into view with a smooth glide every time.
-    <div onMouseDownCapture={holdNoteScroll} onClickCapture={holdNoteScroll} onChangeCapture={holdNoteScroll} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingBottom: 12, marginBottom: 12, borderBottom: `1px solid ${T.border}` }}>
+    <div onMouseDownCapture={holdNoteScroll} onClickCapture={holdNoteScroll} onChangeCapture={holdNoteScroll} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingBottom: 12 }}>
       <ToolbarIconBtn isDark={isDark} title="Undo (Ctrl/Cmd+Z)" onClick={() => { if (restoreSavedRange()) { document.execCommand("undo"); syncContentFromDom(); } }}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h7a4 4 0 1 1 0 8H8" /><path d="M4 9l3.2-3.2M4 9l3.2 3.2" /></svg>
       </ToolbarIconBtn>
@@ -21908,7 +21943,8 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
           instead of looking like an actual opaque bar. */}
       {/* On desktop the bar runs all the way to the window's right edge (under the floating
           checklist/mic buttons), while everything inside it stays exactly where it was. */}
-      <div style={{ position: "sticky", top: 0, zIndex: 20, background: isDark ? "#191919" : T.header, ...(!mobile && !tabletMode ? { marginRight: -CHECKLIST_GUTTER, paddingRight: CHECKLIST_GUTTER } : null) }}>
+      {/* The divider under the toolbar is this bar's own bottom edge, so it runs the full width. */}
+      <div data-note-header="" style={{ position: "sticky", top: 0, zIndex: 20, background: isDark ? "#191919" : T.header, borderBottom: editing ? `1px solid ${T.border}` : "none", ...(!mobile && !tabletMode ? { marginRight: -CHECKLIST_GUTTER, paddingRight: CHECKLIST_GUTTER } : null) }}>
       {/* Google-Docs-style header: Back + title hug the left edge; every control (autosave,
           history, writing mode, save) is a compact cluster pinned to the top-right corner —
           instead of everything crammed into one narrow, centered column. */}
