@@ -3862,13 +3862,21 @@ export default function FMinusAI() {
   // With a note open, its header bar runs to the right edge — the floating checklist/mic
   // buttons move down just below it instead of sitting on top of it.
   const [noteHeaderPush, setNoteHeaderPush] = useState(0);
+  // The open note header's own size/colors, so the reserved scrollbar strip beside it can be
+  // painted to match (the header can't draw into that strip itself).
+  const [noteHeaderBand, setNoteHeaderBand] = useState(null); // { h, bg, border } | null
   useEffect(() => {
     let ro = null, raf = 0;
-    if (page !== "notes" || !notesEditorOpen) { raf = requestAnimationFrame(() => setNoteHeaderPush(0)); return () => cancelAnimationFrame(raf); }
+    if (page !== "notes" || !notesEditorOpen) { raf = requestAnimationFrame(() => { setNoteHeaderPush(0); setNoteHeaderBand(null); }); return () => cancelAnimationFrame(raf); }
     const attach = () => {
       const el = document.querySelector("[data-note-header]");
       if (!el) { raf = requestAnimationFrame(attach); return; }
-      const measure = () => setNoteHeaderPush(Math.round(el.getBoundingClientRect().height));
+      const measure = () => {
+        setNoteHeaderPush(Math.round(el.getBoundingClientRect().height));
+        const cs = getComputedStyle(el);
+        const bw = parseFloat(cs.borderBottomWidth) || 0;
+        setNoteHeaderBand({ h: el.offsetHeight, bg: cs.backgroundColor, border: bw ? cs.borderBottomColor : "" });
+      };
       measure();
       ro = new ResizeObserver(measure);
       ro.observe(el);
@@ -6709,7 +6717,11 @@ export default function FMinusAI() {
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
-        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto", overflowAnchor: "none",  overscrollBehaviorY: "contain", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0 }}>
+        <main ref={mainScrollRef} className="fm-main" style={{ flex: 1, overflowY: "auto", overflowAnchor: "none", scrollbarGutter: isMobile ? "auto" : "stable", overscrollBehaviorY: "contain", padding: 0, paddingRight: (!isMobile && !isTablet) ? CHECKLIST_GUTTER : 0,
+          // Space for the scrollbar is always kept, so a page getting long enough to scroll never
+          // shifts anything sideways. Beside an open note's header that strip is painted like the
+          // header, so the header still reads as running to the edge.
+          ...(noteHeaderBand && noteHeaderBand.h ? { backgroundImage: noteHeaderBand.border ? `linear-gradient(${noteHeaderBand.bg}, ${noteHeaderBand.bg}), linear-gradient(${noteHeaderBand.border}, ${noteHeaderBand.border})` : `linear-gradient(${noteHeaderBand.bg}, ${noteHeaderBand.bg})`, backgroundSize: noteHeaderBand.border ? `100% ${noteHeaderBand.h - 1}px, 100% ${noteHeaderBand.h}px` : `100% ${noteHeaderBand.h}px`, backgroundRepeat: "no-repeat" } : null) }}>
           {/* See DESKTOP_ZOOM_SCALE's own comment — a plain CSS zoom around just the current
               page's content, scoped to pages confirmed to have nothing that computes its own
               on-screen pixel position. Sits inside <main>'s own overflow-y:auto, which is why
