@@ -7,7 +7,7 @@ import * as mammothNS from "mammoth";
 import DOMPurify from "dompurify";
 import katex from "katex";
 import { supabase } from "@/lib/supabase";
-import { CONTACT_EMAIL, GITHUB_URL } from "@/app/site";
+import { CONTACT_EMAIL } from "@/app/site";
 
 // pdfjs-dist touches browser-only globals (DOMMatrix, etc.) as soon as its module body runs,
 // which breaks Next.js's server-side prerender of this page even though this file is a client
@@ -3435,7 +3435,6 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               { label: "Privacy", href: "/privacy" },
               { label: "Terms", href: "/terms" },
               { label: "Contact", href: `mailto:${CONTACT_EMAIL}` },
-              { label: "GitHub", href: GITHUB_URL },
             ].map((l) => (
               <a
                 key={l.label}
