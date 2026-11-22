@@ -7604,12 +7604,35 @@ function ToastStack({ notifications, isDark, col }) {
   );
 }
 
-function FeedbackPanel({ col, isDark, T, addNotification }) {
+function FeedbackPanel({ col, T, addNotification, userName }) {
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [err, setErr] = useState("");
+  const send = async () => {
+    const msg = text.trim();
+    if (!msg || sending) return;
+    setSending(true); setErr("");
+    try {
+      const r = await fetch("/api/feedback", {
+        method: "POST", headers: await aiHeaders(),
+        body: JSON.stringify({ text: msg, name: userName || "", context: {
+          page: "Settings",
+          device: typeof navigator !== "undefined" ? navigator.userAgent : "",
+          screen: typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : "",
+        } }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (d?.ok) { addNotification("Feedback sent — thank you!"); setText(""); }
+      else setErr(d?.reason || "Couldn't send it right now — try again in a minute.");
+    } catch { setErr("You're offline — try again when you're connected."); }
+    setSending(false);
+  };
+  const can = !!text.trim() && !sending;
   return (
     <div>
-      <textarea value={text} onChange={e => setText(e.target.value)} placeholder="Ideas, bugs, or praise..." style={{ width: "100%", height: 80, padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 13, resize: "none", background: T.inputBg, color: T.inputColor }} />
-      <button onClick={() => { if (text.trim()) { addNotification("Feedback sent — thank you!"); setText(""); } }} disabled={!text.trim()} style={{ marginTop: 8, padding: "8px 16px", background: text.trim() ? col.primary : T.border, color: "#fff", border: "none", borderRadius: 10, cursor: text.trim() ? "pointer" : "default", fontSize: 13, fontWeight: 600 }}>Send</button>
+      <textarea value={text} onChange={e => { setText(e.target.value); if (err) setErr(""); }} placeholder="Ideas, bugs, or praise... list as many problems as you want, they all go in one report." style={{ width: "100%", height: 100, padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 13, resize: "vertical", background: T.inputBg, color: T.inputColor }} />
+      {err && <div style={{ marginTop: 6, fontSize: 12, color: "#dc2626" }}>{err}</div>}
+      <button onClick={send} disabled={!can} style={{ marginTop: 8, padding: "8px 16px", background: can ? col.primary : T.border, color: "#fff", border: "none", borderRadius: 10, cursor: can ? "pointer" : "default", fontSize: 13, fontWeight: 600 }}>{sending ? "Sending…" : "Send"}</button>
     </div>
   );
 }
@@ -7823,14 +7846,12 @@ function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
   const ink = color;
   const acc = a.color;
   const S = { stroke: ink, strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" };
-  const cx = 24, cy = 28, r = 13;
   const headTint = tintHex(acc, 0.6);
   const eyeL = 19.6, eyeR = 28.4, eyeY = 27.6;
-  // Simple and solid: a filled head (soft tint of the picture's color, no outline), two dots and
-  // a smile. Only the decorations change from picture to picture.
+  // Just the little emoji face — two dots and a smile, no head circle. Only the decorations
+  // change from picture to picture.
   const face = ({ cheeks } = {}) => (
     <g>
-      <circle cx={cx} cy={cy} r={r} fill={headTint} />
       <circle cx={eyeL} cy={eyeY} r="1.9" fill={ink} />
       <circle cx={eyeR} cy={eyeY} r="1.9" fill={ink} />
       {cheeks === "freckles" && <g fill={ink} opacity="0.3"><circle cx="16" cy="31.2" r="0.6" /><circle cx="17.5" cy="32.2" r="0.6" /><circle cx="32" cy="31.2" r="0.6" /><circle cx="30.5" cy="32.2" r="0.6" /></g>}
@@ -7841,7 +7862,7 @@ function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
   const hairCap = (d) => <path d={d} fill={ink} />;
   const capShort = "M11.2 26c0-8 5.8-13 12.8-13s12.8 5 12.8 13c-1.8-3.4-4.6-5.6-8-6.3-1.4 1.7-3.6 2.5-6 2.5-3 0-5.8-1.1-7.6-3-2.2 1.3-3.4 3.6-4 6.8z";
   const D = {
-    bob: { pre: <path d="M10 28c0-9.5 6.2-15.6 14-15.6S38 18.5 38 28v6.5h-3.4V27H13.4v7.5H10z" fill={ink} />, post: hairCap("M11.2 25.5c0-7.6 5.8-12.6 12.8-12.6s12.8 5 12.8 12.6c-3.2-3.4-7.6-5.2-12.8-5.2s-9.6 1.8-12.8 5.2z") },
+    bob: { pre: <path d="M10 28c0-9.5 6.2-15.6 14-15.6S38 18.5 38 28v6.5h-3.4V25.6H13.4v8.9H10z" fill={ink} />, post: hairCap("M11.2 25.5c0-7.6 5.8-12.6 12.8-12.6s12.8 5 12.8 12.6c-3.2-3.4-7.6-5.2-12.8-5.2s-9.6 1.8-12.8 5.2z") },
     smiley: { post: <path d="M24 15.2c-.4-3.4 1.4-5.8 4.4-6.4" fill="none" {...S} />, face: { eyes: "happy", mouth: "open" } },
     curly: { post: <g fill={ink}><circle cx="14.4" cy="20.6" r="3.6" /><circle cx="18.2" cy="16.6" r="3.8" /><circle cx="23.6" cy="15" r="4" /><circle cx="29.2" cy="16.4" r="3.8" /><circle cx="33.4" cy="20.4" r="3.6" /></g> },
     freckles: { post: <path d="M20 15.6q2-4 4-1.4 2-2.6 4 1.4" fill="none" {...S} />, face: { cheeks: "freckles", mouth: "cat" } },
@@ -23011,6 +23032,60 @@ function SubjectMasteryChart({ rows, col, T }) {
 // ── Show-more lists ─────────────────────────────────────────────────────────────────────
 // Long lists on Progress show 3, then 6, then everything — one "See more" tap at a time —
 // so a big list doesn't take over the page. `step` 0 → 3 items, 1 → 6, 2 → all.
+// Needs Work / Improved, grouped so a long list is readable: folder -> set -> its cards.
+// Every set starts collapsed (just its name and how many cards), click to open it.
+function CardsBySource({ cards, tone, T, isDark, renderCard, onPracticeSet }) {
+  const [open, setOpen] = useState({});
+  const groups = [];
+  const byFolder = new Map();
+  cards.forEach(c => {
+    const f = c.folder || "";
+    if (!byFolder.has(f)) { const g = { folder: f, sets: new Map() }; byFolder.set(f, g); groups.push(g); }
+    const g = byFolder.get(f);
+    if (!g.sets.has(c.setId)) g.sets.set(c.setId, { id: c.setId, title: c.setTitle, color: c.setColor, cards: [] });
+    g.sets.get(c.setId).cards.push(c);
+  });
+  // Named folders A-Z, loose sets last.
+  groups.sort((a, b) => (a.folder ? 0 : 1) - (b.folder ? 0 : 1) || a.folder.localeCompare(b.folder));
+  const multiFolder = groups.length > 1 || (groups[0] && groups[0].folder);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {groups.map(g => (
+        <div key={g.folder || "__none"}>
+          {multiFolder && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", color: T.textMuted, marginBottom: 6 }}>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.6 1.6h5.8a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" /></svg>
+              {g.folder || "Not in a folder"}
+            </div>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {[...g.sets.values()].map(st => {
+              const isOpen = !!open[st.id];
+              return (
+                <div key={st.id} style={{ border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden" }}>
+                  <div onClick={() => setOpen(o => ({ ...o, [st.id]: !o[st.id] }))} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 10px", cursor: "pointer", userSelect: "none" }}>
+                    <span style={{ width: 8, height: 8, borderRadius: "50%", background: st.color || tone, flexShrink: 0 }} />
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{st.title}</span>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: tone, background: tone + (isDark ? "22" : "14"), padding: "2px 8px", borderRadius: 20, flexShrink: 0 }}>{st.cards.length}</span>
+                    {onPracticeSet && (
+                      <button onClick={(e) => { e.stopPropagation(); onPracticeSet(st.title, st.cards); }} style={{ padding: "3px 9px", background: "transparent", color: tone, border: `1px solid ${tone}55`, borderRadius: 20, cursor: "pointer", fontSize: 11, fontWeight: 700, flexShrink: 0 }}>Practice</button>
+                    )}
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke={T.textMuted} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: isOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}><path d="M3 4.5l3 3 3-3" /></svg>
+                  </div>
+                  {isOpen && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 8px 8px" }}>
+                      {st.cards.map(renderCard)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 function showMoreLimit(step, len) { return step === 0 ? 3 : step === 1 ? 6 : len; }
 function ShowMoreButton({ step, setStep, len, T, col }) {
   if (len <= 3) return null;
@@ -23329,7 +23404,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, s
     { label: "Badges", value: earnedBadges.length },
   ];
 
-  const allCards = sets.flatMap(s => s.cards.map(c => ({ ...c, setTitle: s.title, subject: s.subject || "Other" })));
+  const allCards = sets.flatMap(s => s.cards.map(c => ({ ...c, setId: s.id, setTitle: s.title, setColor: s.color, folder: s.folder || "", subject: s.subject || "Other" })));
   const totalCards = allCards.length;
   const masteredCount = allCards.filter(c => (c.confidence || 0) >= 2).length;
   const masteryPct = totalCards ? Math.round((masteredCount / totalCards) * 100) : 0;
@@ -23337,7 +23412,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, s
   // still not sure on it either way. No cap here anymore either: if there are 6 to practice,
   // "Practice these" should actually cover all 6, not silently drop to whichever 8 came first.
   const needsWork = allCards.filter(c => (c.confidence || 0) < 2);
-  const improved = allCards.filter(c => (c.confidence || 0) >= 2).slice(-8).reverse();
+  const improved = allCards.filter(c => (c.confidence || 0) >= 2);
   // Spaced-repetition due list — separate from "Needs Work" (which is about confidence, not
   // timing): a card can be confidently known and still due for its next scheduled review.
   const dueCards = allCards.filter(isCardDue);
@@ -23378,8 +23453,6 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, s
   // Each list shows 3, then 6, then all (see ShowMoreButton).
   const [learnStep, setLearnStep] = useState(0);
   const [learnedStep, setLearnedStep] = useState(0);
-  const [needsStep, setNeedsStep] = useState(0);
-  const [improvedStep, setImprovedStep] = useState(0);
 
   const bySubject = {};
   sets.forEach(s => {
@@ -23532,34 +23605,25 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, s
             )}
           </div>
           {needsWork.length ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {needsWork.slice(0, showMoreLimit(needsStep, needsWork.length)).map(c => (
+            <CardsBySource cards={needsWork} tone="#ef4444" bg={isDark ? "#ef444414" : "#fef2f2"} T={T} isDark={isDark}
+              onPracticeSet={(title, cards) => setModePicker({ id: "needswork" + Date.now(), title: `${title} — Needs Work`, subject: cards[0]?.subject || "Mixed", folder: cards[0]?.folder || "", color: "#ef4444", cards: cards.map(c => ({ ...c })) })}
+              renderCard={c => (
                 <div key={c.id} onClick={() => practiceOneCard(c)} title="Click to practice this card" className="lift" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: isDark ? "#ef444414" : "#fef2f2", borderRadius: 10, cursor: "pointer" }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}><MathText>{c.term}</MathText></div>
-                    <div style={{ fontSize: 11, color: T.textMuted, marginTop: 1 }}>{c.setTitle}</div>
-                  </div>
+                  <div style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.text }}><MathText>{c.term}</MathText></div>
                   <button onClick={(e) => { e.stopPropagation(); askTutorAboutCard(c); }} title="Ask Tutor about this" style={{ width: 28, height: 28, borderRadius: "50%", background: isDark ? "#ffffff14" : "#ffffff", border: `1px solid ${T.border}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "#ef4444" }}>
                     <svg width="14" height="14" viewBox="0 0 18 19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="9" cy="6" r="4" /><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6" /></svg>
                   </button>
                 </div>
-              ))}
-              <ShowMoreButton step={needsStep} setStep={setNeedsStep} len={needsWork.length} T={T} col={col} />
-            </div>
+              )} />
           ) : <div style={{ fontSize: 12, color: T.textMuted }}>Nothing flagged — nice work! Cards you mark &quot;Didn&apos;t know&quot; while studying show up here.</div>}
         </div>
         <div className="card rise" style={{ ...panel, marginBottom: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 14, color: "#16a34a", marginBottom: 10 }}>Improved / Mastered</div>
           {improved.length ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {improved.slice(0, showMoreLimit(improvedStep, improved.length)).map(c => (
-                <div key={c.id} style={{ padding: "8px 10px", background: isDark ? "#16a34a14" : "#f0fdf4", borderRadius: 10 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{c.term}</div>
-                  <div style={{ fontSize: 11, color: T.textMuted, marginTop: 1 }}>{c.setTitle}</div>
-                </div>
-              ))}
-              <ShowMoreButton step={improvedStep} setStep={setImprovedStep} len={improved.length} T={T} col={col} />
-            </div>
+            <CardsBySource cards={improved} tone="#16a34a" bg={isDark ? "#16a34a14" : "#f0fdf4"} T={T} isDark={isDark}
+              renderCard={c => (
+                <div key={c.id} style={{ padding: "8px 10px", background: isDark ? "#16a34a14" : "#f0fdf4", borderRadius: 10, fontSize: 13, fontWeight: 600, color: T.text }}><MathText>{c.term}</MathText></div>
+              )} />
           ) : <div style={{ fontSize: 12, color: T.textMuted }}>Study a set and mark cards &quot;Got it&quot; to build this list.</div>}
         </div>
       </div>
@@ -24559,7 +24623,7 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
       <div className="card rise" style={{ ...panel, marginBottom: 0 }}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Send Feedback</div>
         <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Ideas, bugs, or praise — goes straight to the team.</div>
-        <FeedbackPanel col={col} isDark={isDark} T={T} addNotification={addNotification} />
+        <FeedbackPanel col={col} T={T} addNotification={addNotification} userName={userName} />
       </div>
       )}
 
