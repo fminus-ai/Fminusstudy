@@ -611,6 +611,8 @@ function praiseFor(pct) {
 // sound (and closing it after) cost ~100ms+ on the main thread each time, which visibly froze
 // whatever was animating at that moment — the checklist's confetti most of all.
 let sharedAudioCtx = null;
+// value object -> its JSON (see blobKeyJson in the app's sync code)
+const keyJsonCache = new WeakMap();
 const getAudioCtx = () => {
   const Ctor = window.AudioContext || window.webkitAudioContext;
   if (!Ctor) return null;
@@ -618,6 +620,14 @@ const getAudioCtx = () => {
   if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume().catch(() => {});
   return sharedAudioCtx;
 };
+// Creating the AudioContext is the slow part (~100-150ms on the main thread), so it's made
+// ahead of time while the app is idle instead of on the first click that plays a sound
+// (which made that click — e.g. the first time opening the Calendar — visibly hitch).
+function warmAudio() {
+  if (typeof window === "undefined" || sharedAudioCtx) return;
+  const go = () => { try { const Ctor = window.AudioContext || window.webkitAudioContext; if (Ctor && !sharedAudioCtx) sharedAudioCtx = new Ctor(); } catch { /* no audio */ } };
+  if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
+}
 const playSound = (type) => {
   try {
     const ctx = getAudioCtx();
@@ -5217,8 +5227,14 @@ export default function FMinusAI() {
       if (k === "savedAt") return;
       // File content is compared without its bytes — the cloud copy may have big files trimmed
       // out (see trimForCloud) while this device still has them, which isn't a real change.
-      const v = k === "binFiles" && Array.isArray(blob[k]) ? blob[k].map(({ dataUrl, file, url, ...f }) => f) : blob[k];
+      // Re-serializing a key whose value hasn't changed (same object as last time) is skipped —
+      // a whole account (notes with pictures especially) is megabytes of JSON, and every save
+      // used to stringify all of it several times over, which is what made the app hitch.
+      const raw = blob[k];
+      if (raw && typeof raw === "object" && keyJsonCache.has(raw)) { out[k] = keyJsonCache.get(raw); return; }
+      const v = k === "binFiles" && Array.isArray(raw) ? raw.map(({ dataUrl, file, url, ...f }) => f) : raw;
       out[k] = JSON.stringify(v === undefined ? null : v);
+      if (raw && typeof raw === "object") keyJsonCache.set(raw, out[k]);
     });
     return out;
   };
@@ -5787,21 +5803,34 @@ export default function FMinusAI() {
   }, []);
   useEffect(() => {
     if (!bootLoaded || !account) return;
+    // Counted quietly in a ref and written into state (which saves the account) only every
+    // few minutes or when the tab is hidden — not every 15s, which re-rendered and re-saved
+    // the whole app four times a minute while studying.
     const TICK = 15;
+    let pending = 0;
+    const flush = () => {
+      if (!pending) return;
+      const add = pending;
+      pending = 0;
+      const day = localDateStr();
+      setStudyLog(prev => {
+        const next = { ...prev, [day]: (prev[day] || 0) + add };
+        const keys = Object.keys(next).sort();
+        if (keys.length > 130) keys.slice(0, keys.length - 120).forEach(k => delete next[k]);
+        return next;
+      });
+    };
     const id = setInterval(() => {
       if (document.visibilityState !== "visible") return;
       const w = studyWhereRef.current;
       if (!["study", "notes", "tutor"].includes(w.page) && !w.tutorOpen) return;
       if (msSince(lastActiveAtRef.current) > 120000) return;
-      const day = localDateStr();
-      setStudyLog(prev => {
-        const next = { ...prev, [day]: (prev[day] || 0) + TICK };
-        const keys = Object.keys(next).sort();
-        if (keys.length > 130) keys.slice(0, keys.length - 120).forEach(k => delete next[k]);
-        return next;
-      });
+      pending += TICK;
+      if (pending >= 180) flush();
     }, TICK * 1000);
-    return () => clearInterval(id);
+    const onHide = () => { if (document.visibilityState === "hidden") flush(); };
+    document.addEventListener("visibilitychange", onHide);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onHide); flush(); };
   }, [bootLoaded, account]);
   useEffect(() => {
     const season = seasonToday();
@@ -5836,6 +5865,8 @@ export default function FMinusAI() {
     })();
     return () => { on = false; };
   }, [bootLoaded, account]);
+
+  useEffect(() => { if (soundOn && bootLoaded) warmAudio(); }, [soundOn, bootLoaded]);
 
   // ---- Explore: real public sets & notes ----
   // Making something Public sends it to /api/publish, which checks size, personal info and runs
@@ -6367,7 +6398,6 @@ export default function FMinusAI() {
           ...solidGlass, borderRight: `1px solid ${T.border}`,
           display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 200,
           boxShadow: mobileNavOpen ? "0 12px 40px rgba(0,0,0,0.35)" : "none",
-          backdropFilter: minimalMode ? "none" : "blur(12px)",
         } : sidebarOverlays ? {
           position: "fixed", top: 0, bottom: 0, left: 0, width: sidebarW, willChange: "width",
           transition: "width 0.24s cubic-bezier(.4,0,.2,1)",
@@ -6375,14 +6405,12 @@ export default function FMinusAI() {
           display: "flex", flexDirection: "column",
           overflow: "hidden", zIndex: 60,
           boxShadow: sidebarHovered ? "var(--sh-lg)" : "none",
-          backdropFilter: "blur(12px)",
         } : {
           width: sidebarW, flexShrink: 0, flexGrow: 0, willChange: "width",
           transition: minimalMode ? "none" : "width 0.24s cubic-bezier(.4,0,.2,1)",
           background: T.header, borderRight: `1px solid ${T.border}`,
           display: "flex", flexDirection: "column",
           overflow: "hidden", zIndex: 50,
-          backdropFilter: minimalMode ? "none" : "blur(12px)",
         }}>
         {/* Logo — on tablet this also carries notifications + profile, since there's no
             permanent header left to hold them (they used to live there). */}
@@ -6485,7 +6513,7 @@ export default function FMinusAI() {
         <header style={{
           height: 56, display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: isMobile ? "0 12px" : "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
-          flexShrink: 0, backdropFilter: minimalMode ? "none" : "blur(12px)",
+          flexShrink: 0, // (no backdrop blur: nothing scrolls under this bar, and the blur cost a GPU layer on every frame)
           // backdropFilter makes the header its own stacking layer, so without this the page
           // content painted after it covered the header's dropdowns (bell, phone checklist).
           position: "relative", zIndex: 20,
@@ -13594,14 +13622,19 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   // ResizeObserver on the full-width wrapper so it follows window resizes and side panels.
   const calWrapRef = useRef(null);
   const [calW, setCalW] = useState(0);
-  useEffect(() => {
+  // Measured before the first paint (layout effects), so the calendar shows up already at its
+  // final size instead of drawing once and then snapping into place.
+  useLayoutEffect(() => {
     const el = calWrapRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
+    if (!el) return;
+    const w0 = el.clientWidth;
+    if (w0) setCalW(w0);
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(entries => { const w = entries[0]?.contentRect?.width; if (w) setCalW(w); });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  useEffect(() => {
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
     const fit = () => {
       const el = calGridRef.current;
       if (!el) return;
