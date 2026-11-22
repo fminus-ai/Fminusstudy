@@ -3670,6 +3670,9 @@ export default function FMinusAI() {
   // Holiday profile pictures unlock from this (SEASONS); kept to the last ~4 months.
   const [studyLog, setStudyLog] = useState({});
   const [seasonalUnlocks, setSeasonalUnlocks] = useState([]); // SEASONS ids unlocked for good
+  // avatarId -> date it unlocked ("" = it was already unlocked before dates were kept).
+  // null = this account has never had the map yet (filled in once, see the effect below).
+  const [avatarUnlockDates, setAvatarUnlockDates] = useState(null);
   const [birthday, setBirthday] = useState(""); // "MM-DD" (no year) — for the Birthday Star badge
   // Server-decided profile-picture perks: first 100 accounts, and the developers (/api/perks).
   // "early" is kept with the account once granted; "developer" is re-checked each visit.
@@ -5305,7 +5308,7 @@ export default function FMinusAI() {
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
     name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], testScores: [], tutorName: "Tutor",
-    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, studyLog: {}, seasonalUnlocks: [], cookieConsent: null, birthday: "", earlyAdopter: false, notesAutosave: true,
+    avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, studyLog: {}, seasonalUnlocks: [], avatarUnlockDates: null, cookieConsent: null, birthday: "", earlyAdopter: false, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
     colorPalettes: [{ id: "default", name: "Default", colors: ["#60a5fa", "#4ade80", "#f97316", "#c084fc", "#fb7185", "#34d399"] }],
@@ -5363,6 +5366,7 @@ export default function FMinusAI() {
     setSavedAudio(Array.isArray(d.savedAudio) ? d.savedAudio.map(x => x && x.status === "making" ? { ...x, status: "failed" } : x) : []);
     setStudyLog(d.studyLog && typeof d.studyLog === "object" && !Array.isArray(d.studyLog) ? d.studyLog : {});
     setSeasonalUnlocks(Array.isArray(d.seasonalUnlocks) ? d.seasonalUnlocks : []);
+    setAvatarUnlockDates(d.avatarUnlockDates && typeof d.avatarUnlockDates === "object" && !Array.isArray(d.avatarUnlockDates) ? d.avatarUnlockDates : null);
     setBirthday(/^\d{2}-\d{2}$/.test(d.birthday || "") ? d.birthday : "");
     setPerks(prev => ({ ...prev, early: !!d.earlyAdopter }));
     // The account's own answer wins; an answer given on this device before it was saved to the
@@ -5519,7 +5523,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, birthday, earlyAdopter: perks.early, notesAutosave, uiZoom,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, avatarUnlockDates, cookieConsent, birthday, earlyAdopter: perks.early, notesAutosave, uiZoom,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -5561,7 +5565,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, cookieConsent, birthday, perks, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, avatarUnlockDates, cookieConsent, birthday, perks, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Bring in changes saved from another tab/device: when this tab comes back into view or gets
   // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
@@ -5840,6 +5844,22 @@ export default function FMinusAI() {
     if (soundOn) playSound("achieve");
     addNotification(`Happy ${season.label}! You studied 15 minutes today and unlocked the ${season.label} profile picture — pick it in Settings.`);
   }, [studyLog]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Remember the day each streak / holiday picture unlocked (badge pictures use the badge's own
+  // date). The first time an account gets this map, what's already unlocked is marked "" —
+  // unlocked earlier, date unknown — instead of pretending it all happened today.
+  useEffect(() => {
+    if (!bootLoaded || !account) return;
+    const have = AVATARS.filter(a => (a.requireDays || a.season) && !avatarLockReason(a, claimedStreakMilestones, earnedBadges, seasonalUnlocks, perks)).map(a => a.id);
+    const first = avatarUnlockDates == null;
+    const cur = avatarUnlockDates || {};
+    const missing = have.filter(id => !(id in cur));
+    if (!first && !missing.length) return;
+    const today = new Date().toLocaleDateString();
+    const next = { ...cur };
+    missing.forEach(id => { next[id] = first ? "" : today; });
+    const raf = requestAnimationFrame(() => setAvatarUnlockDates(next));
+    return () => cancelAnimationFrame(raf);
+  }, [bootLoaded, account, claimedStreakMilestones, seasonalUnlocks, avatarUnlockDates]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Birthday Star: opening the app on your birthday (Settings > Account) earns it, once.
   useEffect(() => {
@@ -6111,7 +6131,7 @@ export default function FMinusAI() {
     notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} xpNeeded={xpNeeded} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} perks={perks} birthday={birthday} setBirthday={setBirthday} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
+    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} avatarUnlockDates={avatarUnlockDates} badgeEarnedDates={badgeEarnedDates} perks={perks} birthday={birthday} setBirthday={setBirthday} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -7783,6 +7803,7 @@ const AVATARS = [
   { id: "shades",     color: "#0f172a", requireDays: 60 },
   { id: "star",       color: "#a855f7", requireDays: 100 },
   // Badges
+  { id: "surfer",  color: "#0ea5e9", requireBadge: "b1" },
   { id: "gradcap", color: "#1d4ed8", requireBadge: "b3" },
   { id: "moon",    color: "#4338ca", requireBadge: "b4" },
   { id: "bolt",    color: "#facc15", requireBadge: "b6" },
@@ -7834,90 +7855,143 @@ const avatarLockReason = (a, claimedStreakMilestones, earnedBadges, seasonalUnlo
   }
   return "";
 };
-// Notion-style avatars: white face, bold ink outline, solid ink hair, dot eyes, small smile,
-// a shirt in the picture's soft accent color. Returns the SVG's inner markup (viewBox 0 0 48 48).
+// How an unlocked picture was earned (shown when you click/point at one you have).
+const avatarHowGot = (a) => {
+  if (a.requirePerk === "early") return "You were one of the first 100 people on F-Minus";
+  if (a.requirePerk === "developer") return "You're an F-Minus developer";
+  if (a.requireDays) return `You reached a ${a.requireDays}-day streak`;
+  if (a.requireBadge) { const b = BADGES.find(x => x.id === a.requireBadge); return `You earned the "${b ? b.name : a.requireBadge}" badge${b ? ` (${b.desc.charAt(0).toLowerCase() + b.desc.slice(1)})` : ""}`; }
+  if (a.season) { const s = SEASONS.find(x => x.id === a.season); return `You studied 15 minutes on ${s ? s.label : "the holiday"}`; }
+  return "A starter picture — everyone has this one";
+};
+// Cute face-only avatars: round white head with a clean ink outline, shiny dot eyes, blush,
+// a little smile — plus one themed cosmetic per picture. Returns the SVG's inner markup
+// (viewBox 0 0 48 48).
 function avatarSvg(id, acc, ink) {
-  const W = 2.2; // line weight
-  const st = `stroke="${ink}" stroke-width="${W}" stroke-linecap="round" stroke-linejoin="round"`;
+  const W = 2.1;
+  const st = (w = W) => `stroke="${ink}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`;
   const tint = (hex, amt) => {
     const h = String(hex || "#999999").replace("#", "");
     const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
     const ch = (v) => Math.round(v + (255 - v) * amt);
     return `rgb(${ch((n >> 16) & 255)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
   };
-  const shirt = tint(acc, 0.45);
-  const soft = tint(acc, 0.25);
-  // body + neck + head
-  const body = `<path d="M7 50c0-9.5 7.6-15 17-15s17 5.5 17 15z" fill="${shirt}" ${st}/>`
-    + `<path d="M20.6 31v5.2c1.9 1.3 4.9 1.3 6.8 0V31" fill="#fff" ${st}/>`;
-  const head = `<ellipse cx="24" cy="21.5" rx="10.2" ry="11" fill="#fff" ${st}/>`;
-  const EY = 23.8;
-  const eyesDot = `<circle cx="20.3" cy="${EY}" r="1.35" fill="${ink}"/><circle cx="27.7" cy="${EY}" r="1.35" fill="${ink}"/>`;
-  const eyesHappy = `<path d="M18.9 ${EY + .6}q1.4-1.8 2.8 0M26.3 ${EY + .6}q1.4-1.8 2.8 0" fill="none" ${st} stroke-width="1.6"/>`;
-  const eyesSleepy = `<path d="M18.9 ${EY - .2}q1.4 1.5 2.8 0M26.3 ${EY - .2}q1.4 1.5 2.8 0" fill="none" ${st} stroke-width="1.6"/>`;
-  const smile = `<path d="M21.9 28.2q2.1 1.7 4.2 0" fill="none" ${st} stroke-width="1.7"/>`;
-  const grin = `<path d="M21.4 27.8q2.6 3 5.2 0z" fill="${ink}" stroke="${ink}" stroke-width="1" stroke-linejoin="round"/>`;
-  const oMouth = `<ellipse cx="24" cy="28.6" rx="1.1" ry="1.3" fill="${ink}"/>`;
-  const nose = `<path d="M24.3 24.9l-.9 1.9h1.4" fill="none" stroke="${ink}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
-  const fill = `fill="${ink}"`;
-  // hair shapes (drawn over the head)
-  const H = {
-    short: `<path d="M13.6 21c-.6-7.2 4-12 10.4-12 6.6 0 11 4.6 10.4 12-1.6-3.2-4.2-5-7.6-5.6-2 1.6-5.4 2.2-8.6 1.4-1.6.9-3.2 2.4-4.6 4.2z" ${fill}/>`,
-    bob: `<path d="M12.8 29.4c-1.6-3-2.2-6.6-1.6-10.2C12.2 12.6 17.4 9 24 9s11.8 3.6 12.8 10.2c.6 3.6 0 7.2-1.6 10.2-.8-3.8-1-7.4-.8-10.2-3.4-.4-7.8-2.2-10.4-5-2.6 2.8-7 4.6-10.4 5 .2 2.8 0 6.4-.8 10.2z" ${fill}/>`,
-    curly: [[14.6, 15.6, 3.6], [18.6, 11.6, 3.8], [24, 10.2, 4], [29.4, 11.6, 3.8], [33.4, 15.6, 3.6], [13.8, 20.2, 2.8], [34.2, 20.2, 2.8]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" ${fill}/>`).join(""),
-    bun: `<circle cx="24" cy="8.4" r="4" ${fill}/><path d="M13.8 20.4c-.4-6.6 4.2-10.6 10.2-10.6s10.6 4 10.2 10.6c-2.6-3.2-6-4.8-10.2-4.8s-7.6 1.6-10.2 4.8z" ${fill}/>`,
-    spiky: `<path d="M13.6 21c-.6-7.2 4-12 10.4-12 6.6 0 11 4.6 10.4 12-1.6-3.2-4.2-5-7.6-5.6-2 1.6-5.4 2.2-8.6 1.4-1.6.9-3.2 2.4-4.6 4.2z" ${fill}/><path d="M23.4 9.6c-.8-2.8.6-5 3.6-5.6" fill="none" ${st}/>`,
-    side: `<path d="M13.6 22.4c-1.6-8 3.2-13.4 10.4-13.4 6.8 0 11.6 4.8 10.4 12.6-3.6-.4-9.6-2.2-13.2-6.4-1.8 3-4.6 5.6-7.6 7.2z" ${fill}/>`,
-    long: `<path d="M12.6 34c-2.4-4.6-2.4-10-1.4-14.6C12.6 12.8 17.6 9 24 9s11.4 3.8 12.8 10.4c1 4.6 1 10-1.4 14.6-1.2-4.4-1.4-9-1.2-13.4-4.2-.6-8.6-2.8-11-5.8-2 3-6.6 5.2-10.2 5.8.2 4.4 0 9-.4 13.4z" ${fill}/>`,
-    pony: `<path d="M33.4 14.6c3.6.2 6 2.6 6 6.8 0 3.4-1.6 6.4-3.2 8.6.4-3.2-.2-6.4-1.8-8.8z" ${fill}/><path d="M13.8 20.6c-.4-6.8 4.2-11.4 10.2-11.4s10.6 4.6 10.2 11.4c-2.4-2.8-6-4.4-10.2-4.4s-7.8 1.6-10.2 4.4z" ${fill}/>`,
+  const soft = tint(acc, 0.2);
+  const pale = tint(acc, 0.55);
+  // geometry (all faces share it, so a cosmetic can be moved/scaled as one group)
+  const CX = 24, CY = 27, R = 13.6, EY = 27.4, EL = 19.2, ER = 28.8;
+  const head = (cx = CX, cy = CY, r = R) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" ${st()}/>`;
+  const eye = (x, y = EY) => `<circle cx="${x}" cy="${y}" r="1.75" fill="${ink}"/><circle cx="${x + .6}" cy="${y - .7}" r=".6" fill="#fff"/>`;
+  const E = {
+    dot: eye(EL) + eye(ER),
+    happy: `<path d="M${EL - 1.8} ${EY + .7}q1.8-2.2 3.6 0M${ER - 1.8} ${EY + .7}q1.8-2.2 3.6 0" fill="none" ${st(1.7)}/>`,
+    sleepy: `<path d="M${EL - 1.8} ${EY - .3}q1.8 1.9 3.6 0M${ER - 1.8} ${EY - .3}q1.8 1.9 3.6 0" fill="none" ${st(1.7)}/>`,
+    wink: eye(EL) + `<path d="M${ER - 1.8} ${EY + .7}q1.8-2.2 3.6 0" fill="none" ${st(1.7)}/>`,
+    heart: [EL, ER].map(x => `<path d="M${x} ${EY + 2.1}s-2.7-1.7-2.7-3.4a1.35 1.35 0 0 1 2.7-.4 1.35 1.35 0 0 1 2.7.4c0 1.7-2.7 3.4-2.7 3.4z" fill="#e11d48"/>`).join(""),
+    star: [EL, ER].map(x => `<path d="M${x} ${EY - 2.5}l.8 1.65 1.8.26-1.3 1.27.3 1.8L${x} ${EY + 1.6}l-1.6.85.3-1.8-1.3-1.27 1.8-.26z" fill="${ink}"/>`).join(""),
+    none: "",
   };
-  const def = { hair: "short", eyes: eyesDot, mouth: smile, extra: "", under: "", nose: true };
+  const M = {
+    smile: `<path d="M21.9 31q2.1 1.9 4.2 0" fill="none" ${st(1.7)}/>`,
+    open: `<path d="M21.6 30.6q2.4 3.2 4.8 0z" fill="${ink}" stroke="${ink}" stroke-width="1" stroke-linejoin="round"/><path d="M22.8 32.3q1.2.8 2.4 0" fill="none" stroke="#fb7185" stroke-width="1.1" stroke-linecap="round"/>`,
+    cat: `<path d="M21.4 30.8q1.3 1.4 2.6 0q1.3 1.4 2.6 0" fill="none" ${st(1.6)}/>`,
+    o: `<ellipse cx="24" cy="31.6" rx="1.2" ry="1.4" fill="${ink}"/>`,
+    none: "",
+  };
+  const blush = `<g fill="#fb7185" opacity=".38"><ellipse cx="15.6" cy="30.6" rx="2.4" ry="1.5"/><ellipse cx="32.4" cy="30.6" rx="2.4" ry="1.5"/></g>`;
+  const f = (c) => `fill="${c}"`;
+  // hair (drawn on top of the head)
+  const H = {
+    none: "",
+    fringe: `<path d="M10.6 25.4C10.4 17.4 16.2 13 24 13s13.6 4.4 13.4 12.4c-2.2-2.8-5.4-4.6-8.8-5-1.8 1.8-4.6 2.6-7.4 2.2-1.4 1.2-3.6 2.4-5.6 2.6-.6 0-1.2.1-1.6.2-1 .8-2 1.8-3.4 0z" ${f(ink)}/>`,
+    bob: `<path d="M10.4 33c-1.6-3.6-1.8-7.6-.8-11.2C11.2 16.4 17 13 24 13s12.8 3.4 14.4 8.8c1 3.6.8 7.6-.8 11.2-.6-3.4-.6-6.6-.2-9.4-4.2-.4-9.2-2.2-13.4-6-4.2 3.8-9.2 5.6-13.4 6 .4 2.8.4 6-.2 9.4z" ${f(ink)}/>`,
+    tuft: `<path d="M10.8 24.6C11.2 17 16.8 13 24 13s12.8 4 13.2 11.6c-3-3.4-7.6-5.2-13.2-5.2s-10.2 1.8-13.2 5.2z" ${f(ink)}/><path d="M23.6 13.4c-1-3.4.8-6 4.4-6.4" fill="none" ${st(2.2)}/>`,
+    curly: [[12.6, 21.4, 3.6], [15.4, 16.6, 3.8], [20.2, 13.6, 4], [26, 13.2, 4], [31.6, 15.6, 3.9], [35, 20.4, 3.6]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" ${f(ink)}/>`).join(""),
+    pigtails: `<path d="M10.8 24.6C11.2 17 16.8 13 24 13s12.8 4 13.2 11.6c-3-3.4-7.6-5.2-13.2-5.2s-10.2 1.8-13.2 5.2z" ${f(ink)}/><ellipse cx="9" cy="23" rx="3.4" ry="4.6" transform="rotate(-25 9 23)" ${f(ink)}/><ellipse cx="39" cy="23" rx="3.4" ry="4.6" transform="rotate(25 39 23)" ${f(ink)}/>`,
+    bun: `<circle cx="24" cy="11.2" r="4.4" ${f(ink)}/><path d="M10.8 24.6C11.2 17 16.8 13 24 13s12.8 4 13.2 11.6c-3-3.4-7.6-5.2-13.2-5.2s-10.2 1.8-13.2 5.2z" ${f(ink)}/>`,
+    side: `<path d="M10.6 26.2C9.6 17.6 15.6 13 24 13c8 0 13.8 4.6 13.2 12.4-4.4-.8-10.4-3-14-7.2-2.4 3.6-6.6 6.6-12.6 8z" ${f(ink)}/>`,
+    long: `<path d="M10.2 37.4c-2.6-5-2.8-11-1.4-15.8C10.6 16 16.6 13 24 13s13.4 3 15.2 8.6c1.4 4.8 1.2 10.8-1.4 15.8-1.6-4.6-1.8-9.2-1.4-13.2-5-.6-9.6-2.8-12.4-6.2-2.8 3.4-7.4 5.6-12.4 6.2.4 4 .2 8.6-1.4 13.2z" ${f(ink)}/>`,
+  };
+  const def = { hair: "fringe", eyes: "dot", mouth: "smile", blush: true, under: "", over: "", whole: null };
   const D = {
-    bob:      { hair: "bob" },
-    smiley:   { hair: "spiky", eyes: eyesHappy, mouth: grin },
-    curly:    { hair: "curly" },
-    freckles: { hair: "pony", extra: `<g fill="${ink}" opacity=".45"><circle cx="18.2" cy="25.2" r=".55"/><circle cx="19.6" cy="26" r=".55"/><circle cx="29.8" cy="25.2" r=".55"/><circle cx="28.4" cy="26" r=".55"/></g>` },
-    cap:      { hair: null, extra: `<path d="M13.6 19.6c0-6.6 4.6-10.8 10.4-10.8s10.4 4.2 10.4 10.8z" fill="${soft}" ${st}/><path d="M33.2 19.4h8.2c0 1.8-3 2.8-8 2.6" fill="${soft}" ${st}/><path d="M24 8.8v3" ${st}/>` },
-    bun:      { hair: "bun" },
-    bot:      { bot: true },
-    specs:    { hair: "side", extra: `<g fill="none" ${st} stroke-width="1.6"><circle cx="20.1" cy="${EY}" r="3.3"/><circle cx="27.9" cy="${EY}" r="3.3"/><path d="M23.4 ${EY}h1.2"/></g>` },
-    beanie:   { hair: null, extra: `<path d="M13.4 18.4c0-6 4.8-10 10.6-10s10.6 4 10.6 10z" fill="${soft}" ${st}/><rect x="12.4" y="16.6" width="23.2" height="4.6" rx="2.3" fill="#fff" ${st}/><circle cx="24" cy="7.4" r="2.6" fill="#fff" ${st}/>`, eyes: eyesHappy },
-    party:    { hair: "short", extra: `<path d="M19 11.6L24.4 0.8l4.4 10.4z" fill="${soft}" ${st}/><circle cx="24.4" cy="1.6" r="1.6" fill="#fff" ${st} stroke-width="1.4"/>`, mouth: grin },
-    bow:      { hair: "long", extra: `<path d="M31.4 11.4l-4.4-2.8v5.6zM31.4 11.4l4.4-2.8v5.6z" fill="${soft}" ${st} stroke-width="1.6"/><circle cx="31.4" cy="11.4" r="1.3" fill="${ink}"/>` },
-    wizard:   { hair: "short", extra: `<path d="M15.4 13.4L24.6 -1l7.6 14.4z" fill="${soft}" ${st}/><path d="M12.4 13.6h23.2" ${st} stroke-width="2.8"/><circle cx="24" cy="7.8" r="1" fill="${ink}"/><circle cx="26.6" cy="4.4" r=".8" fill="${ink}"/>` },
-    flame:    { hair: "spiky", extra: `<path d="M35.6 4.2c2.4 2.2 3.4 4.4 2.8 6.2-.4 1.1-1.5 1.8-2.8 1.8s-2.4-.7-2.8-1.8c-.5-1.4.1-2.6 1.1-3.5.2 1 .7 1.6 1.4 1.7-.4-1.6 0-3.1.3-4.4z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesHappy, mouth: grin },
-    headphones: { hair: "short", extra: `<path d="M11.6 22c0-8.4 5.6-13.4 12.4-13.4S36.4 13.6 36.4 22" fill="none" ${st} stroke-width="2.6"/><rect x="9" y="18.4" width="5.2" height="8.6" rx="2.6" fill="${soft}" ${st} stroke-width="1.8"/><rect x="33.8" y="18.4" width="5.2" height="8.6" rx="2.6" fill="${soft}" ${st} stroke-width="1.8"/>`, eyes: eyesHappy },
-    crown:    { hair: "short", extra: `<path d="M16.2 12.2l1.2-7 3.8 3.6L24 3.2l2.8 5.6 3.8-3.6 1.2 7z" fill="${soft}" ${st} stroke-width="1.8"/>`, mouth: grin },
-    shades:   { hair: "short", extra: `<path d="M15.8 ${EY - 2}h7v2c0 1.5-1.2 2.6-2.6 2.6h-1.8c-1.5 0-2.6-1.1-2.6-2.6zM25.2 ${EY - 2}h7v2c0 1.5-1.1 2.6-2.6 2.6h-1.8c-1.4 0-2.6-1.1-2.6-2.6z" fill="${ink}" ${st} stroke-width="1.2"/><path d="M22.8 ${EY - 1.4}h2.4" ${st} stroke-width="1.4"/><path d="M17.4 ${EY - 1}l1.4-.8" stroke="#fff" stroke-width=".9" stroke-linecap="round"/>`, eyes: "" },
-    star:     { hair: "spiky", extra: `<path d="M37.4 2.6l1.3 2.7 3 .4-2.2 2.1.5 3-2.6-1.4-2.7 1.4.5-3-2.1-2.1 3-.4z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesHappy, mouth: grin },
-    gradcap:  { hair: "short", extra: `<path d="M9.6 11.6L24 5.4l14.4 6.2L24 17.6z" fill="${ink}" ${st} stroke-width="1.6"/><path d="M17 14.6v3c4.2 2 9.8 2 14 0v-3" fill="${ink}" ${st} stroke-width="1.6"/><path d="M35.6 12.6v7" ${st} stroke="${acc}" stroke-width="1.6"/><circle cx="35.6" cy="20.4" r="1.4" fill="${acc}"/>`, eyes: eyesHappy },
-    moon:     { hair: "bob", extra: `<path d="M37 3.4a5 5 0 1 0 5 7 4 4 0 1 1-5-7z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesSleepy, mouth: oMouth },
-    bolt:     { hair: "spiky", extra: `<path d="M38.6 1.6l-5.6 7.2h3.6l-1.8 5.8 6.4-8h-3.6z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesHappy, mouth: grin },
-    pencil:   { hair: "short", extra: `<g transform="rotate(35 36 10)"><rect x="34" y="1" width="4" height="12.4" rx=".8" fill="${soft}" ${st} stroke-width="1.4"/><path d="M34 13.4h4l-2 3.4z" fill="#fff" ${st} stroke-width="1.4"/></g>` },
-    laurel:   { hair: "short", extra: [0, 1, 2].map(i => `<ellipse cx="${12.8 + i * .2}" cy="${11 + i * 4.2}" rx="1.6" ry="2.8" transform="rotate(${-40 + i * 16} ${12.8 + i * .2} ${11 + i * 4.2})" fill="${soft}" ${st} stroke-width="1.1"/><ellipse cx="${35.2 - i * .2}" cy="${11 + i * 4.2}" rx="1.6" ry="2.8" transform="rotate(${40 - i * 16} ${35.2 - i * .2} ${11 + i * 4.2})" fill="${soft}" ${st} stroke-width="1.1"/>`).join(""), eyes: eyesHappy },
-    halo:     { hair: "short", extra: `<ellipse cx="24" cy="4.6" rx="8.6" ry="2.6" fill="none" stroke="${acc}" stroke-width="2.4"/>`, eyes: eyesSleepy },
-    birdie:   { hair: "curly", extra: `<ellipse cx="25" cy="4.8" rx="4.4" ry="3.2" fill="${soft}" ${st} stroke-width="1.4"/><path d="M29.2 4.4l2.6.6-2.4 1" fill="${ink}"/><circle cx="27" cy="4" r=".6" fill="${ink}"/>`, mouth: oMouth },
-    birthday: { hair: "short", extra: `<path d="M18 12.4h12V9a1.4 1.4 0 0 0-1.4-1.4h-9.2A1.4 1.4 0 0 0 18 9z" fill="${soft}" ${st} stroke-width="1.6"/><path d="M24 7.6V4" ${st} stroke-width="1.4"/><path d="M24 .6c.9 1 1.2 1.8.6 2.4-.4.3-.8.3-1.2 0-.6-.6-.3-1.4.6-2.4z" fill="#f97316"/>`, eyes: eyesHappy, mouth: grin },
-    early100: { hair: "side", extra: `<circle cx="36.4" cy="7.6" r="5.4" fill="${soft}" ${st} stroke-width="1.6"/><text x="36.4" y="9.5" text-anchor="middle" font-size="5" font-weight="800" font-family="system-ui,sans-serif" fill="${ink}">100</text>`, mouth: grin },
-    dev:      { hair: "side", extra: `<g fill="none" ${st} stroke-width="1.6"><rect x="16.4" y="${EY - 2.7}" width="7.2" height="5.4" rx="1.6"/><rect x="24.4" y="${EY - 2.7}" width="7.2" height="5.4" rx="1.6"/></g><path d="M34.4 3.2l-3 2.8 3 2.8M40 3.2l3 2.8-3 2.8" fill="none" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>` },
-    newyear:  { hair: "bob", extra: [0, 60, 120, 180, 240, 300].map(r => `<path d="M37 2.4v2.2" transform="rotate(${r} 37 6.4)" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>`).join("") + `<circle cx="37" cy="6.4" r="1.2" fill="${acc}"/>`, eyes: eyesHappy, mouth: grin },
-    valentine: { hair: "long", extra: `<path d="M36.6 11s-3.4-2.2-3.4-4.4a1.7 1.7 0 0 1 3.4-.5 1.7 1.7 0 0 1 3.4.5c0 2.2-3.4 4.4-3.4 4.4z" fill="${soft}" ${st} stroke-width="1.4"/>`, eyes: eyesHappy },
-    piday:    { hair: "side", extra: `<path d="M32.6 4.4h8.6M35 4.4v6M39 4.4v4.6q0 1.4 1.4 1.4" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linecap="round"/>` },
-    earthday: { hair: "short", extra: `<path d="M24 10V5.4" ${st} stroke-width="1.6"/><path d="M24 6.4c-.6-2.8-2.8-4.4-5.6-4.4 0 2.8 2.2 4.4 5.6 4.4zM24 5.6c.6-2.2 2.4-3.4 4.6-3.4 0 2.2-1.8 3.4-4.6 3.4z" fill="${soft}" ${st} stroke-width="1.3"/>`, eyes: eyesHappy },
-    halloween: { hair: null, extra: `<path d="M16.6 13l5-11c1.6-2.6 5-2.8 7-.8-2.2-.2-3.4 1.2-3.6 3.4l2.8 8.4z" fill="${ink}" ${st} stroke-width="1.6"/><path d="M11.4 13.6h25.2" ${st} stroke-width="2.8"/><path d="M17.6 11.4h12" stroke="${acc}" stroke-width="1.8"/>`, eyes: `<circle cx="20.3" cy="${EY}" r="1.35" fill="${ink}"/><path d="M26.3 ${EY + .6}q1.4-1.8 2.8 0" fill="none" ${st} stroke-width="1.6"/>` },
-    thanksgiving: { hair: "bob", extra: `<path d="M37 1.6l1.2 2.6 2.2-1.2-.6 2.6 2.4.4-2.1 1.6.9 1.6-2.4-.5-.8 1.7h-1.9l-.8-1.7-2.4.5.9-1.6-2.1-1.6 2.4-.4-.6-2.6 2.2 1.2z" fill="${soft}" ${st} stroke-width="1.1"/>`, eyes: eyesHappy },
-    christmas: { hair: null, extra: `<path d="M13.4 17.2c.8-6.8 5.2-10.6 10.6-10.6 4.8 0 8.2 2.6 9.8 6.4-2 .2-3.6 1.2-4.4 3z" fill="${soft}" ${st} stroke-width="1.8"/><rect x="12.4" y="15.2" width="23.2" height="4.4" rx="2.2" fill="#fff" ${st} stroke-width="1.8"/><circle cx="35" cy="13" r="2.4" fill="#fff" ${st} stroke-width="1.6"/>`, eyes: eyesHappy, mouth: grin },
+    // ── free ──
+    bob: { hair: "bob" },
+    smiley: { hair: "tuft", eyes: "happy", mouth: "open" },
+    curly: { hair: "curly" },
+    freckles: { hair: "pigtails", mouth: "cat", over: `<g fill="#c2410c" opacity=".55"><circle cx="15" cy="30" r=".6"/><circle cx="16.6" cy="31.2" r=".6"/><circle cx="33" cy="30" r=".6"/><circle cx="31.4" cy="31.2" r=".6"/></g>`, blush: false },
+    cap: { hair: "none", over: `<path d="M10.6 23.6c0-7.4 6-12 13.4-12s13.4 4.6 13.4 12z" fill="${acc}" ${st()}/><path d="M36 23.4h8.4c-.2 2.2-3.4 3.4-8.4 3z" fill="${acc}" ${st()}/><circle cx="24" cy="11.8" r="1.4" fill="${ink}"/>` },
+    bun: { hair: "bun", mouth: "cat" },
+    bot: { whole: "bot" },
+    specs: { hair: "side", over: `<g fill="none" ${st(1.6)}><circle cx="${EL}" cy="${EY}" r="3.9"/><circle cx="${ER}" cy="${EY}" r="3.9"/><path d="M${EL + 3.9} ${EY}h1.8"/></g>` },
+    beanie: { hair: "none", eyes: "happy", over: `<path d="M10.6 22.4c0-7 6-11.4 13.4-11.4s13.4 4.4 13.4 11.4z" fill="${acc}" ${st()}/><rect x="9.6" y="19.4" width="28.8" height="5.4" rx="2.7" fill="${pale}" ${st()}/><circle cx="24" cy="9.4" r="3" fill="#fff" ${st(1.8)}/>` },
+    party: { hair: "fringe", mouth: "open", over: `<path d="M18.4 16L24 2.4 29.6 16z" fill="${acc}" ${st(1.8)}/><path d="M20.4 11.4l5.4 1.6M21.8 7.6l4 1.2" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/><circle cx="24" cy="2.6" r="2" fill="#fde047" ${st(1.3)}/>` },
+    bow: { hair: "long", mouth: "cat", over: `<path d="M31.6 14.4l-5.2-3.4v6.8zM31.6 14.4l5.2-3.4v6.8z" fill="${acc}" ${st(1.6)}/><circle cx="31.6" cy="14.4" r="1.6" fill="${acc}" ${st(1.4)}/>` },
+    wizard: { hair: "fringe", eyes: "star", over: `<path d="M15.6 17.4L25 0l7.4 17.4z" fill="${acc}" ${st(1.8)}/><path d="M10.4 17.6h27.2" ${st(3)}/><path d="M24.6 8.4l.8 1.6 1.8.3-1.3 1.2.3 1.8-1.6-.8-1.6.8.3-1.8-1.3-1.2 1.8-.3z" fill="#fde047"/>` },
+    // ── streaks ──
+    flame: { hair: "none", eyes: "happy", mouth: "open", over: `<path d="M11.2 23.4c-1.6-5 .4-9.6 3.4-11.8-.2 2.2.6 3.6 1.8 4.2-.2-4.4 2.6-8.2 7-10.2-1 2.6-.2 4.8 1.4 5.8.4-2.8 2.4-5 5.2-5.8-.8 2.2-.2 4.4 1.2 5.4 1.2-1 2.8-1.4 4.2-1.2-1.6 1.4-1.8 3.4-.8 4.8 1.8 2.6 2.4 5.6 1.4 8.8-3.6-3-8.2-4.6-13-4.6s-9.4 1.6-11.8 4.6z" fill="#fb923c" ${st(1.7)}/><path d="M17 19.4c1.6-2.2 3.8-3.4 6.6-3.6-1-1.8-.6-3.6.8-4.8.2 1.8 1.4 3 3 3.4 1.4.4 2.8 1.6 3.4 3.2" fill="none" stroke="#fde047" stroke-width="1.6" stroke-linecap="round"/>` },
+    headphones: { hair: "fringe", eyes: "happy", over: `<path d="M8.6 28c0-10.2 6.8-16.4 15.4-16.4S39.4 17.8 39.4 28" fill="none" ${st(2.8)}/><rect x="5.4" y="23.4" width="6.4" height="10.4" rx="3.2" fill="${acc}" ${st(1.8)}/><rect x="36.2" y="23.4" width="6.4" height="10.4" rx="3.2" fill="${acc}" ${st(1.8)}/><path d="M42.4 18.6q2 1.6 0 3.4M44.6 16.8q3.2 3.2 0 6.8" fill="none" stroke="${acc}" stroke-width="1.4" stroke-linecap="round"/>` },
+    crown: { hair: "fringe", mouth: "open", over: `<path d="M14.6 16.6l1.4-9 4.8 4.4L24 5l3.2 7 4.8-4.4 1.4 9z" fill="#facc15" ${st(1.7)}/><circle cx="24" cy="12.4" r="1.3" fill="#e11d48"/><circle cx="18.4" cy="13.6" r="1" fill="#3b82f6"/><circle cx="29.6" cy="13.6" r="1" fill="#22c55e"/>` },
+    shades: { hair: "tuft", eyes: "none", mouth: "cat", over: `<path d="M13.4 25h9v2.6c0 1.9-1.5 3.4-3.4 3.4h-2.2c-1.9 0-3.4-1.5-3.4-3.4zM25.6 25h9v2.6c0 1.9-1.5 3.4-3.4 3.4H29c-1.9 0-3.4-1.5-3.4-3.4z" fill="${ink}" ${st(1.4)}/><path d="M22.4 26h3.2" ${st(1.6)}/><path d="M15.2 26.6l2-1.2M27.4 26.6l2-1.2" stroke="#fff" stroke-width="1" stroke-linecap="round"/>`, blush: true },
+    star: { hair: "fringe", eyes: "star", mouth: "open", over: `<path d="M24 1.8l2.6 5.3 5.8.8-4.2 4.1 1 5.8L24 15l-5.2 2.8 1-5.8-4.2-4.1 5.8-.8z" fill="#facc15" ${st(1.6)}/><path d="M38.4 9.4v4M36.4 11.4h4M9.6 12.4v3M8.1 13.9h3" stroke="#facc15" stroke-width="1.6" stroke-linecap="round"/>` },
+    // ── badges ──
+    surfer: { whole: "surfer" },
+    gradcap: { hair: "fringe", eyes: "happy", over: `<path d="M7.4 16.4L24 9l16.6 7.4L24 23.4z" fill="${ink}" ${st(1.6)}/><path d="M16 19.6v3.6c4.8 2.6 11.2 2.6 16 0v-3.6" fill="${ink}" ${st(1.6)}/><path d="M38.2 17.6v8" stroke="#facc15" stroke-width="1.7" stroke-linecap="round"/><circle cx="38.2" cy="26.6" r="1.7" fill="#facc15"/>` },
+    moon: { hair: "none", eyes: "sleepy", mouth: "o", over: `<path d="M10.4 23.8c0-6.8 6-11.6 13.6-11.6 4.4 0 8.4 1.6 11 4.2l6.2 3.2c1.4.8 1.2 2.8-.2 3.2-.8.2-1.6.2-2.4 0-1.6-.6-3-1.4-4.4-2.2" fill="${acc}" ${st(1.8)}/><path d="M10.4 23.8h24.2" ${st(1.8)}/><circle cx="41" cy="22" r="2.4" fill="#fff" ${st(1.5)}/><path d="M17 15.6a2.6 2.6 0 1 0 3 3.4 2.1 2.1 0 1 1-3-3.4z" fill="#fde047"/><path d="M38 10.4l.4.9.9.2-.7.6.2 1-.8-.5-.8.5.2-1-.7-.6.9-.2zM43.4 14.6l.3.7.7.1-.5.5.1.7-.6-.4-.6.4.1-.7-.5-.5.7-.1z" fill="#fde047"/>`, blush: true },
+    bolt: { hair: "none", eyes: "dot", mouth: "open", over: `<path d="M10.4 25.6c0-8.4 6-14 13.6-14s13.6 5.6 13.6 14z" fill="${acc}" ${st(1.9)}/><path d="M12.4 22.6h23.2v3.4H12.4z" fill="${tint('#0ea5e9', .55)}" ${st(1.4)}/><path d="M26.4 12.2l-4.8 6.2h3.4l-1.6 4.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 20h5M1 25h5.4M2.4 30h4" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>` },
+    pencil: { hair: "side", eyes: "dot", over: `<g transform="rotate(-50 36 18)"><rect x="33.6" y="8" width="4.8" height="16" rx="1" fill="#facc15" ${st(1.5)}/><path d="M33.6 24h4.8L36 28.2z" fill="#fde68a" ${st(1.5)}/><path d="M35.4 26.6h1.2L36 28z" fill="${ink}"/><rect x="33.6" y="6.4" width="4.8" height="2.6" rx=".8" fill="#f9a8d4" ${st(1.3)}/></g>` },
+    laurel: { hair: "none", eyes: "happy", over: `<path d="M24 12.4c-1-4.6 1.4-8.6 6.4-10.4-1.6 3.4-1 6.6 1.4 8.6-2.6.2-5.2 1-7.8 1.8z" fill="#ef4444" ${st(1.5)}/><path d="M10.4 25c0-7.8 6-13 13.6-13s13.6 5.2 13.6 13c-3.2-1.6-6.8-2.4-10.6-2.6V25h-6v-2.6c-3.8.2-7.4 1-10.6 2.6z" fill="#facc15" ${st(1.8)}/>` },
+    halo: { hair: "fringe", eyes: "sleepy", over: `<ellipse cx="24" cy="7.6" rx="9.6" ry="3" fill="none" stroke="#facc15" stroke-width="2.8"/><path d="M8.4 12.4v3.2M6.8 14h3.2M39.6 13.4v3.2M38 15h3.2" stroke="#facc15" stroke-width="1.6" stroke-linecap="round"/>` },
+    birdie: { hair: "fringe", mouth: "o", over: `<path d="M13.4 15c1.6 2.6 5.8 4 10.6 4s9-1.4 10.6-4c-.8-2.4-5-4-10.6-4s-9.8 1.6-10.6 4z" fill="#d6a46c" ${st(1.6)}/><path d="M15.6 13.6l3 1.2M20 12.4l2 1.6M27 12.6l-1.6 1.6M31.6 13.2l-2.6 1.4" stroke="#92400e" stroke-width="1.1" stroke-linecap="round"/><ellipse cx="24" cy="8.6" rx="5" ry="4.2" fill="#38bdf8" ${st(1.5)}/><path d="M28.8 8.2l3 .8-2.8 1.2z" fill="#f59e0b" ${st(1)}/><circle cx="26" cy="7.6" r=".8" fill="${ink}"/><path d="M21 9.6q1.6 1.4 3 0" fill="none" stroke="${ink}" stroke-width="1.1" stroke-linecap="round"/>` },
+    birthday: { hair: "fringe", eyes: "happy", mouth: "open", over: `<path d="M17.4 15.4L24 1.8l6.6 13.6z" fill="${acc}" ${st(1.7)}/><circle cx="21.4" cy="10.4" r="1" fill="#fde047"/><circle cx="25.6" cy="7.4" r="1" fill="#fff"/><circle cx="26.4" cy="12.4" r="1" fill="#38bdf8"/><circle cx="24" cy="2" r="2.1" fill="#fde047" ${st(1.3)}/><path d="M36.6 40l4.4-6.2M40.4 41.4l1.6-7.2M33 38.4l5.6-5" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>` },
+    // ── special ──
+    early100: { hair: "tuft", eyes: "star", mouth: "open", over: `<path d="M15.6 41.4l3.6 6.2M32.4 41.4l-3.6 6.2" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="42" r="5.4" fill="#facc15" ${st(1.5)}/><text x="24" y="44" text-anchor="middle" font-size="5" font-weight="800" font-family="system-ui,sans-serif" fill="${ink}">100</text>` },
+    dev: { hair: "side", eyes: "none", mouth: "cat", over: `<g fill="#fff" ${st(1.6)}><rect x="14.6" y="24.4" width="8.6" height="6.4" rx="2"/><rect x="24.8" y="24.4" width="8.6" height="6.4" rx="2"/></g><path d="M23.2 27.2h1.6" ${st(1.5)}/>${eye(18.9, 27.6)}${eye(29.1, 27.6)}<path d="M36.8 7.4l-3.6 3.4 3.6 3.4M41.2 7.4l3.6 3.4-3.6 3.4" fill="none" stroke="${acc}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` },
+    // ── holidays ──
+    newyear: { hair: "fringe", eyes: "dot", mouth: "open", over: `<g fill="#fde047" ${st(1.5)}><path d="M11 24.6h11.6v1.8c0 2.4-1.9 4.2-4.2 4.2h-3.2c-2.4 0-4.2-1.8-4.2-4.2zM25.4 24.6H37v1.8c0 2.4-1.8 4.2-4.2 4.2h-3.2c-2.3 0-4.2-1.8-4.2-4.2z"/></g><path d="M22.6 25.6h2.8" ${st(1.6)}/>${[0, 60, 120, 180, 240, 300].map(r => `<path d="M10 4.4v2.6" transform="rotate(${r} 10 9.6)" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>`).join("")}${[0, 60, 120, 180, 240, 300].map(r => `<path d="M38 2.6v2.2" transform="rotate(${r} 38 7)" stroke="#f472b6" stroke-width="1.5" stroke-linecap="round"/>`).join("")}` , blush: true },
+    valentine: { hair: "long", eyes: "heart", over: `<path d="M10.8 21.4c2.8-4.6 7.6-7.2 13.2-7.2s10.4 2.6 13.2 7.2" fill="none" stroke="#f472b6" stroke-width="2.4" stroke-linecap="round"/>${[[16, 11.4], [32, 11.4]].map(([x, y]) => `<path d="M${x} ${y + 3}s-4-2.4-4-5a2 2 0 0 1 4-.6 2 2 0 0 1 4 .6c0 2.6-4 5-4 5z" fill="#e11d48" ${st(1.4)}/>`).join("")}` },
+    piday: { hair: "fringe", eyes: "happy", mouth: "open", over: `<path d="M12.6 15.2c0-3.6 5-6.4 11.4-6.4s11.4 2.8 11.4 6.4z" fill="#f59e0b" ${st(1.6)}/><path d="M11.6 15.2h24.8l-2 3.4H13.6z" fill="#d97706" ${st(1.6)}/><path d="M17 12.2h14M20.4 12.2v-2M27.6 12.2v-2" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/><path d="M39.4 34h5.6M41 34v4.6M43.6 34v3.4q0 1.2 1 1.2" fill="none" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>` },
+    earthday: { hair: "tuft", eyes: "happy", over: `<path d="M24 13.4V7" ${st(1.7)}/><path d="M24 8.6c-.8-3.6-3.6-5.6-7.2-5.6 0 3.6 2.8 5.6 7.2 5.6zM24 7.6c.8-2.8 3-4.4 5.8-4.4 0 2.8-2.2 4.4-5.8 4.4z" fill="#4ade80" ${st(1.4)}/><circle cx="40.4" cy="36.6" r="4.6" fill="#38bdf8" ${st(1.4)}/><path d="M38 34.2c1.4-.4 2.4.6 2 1.8-.4 1 .6 1.8 1.6 1.4M41.6 39.6c.4-1 1.4-1.2 2-.8" fill="none" stroke="#16a34a" stroke-width="1.4" stroke-linecap="round"/>` },
+    halloween: { whole: "pumpkin" },
+    thanksgiving: { hair: "fringe", eyes: "happy", over: `${[-60, -36, -12, 12, 36, 60].map((a, i) => `<ellipse cx="24" cy="6" rx="2.6" ry="6.6" transform="rotate(${a} 24 15)" fill="${['#ef4444', '#f59e0b', '#facc15', '#f59e0b', '#ef4444', '#b45309'][i]}" ${st(1.3)}/>`).join("")}<path d="M10.8 20.4c2.8-4.2 7.6-6.6 13.2-6.6s10.4 2.4 13.2 6.6" fill="none" stroke="#92400e" stroke-width="2.6" stroke-linecap="round"/>` },
+    christmas: { whole: "santa" },
   };
   const d = { ...def, ...(D[id] || {}) };
-  if (d.bot) {
-    return body
-      + `<path d="M24 10.4V6" ${st}/><circle cx="24" cy="4.6" r="1.9" fill="${soft}" ${st} stroke-width="1.6"/>`
-      + `<rect x="13.2" y="10.4" width="21.6" height="20.8" rx="6.4" fill="#fff" ${st}/>`
-      + `<rect x="10.4" y="17.4" width="2.8" height="7" rx="1.4" fill="${ink}"/><rect x="34.8" y="17.4" width="2.8" height="7" rx="1.4" fill="${ink}"/>`
-      + `<circle cx="20.2" cy="20.4" r="1.6" fill="${ink}"/><circle cx="27.8" cy="20.4" r="1.6" fill="${ink}"/>`
-      + `<path d="M21.4 25q2.6 1.8 5.2 0" fill="none" ${st} stroke-width="1.7"/>`;
+  if (d.whole === "bot") {
+    return `<path d="M24 12.6V7.6" ${st()}/><circle cx="24" cy="6" r="2.2" fill="${acc}" ${st(1.6)}/>`
+      + `<rect x="10.6" y="12.6" width="26.8" height="26" rx="9" fill="#fff" ${st()}/>`
+      + `<rect x="7.4" y="21.4" width="3.2" height="8.4" rx="1.6" fill="${acc}" ${st(1.4)}/><rect x="37.4" y="21.4" width="3.2" height="8.4" rx="1.6" fill="${acc}" ${st(1.4)}/>`
+      + eye(19.4, 25.4) + eye(28.6, 25.4) + `<g fill="#fb7185" opacity=".38"><ellipse cx="15.4" cy="29.4" rx="2.2" ry="1.4"/><ellipse cx="32.6" cy="29.4" rx="2.2" ry="1.4"/></g>`
+      + `<path d="M21.6 29.6q2.4 2 4.8 0" fill="none" ${st(1.7)}/>`;
   }
-  return body + d.under + head + (d.hair ? H[d.hair] : "") + d.eyes + (d.nose ? nose : "") + d.mouth + d.extra;
+  if (d.whole === "santa") {
+    return head()
+      // beard + moustache
+      + `<path d="M10.8 27.6c-.6 7.8 4.6 15.4 13.2 15.4s13.8-7.6 13.2-15.4c-2.4 2.6-4.4 3.6-6.6 3.2-1.6-1.4-4-2-6.6-2s-5 .6-6.6 2c-2.2.4-4.2-.6-6.6-3.2z" fill="#fff" ${st(1.8)}/>`
+      + `<path d="M24 30.6c-1.4-1.8-4.4-2.2-6 .4 2 1.2 4.4 1 6-.4zM24 30.6c1.4-1.8 4.4-2.2 6 .4-2 1.2-4.4 1-6-.4z" fill="#fff" ${st(1.5)}/>`
+      + `<path d="M22.6 34.4q1.4 1.2 2.8 0" fill="none" ${st(1.4)}/>`
+      + E.happy + `<g fill="#fb7185" opacity=".45"><ellipse cx="15.4" cy="28.4" rx="2.2" ry="1.3"/><ellipse cx="32.6" cy="28.4" rx="2.2" ry="1.3"/></g>`
+      // hat
+      + `<path d="M11.4 21.6c.6-7.6 5.8-12.4 12.6-12.4 5.6 0 9.8 2.6 12 7.4l3.6 6.6-3.2 1.6-3-4.6z" fill="#ef4444" ${st(1.8)}/>`
+      + `<rect x="9.8" y="19.6" width="28.4" height="5.4" rx="2.7" fill="#fff" ${st(1.8)}/><circle cx="39.4" cy="24.2" r="3" fill="#fff" ${st(1.6)}/>`;
+  }
+  if (d.whole === "pumpkin") {
+    return `<path d="M24 14.4c-.4-3 .6-5.4 3.4-6.6" fill="none" stroke="#15803d" stroke-width="2.6" stroke-linecap="round"/><path d="M26.6 9.8c2.4-1.8 5.4-1.6 6.8.2-2 1.4-4.6 1.4-6.8-.2z" fill="#4ade80" ${st(1.3)}/>`
+      + `<path d="M24 14.6c-3-1.6-7.4-1.2-10.4 1.4-4.6 4-4.8 13.2-.4 18.4 3 3.6 7.4 4.4 10.8 2.8 3.4 1.6 7.8.8 10.8-2.8 4.4-5.2 4.2-14.4-.4-18.4-3-2.6-7.4-3-10.4-1.4z" fill="#fb923c" ${st()}/>`
+      + `<path d="M24 15v21.6M17 16.4c-2.6 5.2-2.6 14.4 0 19.2M31 16.4c2.6 5.2 2.6 14.4 0 19.2" fill="none" stroke="#c2410c" stroke-width="1.2" stroke-linecap="round" opacity=".6"/>`
+      + `<path d="M17.4 24.2l3.6 2.8h-3.6zM30.6 24.2L27 27h3.6z" fill="${ink}"/><path d="M19 30.4l2 1.4 1.4-1.2 1.6 1.4 1.6-1.4 1.4 1.2 2-1.4c-.6 2.6-2.6 4-5 4s-4.4-1.4-5-4z" fill="${ink}"/>`
+      + `<g fill="#fb7185" opacity=".45"><ellipse cx="14.8" cy="29" rx="2" ry="1.2"/><ellipse cx="33.2" cy="29" rx="2" ry="1.2"/></g>`;
+  }
+  if (d.whole === "surfer") {
+    // a little dude riding a flashcard on a wave
+    const s = 0.78, ox = 24 - 24 * s, oy = 2;
+    return `<path d="M-2 40c5-4 9-4 13 0s8 4 13 0 9-4 13 0 8 4 13 0V50H-2z" fill="#7dd3fc" ${st(1.6)}/>`
+      + `<path d="M3 36.6c3.4-2.6 6.6-2.6 9.6 0" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`
+      + `<g transform="rotate(-8 24 36)"><rect x="8.6" y="32.4" width="30.8" height="7.6" rx="2" fill="#fff" ${st(1.7)}/><path d="M12 35h10M12 37.4h16" stroke="${acc}" stroke-width="1.3" stroke-linecap="round"/></g>`
+      + `<g transform="translate(${ox} ${oy}) scale(${s})">${head()}${H.tuft}${eye(EL)}${eye(ER)}${blush}${M.open}`
+      + `<path d="M12.4 25.4h9.8v2.4c0 1.8-1.4 3.2-3.2 3.2h-3.4c-1.8 0-3.2-1.4-3.2-3.2zM25.8 25.4h9.8v2.4c0 1.8-1.4 3.2-3.2 3.2H29c-1.8 0-3.2-1.4-3.2-3.2z" fill="${ink}" ${st(1.3)}/><path d="M22.2 26.2h3.6" ${st(1.5)}/></g>`
+      + `<path d="M37.6 8.6c2.2-1.6 4.4-1.6 6.6 0M36 12.6c3.2-2.2 6.4-2.2 9.6 0" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round"/>`;
+  }
+  return d.under + head() + H[d.hair] + E[d.eyes] + (d.blush ? blush : "") + M[d.mouth] + d.over;
 }
 function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
   const a = AVATARS.find(x => x.id === id) || AVATARS[0];
@@ -24272,7 +24346,7 @@ function TutorNameSettings({ tutorName, setTutorName, panel, T, addNotification 
   );
 }
 
-function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, seasonalUnlocks, perks, birthday = "", setBirthday, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
+function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, seasonalUnlocks, avatarUnlockDates, badgeEarnedDates, perks, birthday = "", setBirthday, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -24369,22 +24443,24 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
             // later without taking the unlock away with it.
             const lockReason = avatarLockReason(a, claimedStreakMilestones, earnedBadges, seasonalUnlocks, perks);
             const locked = !!lockReason;
+            // Owned: how you got it, and when (badge pictures use the badge's date).
+            const gotOn = a.requireBadge ? badgeEarnedDates?.[a.requireBadge] : (a.requireDays || a.season) ? avatarUnlockDates?.[a.id] : "";
+            const ownedText = `${avatarHowGot(a)}${gotOn ? ` — unlocked ${gotOn}` : (a.requireDays || a.season || a.requireBadge) ? " — unlocked before dates were kept" : ""}`;
+            const hintText = locked ? lockReason : ownedText;
             return (
               <span key={a.id} data-avatar-pick style={{ position: "relative", display: "inline-flex" }}>
               <button
                 onClick={(e) => {
-                  if (locked) {
-                    // Bubble right above the tapped picture (that's how phones see it), kept inside the row.
-                    const btn = e.currentTarget, row = btn.parentElement?.parentElement;
-                    const left = btn.parentElement?.offsetLeft || 0, rowW = row?.clientWidth || 0;
-                    const align = left < 100 ? "left" : rowW && left > rowW - 150 ? "right" : "center";
-                    setAvatarHint({ id: a.id, text: lockReason, pinned: true, align });
-                    holdAvatarHint(6000);
-                    return;
-                  }
+                  // Bubble right above the clicked/tapped picture (that's how phones see it), kept inside the row.
+                  const btn = e.currentTarget, row = btn.parentElement?.parentElement;
+                  const left = btn.parentElement?.offsetLeft || 0, rowW = row?.clientWidth || 0;
+                  const align = left < 100 ? "left" : rowW && left > rowW - 150 ? "right" : "center";
+                  setAvatarHint({ id: a.id, text: hintText, owned: !locked, pinned: true, align });
+                  holdAvatarHint(6000);
+                  if (locked) return;
                   setAvatar(a.id); earnBadge("b19");
                 }}
-                onMouseEnter={() => { clearTimeout(avatarHintTimer.current); if (locked) setAvatarHint(h => h?.pinned && h.id === a.id ? h : { id: a.id, text: lockReason }); }}
+                onMouseEnter={() => { clearTimeout(avatarHintTimer.current); setAvatarHint(h => h?.pinned && h.id === a.id ? h : { id: a.id, text: hintText, owned: !locked }); }}
                 onMouseLeave={() => holdAvatarHint()}
                 aria-label={locked ? `Locked: ${lockReason}` : `Use ${a.id} as your profile picture`}
                 style={{
@@ -24418,8 +24494,10 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
         {/* How to get the one you're pointing at (or tapped, on a phone). */}
         <div aria-live="polite" style={{ marginTop: 10, minHeight: 36, fontSize: 12.5, lineHeight: 1.4, borderRadius: 10, padding: avatarHint?.text ? "9px 12px" : "0", background: avatarHint?.text ? (isDark ? "#ffffff10" : "#f1f2f4") : "transparent", color: avatarHint?.text ? T.text : T.textMuted, display: "flex", alignItems: "center", gap: 8 }}>
           {avatarHint?.text
-            ? <><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>{avatarHint.text}</>
-            : "Locked ones unlock for good from streak milestones, badges, and holidays — point at (or tap) one to see how."}
+            ? <>{avatarHint.owned
+                ? <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#16a34a" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d="M3 8.5l3.2 3L13 4.5"/></svg>
+                : <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>}{avatarHint.text}</>
+            : "Locked ones unlock for good from streak milestones, badges, and holidays — point at (or tap) any picture to see how you get it."}
         </div>
       </div>
 
