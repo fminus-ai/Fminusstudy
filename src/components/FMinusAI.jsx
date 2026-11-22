@@ -8347,11 +8347,6 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
     }
   };
   const liveShareSet = shareTarget ? (sets.find(x => x.id === shareTarget.id) || shareTarget) : null;
-  const setSetPublic = (set, isPublic) => {
-    const live = sets.find(x => x.id === set.id) || set;
-    if (!!live.public === isPublic) return;
-    onPublish && onPublish("set", live, isPublic);
-  };
   // The Tutor can ask to open a folder directly ("open the green folder") — consume that
   // request once by expanding it and clearing any search that would otherwise hide it.
   useEffect(() => {
@@ -8882,12 +8877,7 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
             </div>
             <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14, lineHeight: 1.5 }}>Anyone with the link can import a copy of this set into their own Library — no account needed.</div>
             <Btn col={col} onClick={() => shareTarget && copyShareLink(shareTarget)} style={{ width: "100%", padding: 12, marginBottom: 18 }}>Copy share link</Btn>
-            <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Public in Explore</div>
-            <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12, lineHeight: 1.5 }}>Public sets show up for every student in Explore. Before it goes public (and again whenever you edit it), AI checks that it&apos;s appropriate, useful to study from, and matches its title. Needs at least 8 complete cards.</div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button onClick={() => shareTarget && setSetPublic(shareTarget, false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !liveShareSet?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !liveShareSet?.public ? "#fff" : T.text }}>Private</button>
-              <button onClick={() => shareTarget && setSetPublic(shareTarget, true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: liveShareSet?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: liveShareSet?.public ? "#fff" : T.text }}>{publishing["set:" + shareTarget?.id] ? "Checking…" : "Public"}</button>
-            </div>
+            <PublicToggleCard compact kind="set" item={liveShareSet} onPublish={onPublish} publishing={publishing} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
           </div>
         </div>
       )}
@@ -8898,7 +8888,49 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
 // ============================================================
 // CREATE SET PAGE
 // ============================================================
-function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob, initialFiles, clearInitialFiles }) {
+// "Public in Explore" for one set or note: private until you choose, and making it public is
+// permanent (other students may already have copied it) — so it asks first, and once public
+// there's no switch back. AI checks it before it goes live (see publishToExplore / /api/publish).
+function PublicToggleCard({ kind, item, onPublish, publishing = {}, requestConfirm, col, T, isDark, compact = false }) {
+  if (!item) return null;
+  const checking = !!publishing[`${kind}:${item.id}`];
+  const noun = kind === "set" ? "set" : "note";
+  const need = kind === "set" ? "at least 8 complete cards" : "at least 250 words";
+  const ask = () => {
+    if (!item.id) return;
+    const go = () => onPublish && onPublish(kind, item, true);
+    if (!requestConfirm) { go(); return; }
+    requestConfirm({
+      title: `Make this ${noun} public? This is permanent.`,
+      message: `Every F-Minus student will be able to see "${item.title || "this " + noun}" in Explore and copy it. Once it's public you can't make it private again. AI checks it first — it needs ${need}, nothing inappropriate, and a title that matches.`,
+      confirmLabel: "Make it public",
+      onConfirm: go,
+    });
+  };
+  return (
+    <div style={{ background: compact ? "transparent" : T.surface, border: compact ? "none" : `1px solid ${T.border}`, borderRadius: 14, padding: compact ? 0 : "14px 16px", marginBottom: compact ? 0 : 16 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ flex: 1, minWidth: 200 }}>
+          <div style={{ fontWeight: 700, fontSize: 13.5, color: T.text }}>{item.public ? "Public in Explore" : "Private — only you can see it"}</div>
+          <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, lineHeight: 1.45 }}>
+            {item.public
+              ? `Every student can find this ${noun} in Explore. Making it public is permanent; edits are checked again by AI.`
+              : `Make it public to share it with every student in Explore. This is permanent, and AI checks it first (${need}).`}
+          </div>
+        </div>
+        {item.public ? (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 20, background: isDark ? col.primary + "22" : col.light, color: col.primary, fontSize: 12, fontWeight: 700 }}>✓ Public</span>
+        ) : (
+          <button onClick={ask} disabled={checking || !item.id} style={{ padding: "8px 14px", borderRadius: 10, border: `1px solid ${col.primary}`, background: "transparent", color: col.primary, cursor: checking || !item.id ? "default" : "pointer", fontSize: 12.5, fontWeight: 700, whiteSpace: "nowrap", opacity: !item.id ? 0.5 : 1 }}>
+            {checking ? "Checking…" : "Make public"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob, initialFiles, clearInitialFiles }) {
   const minimal = useContext(MinimalModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
@@ -9279,6 +9311,9 @@ function CreateSetPage({ sets, setSets, folders, createFolder, col, isDark, T, n
           <button onClick={clearDraft} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 12, fontWeight: 600, flexShrink: 0 }}>Clear everything</button>
         )}
       </div>
+      {isEditing && editSet && (
+        <PublicToggleCard kind="set" item={sets.find(x => x.id === editSet.id) || editSet} onPublish={onPublish} publishing={publishing} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
+      )}
 
       {!isEditing && (
         <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
@@ -21701,12 +21736,6 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // Publish/unpublish the share menu's note and tag its subject — applies immediately, no
   // separate Save step. Also keeps activeNote in sync when it's the same note.
   const liveShareNote = shareTarget?.id ? (notes.find(n => n.id === shareTarget.id) || shareTarget) : shareTarget;
-  const setNotePublic = (isPublic) => {
-    if (!shareTarget?.id) { addNotification("Save the note first before publishing it."); return; }
-    const live = notes.find(n => n.id === shareTarget.id) || shareTarget;
-    if (!!live.public === isPublic) return;
-    onPublish && onPublish("note", live, isPublic);
-  };
   const setNoteSubject = (subject) => {
     if (!shareTarget?.id) return;
     setNotes(prev => prev.map(n => n.id === shareTarget.id ? { ...n, subject } : n));
@@ -21732,12 +21761,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         <div style={{ marginBottom: 16 }}>
           <SearchableSelect col={col} isDark={isDark} T={T} value={shareTarget?.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject — helps you and others find it..." />
         </div>
-        <div style={{ fontWeight: 700, fontSize: 13, color: T.text, marginBottom: 4 }}>Share this note</div>
-        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 12, lineHeight: 1.5 }}>Public notes show up for every student in Explore (searchable by the subject above). Before it goes public (and again whenever you edit it), AI checks that it&apos;s appropriate, useful to study from, and matches its title. Needs at least 250 words.</div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button onClick={() => setNotePublic(false)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: !liveShareNote?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: !liveShareNote?.public ? "#fff" : T.text }}>Private</button>
-          <button onClick={() => setNotePublic(true)} style={{ flex: 1, padding: "8px 12px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: liveShareNote?.public ? col.primary : (isDark ? col.primary + "1f" : T.surface2), color: liveShareNote?.public ? "#fff" : T.text }}>{publishing["note:" + shareTarget?.id] ? "Checking…" : "Public"}</button>
-        </div>
+        <PublicToggleCard compact kind="note" item={shareTarget?.id ? liveShareNote : null} onPublish={onPublish} publishing={publishing} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
       </div>
     </div>
   );
