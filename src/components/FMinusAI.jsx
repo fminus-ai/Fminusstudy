@@ -14101,7 +14101,8 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
   const navBtn = { width: mobile ? 34 : arrowsInHeader ? 32 : 38, height: mobile ? 34 : arrowsInHeader ? 32 : 38, borderRadius: "50%", background: T.surface, border: `1px solid ${T.border}`, cursor: "pointer", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: mobile ? "none" : "var(--sh-sm, 0 2px 6px rgba(0,0,0,0.08))" };
   const CAL_SIDE = 52; // room reserved on each side of the grid for its arrows (desktop, outside focus mode)
   const squareCell = !mobile && calView !== "week" && calW ? Math.min(150, Math.floor(calW / 7)) : 0;
-  const cellBox = squareCell || cellH;
+  // Never taller than what fits on screen (cellH is measured from the window), so the whole month shows without scrolling.
+  const cellBox = squareCell ? Math.min(squareCell, cellH) : cellH;
   const prevBtn = (
     <button onClick={() => calView === "week" ? setCurrentDate(addDaysTo(weekStart, -7)) : setCurrentDate(new Date(year, month - 1, 1))} title={calView === "week" ? "Previous week" : "Previous month"} style={navBtn}>
       <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l-5 5 5 5" /></svg>
