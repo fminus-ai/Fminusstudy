@@ -7,7 +7,6 @@ import * as mammothNS from "mammoth";
 import DOMPurify from "dompurify";
 import katex from "katex";
 import { supabase } from "@/lib/supabase";
-import { COFOUNDERS } from "@/lib/cofounders";
 import { CONTACT_EMAIL, GITHUB_URL } from "@/app/site";
 
 // pdfjs-dist touches browser-only globals (DOMMatrix, etc.) as soon as its module body runs,
@@ -3379,21 +3378,14 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         {/* team */}
         <div id="team" style={{ maxWidth: 760, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", textAlign: "center", scrollMarginTop: 80 }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Team</div>
-          <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Meet the co-founders</h2>
-          <div style={{ display: "grid", gap: 16, marginTop: 24, textAlign: "left" }}>
-            {COFOUNDERS.map((c) => (
-              <section key={c.name} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: "clamp(18px, 4vw, 26px)" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 12 }}>
-                  <div style={{ width: 48, height: 48, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 17, background: `linear-gradient(135deg, ${col.primary}, ${col.deep || col.primary})` }}>{c.name.split(" ").map((w) => w[0]).join("")}</div>
-                  <div>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: T.text, letterSpacing: "-0.01em" }}>{c.name}</div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: T.textMuted }}>{c.role}</div>
-                  </div>
-                </div>
-                {c.bio.map((para, i) => <p key={i} style={{ fontSize: 15, lineHeight: 1.7, color: T.textMuted, margin: i ? "10px 0 0" : 0, textWrap: "pretty" }}>{para}</p>)}
-              </section>
-            ))}
-          </div>
+          <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Our dream for F-Minus</h2>
+          <p style={{ fontSize: 15.5, lineHeight: 1.7, color: T.textMuted, margin: "16px auto 0", maxWidth: 620, textWrap: "pretty" }}>
+            <strong style={{ color: T.text, fontWeight: 700 }}>F-Minus is built by two eighth graders, William Hu and Jai Rajwat</strong>, around one simple belief: studying shouldn&apos;t just get you through the next test — it should build habits that stay with you long after graduation. Our dream is to make F-Minus the study tool every student deserves: genuinely effective, all in one place, and free for everyone, reaching students far beyond our own school, wherever they are. ❤️
+          </p>
+          <a href="/cofounders" style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 22, padding: "11px 22px", borderRadius: 999, border: `1.5px solid ${col.primary}`, color: col.primary, fontSize: 14.5, fontWeight: 700, textDecoration: "none" }}>
+            Meet the co-founders
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+          </a>
         </div>
 
         {/* donate */}
