@@ -18035,7 +18035,14 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
   const everything = [...(items || []), ...premade].filter(it => !reported.has(it.id) && matches(it));
   const sharedBy = useMemo(() => { const m = {}; (items || []).forEach(it => { m[it.owner] = (m[it.owner] || 0) + 1; }); return m; }, [items]);
   const shown = everything.filter(it => kinds[it.kind]);
-  const count = (k) => everything.filter(it => it.kind === k).length;
+  // Your own sharing, for the counter + pin at the top.
+  const mineShared = (items || []).filter(it => myId && it.owner === myId);
+  const mySets = mineShared.filter(it => it.kind === "set").length;
+  const myNotes = mineShared.filter(it => it.kind === "note").length;
+  const myTotal = mySets + myNotes;
+  const myPin = sharePinFor(myTotal);
+  const myNext = nextSharePin(myTotal);
+  const pinFloor = myPin ? myPin.min : 0;
 
   const toggleKind = (k) => setKinds(prev => {
     const next = { ...prev, [k]: !prev[k] };
@@ -18094,12 +18101,34 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes shared by students. Share {per} of your own to unlock Explore for a month.</p>
 
+      {/* Your sharing: how many sets and notes you've shared, and your pin */}
+      {items && (
+        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", marginBottom: 16, borderRadius: minimal ? 8 : 16, border: `1px solid ${T.border}`, background: T.surface }}>
+          {myPin ? <SharerPin count={myTotal} size={44} /> : (
+            <div style={{ width: 44, height: 44, borderRadius: "50%", border: `2px dashed ${T.border}`, flexShrink: 0 }} aria-hidden="true" />
+          )}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 800, fontSize: 14, color: T.text }}>{myPin ? `${myPin.name} sharer` : "No pin yet"}</div>
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: T.textMuted, marginTop: 2 }}>
+              <span><b style={{ color: T.text }}>{mySets}</b> {mySets === 1 ? "set" : "sets"} shared</span>
+              <span><b style={{ color: T.text }}>{myNotes}</b> {myNotes === 1 ? "note" : "notes"} shared</span>
+            </div>
+            <div style={{ height: 6, borderRadius: 3, background: isDark ? "#ffffff14" : "#e9e6dc", overflow: "hidden", marginTop: 8 }}>
+              <div style={{ width: `${myNext ? Math.max(4, ((myTotal - pinFloor) / (myNext.min - pinFloor)) * 100) : 100}%`, height: "100%", borderRadius: 3, background: myPin ? myPin.base : col.primary, transition: "width .5s ease" }} />
+            </div>
+            <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 5 }}>
+              {myNext ? `${myNext.min - myTotal} more to reach ${myNext.name}` : "You've reached the top pin!"}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* What you're looking for — sets, notes, or both */}
       <div role="group" aria-label="Show" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         {[["set", "Sets"], ["note", "Notes"]].map(([k, label]) => (
           <button key={k} type="button" aria-pressed={kinds[k]} onClick={() => toggleKind(k)} style={{ padding: "7px 14px", borderRadius: 20, border: `1px solid ${kinds[k] ? col.primary : T.border}`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, background: kinds[k] ? col.primary : "transparent", color: kinds[k] ? "#fff" : T.textMuted, display: "flex", alignItems: "center", gap: 6 }}>
             {kinds[k] && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5" /></svg>}
-            {label} {items ? count(k) : ""}
+            {label}
           </button>
         ))}
       </div>
