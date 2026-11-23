@@ -3547,6 +3547,16 @@ export default function FMinusAI() {
     { id: "e1", title: "Biology Midterm", date: localDateStr(new Date(Date.now() + 5 * 86400000)), color: "#4ade80" },
     { id: "e2", title: "Algebra Quiz",    date: localDateStr(new Date(Date.now() + 12 * 86400000)), color: "#60a5fa" },
   ]);
+  // Events saved as a test/quiz/exam whose name says otherwise ("Hawaii vacation") get their
+  // real type back — once, the moment they're loaded.
+  useEffect(() => {
+    if (!testEvents.some(e => settleEventType(e.type, e.title) !== e.type)) return;
+    const id = requestAnimationFrame(() => setTestEvents(prev => prev.map(e => {
+      const ty = settleEventType(e.type, e.title);
+      return ty === e.type ? e : { ...e, type: ty, color: colorForEventType(ty) };
+    })));
+    return () => cancelAnimationFrame(id);
+  }, [testEvents]);
   const [notes, setNotes] = useState([]);
   // Right after a set or note is made, the folder it was filed into opens once (the next time
   // Sets/Notes is shown) so it's one click away; after that, folders go back to starting closed.
@@ -4539,7 +4549,7 @@ export default function FMinusAI() {
         // Whatever the model sent has to actually be one of our real types to count — a stray
         // invented label falls back to "other" exactly like a file import already does,
         // instead of silently keeping something outside the list.
-        type: EVENT_TYPES.includes(evt?.type) ? evt.type : "other",
+        type: settleEventType(EVENT_TYPES.includes(evt?.type) ? evt.type : (guessEventType(evt?.title) || "other"), evt?.title),
         // Optional start/end clock times, so the Tutor can book a real block of time ("study
         // session 4–5:30pm") that shows up at the right height on the week view.
         time: normalizeEventTime(evt?.time),
@@ -4591,7 +4601,7 @@ export default function FMinusAI() {
     if (evt.title !== undefined && String(evt.title).trim()) patch.title = String(evt.title).trim();
     if (evt.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(evt.date)) patch.date = evt.date;
     if (evt.description !== undefined) patch.description = String(evt.description).trim();
-    if (evt.type !== undefined && EVENT_TYPES.includes(evt.type)) { patch.type = evt.type; patch.color = colorForEventType(evt.type); }
+    if (evt.type !== undefined && EVENT_TYPES.includes(evt.type)) { const ty = settleEventType(evt.type, patch.title || existing.title); patch.type = ty; patch.color = colorForEventType(ty); }
     if (evt.time !== undefined) { const t = normalizeEventTime(evt.time); if (t || !evt.time) patch.time = t; }
     if (evt.endTime !== undefined) { const t = normalizeEventTime(evt.endTime); if (t || !evt.endTime) patch.endTime = t; }
     if (evt.endDate !== undefined) { const d = normalizeEventDate(evt.endDate); if (d || !evt.endDate) patch.endDate = d; }
@@ -4636,7 +4646,7 @@ export default function FMinusAI() {
     if (evt.title !== undefined && String(evt.title).trim()) patch.title = String(evt.title).trim();
     if (evt.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(evt.date)) patch.date = evt.date;
     if (evt.description !== undefined) patch.description = String(evt.description).trim();
-    if (evt.type !== undefined && EVENT_TYPES.includes(evt.type)) { patch.type = evt.type; patch.color = colorForEventType(evt.type); }
+    if (evt.type !== undefined && EVENT_TYPES.includes(evt.type)) { const ty = settleEventType(evt.type, patch.title || existing.title); patch.type = ty; patch.color = colorForEventType(ty); }
     // Times: "" (or null) clears one back to all-day; anything else has to read as a time.
     if (evt.time !== undefined) { const t = normalizeEventTime(evt.time); if (t || !evt.time) patch.time = t; }
     if (evt.endTime !== undefined) { const t = normalizeEventTime(evt.endTime); if (t || !evt.endTime) patch.endTime = t; }
@@ -8165,6 +8175,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
   // but not yet mastered. No per-set "last studied" timestamp exists to do this precisely.
   const inProgress = sets.find(s => s.cards.some(c => (c.confidence || 0) > 0 && (c.confidence || 0) < 2));
   const future = testEvents
+    .filter(isAssessmentEvent)
     .map(e => ({ ...e, days: daysUntil(e.date) }))
     .filter(e => e.days >= 0)
     .sort((a, b) => a.days - b.days);
@@ -13391,6 +13402,51 @@ function parseTimerUntil(text, events) {
 // landed on "test"-adjacent guesses or a bare "other" with no way to tell it apart from a
 // real academic deadline.
 const EVENT_TYPES = ["test", "quiz", "exam", "final", "assignment", "homework", "project", "presentation", "essay/paper", "lab", "study session", "reminder", "interview", "appointment", "meeting", "practice", "game/match", "rehearsal", "trip", "vacation", "sick day", "holiday", "birthday", "deadline", "out"];
+// What an event is, read from its name — "Hawaii vacation" is a vacation, "Mom's birthday" a
+// birthday, and only something actually called a test/quiz/exam/final is a test. null when the
+// name doesn't say.
+const ASSESSMENT_TYPES = new Set(["test", "quiz", "exam", "final"]);
+const EVENT_TYPE_WORDS = [
+  ["final", /\bfinals?\b(?!\s+(game|match|round|day of))/],
+  ["exam", /\b(exams?|midterms?|ap exam|sat|act|psat)\b/],
+  ["quiz", /\bquiz(zes)?\b/],
+  ["test", /\btests?\b/],
+  ["vacation", /\b(vacation|vacay|getaway|spring break|winter break|summer break|fall break|break trip)\b/],
+  ["trip", /\b(trip|travel|flight|fly to|road trip|camp(ing)?|retreat|excursion|visit(ing)? (grandma|grandpa|family|relatives))\b/],
+  ["birthday", /\b(birthday|bday|b-day)s?\b/],
+  ["holiday", /\b(holiday|thanksgiving|christmas|xmas|hanukkah|new year'?s?|easter|diwali|eid|halloween|lunar new year|no school)\b/],
+  ["sick day", /\b(sick|ill)\b/],
+  ["appointment", /\b(doctor|dentist|orthodontist|appointment|appt|check-?up|physical|haircut)\b/],
+  ["interview", /\binterview\b/],
+  ["meeting", /\bmeeting\b/],
+  ["game/match", /\b(game|match|tournament|meet|scrimmage|race|competition)\b/],
+  ["rehearsal", /\b(rehearsal|recital|concert|performance|show)\b/],
+  ["practice", /\b(practice|lesson|training)\b/],
+  ["study session", /\b(study (session|block|time)|review session|studying)\b/],
+  ["presentation", /\bpresentation\b/],
+  ["essay/paper", /\b(essay|paper)\b/],
+  ["project", /\bproject\b/],
+  ["lab", /\blab\b/],
+  ["homework", /\b(homework|hw|worksheet)\b/],
+  ["deadline", /\b(due|deadline)\b/],
+];
+function guessEventType(title) {
+  const t = String(title || "").toLowerCase();
+  const hit = EVENT_TYPE_WORDS.find(([, re]) => re.test(t));
+  return hit ? hit[0] : null;
+}
+// The type to keep: whatever was chosen/sent, except that something is only a test/quiz/exam
+// when its name says so — a "test" label on "Hawaii vacation" becomes "vacation".
+function settleEventType(type, title) {
+  const guess = guessEventType(title);
+  if (ASSESSMENT_TYPES.has(type) && guess && !ASSESSMENT_TYPES.has(guess)) return guess;
+  return type;
+}
+// Is this a real test/quiz/exam (for "Next test" on Home)?
+function isAssessmentEvent(e) {
+  return ASSESSMENT_TYPES.has(settleEventType(e?.type, e?.title)) || (!e?.type && ASSESSMENT_TYPES.has(guessEventType(e?.title)));
+}
+
 // A visible way to tell a plain reminder/errand apart from an actual academic deadline or a
 // personal/social event on the calendar grid, since every Tutor-made event used to hardcode
 // the exact same blue regardless of what it actually was.
@@ -13754,7 +13810,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weekRequest]);
   const [showAdd, setShowAdd] = useState(false);
-  const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", time: "", endTime: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "" });
+  const [newEvent, setNewEvent] = useState({ id: null, title: "", date: "", time: "", endTime: "", endDate: "", description: "", color: "#60a5fa", type: "reminder", customType: "", typePicked: false });
   const [dayView, setDayView] = useState(null); // dateStr whose "Day" detail modal is open
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [plan, setPlan] = useState("");
@@ -13847,7 +13903,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const holidayMap = {};
   getHolidays(year).forEach(h => { holidayMap[h.date] = h.name; });
 
-  const blankEvent = { id: null, title: "", date: "", time: "", endTime: "", endDate: "", description: "", color: "#60a5fa", type: "test", customType: "", remind: "" };
+  const blankEvent = { id: null, title: "", date: "", time: "", endTime: "", endDate: "", description: "", color: "#60a5fa", type: "reminder", customType: "", remind: "", typePicked: false };
   const startAddEvent = (dateStr, extra = {}) => { setNewEvent({ ...blankEvent, date: dateStr, ...extra }); setShowAdd(true); };
   const startEditEvent = (event) => {
     setNewEvent({
@@ -13855,6 +13911,7 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
       remind: normalizeRemind(event.remind) === undefined ? "" : String(normalizeRemind(event.remind)),
       type: EVENT_TYPES.includes(event.type) ? event.type : "other",
       customType: EVENT_TYPES.includes(event.type) ? "" : event.type,
+      typePicked: true,
     });
     setShowAdd(true);
   };
@@ -14054,7 +14111,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
           })(),
           description: e.description ? String(e.description).trim() : "",
           color: IMPORT_COLORS[i % IMPORT_COLORS.length],
-          type: EVENT_TYPES.includes(e.type) ? e.type : (e.type || "other"),
+          type: settleEventType(EVENT_TYPES.includes(e.type) ? e.type : (e.type || guessEventType(e.title) || "other"), e.title),
         }));
       if (!created.length) { addNotification(`Couldn't find any dated events in "${file.name}".`); return; }
       // Re-importing an updated version of the SAME schedule (a test's date moved by a day or
@@ -14481,7 +14538,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
         <div style={{ position: "fixed", inset: 0, background: docked ? "transparent" : "rgba(0,0,0,0.6)", pointerEvents: docked ? "none" : "auto", zIndex: 300, display: "flex", alignItems: "center", justifyContent: docked ? "flex-end" : "center", padding: 20 }}>
           <div style={{ pointerEvents: "auto", background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 16, padding: 24, maxWidth: 400, width: "100%", maxHeight: "calc(100vh - 40px)", overflowY: "auto", border: `1px solid ${T.border}`, boxShadow: docked ? "0 12px 40px rgba(0,0,0,0.22)" : "none" }}>
             <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 14, color: T.text }}>{newEvent.id ? "Edit Event" : "Add Event"}</div>
-            <Input T={T} value={newEvent.title} onChange={e => setNewEvent(p => ({ ...p, title: e.target.value }))} placeholder="Event title" style={{ width: "100%", marginBottom: 10 }} />
+            <Input T={T} value={newEvent.title} onChange={e => { const title = e.target.value; setNewEvent(p => p.typePicked ? { ...p, title } : { ...p, title, type: guessEventType(title) || "reminder" }); }} placeholder="Event title" style={{ width: "100%", marginBottom: 10 }} />
             <input type="date" value={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, date: e.target.value, endDate: p.endDate && p.endDate < e.target.value ? e.target.value : p.endDate }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} />
             {/* Optional — a bare date with no time is still a perfectly valid all-day event
                 (and the only option for a multi-day one, where a single clock time wouldn't
@@ -14524,7 +14581,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
             {!!newEvent.endDate && (
               <input type="date" value={newEvent.endDate} min={newEvent.date} onChange={e => setNewEvent(p => ({ ...p, endDate: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: 10 }} title="Last day of the event" />
             )}
-            <select value={newEvent.type} onChange={e => setNewEvent(p => ({ ...p, type: e.target.value }))} style={{ ...selStyle, width: "100%", marginBottom: newEvent.type === "other" ? 8 : 10 }}>
+            <select value={newEvent.type} onChange={e => setNewEvent(p => ({ ...p, type: e.target.value, typePicked: true }))} style={{ ...selStyle, width: "100%", marginBottom: newEvent.type === "other" ? 8 : 10 }}>
               {[...EVENT_TYPES, "other"].map(t => <option key={t}>{t}</option>)}
             </select>
             {newEvent.type === "other" && (
