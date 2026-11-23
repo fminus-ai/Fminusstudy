@@ -6287,6 +6287,8 @@ export default function FMinusAI() {
         .fm-note-editor td, .fm-note-editor th { border: 1px solid rgba(127,127,127,0.3); padding: 6px 10px; text-align: left; }
         .fm-note-editor hr { border: none; border-top: 1px solid rgba(127,127,127,0.3); margin: 16px 0; }
         .fm-note-editor img { max-width: 100%; border-radius: 10px; }
+        .fm-sidebar, .fm-sidebar * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+        .fm-sidebar input, .fm-sidebar textarea { -webkit-user-select: text; user-select: text; }
         .fm-note-editor summary { cursor: pointer; font-weight: 600; }
         .fm-note-editor [data-block="callout"] { background: rgba(127,127,127,0.12); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
         .fm-note-editor [data-block="bookmark"] { display: block; border: 1px solid rgba(127,127,127,0.3); border-radius: 10px; padding: 10px 12px; margin: 8px 0; text-decoration: none; cursor: default; }
@@ -6464,6 +6466,7 @@ export default function FMinusAI() {
       {/* (solidGlass: the sidebar's tint laid over the page color, so when it slides over the
           page nothing shows through it.) */}
       <aside
+        className="fm-sidebar"
         // A short hover delay both ways, so just brushing past the rail doesn't make it flicker
         // open and shut.
         onMouseEnter={() => { if (isMobile || isTablet) return; clearTimeout(sidebarHoverTimer.current); sidebarHoverTimer.current = setTimeout(() => setSidebarHovered(true), 90); }}
