@@ -9530,7 +9530,7 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
     navigate("library");
   };
 
-  const selStyle = { padding: "9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13 };
+  const selStyle = selectBoxStyle(T);
 
   return (
     <div {...(isEditing ? {} : pageDropZoneProps)} style={{ padding: 24, maxWidth: 720, margin: "0 auto", position: "relative" }}>
@@ -9736,12 +9736,36 @@ function StudyPage({ set, mode, returnTo = "library", col, isDark, T, navigate, 
   );
 }
 
+// A dropdown with its arrow drawn in the same place as the text padding (the browser's own
+// arrow sat jammed against the right edge, a bit off from the rest of the box).
+function selectBoxStyle(T) {
+  const arrow = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='${T.textMuted}' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M3 4.5l3 3 3-3'/></svg>`)}")`;
+  return {
+    padding: "9px 34px 9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, backgroundColor: T.inputBg, color: T.inputColor, fontSize: 13,
+    appearance: "none", WebkitAppearance: "none", MozAppearance: "none",
+    backgroundImage: arrow, backgroundRepeat: "no-repeat", backgroundPosition: "right 12px center", backgroundSize: "12px 12px",
+  };
+}
+
 function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, addXP, earnBadge, sendToTutor, onCardContextChange, flipCardSignal, col, isDark, T, soundOn, addNotification }) {
-  const [idx, setIdx] = useState(0);
+  // Stopping partway through keeps your place: the set remembers which card you were on (and
+  // the order, and what you marked), and the next time you open its flashcards you pick up
+  // right there. Finishing the round (or Restart) clears it.
+  const [resume] = useState(() => {
+    const p = set.flashPos;
+    if (!p || !Array.isArray(p.order) || !(p.idx > 0) || p.idx >= p.order.length) return null;
+    const byId = new Map(set.cards.map(c => [c.id, c]));
+    if (p.order.length !== set.cards.length || !p.order.every(id => byId.has(id))) return null;
+    return { idx: p.idx, cards: p.order.map(id => byId.get(id)), marks: p.marks && typeof p.marks === "object" ? p.marks : {} };
+  });
+  const [idx, setIdx] = useState(resume ? resume.idx : 0);
   const [flipped, setFlipped] = useState(false);
-  const [shuffled, setShuffled] = useState([...set.cards]);
+  const [shuffled, setShuffled] = useState(resume ? resume.cards : [...set.cards]);
   const [frontSide, setFrontSide] = useState("term"); // "term" | "def" — which side shows first (def/term cards only)
-  const [sessionMarks, setSessionMarks] = useState({}); // cardId -> last confidence marked this session
+  const [sessionMarks, setSessionMarks] = useState(resume ? resume.marks : {}); // cardId -> last confidence marked this session
+  useEffect(() => {
+    if (resume) addNotification(`Picked up where you left off — card ${resume.idx + 1} of ${resume.cards.length}.`);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [done, setDone] = useState(false);
   const [modePicker, setModePicker] = useState(null); // { id, title, subject, folder, color, cards } | null — see STUDY_MODE_CHOICES
   const [barPct, setBarPct] = useState(0); // animates in on the completion screen — see the effect below
@@ -9781,7 +9805,9 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
   const mark = (confidence, { skipped = false } = {}) => {
     if (marking.current) return;
     marking.current = true;
-    setSets(prev => prev.map(s => s.id === set.id ? { ...s, cards: s.cards.map(c => c.id === card.id ? { ...c, ...scheduleReview(c, confidence) } : c) } : s));
+    const last = idx + 1 >= shuffled.length;
+    const flashPos = last ? null : { idx: idx + 1, order: shuffled.map(c => c.id), marks: { ...sessionMarks, [card.id]: confidence } };
+    setSets(prev => prev.map(s => s.id === set.id ? { ...s, flashPos, cards: s.cards.map(c => c.id === card.id ? { ...c, ...scheduleReview(c, confidence) } : c) } : s));
     setSessionMarks(prev => ({ ...prev, [card.id]: confidence }));
     // A plain "Next"/ArrowRight skip counts as Got it for scheduling purposes, but earns less XP
     // than an actual rating — otherwise spamming Next with no real recall check is free infinite XP.
@@ -9833,6 +9859,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
   }, [flipCardSignal]);
 
   const restartAll = () => {
+    setSets(prev => prev.map(s => s.id === set.id && s.flashPos ? { ...s, flashPos: null } : s));
     setShuffled([...set.cards].sort(() => Math.random() - 0.5));
     setSessionMarks({}); setIdx(0); setFlipped(false); setDone(false);
     earnBadge("b17"); // Shuffler
@@ -14225,7 +14252,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
     setLoadingPlan(false);
   };
 
-  const selStyle = { padding: "9px 12px", borderRadius: 9, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13 };
+  const selStyle = selectBoxStyle(T);
   const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const todayStr = localDateStr();
   const isCurrentMonth = new Date().getFullYear() === year && new Date().getMonth() === month;
