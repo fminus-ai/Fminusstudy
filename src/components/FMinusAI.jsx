@@ -6010,7 +6010,10 @@ export default function FMinusAI() {
       });
       const j = await r.json().catch(() => ({}));
       if (j.ok) {
-        updatePubItem(kind, it.id, { public: true, publicHash: hash });
+        // The AI filled in a title/subject that was missing — keep the item matching what's shared.
+        const filled = { ...(j.title ? { title: String(j.title) } : {}), ...(j.subject ? { subject: String(j.subject) } : {}) };
+        updatePubItem(kind, it.id, { ...filled, public: true, publicHash: publicItemHash(kind, { ...it, ...filled }) });
+        if (filled.title || filled.subject) addNotification(`Filled in ${[filled.title && `the title "${filled.title}"`, filled.subject && `the subject "${filled.subject}"`].filter(Boolean).join(" and ")} from what's in it.`);
         if (!auto && !j.already) {
           const count = sharedCount + 1;
           setCelebration({ title: it.title || (kind === "set" ? "Your set" : "Your note"), count, newPin: sharePinFor(count)?.name !== sharePinFor(count - 1)?.name });
@@ -8111,7 +8114,7 @@ function SubjectInput({ value, onChange, T, disabled }) {
   return (
     <input value={text} disabled={disabled} maxLength={60} onChange={e => setText(e.target.value)} onBlur={commit}
       onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
-      placeholder="e.g. Bio 101, AP World History, Algebra 1"
+      placeholder="e.g. Bio 101 — or leave it blank and AI fills it in"
       style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, outline: "none" }} />
   );
 }
