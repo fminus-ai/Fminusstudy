@@ -202,9 +202,12 @@ export async function POST(req: NextRequest) {
   const sourceId = String(body.sourceId || "").slice(0, 100);
   if (!kind || !sourceId) return fail("Bad request.", 400);
 
-  if (action === "remove") {
-    await admin.from("public_items").delete().eq("owner", userId).eq("kind", kind).eq("source_id", sourceId);
-    return NextResponse.json({ ok: true });
+  // Sharing is for good: nothing that's been shared can be taken down by its owner, and the
+  // shared version can't be replaced — it stays exactly as it was approved.
+  if (action === "remove") return fail("Shared sets and notes can't be taken down.");
+  {
+    const { data: existing } = await admin.from("public_items").select("id").eq("owner", userId).eq("kind", kind).eq("source_id", sourceId).maybeSingle();
+    if (existing) return NextResponse.json({ ok: true, id: existing.id, already: true, access: await accessFor(user) });
   }
 
   const title = String(body.title || "").trim().slice(0, 140);

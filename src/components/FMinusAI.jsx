@@ -3496,7 +3496,22 @@ export default function FMinusAI() {
     const r = requestAnimationFrame(() => { top(); requestAnimationFrame(top); });
     return () => cancelAnimationFrame(r);
   }, [page]);
-  const [sets, setSets] = useState(INITIAL_SETS);
+  const [sets, setSetsRaw] = useState(INITIAL_SETS);
+  // Shared (public) sets and notes are frozen exactly as they were published: whatever tries to
+  // change their title, subject, cards or text (an edit, a rename, the Tutor...) is put back, and
+  // they can't be made private again. Studying them (progress on the cards) still works.
+  const frozenNoticeRef = useRef({ at: 0, notify: null });
+  const warnFrozen = () => {
+    const r = frozenNoticeRef.current;
+    if (Date.now() - r.at < 4000) return;
+    r.at = Date.now();
+    setTimeout(() => r.notify && r.notify("Shared sets and notes can't be changed — they stay exactly as they were published."), 0);
+  };
+  const setSets = useCallback((u) => setSetsRaw(prev => {
+    const res = keepPublicFrozen(prev, typeof u === "function" ? u(prev) : u, "set");
+    if (res.blocked) warnFrozen();
+    return res.next;
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Folders are user-defined labels for sorting sets (by subject or however they like) —
   // kept as their own list so a folder can exist (and be renamed) even with zero sets in it.
   const [folders, setFolders] = useState([]);
@@ -3557,7 +3572,12 @@ export default function FMinusAI() {
     })));
     return () => cancelAnimationFrame(id);
   }, [testEvents]);
-  const [notes, setNotes] = useState([]);
+  const [notes, setNotesRaw] = useState([]);
+  const setNotes = useCallback((u) => setNotesRaw(prev => {
+    const res = keepPublicFrozen(prev, typeof u === "function" ? u(prev) : u, "note");
+    if (res.blocked) warnFrozen();
+    return res.next;
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Right after a set or note is made, the folder it was filed into opens once (the next time
   // Sets/Notes is shown) so it's one click away; after that, folders go back to starting closed.
   // Watches for ids that weren't there before rather than hooking every creation path (Create
@@ -4174,6 +4194,7 @@ export default function FMinusAI() {
 
   // Pushes to both: `notifications` is permanent history (the bell dropdown — only goes away
   // when you delete it yourself), `toasts` is just the transient pop-up, which clears itself.
+  useEffect(() => { frozenNoticeRef.current.notify = addNotification; });
   const addNotification = (msg) => {
     const id = Date.now();
     const entry = { id, msg, time: new Date().toLocaleTimeString() };
@@ -5956,25 +5977,17 @@ export default function FMinusAI() {
   // ---- Explore: real public sets & notes ----
   // Making something Public sends it to /api/publish, which checks size, personal info and runs
   // an AI review (appropriate / useful / matches its title) before it's shared — see that route
-  // and supabase/public.sql. `publicHash` remembers exactly what was approved; any later edit
-  // to a public set/note is re-checked automatically (8s after the last change), and if the new
-  // version doesn't pass, it's taken off Explore and set back to private with the reason.
+  // and supabase/public.sql. Sharing is for good: a shared set/note can't be made private, and
+  // it's frozen exactly as published (see keepPublicFrozen / setSets / setNotes).
   const [publishing, setPublishing] = useState({}); // "set:id" -> true while the check runs
   const publishingRef = useRef(new Set());
-  const autoPubTimersRef = useRef({});
-  const prevPublicRef = useRef(null);
   const updatePubItem = (kind, id, patch) => (kind === "set" ? setSets : setNotes)(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x));
-  const removeFromExplore = async (kind, id) => {
-    try { await fetch("/api/publish", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ action: "remove", kind, sourceId: id }) }); } catch { /* offline */ }
-  };
+
   const publishToExplore = async (kind, it, makePublic, auto = false) => {
     if (!it?.id) return;
     const key = kind + ":" + it.id;
     if (!makePublic) {
-      clearTimeout(autoPubTimersRef.current[key]);
-      updatePubItem(kind, it.id, { public: false, publicHash: null });
-      removeFromExplore(kind, it.id);
-      if (!auto) addNotification(`"${it.title}" is private now — it's off Explore.`);
+      if (it.public) { addNotification(`"${it.title}" is shared for good — it can't be made private.`); return; }
       return;
     }
     if (publishingRef.current.has(key)) return;
@@ -6001,7 +6014,6 @@ export default function FMinusAI() {
         if (!auto) addNotification(`Sorry, "${it.title}" couldn't be checked right now. ${j.reason || "Try again in a minute."}`);
       } else {
         updatePubItem(kind, it.id, { public: false, publicHash: null });
-        if (auto) removeFromExplore(kind, it.id);
         addNotification(auto
           ? `"${it.title}" was taken off Explore after your changes: ${j.reason || "it didn't pass the check."}`
           : `"${it.title}" can't be made public yet: ${j.reason || "it didn't pass the check."}`);
@@ -6013,24 +6025,6 @@ export default function FMinusAI() {
       setPublishing(p => { const n = { ...p }; delete n[key]; return n; });
     }
   };
-  // Re-check edited public items, and take deleted ones off Explore.
-  useEffect(() => {
-    if (!bootLoaded || !account) return;
-    const live = [...sets.filter(x => x.public).map(x => ["set", x]), ...notes.filter(x => x.public && x.id).map(x => ["note", x])];
-    const timers = autoPubTimersRef.current;
-    live.forEach(([kind, it]) => {
-      const key = kind + ":" + it.id;
-      clearTimeout(timers[key]);
-      if (publicItemHash(kind, it) === it.publicHash) return;
-      timers[key] = setTimeout(() => publishToExplore(kind, it, true, true), 8000);
-    });
-    const now = new Set(live.map(([k, it]) => k + ":" + it.id));
-    const all = new Set([...sets.map(x => "set:" + x.id), ...notes.map(x => "note:" + x.id)]);
-    if (prevPublicRef.current) prevPublicRef.current.forEach(key => {
-      if (!now.has(key) && !all.has(key)) { const [k, ...rest] = key.split(":"); removeFromExplore(k, rest.join(":")); }
-    });
-    prevPublicRef.current = now;
-  }, [sets, notes, bootLoaded, account]); // eslint-disable-line react-hooks/exhaustive-deps
   const onListenNote = (noteId, mode, focus, download) => {
     setListenRequest({ noteId, mode, focus, download, nonce: Date.now() });
     if (page !== "notes") navigate("notes");
@@ -8772,7 +8766,7 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
               </button>
               {openMenu === s.id && (
                 <div onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 8, top: "calc(100% + 2px)", zIndex: 20, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", minWidth: 110 }}>
-                  <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
+                  <button onClick={() => { if (s.public) addNotification("Shared sets and notes can't be changed — they stay exactly as they were published."); else onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
                   <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Share</button>
                   <button onClick={() => { setOpenMenu(null); const ok = printFlashcards(s); if (ok === false) addNotification("This set has no cards to print yet."); else if (ok === null) addNotification("Your browser blocked the print window — allow pop-ups for this site and try again."); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Print flashcards</button>
                   <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Reset progress</button>
@@ -8973,7 +8967,7 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
                   </button>
                   {openMenu === s.id && createPortal(
                     <div data-menu-root style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
-                      <button onClick={() => { onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
+                      <button onClick={() => { if (s.public) addNotification("Shared sets and notes can't be changed — they stay exactly as they were published."); else onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
                       <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Share</button>
                   <button onClick={() => { setOpenMenu(null); const ok = printFlashcards(s); if (ok === false) addNotification("This set has no cards to print yet."); else if (ok === null) addNotification("Your browser blocked the print window — allow pop-ups for this site and try again."); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Print flashcards</button>
                       <button onClick={() => { resetSetProgress(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Reset progress</button>
@@ -9117,7 +9111,7 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
             </div>
             <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
             <div style={{ marginBottom: 16 }}>
-              <SubjectInput T={T} value={liveShareSet?.subject || ""} onChange={(subject) => liveShareSet && setSets(prev => prev.map(x => x.id === liveShareSet.id ? { ...x, subject } : x))} />
+              <SubjectInput T={T} disabled={!!liveShareSet?.public} value={liveShareSet?.subject || ""} onChange={(subject) => liveShareSet && setSets(prev => prev.map(x => x.id === liveShareSet.id ? { ...x, subject } : x))} />
             </div>
             <PublicToggleCard compact kind="set" item={liveShareSet} onPublish={onPublish} publishing={publishing} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
           </div>
@@ -9143,8 +9137,8 @@ function PublicToggleCard({ kind, item, onPublish, publishing = {}, requestConfi
     const go = () => onPublish && onPublish(kind, item, true);
     if (!requestConfirm) { go(); return; }
     requestConfirm({
-      title: `Make this ${noun} public? This is permanent.`,
-      message: `Every F-Minus student will be able to see "${item.title || "this " + noun}" in Explore and copy it. Once it's public you can't make it private again. AI checks it first — it needs ${need}, nothing inappropriate, and a title that matches.`,
+      title: `Share this ${noun}? This can't be undone.`,
+      message: `Every F-Minus student will be able to see "${item.title || "this " + noun}" in Explore and copy it. Once it's shared you can never make it private or take it down, and its title, subject and ${kind === "set" ? "cards" : "text"} can't be changed anymore — it stays exactly as it is now. AI checks it first — it needs ${need}, your own original work, nothing inappropriate, and a title and subject that match.`,
       confirmLabel: "Make it public",
       onConfirm: go,
     });
@@ -9156,8 +9150,8 @@ function PublicToggleCard({ kind, item, onPublish, publishing = {}, requestConfi
           <div style={{ fontWeight: 700, fontSize: 13.5, color: T.text }}>{item.public ? "Public in Explore" : "Private — only you can see it"}</div>
           <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2, lineHeight: 1.45 }}>
             {item.public
-              ? `Every student can find this ${noun} in Explore. Making it public is permanent; edits are checked again by AI.`
-              : `Make it public to share it with every student in Explore. This is permanent, and AI checks it first (${need}).`}
+              ? `Every student can find this ${noun} in Explore. It's shared for good — it can't be made private, and it can't be changed.`
+              : `Share it with every student in Explore. This is permanent — it can't be made private or changed afterwards. AI checks it first (${need}).`}
           </div>
         </div>
         {item.public ? (
@@ -17810,6 +17804,28 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
 
 // What a public set/note looked like when it was approved — any edit changes this, which is
 // what triggers a fresh review (see publishToExplore in the app).
+// Keeps shared items exactly as published (see setSets/setNotes in the main component).
+const frozenKey = (kind, it) => JSON.stringify(kind === "set"
+  ? [it.title || "", it.subject || "", (it.cards || []).map(c => [c.term || "", c.def || ""])]
+  : [it.title || "", it.subject || "", it.content || ""]);
+function keepPublicFrozen(prev, next, kind) {
+  if (!Array.isArray(prev) || !Array.isArray(next)) return { next, blocked: false };
+  const before = new Map(prev.filter(x => x && x.public && x.id).map(x => [x.id, x]));
+  if (!before.size) return { next, blocked: false };
+  let blocked = false;
+  const out = next.map(x => {
+    const old = x && before.get(x.id);
+    if (!old) return x;
+    const same = frozenKey(kind, x) === frozenKey(kind, old);
+    if (same && x.public) return x;
+    blocked = blocked || !same || !x.public;
+    const kept = { ...x, public: true, publicHash: old.publicHash, title: old.title, subject: old.subject };
+    if (kind === "set") kept.cards = same ? x.cards : old.cards;
+    else kept.content = old.content;
+    return kept;
+  });
+  return { next: blocked ? out : next, blocked };
+}
 function publicItemHash(kind, it) {
   const str = JSON.stringify(kind === "set"
     ? [it.title || "", it.subject || "", (it.cards || []).map(c => [c.term || "", c.def || ""])]
@@ -20780,7 +20796,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   const shareMenu = useExitAnimation(!!shareTarget, 200);
   const [renamingNoteId, setRenamingNoteId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
-  const startRenameNote = (n) => { setRenamingNoteId(n.id); setRenameDraft(n.title); };
+  const startRenameNote = (n) => { if (n.public) { addNotification("Shared sets and notes can't be changed — they stay exactly as they were published."); return; } setRenamingNoteId(n.id); setRenameDraft(n.title); };
   // Folders — same shared list as the Library's, so a folder can hold both sets and notes.
   // A Set, not a single value — nesting means a subfolder's own contents only show once BOTH
   // it and every one of its ancestors are open.
@@ -21937,7 +21953,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // screen (see its own declaration's comment) — a completely separate, quiet channel from
   // the explicit "Ask Tutor about this note" attachment, so just opening/closing a note here
   // never fires that button's chip or chat announcement.
-  const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); setViewingNoteId && setViewingNoteId(n.id || null); };
+  const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit && !n.public); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); setViewingNoteId && setViewingNoteId(n.id || null); };
   // The Tutor asked to read a note aloud / make it a podcast: open that note and its player.
   useEffect(() => {
     if (!listenRequest) return;
@@ -22273,7 +22289,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         )}
         <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
         <div style={{ marginBottom: 16 }}>
-          <SubjectInput T={T} value={liveShareNote?.subject || ""} onChange={setNoteSubject} disabled={!shareTarget?.id} />
+          <SubjectInput T={T} value={liveShareNote?.subject || ""} onChange={setNoteSubject} disabled={!shareTarget?.id || !!liveShareNote?.public} />
         </div>
         <PublicToggleCard compact kind="note" item={shareTarget?.id ? liveShareNote : null} onPublish={onPublish} publishing={publishing} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
       </div>
@@ -22479,7 +22495,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
               <IconActionBtn id="listen" label="Listen — read it aloud, or make it a podcast" active={!!listen} onClick={() => setListen(l => l ? null : { mode: "read", focus: "", download: false, nonce: Date.now() })} col={col} isDark={isDark} />
               <IconActionBtn id="print" label="Print" onClick={printNote} col={col} isDark={isDark} />
               <IconActionBtn id="download" label="Download" onClick={downloadNoteAsText} col={col} isDark={isDark} />
-              <IconActionBtn id="edit" label="Edit" onClick={() => setEditing(true)} col={col} isDark={isDark} />
+              <IconActionBtn id="edit" label="Edit" onClick={() => { if (activeNote?.public) addNotification("Shared sets and notes can't be changed — they stay exactly as they were published."); else setEditing(true); }} col={col} isDark={isDark} />
               <Btn col={col} variant="secondary" onClick={closeNote} style={{ minHeight: 34, padding: "0 14px", fontSize: 12.5 }}>Exit</Btn>
             </div>}
       </div>
