@@ -4246,30 +4246,6 @@ export default function FMinusAI() {
     return () => clearInterval(id);
   }, [testEvents, dismissedTestReminders, firedReminders, soundOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Opening a set's share link lands here with ?importSet=<base64> in the URL — decode it and
-  // drop a copy straight into this browser's Library, no account or backend involved. Runs once
-  // on mount, then strips the param so refreshing (or sharing the tab) doesn't re-import it.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const encoded = params.get("importSet");
-    if (!encoded) return;
-    try {
-      const payload = JSON.parse(decodeURIComponent(escape(atob(encoded))));
-      const cards = (Array.isArray(payload.cards) ? payload.cards : []).filter(c => c && c.term && c.def).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "def", note: c.note || "", confidence: 0 }));
-      if (!cards.length) throw new Error("empty");
-      const newSet = { id: "s" + Date.now(), title: String(payload.title || "Shared set"), subject: payload.subject || "Other", folder: "", color: payload.color || "#60a5fa", cards };
-      setSets(prev => [newSet, ...prev]);
-      trackEvent("set_created", { source: "shared_link", cardCount: cards.length });
-      addNotification(`Imported "${newSet.title}" from a shared link.`);
-    } catch {
-      addNotification("That share link looks broken — ask for a new one.");
-    }
-    params.delete("importSet");
-    const rest = params.toString();
-    window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // Folders are user-defined sort labels shared by sets AND notes — subjects or anything else.
   // `folders` holds the list itself (so an empty one still exists to file things into); each set
   // or note separately carries the folder name it's currently filed under.
@@ -8106,7 +8082,22 @@ function IconActionBtn({ id, label, onClick, col, isDark, active, style }) {
 }
 
 // A dropdown you can type into to filter a long list of options, instead of scrolling one giant <select>.
-function SearchableSelect({ col, isDark, T, value, onChange, options, placeholder = "Search...", allowCustom = false }) {
+// Share menus: the subject is just typed in (e.g. "Bio 101"). Saved when you leave the box or
+// press Enter, so a public item isn't re-checked on every letter.
+function SubjectInput({ value, onChange, T, disabled }) {
+  const [text, setText] = useState(value || "");
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevValue !== value) { setPrevValue(value); setText(value || ""); }
+  const commit = () => { const v = text.trim().replace(/\s+/g, " ").slice(0, 60); if (v !== (value || "")) onChange(v); };
+  return (
+    <input value={text} disabled={disabled} maxLength={60} onChange={e => setText(e.target.value)} onBlur={commit}
+      onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+      placeholder="e.g. Bio 101, AP World History, Algebra 1"
+      style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, outline: "none" }} />
+  );
+}
+
+function SearchableSelect({ col, isDark, T, value, onChange, options, placeholder = "Search..." }) {
   const [open, setOpen] = useState(false);
   const { rendered, closing } = useExitAnimation(open, 150);
   const [query, setQuery] = useState("");
@@ -8120,9 +8111,6 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 
   const q = query.trim().toLowerCase();
   const filtered = q ? options.filter(o => o.toLowerCase().includes(q)) : options;
-  // allowCustom: what you typed (e.g. "Bio 101") can be used as the subject itself.
-  const custom = allowCustom ? query.trim().replace(/\s+/g, " ").slice(0, 60) : "";
-  const showCustom = !!custom && !options.some(o => o.toLowerCase() === custom.toLowerCase());
   const pick = (o) => { onChange(o); setOpen(false); setQuery(""); };
 
   return (
@@ -8142,23 +8130,17 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
           maxHeight: 260, display: "flex", flexDirection: "column", overflow: "hidden",
           transformOrigin: "top", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both`,
         }}>
-          <input autoFocus value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (showCustom || filtered.length)) { e.preventDefault(); pick(showCustom ? custom : (filtered.find(o => o.toLowerCase() === custom.toLowerCase()) || filtered[0])); } }} placeholder={allowCustom ? "Search or type your own (e.g. Bio 101)..." : "Search subjects..."} style={{
+          <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Search subjects..." style={{
             padding: "10px 12px", border: "none", borderBottom: `1px solid ${T.border}`, outline: "none",
             fontSize: 13, background: T.inputBg, color: T.inputColor,
           }} />
           <div style={{ overflowY: "auto" }}>
-            {showCustom && (
-              <button type="button" onClick={() => pick(custom)} style={{
-                display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: "none", borderBottom: `1px solid ${T.border}`, cursor: "pointer",
-                fontSize: 13, color: T.text, background: "none",
-              }}>Use “<b>{custom}</b>”</button>
-            )}
             {filtered.length ? filtered.map(o => (
               <button key={o} type="button" onClick={() => pick(o)} style={{
                 display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: "none", cursor: "pointer",
                 fontSize: 13, color: T.text, background: o === value ? (isDark ? col.primary + "22" : col.light) : "none",
               }}>{o}</button>
-            )) : !showCustom && <div style={{ padding: 12, fontSize: 12, color: T.textMuted }}>No matches</div>}
+            )) : <div style={{ padding: 12, fontSize: 12, color: T.textMuted }}>No matches</div>}
           </div>
         </div>
       )}
@@ -8589,19 +8571,6 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
     if (!target) return;
     setSets(prev => prev.map(x => x.id === id ? { ...x, cards: x.cards.map(c => ({ ...c, confidence: 0, box: 0, dueDate: null })) } : x));
     addNotification(`Reset progress on "${target.title}" — every card starts fresh.`);
-  };
-  // Encodes the whole set into the URL itself so a link works for anyone, on any device, with
-  // no account or backend involved — they open it, the app reads the query param, imports a copy.
-  const copyShareLink = async (set) => {
-    try {
-      const payload = { v: 1, title: set.title, subject: set.subject, color: set.color, cards: set.cards.map(c => ({ term: c.term, def: c.def, type: c.type, note: c.note })) };
-      const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
-      const url = `${window.location.origin}${window.location.pathname}?importSet=${encoded}`;
-      await navigator.clipboard.writeText(url);
-      addNotification("Share link copied — anyone who opens it can import a copy of this set.");
-    } catch {
-      addNotification("Couldn't copy the link — try again.");
-    }
   };
   const liveShareSet = shareTarget ? (sets.find(x => x.id === shareTarget.id) || shareTarget) : null;
   // The Tutor can ask to open a folder directly ("open the green folder") — consume that
@@ -9127,13 +9096,15 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
 
       {shareMenu.rendered && (
         <div onClick={() => setShareTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
-          <div onClick={e => e.stopPropagation()} style={{ width: "min(420px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
-              <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Share &quot;{shareTarget?.title}&quot;</div>
+              <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Share set</div>
               <button onClick={() => setShareTarget(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
             </div>
-            <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14, lineHeight: 1.5 }}>Anyone with the link can import a copy of this set into their own Library — no account needed.</div>
-            <Btn col={col} onClick={() => shareTarget && copyShareLink(shareTarget)} style={{ width: "100%", padding: 12, marginBottom: 18 }}>Copy share link</Btn>
+            <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
+            <div style={{ marginBottom: 16 }}>
+              <SubjectInput T={T} value={liveShareSet?.subject || ""} onChange={(subject) => liveShareSet && setSets(prev => prev.map(x => x.id === liveShareSet.id ? { ...x, subject } : x))} />
+            </div>
             <PublicToggleCard compact kind="set" item={liveShareSet} onPublish={onPublish} publishing={publishing} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
           </div>
         </div>
@@ -17811,7 +17782,7 @@ function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotif
     let on = true;
     (async () => {
       try {
-        const { data, error } = await supabase.from("public_items").select("id, owner, owner_name, kind, title, subject, size, updated_at").order("updated_at", { ascending: false }).limit(500);
+        const { data, error } = await supabase.from("public_items").select("id, owner, owner_name, kind, title, subject, size, updated_at, keywords:body->keywords").order("updated_at", { ascending: false }).limit(500);
         if (!on) return;
         if (error) { setProblem(/does not exist|could not find/i.test(error.message || "") ? "setup" : "load"); setItems([]); return; }
         setItems(Array.isArray(data) ? data : []);
@@ -17847,7 +17818,16 @@ function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotif
       addNotification("Thanks — reported. It's hidden for everyone once a few students report it.");
     } catch { addNotification("Sorry, the report didn't go through. Try again in a moment."); }
   };
-  const all = (items || []).filter(it => !reported.has(it.id) && (!q || it.title.toLowerCase().includes(q) || (it.subject || "").toLowerCase().includes(q) || (it.owner_name || "").toLowerCase().includes(q)));
+  // Smart search: every word you type has to match somewhere — the title, the subject, who
+  // shared it, or the AI's search keywords (topics, terms, nicknames like "bio" or "apush").
+  const qWords = String(q || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const matches = (it) => {
+    if (!qWords.length) return true;
+    const hay = [it.title, it.subject, it.owner_name, ...(Array.isArray(it.keywords) ? it.keywords : [])].join(" ").toLowerCase();
+    const words = hay.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    return qWords.every(w => hay.includes(w) || words.some(h => h.startsWith(w.slice(0, Math.max(3, w.length - 1)))));
+  };
+  const all = (items || []).filter(it => !reported.has(it.id) && matches(it));
   const shown = all.filter(it => it.kind === tab);
   const count = (k) => all.filter(it => it.kind === k).length;
   const chip = { fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 };
@@ -22238,7 +22218,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // note setShareTarget was called with. Rendered by both the list and the note views.
   const renderShareMenu = () => shareMenu.rendered && (
     <div onClick={() => setShareTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${shareMenu.closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", maxHeight: "85vh", overflowY: "auto", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(440px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)", animation: `${shareMenu.closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
           <div style={{ fontWeight: 700, fontSize: 18, color: T.text }}>Share note</div>
           <button onClick={() => setShareTarget(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
@@ -22250,7 +22230,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         )}
         <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
         <div style={{ marginBottom: 16 }}>
-          <SearchableSelect col={col} isDark={isDark} T={T} value={shareTarget?.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} allowCustom placeholder="Choose or type a subject — helps you and others find it..." />
+          <SubjectInput T={T} value={liveShareNote?.subject || ""} onChange={setNoteSubject} disabled={!shareTarget?.id} />
         </div>
         <PublicToggleCard compact kind="note" item={shareTarget?.id ? liveShareNote : null} onPublish={onPublish} publishing={publishing} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
       </div>
