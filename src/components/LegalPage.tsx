@@ -45,6 +45,8 @@ export default function LegalPage({
         .legal-updated { color: var(--muted); font-size: 14px; margin: 0 0 36px; }
         .legal-wrap h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em;
           margin: 40px 0 12px; }
+        .legal-wrap h3 { font-size: 16px; font-weight: 700; margin: 22px 0 8px; }
+        .legal-wrap h2[id] { scroll-margin-top: 24px; }
         .legal-wrap p { margin: 0 0 16px; color: var(--fg); }
         .legal-wrap ul { margin: 0 0 16px; padding-left: 22px; }
         .legal-wrap li { margin: 0 0 10px; }

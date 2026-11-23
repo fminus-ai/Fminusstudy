@@ -3434,6 +3434,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               { label: "FAQ", href: "/faq" },
               { label: "Privacy", href: "/privacy" },
               { label: "Terms", href: "/terms" },
+              { label: "Sharing Policy", href: "/sharing" },
               { label: "Contact", href: `mailto:${CONTACT_EMAIL}` },
             ].map((l) => (
               <a
@@ -9149,7 +9150,7 @@ function PublicToggleCard({ kind, item, onPublish, publishing = {}, requestConfi
     if (!requestConfirm) { go(); return; }
     requestConfirm({
       title: `Share this ${noun}? This can't be undone.`,
-      message: `Every F-Minus student will be able to see "${item.title || "this " + noun}" in Explore and copy it. Once it's shared you can never make it private or take it down, and its title, subject and ${kind === "set" ? "cards" : "text"} can't be changed anymore — it stays exactly as it is now. AI checks it first — it needs ${need}, your own original work, nothing inappropriate, and a title and subject that match.`,
+      message: `Every F-Minus student will be able to see "${item.title || "this " + noun}" in Explore and copy it. Once it's shared you can never make it private or take it down, and its title, subject and ${kind === "set" ? "cards" : "text"} can't be changed anymore — it stays exactly as it is now. AI checks it first — it needs ${need}, your own original work, nothing inappropriate, and a title and subject that match. By sharing you agree to the Explore Sharing Policy (linked in the share menu).`,
       confirmLabel: "Make it public",
       onConfirm: go,
     });
@@ -9163,6 +9164,7 @@ function PublicToggleCard({ kind, item, onPublish, publishing = {}, requestConfi
             {item.public
               ? `Every student can find this ${noun} in Explore. It's shared for good — it can't be made private, and it can't be changed.`
               : `Share it with every student in Explore. This is permanent — it can't be made private or changed afterwards. AI checks it first (${need}).`}
+            {" "}<a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing policy</a>
           </div>
         </div>
         {item.public ? (
@@ -18101,7 +18103,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
   return (
     <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes shared by students. Share {per} of your own to unlock Explore for a month.</p>
+      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes shared by students. Share {per} of your own to unlock Explore for a month. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing policy</a></p>
 
       {/* Your sharing: how many sets and notes you've shared, and your pin */}
       {items && (

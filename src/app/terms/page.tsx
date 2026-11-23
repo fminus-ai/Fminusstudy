@@ -66,7 +66,9 @@ export default function Terms() {
         The notes, flashcards, and other content you create are yours. You grant us only the
         permission needed to store and display that content back to you so the app works. If you
         choose to make a set or note public, you also let us show it to other students in Explore
-        (it’s checked by AI first) until you make it private again. See
+        (it’s checked first). Sharing is permanent — see the{" "}
+        <a href="/sharing">Explore Sharing Policy</a> for the rules for sharing and using shared
+        material. See
         our <a href="/privacy">Privacy Policy</a> for how your data is handled.
       </p>
 
