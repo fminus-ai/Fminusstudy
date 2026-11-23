@@ -5981,6 +5981,9 @@ export default function FMinusAI() {
   // and supabase/public.sql. Sharing is for good: a shared set/note can't be made private, and
   // it's frozen exactly as published (see keepPublicFrozen / setSets / setNotes).
   const [publishing, setPublishing] = useState({}); // "set:id" -> true while the check runs
+  const [celebration, setCelebration] = useState(null); // { title, count, newPin } — the "shared!" moment
+  const endCelebration = useCallback(() => setCelebration(null), []);
+  const sharedCount = sets.filter(x => x.public).length + notes.filter(x => x.public).length;
   const publishingRef = useRef(new Set());
   const updatePubItem = (kind, id, patch) => (kind === "set" ? setSets : setNotes)(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x));
 
@@ -6007,8 +6010,9 @@ export default function FMinusAI() {
       const j = await r.json().catch(() => ({}));
       if (j.ok) {
         updatePubItem(kind, it.id, { public: true, publicHash: hash });
-        if (!auto) {
-          addNotification(`"${it.title}" passed the check — it's public in Explore now.`);
+        if (!auto && !j.already) {
+          const count = sharedCount + 1;
+          setCelebration({ title: it.title || (kind === "set" ? "Your set" : "Your note"), count, newPin: sharePinFor(count)?.name !== sharePinFor(count - 1)?.name });
           if (kind === "set") earnBadge && earnBadge("b47"); // Sharer
         }
       } else if (j.retry || !r.status) {
@@ -6139,7 +6143,7 @@ export default function FMinusAI() {
     notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} xpNeeded={xpNeeded} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
-    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} avatarUnlockDates={avatarUnlockDates} badgeEarnedDates={badgeEarnedDates} perks={perks} birthday={birthday} setBirthday={setBirthday} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
+    settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} sharedCount={sharedCount} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} avatarUnlockDates={avatarUnlockDates} badgeEarnedDates={badgeEarnedDates} perks={perks} birthday={birthday} setBirthday={setBirthday} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
   };
 
   const navGroups = [
@@ -6292,6 +6296,11 @@ export default function FMinusAI() {
         .fm-note-editor td, .fm-note-editor th { border: 1px solid rgba(127,127,127,0.3); padding: 6px 10px; text-align: left; }
         .fm-note-editor hr { border: none; border-top: 1px solid rgba(127,127,127,0.3); margin: 16px 0; }
         .fm-note-editor img { max-width: 100%; border-radius: 10px; }
+        @keyframes fmConfetti { 0% { transform: translate3d(0,0,0) rotate(0deg); opacity: 1; } 85% { opacity: 1; } 100% { transform: translate3d(var(--drift), 105vh, 0) rotate(var(--spin)); opacity: 0; } }
+        @keyframes fmCelebPop { 0% { transform: scale(.6) translateY(16px); opacity: 0; } 100% { transform: scale(1) translateY(0); opacity: 1; } }
+        @keyframes fmPinBounce { 0% { transform: scale(0) rotate(-25deg); } 60% { transform: scale(1.18) rotate(8deg); } 100% { transform: scale(1) rotate(0); } }
+        @keyframes fmCelebFade { 0% { opacity: 0; } 8% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) { [style*="fmConfetti"] { display: none; } }
         .fm-sidebar, .fm-sidebar * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
         .fm-sidebar input, .fm-sidebar textarea { -webkit-user-select: text; user-select: text; }
         .fm-note-editor summary { cursor: pointer; font-weight: 600; }
@@ -6910,6 +6919,7 @@ export default function FMinusAI() {
 
       {/* Toast */}
       <ToastStack notifications={toasts} isDark={isDark} col={col} />
+      {celebration && <ShareCelebration data={celebration} onDone={endCelebration} T={T} isDark={isDark} col={col} />}
       {/* Background job pills — rendered outside the per-page conditional above, so they stay
           visible no matter which tab is active. The generation itself was never actually killed
           by switching tabs (see activeJobs' own comment), but its "still working" spinner used
@@ -17872,6 +17882,104 @@ function Collapse({ open, children }) {
   return open ? children : null;
 }
 
+// ---- Sharer pins (Discord-style) ---------------------------------------------------------------
+// A little enamel pin next to your name that gets fancier the more sets and notes you share.
+const SHARE_PINS = [
+  { min: 1, name: "Bronze", base: "#c9834a", ring: "#8a5228", inner: "#f6d2ac", shape: "star" },
+  { min: 3, name: "Silver", base: "#b9c3cd", ring: "#7b8794", inner: "#ffffff", shape: "star" },
+  { min: 5, name: "Gold", base: "#f5b72e", ring: "#b97f06", inner: "#fff4c8", shape: "star2" },
+  { min: 10, name: "Emerald", base: "#10b981", ring: "#047857", inner: "#bbf7d0", shape: "gem" },
+  { min: 20, name: "Diamond", base: "#60a5fa", ring: "#1d4ed8", inner: "#e0f2fe", shape: "diamond", shine: true },
+  { min: 35, name: "Amethyst", base: "#a855f7", ring: "#6b21a8", inner: "#f3e8ff", shape: "diamond", shine: true },
+  { min: 50, name: "Legend", base: "#f43f5e", ring: "#9f1239", inner: "#fde68a", shape: "crown", shine: true },
+];
+function sharePinFor(count) {
+  let pin = null;
+  for (const p of SHARE_PINS) if (count >= p.min) pin = p;
+  return pin;
+}
+function nextSharePin(count) {
+  return SHARE_PINS.find(p => p.min > count) || null;
+}
+let sharePinSeq = 0;
+function SharerPin({ count, size = 16, title }) {
+  const pin = sharePinFor(count || 0);
+  const [uid] = useState(() => "sp" + (++sharePinSeq));
+  if (!pin) return null;
+  const label = title || `${pin.name} sharer · ${count} shared`;
+  const shapes = {
+    star: <path d="M12 6.2l1.75 3.55 3.92.57-2.84 2.77.67 3.9L12 15.15 8.5 17l.67-3.9-2.84-2.77 3.92-.57z" fill={pin.inner} />,
+    star2: <><path d="M12 5.6l1.9 3.85 4.25.62-3.08 3 .73 4.23L12 15.3l-3.8 2 .73-4.23-3.08-3 4.25-.62z" fill={pin.inner} /><circle cx="18" cy="6" r="1.1" fill="#fff" /><circle cx="6.2" cy="17.6" r=".8" fill="#fff" /></>,
+    gem: <><path d="M12 6l5 3v6l-5 3-5-3V9z" fill={pin.inner} /><path d="M12 6v12M7 9l10 6M17 9L7 15" stroke={pin.base} strokeWidth=".7" opacity=".55" /></>,
+    diamond: <><path d="M8 8.5h8l2.2 2.6L12 18.2 5.8 11.1z" fill={pin.inner} /><path d="M5.8 11.1h12.4M10 8.5l-1.3 2.6L12 18.2l3.3-7.1L14 8.5" stroke={pin.base} strokeWidth=".7" fill="none" opacity=".6" /></>,
+    crown: <><path d="M6.5 15.8l-.9-6.6 3.6 2.6L12 7l2.8 4.8 3.6-2.6-.9 6.6z" fill={pin.inner} /><rect x="6.6" y="16.2" width="10.8" height="1.6" rx=".6" fill={pin.inner} /></>,
+  };
+  return (
+    <span title={label} aria-label={label} role="img" style={{ display: "inline-flex", flexShrink: 0, verticalAlign: "middle", lineHeight: 0 }}>
+      <svg width={size} height={size} viewBox="0 0 24 24">
+        <defs>
+          <radialGradient id={uid + "b"} cx="35%" cy="30%" r="75%"><stop offset="0" stopColor="#fff" stopOpacity=".45" /><stop offset=".5" stopColor={pin.base} stopOpacity="0" /></radialGradient>
+          {pin.shine && (
+            <linearGradient id={uid + "s"} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#fff" stopOpacity="0" />
+              <stop offset=".5" stopColor="#fff" stopOpacity=".7" />
+              <stop offset="1" stopColor="#fff" stopOpacity="0" />
+              <animate attributeName="x1" values="-1;1.4" dur="2.6s" repeatCount="indefinite" />
+              <animate attributeName="x2" values="0;2.4" dur="2.6s" repeatCount="indefinite" />
+            </linearGradient>
+          )}
+          <clipPath id={uid + "c"}><circle cx="12" cy="12" r="10.4" /></clipPath>
+        </defs>
+        <circle cx="12" cy="12" r="11" fill={pin.ring} />
+        <circle cx="12" cy="12" r="9.2" fill={pin.base} />
+        <circle cx="12" cy="12" r="9.2" fill={`url(#${uid}b)`} />
+        {shapes[pin.shape]}
+        {pin.shine && <rect x="0" y="0" width="24" height="24" fill={`url(#${uid}s)`} clipPath={`url(#${uid}c)`} />}
+      </svg>
+    </span>
+  );
+}
+
+// The little celebration after something is shared: confetti, the pin popping in, and a thank-you.
+const SHARE_CONFETTI_COLORS = ["#f43f5e", "#f59e0b", "#10b981", "#3b82f6", "#a855f7", "#14b8a6", "#facc15"];
+function ShareCelebration({ data, onDone, T, isDark, col }) {
+  const [bits] = useState(() => Array.from({ length: 26 }, (_, i) => ({
+    left: 8 + ((i * 37) % 84),
+    delay: (i % 9) * 0.05,
+    dur: 1.5 + ((i * 13) % 7) / 10,
+    drift: ((i * 29) % 80) - 40,
+    spin: ((i * 53) % 540) - 270,
+    color: SHARE_CONFETTI_COLORS[i % SHARE_CONFETTI_COLORS.length],
+    w: 6 + (i % 3) * 2, h: i % 2 ? 10 : 6, round: i % 4 === 0,
+  })));
+  useEffect(() => { const t = setTimeout(onDone, 3600); return () => clearTimeout(t); }, [onDone]);
+  if (!data) return null;
+  const pin = sharePinFor(data.count);
+  const next = nextSharePin(data.count);
+  return createPortal(
+    <div onClick={onDone} style={{ position: "fixed", inset: 0, zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "auto", background: "rgba(0,0,0,0.18)", animation: "fmCelebFade 3.6s ease both" }}>
+      <div aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
+        {bits.map((b, i) => (
+          <span key={i} style={{ position: "absolute", top: "-12px", left: `${b.left}%`, width: b.w, height: b.h, borderRadius: b.round ? "50%" : 2, background: b.color, "--drift": `${b.drift}px`, "--spin": `${b.spin}deg`, animation: `fmConfetti ${b.dur}s cubic-bezier(.25,.6,.45,1) ${b.delay}s both` }} />
+        ))}
+      </div>
+      <div role="status" style={{ position: "relative", width: "min(340px, calc(100vw - 32px))", textAlign: "center", padding: "26px 22px 20px", borderRadius: 22, background: isDark ? "#20242c" : "#fff", border: `1px solid ${T.border}`, boxShadow: "0 24px 60px rgba(0,0,0,.25)", animation: "fmCelebPop .5s cubic-bezier(.34,1.56,.64,1) both" }}>
+        <div style={{ display: "inline-flex", animation: "fmPinBounce 1.1s cubic-bezier(.34,1.56,.64,1) .15s both" }}>
+          <SharerPin count={data.count} size={64} />
+        </div>
+        <div style={{ fontWeight: 800, fontSize: 19, color: T.text, marginTop: 12 }}>{data.newPin ? `New pin: ${pin?.name} sharer!` : "Shared to Explore!"}</div>
+        <div style={{ fontSize: 13, color: T.textMuted, marginTop: 6, lineHeight: 1.5 }}>
+          &ldquo;{data.title}&rdquo; is helping other students now. Thank you!
+        </div>
+        <div style={{ fontSize: 12, color: col.primary, fontWeight: 700, marginTop: 10 }}>
+          {data.count} shared{next ? ` · ${next.min - data.count} more for ${next.name}` : " · top pin!"}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 // Explore: one list of everything shared — students' sets and notes plus F-Minus's own pre-made
 // sets — with Sets / Notes toggles at the top (either or both). Like Studocu it's "share to see":
 // anyone can browse titles, but opening one needs Explore unlocked — every 4 sets or notes you
@@ -17925,6 +18033,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
     return qWords.every(w => hay.includes(w) || words.some(h => h.startsWith(w.slice(0, Math.max(3, w.length - 1)))));
   };
   const everything = [...(items || []), ...premade].filter(it => !reported.has(it.id) && matches(it));
+  const sharedBy = useMemo(() => { const m = {}; (items || []).forEach(it => { m[it.owner] = (m[it.owner] || 0) + 1; }); return m; }, [items]);
   const shown = everything.filter(it => kinds[it.kind]);
   const count = (k) => everything.filter(it => it.kind === k).length;
 
@@ -18031,8 +18140,10 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
                       {it.subject && <span style={chip}>{it.subject}</span>}
                       {mine && <span style={greyChip}>Yours</span>}
                     </div>
-                    <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>
-                      {it.kind === "set" ? `Set · ${it.size} cards` : `Note · ${it.size} words`}{it.owner_name ? ` · by ${it.owner_name}` : ""}{date && !isNaN(date) ? ` · ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}
+                    <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                      <span>{it.kind === "set" ? `Set · ${it.size} cards` : `Note · ${it.size} words`}{it.owner_name ? ` · by ${it.owner_name}` : ""}</span>
+                      {!it.premade && it.owner_name && <SharerPin count={sharedBy[it.owner] || 0} size={13} />}
+                      {date && !isNaN(date) && <span>· {date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>}
                     </div>
                   </div>
                   {locked
@@ -24582,7 +24693,7 @@ function TutorNameSettings({ tutorName, setTutorName, panel, T, addNotification 
   );
 }
 
-function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, seasonalUnlocks, avatarUnlockDates, badgeEarnedDates, perks, birthday = "", setBirthday, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
+function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, seasonalUnlocks, avatarUnlockDates, badgeEarnedDates, perks, birthday = "", setBirthday, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
   const avObj = AVATARS.find(a => a.id === avatar) || AVATARS[0];
@@ -24669,6 +24780,12 @@ function SettingsPage({ tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWo
                 fontSize: 15, padding: "2px 0", width: "100%", maxWidth: 220, fontFamily: "inherit",
               }}
             />
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 7, fontSize: 12, color: T.textMuted }}>
+              {sharedCount > 0 ? <>
+                <SharerPin count={sharedCount} size={18} />
+                <span><b style={{ color: T.text }}>{sharePinFor(sharedCount).name} sharer</b> · {sharedCount} shared{nextSharePin(sharedCount) ? ` · ${nextSharePin(sharedCount).min - sharedCount} more for ${nextSharePin(sharedCount).name}` : ""}</span>
+              </> : <span>Share a set or note to Explore to earn your first pin.</span>}
+            </div>
           </div>
         </div>
         <div style={{ marginTop: 16, fontSize: 12, fontWeight: 600, color: T.textMuted, marginBottom: 8 }}>Choose your character</div>
