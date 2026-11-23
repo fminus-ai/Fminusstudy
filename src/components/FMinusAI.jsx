@@ -17885,13 +17885,13 @@ function Collapse({ open, children }) {
 // ---- Sharer pins (Discord-style) ---------------------------------------------------------------
 // A little enamel pin next to your name that gets fancier the more sets and notes you share.
 const SHARE_PINS = [
-  { min: 1, name: "Bronze", base: "#c9834a", ring: "#8a5228", inner: "#f6d2ac", shape: "star" },
-  { min: 3, name: "Silver", base: "#b9c3cd", ring: "#7b8794", inner: "#ffffff", shape: "star" },
-  { min: 5, name: "Gold", base: "#f5b72e", ring: "#b97f06", inner: "#fff4c8", shape: "star2" },
-  { min: 10, name: "Emerald", base: "#10b981", ring: "#047857", inner: "#bbf7d0", shape: "gem" },
-  { min: 20, name: "Diamond", base: "#60a5fa", ring: "#1d4ed8", inner: "#e0f2fe", shape: "diamond", shine: true },
-  { min: 35, name: "Amethyst", base: "#a855f7", ring: "#6b21a8", inner: "#f3e8ff", shape: "diamond", shine: true },
-  { min: 50, name: "Legend", base: "#f43f5e", ring: "#9f1239", inner: "#fde68a", shape: "crown", shine: true },
+  { min: 5, name: "Bronze", base: "#c9834a", ring: "#8a5228", inner: "#f6d2ac", shape: "star" },
+  { min: 10, name: "Silver", base: "#b9c3cd", ring: "#7b8794", inner: "#ffffff", shape: "star" },
+  { min: 20, name: "Gold", base: "#f5b72e", ring: "#b97f06", inner: "#fff4c8", shape: "star2" },
+  { min: 30, name: "Platinum", base: "#cfd8e3", ring: "#64748b", inner: "#ffffff", shape: "diamond", shine: true },
+  { min: 50, name: "Ruby", base: "#e11d48", ring: "#881337", inner: "#ffe4e6", shape: "gem", shine: true },
+  { min: 70, name: "Emerald", base: "#10b981", ring: "#047857", inner: "#d1fae5", shape: "gem", shine: true },
+  { min: 100, name: "Legend", base: "#7c3aed", ring: "#4c1d95", inner: "#fde68a", shape: "crown", shine: true },
 ];
 function sharePinFor(count) {
   let pin = null;
@@ -17902,11 +17902,13 @@ function nextSharePin(count) {
   return SHARE_PINS.find(p => p.min > count) || null;
 }
 let sharePinSeq = 0;
-function SharerPin({ count, size = 16, title }) {
-  const pin = sharePinFor(count || 0);
+function SharerPin({ count, size = 16, title, goal = false }) {
+  // goal: before the first pin, show the first one greyed out as something to work toward.
+  const earned = sharePinFor(count || 0);
+  const pin = earned || (goal ? SHARE_PINS[0] : null);
   const [uid] = useState(() => "sp" + (++sharePinSeq));
   if (!pin) return null;
-  const label = title || `${pin.name} sharer · ${count} shared`;
+  const label = title || (earned ? `${pin.name} sharer · ${count} shared` : `Share ${pin.min - (count || 0)} more to earn the ${pin.name} pin`);
   const shapes = {
     star: <path d="M12 6.2l1.75 3.55 3.92.57-2.84 2.77.67 3.9L12 15.15 8.5 17l.67-3.9-2.84-2.77 3.92-.57z" fill={pin.inner} />,
     star2: <><path d="M12 5.6l1.9 3.85 4.25.62-3.08 3 .73 4.23L12 15.3l-3.8 2 .73-4.23-3.08-3 4.25-.62z" fill={pin.inner} /><circle cx="18" cy="6" r="1.1" fill="#fff" /><circle cx="6.2" cy="17.6" r=".8" fill="#fff" /></>,
@@ -17915,7 +17917,7 @@ function SharerPin({ count, size = 16, title }) {
     crown: <><path d="M6.5 15.8l-.9-6.6 3.6 2.6L12 7l2.8 4.8 3.6-2.6-.9 6.6z" fill={pin.inner} /><rect x="6.6" y="16.2" width="10.8" height="1.6" rx=".6" fill={pin.inner} /></>,
   };
   return (
-    <span title={label} aria-label={label} role="img" style={{ display: "inline-flex", flexShrink: 0, verticalAlign: "middle", lineHeight: 0 }}>
+    <span title={label} aria-label={label} role="img" style={{ display: "inline-flex", flexShrink: 0, verticalAlign: "middle", lineHeight: 0, ...(earned ? {} : { filter: "grayscale(1)", opacity: 0.45 }) }}>
       <svg width={size} height={size} viewBox="0 0 24 24">
         <defs>
           <radialGradient id={uid + "b"} cx="35%" cy="30%" r="75%"><stop offset="0" stopColor="#fff" stopOpacity=".45" /><stop offset=".5" stopColor={pin.base} stopOpacity="0" /></radialGradient>
@@ -17965,7 +17967,7 @@ function ShareCelebration({ data, onDone, T, isDark, col }) {
       </div>
       <div role="status" style={{ position: "relative", width: "min(340px, calc(100vw - 32px))", textAlign: "center", padding: "26px 22px 20px", borderRadius: 22, background: isDark ? "#20242c" : "#fff", border: `1px solid ${T.border}`, boxShadow: "0 24px 60px rgba(0,0,0,.25)", animation: "fmCelebPop .5s cubic-bezier(.34,1.56,.64,1) both" }}>
         <div style={{ display: "inline-flex", animation: "fmPinBounce 1.1s cubic-bezier(.34,1.56,.64,1) .15s both" }}>
-          <SharerPin count={data.count} size={64} />
+          <SharerPin count={data.count} size={64} goal />
         </div>
         <div style={{ fontWeight: 800, fontSize: 19, color: T.text, marginTop: 12 }}>{data.newPin ? `New pin: ${pin?.name} sharer!` : "Shared to Explore!"}</div>
         <div style={{ fontSize: 13, color: T.textMuted, marginTop: 6, lineHeight: 1.5 }}>
@@ -18104,9 +18106,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
       {/* Your sharing: how many sets and notes you've shared, and your pin */}
       {items && (
         <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", marginBottom: 16, borderRadius: minimal ? 8 : 16, border: `1px solid ${T.border}`, background: T.surface }}>
-          {myPin ? <SharerPin count={myTotal} size={44} /> : (
-            <div style={{ width: 44, height: 44, borderRadius: "50%", border: `2px dashed ${T.border}`, flexShrink: 0 }} aria-hidden="true" />
-          )}
+          <SharerPin count={myTotal} size={44} goal />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 800, fontSize: 14, color: T.text }}>{myPin ? `${myPin.name} sharer` : "No pin yet"}</div>
             <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: T.textMuted, marginTop: 2 }}>
@@ -24810,10 +24810,10 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
               }}
             />
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 7, fontSize: 12, color: T.textMuted }}>
-              {sharedCount > 0 ? <>
-                <SharerPin count={sharedCount} size={18} />
-                <span><b style={{ color: T.text }}>{sharePinFor(sharedCount).name} sharer</b> · {sharedCount} shared{nextSharePin(sharedCount) ? ` · ${nextSharePin(sharedCount).min - sharedCount} more for ${nextSharePin(sharedCount).name}` : ""}</span>
-              </> : <span>Share a set or note to Explore to earn your first pin.</span>}
+              <SharerPin count={sharedCount} size={18} goal />
+              {sharePinFor(sharedCount)
+                ? <span><b style={{ color: T.text }}>{sharePinFor(sharedCount).name} sharer</b> · {sharedCount} shared{nextSharePin(sharedCount) ? ` · ${nextSharePin(sharedCount).min - sharedCount} more for ${nextSharePin(sharedCount).name}` : ""}</span>
+                : <span>{sharedCount} shared · {SHARE_PINS[0].min - sharedCount} more to earn your first pin ({SHARE_PINS[0].name}).</span>}
             </div>
           </div>
         </div>
