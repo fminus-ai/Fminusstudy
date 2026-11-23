@@ -5773,24 +5773,25 @@ export default function FMinusAI() {
         while (next < chunks.length) {
           const i = next++;
           const key = (podcast ? "P|" : "R|") + chunks[i];
-          results[i] = TTS_DONE.get(key) || await ttsChunk(chunks[i], podcast, undefined, 3);
+          results[i] = TTS_DONE.get(key) || await ttsChunk(chunks[i], podcast, undefined, 4);
           rememberTts(key, results[i]);
           done++;
           setAudioJobs(j => ({ ...j, [id]: { done, total: chunks.length } }));
         }
       };
-      await Promise.all([worker(), worker()]);
+      await worker(); // one at a time — parallel requests trip the free plan's per-minute limit
       if (deletedAudioIds.current.has(id)) return;
       const rate = results[0].rate;
       const blob = pcmToWav(results.map(r => r.pcm), rate);
       const duration = results.reduce((n, r) => n + r.pcm.length, 0) / 2 / rate;
       await storeAudioBlob(id, blob);
-      setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, status: "ready", chunks: undefined, duration: Math.round(duration), size: blob.size } : x));
+      setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, status: "ready", failReason: undefined, chunks: undefined, duration: Math.round(duration), size: blob.size } : x));
       addNotification(`"${item.title}" is ready to play in Notes → Podcasts.`);
     } catch (e) {
       if (deletedAudioIds.current.has(id)) return;
-      setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, status: "failed" } : x));
-      addNotification(e?.status === 429 ? `Sorry, the voice service is busy, so "${item.title}" isn't finished. Press Retry on it in Notes → Podcasts in a minute.` : `Sorry, "${item.title}" couldn't be finished. Press Retry on it in Notes → Podcasts.`);
+      const fail = savedAudioFailure(e, item.title);
+      setSavedAudio(prev => prev.map(x => x.id === id ? { ...x, status: "failed", failReason: fail.reason } : x));
+      addNotification(fail.msg);
     } finally {
       audioJobIds.current.delete(id);
       setAudioJobs(j => { const n = { ...j }; delete n[id]; return n; });
@@ -19705,7 +19706,7 @@ Write ONLY lines in the form "${A}: ..." or "${B}: ..." — no titles, no stage 
 // Groups lines into request-sized chunks for the voice model. Chunks start small and grow, so
 // playback starts quickly and each next chunk is ready (fetched ahead) before the current one ends. `lens` lets the
 // player work out which line is being said from how far into the chunk's audio it is.
-const CHUNK_SIZES = [450, 1400, 3500];
+const CHUNK_SIZES = [1200, 3800]; // few, big requests — the free voice plan counts requests, not length
 function buildChunks(lines) {
   const chunks = [];
   let cur = null;
@@ -19734,7 +19735,9 @@ async function ttsChunk(text, podcast, signal, retries = 0) {
       signal,
     });
     if ((resp.status !== 429 && resp.status !== 503) || attempt === retries) break;
-    await sleep(12000 * (attempt + 1));
+    const peek = await resp.clone().json().catch(() => null);
+    if (/per.?day|daily/i.test(peek?.error?.message || "")) break; // out for today — waiting won't help
+    await sleep(20000 * (attempt + 1));
   }
   if (!resp.ok) {
     let msg = "";
@@ -19746,6 +19749,36 @@ async function ttsChunk(text, podcast, signal, retries = 0) {
   const rate = Number(resp.headers.get("X-Sample-Rate")) || 24000;
   return { pcm: new Uint8Array(await resp.arrayBuffer()), rate };
 }
+
+// Natural voice (Gemini) for podcasts: one podcast a day per device. The free voice plan only
+// allows a handful of requests a day for the whole app, so spending them on one full podcast is
+// what actually works; every other podcast that day plays with the device voice.
+const NATURAL_PODCAST_KEY = "fminus-natural-podcast";
+const localDay = () => new Date().toLocaleDateString("en-CA");
+function scriptKey(chunkTexts) {
+  let h = 5381;
+  const str = chunkTexts.join("\n");
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return String(h >>> 0);
+}
+// true = this podcast may use the natural voice today (it's today's one, or none was made yet).
+function claimNaturalPodcast(key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(NATURAL_PODCAST_KEY) || "null");
+    if (v && v.day === localDay() && v.key !== key) return false;
+    localStorage.setItem(NATURAL_PODCAST_KEY, JSON.stringify({ day: localDay(), key }));
+  } catch { /* storage blocked — allow it */ }
+  return true;
+}
+// The voice service said today's free allowance is gone (waiting a minute won't fix it).
+const isDailyVoiceLimit = (e) => /per.?day|daily/i.test(e?.message || "");
+// Why a saved recording's audio didn't finish, and what to tell the student.
+function savedAudioFailure(e, title) {
+  if (isDailyVoiceLimit(e)) return { reason: "daily", msg: `Google's free natural-voice limit for today is used up, so "${title}" isn't finished. Press Retry on it tomorrow — the parts already made are kept while the app stays open.` };
+  if (e?.status === 429 || e?.status === 503) return { reason: "busy", msg: `Sorry, the voice service is busy, so "${title}" isn't finished. Press Retry on it in Notes → Podcasts in a minute.` };
+  return { reason: "other", msg: `Sorry, "${title}" couldn't be finished. Press Retry on it in Notes → Podcasts.` };
+}
+const NATURAL_USED_MSG = "Today's natural-voice podcast is already made, so this one uses the device voice. The natural voice is back tomorrow.";
 
 // Finished voice chunks (by voice + text), shared between the Listen player and background
 // "Save to Podcasts" jobs, so a part you've already listened to is never fetched twice.
@@ -19954,16 +19987,21 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
     if (!canSpeak) { playingRef.current = false; setPlaying(false); return; }
     try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
     const [va, vb] = pickSpeechVoices();
-    const step = (i) => {
+    // One sentence per utterance: device voices flatten out (and some browsers cut off) on long
+    // runs of text, and a sentence at a time gives them their natural rise, fall and pauses.
+    const sentencesOf = (t) => (speakable(t).match(/[^.!?;:]+(?:[.!?;:]+["')\]]*|$)\s*/g) || [speakable(t)]).map(x => x.trim()).filter(Boolean);
+    const step = (i, part = 0) => {
       if (!playingRef.current || tokenRef.current !== token) return;
       if (i >= lines.length) { playingRef.current = false; setPlaying(false); setIdx(0); return; }
-      setIdx(i);
-      const u = new SpeechSynthesisUtterance(speakable(lines[i].text));
+      const parts = sentencesOf(lines[i].text);
+      if (part >= parts.length) { step(i + 1); return; }
+      if (part === 0) setIdx(i);
+      const u = new SpeechSynthesisUtterance(parts[part]);
       const voice = lines[i].who === PODCAST_HOSTS[1].name ? vb : va;
       if (voice) { u.voice = voice; u.lang = voice.lang; }
-      u.rate = rateRef.current;
-      u.onend = () => step(i + 1);
-      u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") step(i + 1); };
+      u.rate = rateRef.current * 0.96;
+      u.onend = () => step(i, part + 1);
+      u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") step(i, part + 1); };
       window.speechSynthesis.speak(u);
     };
     step(start);
@@ -20061,7 +20099,9 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
     playingRef.current = true;
     setPlaying(true);
     setNotice("");
-    if (useEngine === "ai") playAi(start, token);
+    let eng = useEngine;
+    if (eng === "ai" && mode === "podcast" && !claimNaturalPodcast(scriptKey(chunks.map(c => c.text)))) { eng = "device"; setNotice(NATURAL_USED_MSG); }
+    if (eng === "ai") playAi(start, token);
     else speakDevice(start, token);
   };
 
@@ -20089,6 +20129,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
     const recLines = podcast ? podcastLinesFor(src) : readLines;
     if (!recLines.length) { setError("This note is empty, so there's nothing to record."); return null; }
     const recChunks = buildChunks(recLines);
+    if (podcast && !claimNaturalPodcast(scriptKey(recChunks.map(c => c.text)))) { setError("Downloading a podcast uses the natural voice, and today's natural-voice podcast is already made. Try this one tomorrow."); return null; }
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setDl({ done: 0, total: recChunks.length, kind });
@@ -20105,7 +20146,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
       const bytes = parts.reduce((n, p) => n + p.length, 0);
       return { blob: pcmToWav(parts, sampleRate), duration: bytes / 2 / sampleRate, podcast, script: src, lines: recLines };
     } catch (e) {
-      if (e?.name !== "AbortError") setError(e?.status === 429 ? "Sorry, the voice service is busy right now. Try again in a minute." : "Sorry, I couldn't make the audio. You can still listen here.");
+      if (e?.name !== "AbortError") setError(/per.?day|daily/i.test(e?.message || "") ? "Google's free natural-voice limit for today is used up (it resets tomorrow). You can still listen here with the device voice." : e?.status === 429 ? "Sorry, the voice service is busy right now. Try again in a minute." : "Sorry, I couldn't make the audio. You can still listen here.");
       return null;
     } finally {
       setDl(null);
@@ -20135,8 +20176,10 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
     if (podcast && !src) { src = await makeScript(); if (!src) return; }
     const recLines = podcast ? podcastLinesFor(src) : readLines;
     if (!recLines.length) { setError("This note is empty, so there's nothing to record."); return; }
+    const recChunks = buildChunks(recLines).map(c => c.text);
+    if (podcast && !claimNaturalPodcast(scriptKey(recChunks))) { setError("Saving a podcast uses the natural voice, and today's natural-voice podcast is already made. You can save this one tomorrow, or listen to it now with the device voice."); return; }
     try {
-      onSave({ title: `${note.title || "Untitled note"}${podcast ? " — podcast" : " — read aloud"}`, noteId: note.id, mode: podcast ? "podcast" : "read", lines: recLines, podcast, chunks: buildChunks(recLines).map(c => c.text) });
+      onSave({ title: `${note.title || "Untitled note"}${podcast ? " — podcast" : " — read aloud"}`, noteId: note.id, mode: podcast ? "podcast" : "read", lines: recLines, podcast, chunks: recChunks });
       setSavedKey(podcast ? "podcast|" + JSON.stringify(src) : versionKey);
       setNotice("Saving — it's in Notes → Podcasts and will be ready to play in a minute. You can keep listening or close this.");
     } catch {
@@ -20218,6 +20261,13 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
             {mode === "podcast" && <button onClick={() => { stopSpeech(); setScript(null); }} title="Write a new version" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>Redo</button>}
             <button onClick={() => setShowText(s => !s)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>{showText ? "Hide text" : "Show text"}</button>
           </div>
+          {engine === "device" && canSpeak && !rankSpeechVoices().some(v => /Premium|Enhanced|Neural|Natural|Online/i.test(v.name)) && (
+            <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 8, lineHeight: 1.5 }}>
+              {/Mac|iPhone|iPad/i.test(typeof navigator !== "undefined" ? navigator.userAgent : "")
+                ? <>Tip: for a much more natural device voice, add a free high-quality one — Mac: System Settings → Accessibility → Spoken Content → System voice → Manage Voices, download <b>Ava (Premium)</b> or <b>Zoe (Premium)</b>, then reload this page. iPhone/iPad: Settings → Accessibility → Spoken Content → Voices → English.</>
+                : <>Tip: for a much more natural device voice, add a high-quality voice in your computer&apos;s speech settings (Windows: Settings → Time &amp; language → Speech → Add voices), then reload this page.</>}
+            </div>
+          )}
           {showText && (
             <TranscriptView lines={lines} current={idx} onPick={(i) => { if (playing) speakFrom(i); else setIdx(i); }}
               marked={marked} onMark={(t) => onMark && onMark(t)} col={col} T={T} isDark={isDark} maxHeight={220} />
@@ -20334,7 +20384,7 @@ function SavedAudioItem({ job, onRetry, item, loadBlob, onDelete, onRename, note
           </div>
         ) : item.status === "failed" ? (
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 12.5, color: "#dc2626" }}>The audio didn&apos;t finish.</span>
+            <span style={{ fontSize: 12.5, color: "#dc2626" }}>{item.failReason === "daily" ? "Google's free natural-voice limit for today ran out — press Retry tomorrow." : item.failReason === "busy" ? "The voice service was busy — press Retry in a minute." : "The audio didn't finish."}</span>
             <button onClick={() => onRetry && onRetry(item)} style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontWeight: 700, fontSize: 12 }}>Retry</button>
           </div>
         ) : url ? (

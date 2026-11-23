@@ -356,6 +356,7 @@ async function ttsResponse(body: { text?: unknown; speakers?: unknown; voice?: u
       lastStatus = resp.status;
       lastMessage = data?.error?.message || lastMessage;
       if (resp.status === 404 || resp.status === 400) continue; // unknown/retired model — try the next one
+      if (resp.status === 429) continue; // this model's free allowance is used up — each voice model has its own
       return NextResponse.json({ error: { message: lastMessage } }, { status: resp.status });
     }
     const part = (data?.candidates?.[0]?.content?.parts || []).find((p: { inlineData?: { data?: string } }) => p?.inlineData?.data);
