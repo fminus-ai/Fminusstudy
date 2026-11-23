@@ -17771,41 +17771,86 @@ function Collapse({ open, children }) {
   return open ? children : null;
 }
 
-// Explore's community section: everything students have shared (public_items, via Supabase —
-// readable by any signed-in student; only /api/publish can write it, after the AI review).
-function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotification, addXP, trackEvent }) {
+// Explore: one list of everything shared — students' sets and notes plus F-Minus's own pre-made
+// sets — with Sets / Notes toggles at the top (either or both). Like Studocu it's "share to see":
+// anyone can browse titles, but opening one needs Explore unlocked — every 4 sets or notes you
+// get approved for Explore unlocks it for a month (checked by /api/publish, which is the only
+// place the material itself comes from).
+function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBadge, addNotification, addXP, trackEvent }) {
   const minimal = useContext(MinimalModeContext);
+  const [query, setQuery] = useState("");
+  const [kinds, setKinds] = useState({ set: true, note: true });
   const [items, setItems] = useState(null); // null = loading
-  const [problem, setProblem] = useState("");
-  const [tab, setTab] = useState("set");
+  const [access, setAccess] = useState(null); // { unlocked, until, uploads, perUnlock, toNext, dev }
   const [openId, setOpenId] = useState(null);
   const [bodies, setBodies] = useState({});
   const [reported, setReported] = useState(() => new Set());
+
   useEffect(() => {
     let on = true;
     (async () => {
       try {
-        const { data, error } = await supabase.from("public_items").select("id, owner, owner_name, kind, title, subject, size, updated_at, keywords:body->keywords").order("updated_at", { ascending: false }).limit(500);
-        if (!on) return;
-        if (error) { setProblem(/does not exist|could not find/i.test(error.message || "") ? "setup" : "load"); setItems([]); return; }
-        setItems(Array.isArray(data) ? data : []);
-      } catch { if (on) { setProblem("load"); setItems([]); } }
+        const cols = "id, owner, owner_name, kind, title, subject, size, updated_at";
+        let res = await supabase.from("public_items").select(cols + ", keywords").order("updated_at", { ascending: false }).limit(500);
+        if (res.error && /keywords/i.test(res.error.message || "")) res = await supabase.from("public_items").select(cols).order("updated_at", { ascending: false }).limit(500);
+        if (on) setItems(!res.error && Array.isArray(res.data) ? res.data : []);
+      } catch { if (on) setItems([]); }
+    })();
+    (async () => {
+      try {
+        const r = await fetch("/api/publish", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ action: "access" }) });
+        const j = await r.json().catch(() => ({}));
+        if (on) setAccess(j && j.ok ? j : { unlocked: false, uploads: 0, perUnlock: 4, toNext: 4, problem: true });
+      } catch { if (on) setAccess({ unlocked: false, uploads: 0, perUnlock: 4, toNext: 4, problem: true }); }
     })();
     return () => { on = false; };
   }, []);
+
+  // F-Minus's own sets, as items in the same list.
+  const premade = useMemo(() => Object.entries(PREMADE_LIBRARY).flatMap(([folder, subs]) => Object.entries(subs).map(([sub, cards]) => ({
+    id: `pre:${folder}/${sub}`, premade: true, kind: "set", title: sub, subject: folder, size: cards.length, owner_name: "F-Minus", cards,
+  }))), []);
+  const unlocked = !!access?.unlocked;
+  const isMine = (it) => !it.premade && myId && it.owner === myId;
+
+  // Smart search: every word you type has to match somewhere — title, subject, who shared it,
+  // the AI's search keywords (topics, terms, short forms like "bio"/"apush"), or a pre-made
+  // set's own terms.
+  const qWords = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const matches = (it) => {
+    if (!qWords.length) return true;
+    const hay = [it.title, it.subject, it.owner_name, ...(Array.isArray(it.keywords) ? it.keywords : []), ...(it.premade ? it.cards.map(c => c.term) : [])].join(" ").toLowerCase();
+    const words = hay.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    return qWords.every(w => hay.includes(w) || words.some(h => h.startsWith(w.slice(0, Math.max(3, w.length - 1)))));
+  };
+  const everything = [...(items || []), ...premade].filter(it => !reported.has(it.id) && matches(it));
+  const shown = everything.filter(it => kinds[it.kind]);
+  const count = (k) => everything.filter(it => it.kind === k).length;
+
+  const toggleKind = (k) => setKinds(prev => {
+    const next = { ...prev, [k]: !prev[k] };
+    return next.set || next.note ? next : prev; // at least one stays on
+  });
   const toggle = async (it) => {
     if (openId === it.id) { setOpenId(null); return; }
     setOpenId(it.id);
-    if (bodies[it.id]) return;
-    const { data } = await supabase.from("public_items").select("body").eq("id", it.id).maybeSingle();
-    setBodies(b => ({ ...b, [it.id]: data?.body || { missing: true } }));
+    if (bodies[it.id] || (!unlocked && !isMine(it))) return;
+    if (it.premade) { setBodies(b => ({ ...b, [it.id]: { cards: it.cards } })); return; }
+    try {
+      const r = await fetch("/api/publish", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ action: "open", id: it.id }) });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok) setBodies(b => ({ ...b, [it.id]: j.body || {} }));
+      else if (j.locked) { if (j.access) setAccess(j.access); setOpenId(it.id); }
+      else setBodies(b => ({ ...b, [it.id]: { missing: true } }));
+    } catch { setBodies(b => ({ ...b, [it.id]: { missing: true } })); }
   };
   const importSet = (it) => {
     const cards = bodies[it.id]?.cards || [];
     const stamp = Date.now();
-    setSets(prev => [{ id: "s" + stamp, title: it.title, subject: it.subject || "", folder: "", color: "#a78bfa", cards: cards.map((c, i) => ({ term: c.term, def: c.def, id: "c" + stamp + i, confidence: 0 })) }, ...prev]);
-    trackEvent && trackEvent("set_created", { source: "explore_public", cardCount: cards.length });
+    setSets(prev => [{ id: "s" + stamp, title: it.title, subject: it.subject || "", folder: "", color: "#a78bfa", cards: cards.map((c, i) => ({ term: c.term, def: c.def, ...(c.type ? { type: c.type } : {}), id: "c" + stamp + i, confidence: 0 })) }, ...prev]);
+    trackEvent && trackEvent("set_created", { source: it.premade ? "explore_import" : "explore_public", cardCount: cards.length });
     addXP && addXP(10);
+    earnBadge && earnBadge("b1");
     addNotification(`"${it.title}" added to your Library.`);
   };
   const saveNote = (it) => {
@@ -17821,68 +17866,90 @@ function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotif
       addNotification("Thanks — reported. It's hidden for everyone once a few students report it.");
     } catch { addNotification("Sorry, the report didn't go through. Try again in a moment."); }
   };
-  // Smart search: every word you type has to match somewhere — the title, the subject, who
-  // shared it, or the AI's search keywords (topics, terms, nicknames like "bio" or "apush").
-  const qWords = String(q || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const matches = (it) => {
-    if (!qWords.length) return true;
-    const hay = [it.title, it.subject, it.owner_name, ...(Array.isArray(it.keywords) ? it.keywords : [])].join(" ").toLowerCase();
-    const words = hay.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    return qWords.every(w => hay.includes(w) || words.some(h => h.startsWith(w.slice(0, Math.max(3, w.length - 1)))));
-  };
-  const all = (items || []).filter(it => !reported.has(it.id) && matches(it));
-  const shown = all.filter(it => it.kind === tab);
-  const count = (k) => all.filter(it => it.kind === k).length;
+
   const chip = { fontSize: 10, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", flexShrink: 0 };
+  const greyChip = { ...chip, color: T.textMuted, background: isDark ? "#ffffff12" : "#f1f2f4" };
   const link = { background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600, padding: "4px 6px" };
-  // Nothing at all until the list has loaded, and nothing if there's nothing shared — no
-  // "Loading…" placeholder that appears and then vanishes or jumps.
-  if (items === null || problem || !(items || []).length) return null;
+  const per = access?.perUnlock || 4;
+  const untilText = access?.until ? new Date(access.until).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  const shareButtons = (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <Btn col={col} onClick={() => navigate("library")} style={{ padding: "8px 14px" }}>Share a set</Btn>
+      <Btn col={col} variant="secondary" onClick={() => navigate("notes")} style={{ padding: "8px 14px" }}>Share a note</Btn>
+    </div>
+  );
+
   return (
-    <div style={{ marginTop: 24, marginBottom: 28 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
-        <div style={{ fontWeight: 700, fontSize: 14, color: T.text, flex: 1 }}>Shared by students</div>
-        <div role="tablist" style={{ display: "flex", gap: 4, background: isDark ? "#ffffff10" : "#f1f2f4", borderRadius: 10, padding: 3 }}>
-          {[["set", "Sets"], ["note", "Notes"]].map(([k, label]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setOpenId(null); }} style={{ padding: "5px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: tab === k ? col.primary : "transparent", color: tab === k ? "#fff" : T.textMuted }}>
-              {label} {items ? count(k) : ""}
-            </button>
-          ))}
-        </div>
+    <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
+      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes shared by students. Share {per} of your own to unlock Explore for a month.</p>
+
+      {/* What you're looking for — sets, notes, or both */}
+      <div role="group" aria-label="Show" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+        {[["set", "Sets"], ["note", "Notes"]].map(([k, label]) => (
+          <button key={k} type="button" aria-pressed={kinds[k]} onClick={() => toggleKind(k)} style={{ padding: "7px 14px", borderRadius: 20, border: `1px solid ${kinds[k] ? col.primary : T.border}`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, background: kinds[k] ? col.primary : "transparent", color: kinds[k] ? "#fff" : T.textMuted, display: "flex", alignItems: "center", gap: 6 }}>
+            {kinds[k] && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5" /></svg>}
+            {label} {items ? count(k) : ""}
+          </button>
+        ))}
       </div>
-      {items === null ? (
-        <div style={{ fontSize: 12.5, color: T.textMuted, padding: "8px 0" }}>Loading<Dots /></div>
-      ) : problem === "load" ? (
-        <div style={{ fontSize: 12.5, color: T.textMuted }}>Sorry, shared sets and notes couldn&apos;t load. Check your connection and reopen Explore.</div>
-      ) : !shown.length ? (
-        <div style={{ fontSize: 12.5, color: T.textMuted, border: `1px dashed ${T.border}`, borderRadius: 14, padding: "16px 14px", lineHeight: 1.5 }}>
-          {q ? `No shared ${tab === "set" ? "sets" : "notes"} match "${q}".` : `No shared ${tab === "set" ? "sets" : "notes"} yet. Make one of yours public from its Share menu — AI checks it first.`}
+
+      <div data-tour="explore" style={{ position: "relative", marginBottom: 14 }}>
+        <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
+        <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic or class — e.g. "Bio 101" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 13, background: T.inputBg, color: T.inputColor, outline: "none" }} />
+      </div>
+
+      {/* Share-to-see status */}
+      {access && !access.dev && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 14px", marginBottom: 16, borderRadius: minimal ? 8 : 14, border: `1px solid ${T.border}`, background: T.surface }}>
+          <div style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: T.text, lineHeight: 1.5 }}>
+            {unlocked
+              ? <><b>Explore is unlocked until {untilText}.</b> Share {access.toNext} more to add another month.</>
+              : <><b>Share {access.toNext} more {access.toNext === 1 ? "set or note" : "sets or notes"} to unlock Explore for a month.</b> You&apos;ve shared {access.uploads % per} of {per}. Only your own work counts — no copies of textbooks, slides or anything already on Explore.</>}
+          </div>
+          {!unlocked && shareButtons}
         </div>
+      )}
+
+      {items === null ? (
+        <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {shown.map(it => {
             const open = openId === it.id;
             const body = bodies[it.id];
-            const mine = myId && it.owner === myId;
-            const date = new Date(it.updated_at);
+            const mine = isMine(it);
+            const locked = !unlocked && !mine;
+            const date = it.updated_at ? new Date(it.updated_at) : null;
             return (
               <div key={it.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: minimal ? 8 : 14, overflow: "hidden" }}>
                 <button onClick={() => toggle(it)} aria-expanded={open} style={{ width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: "12px 14px", display: "flex", gap: 10, alignItems: "center" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
                       <span style={{ fontWeight: 700, fontSize: 13.5, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</span>
                       {it.subject && <span style={chip}>{it.subject}</span>}
-                      {mine && <span style={{ ...chip, color: T.textMuted, background: isDark ? "#ffffff12" : "#f1f2f4" }}>Yours</span>}
+                      {mine && <span style={greyChip}>Yours</span>}
                     </div>
                     <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>
-                      {it.kind === "set" ? `${it.size} cards` : `${it.size} words`}{it.owner_name ? ` · by ${it.owner_name}` : ""}{isNaN(date) ? "" : ` · ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+                      {it.kind === "set" ? `Set · ${it.size} cards` : `Note · ${it.size} words`}{it.owner_name ? ` · by ${it.owner_name}` : ""}{date && !isNaN(date) ? ` · ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}
                     </div>
                   </div>
-                  <span style={{ color: T.textMuted, fontSize: 11 }}>{open ? "▲" : "▼"}</span>
+                  {locked
+                    ? <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={T.textMuted} strokeWidth="1.8" strokeLinecap="round" aria-label="Locked"><rect x="3" y="7" width="10" height="7" rx="1.6" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>
+                    : <span style={{ color: T.textMuted, fontSize: 11 }}>{open ? "▲" : "▼"}</span>}
                 </button>
                 <Collapse open={open}>
                   <div style={{ padding: "0 14px 12px" }}>
-                    {!body ? (
+                    {locked ? (
+                      <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 12 }}>
+                        <div style={{ fontSize: 12.5, color: T.text, marginBottom: 10, lineHeight: 1.5 }}>
+                          {access?.problem
+                            ? "Explore can't be opened right now — try again in a minute."
+                            : <>Share {access?.toNext ?? per} more of your own {(access?.toNext ?? per) === 1 ? "set or note" : "sets or notes"} to open this and everything else on Explore for a month.</>}
+                        </div>
+                        {!access?.problem && shareButtons}
+                      </div>
+                    ) : !body ? (
                       <div style={{ fontSize: 12, color: T.textMuted }}>Loading<Dots /></div>
                     ) : body.missing ? (
                       <div style={{ fontSize: 12, color: T.textMuted }}>This one isn&apos;t available any more.</div>
@@ -17905,7 +17972,7 @@ function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotif
                         <Btn col={col} onClick={() => saveNote(it)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Save to my Notes</Btn>
                       </>
                     )}
-                    {body && !body.missing && !mine && (
+                    {!locked && body && !body.missing && !mine && !it.premade && (
                       <div style={{ textAlign: "right", marginTop: 4 }}>
                         <button style={link} onClick={() => report(it)}>Report</button>
                       </div>
@@ -17915,93 +17982,9 @@ function ExploreCommunity({ q, myId, setSets, setNotes, col, isDark, T, addNotif
               </div>
             );
           })}
+          {!shown.length && <EmptyState T={T} col={col} title="Nothing found" hint={query ? `Nothing matches "${query}" — try a different search.` : "Nothing here yet."} />}
         </div>
       )}
-    </div>
-  );
-}
-
-function ExplorePage({ sets, setSets, notes, setNotes, myId, col, isDark, T, navigate, earnBadge, addNotification, addXP, trackEvent }) {
-  const minimal = useContext(MinimalModeContext);
-  const [query, setQuery] = useState("");
-  const [expandedFolder, setExpandedFolder] = useState(null);
-  const [expandedSub, setExpandedSub] = useState(null);
-  const folderColors = { Math: "#60a5fa", Science: "#4ade80", "Reading & Writing": "#f97316", "Social Studies": "#c084fc", "Health & Fitness": "#fb7185" };
-
-  const importSet = (folder, subfolder, cards) => {
-    const newSet = { id: "s" + Date.now(), title: subfolder, subject: folder, folder: subfolder, color: "#a78bfa", cards: cards.map((c, i) => ({ ...c, id: "c" + Date.now() + i, confidence: 0 })) };
-    setSets(prev => [newSet, ...prev]); trackEvent("set_created", { source: "explore_import", cardCount: newSet.cards.length }); addXP(10); addNotification(`"${subfolder}" imported to Library!`); earnBadge("b1");
-  };
-
-  const q = query.trim().toLowerCase();
-  const filteredLibrary = Object.entries(PREMADE_LIBRARY)
-    .map(([folder, subfolders]) => {
-      const subs = Object.entries(subfolders).filter(([sub, cards]) => (
-        !q || folder.toLowerCase().includes(q) || sub.toLowerCase().includes(q) || cards.some(c => c.term.toLowerCase().includes(q))
-      ));
-      return [folder, subs];
-    })
-    .filter(([, subs]) => subs.length > 0);
-
-  // While searching, results expand automatically so you don't have to click through them;
-  // otherwise expansion follows whatever the user has manually toggled open.
-  const isFolderOpen = (folder) => (q ? true : expandedFolder === folder);
-  const isSubOpen = (sub, subsInFolder) => (q ? subsInFolder.length === 1 : expandedSub === sub);
-
-
-  return (
-    <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
-      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Free pre-made flashcard sets for every subject, plus notes students have made public.</p>
-
-      {/* Search — instead of scrolling every folder to find a topic */}
-      <div data-tour="explore" style={{ position: "relative", marginBottom: 20 }}>
-        <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
-        <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic — e.g. "Quadratic Formula" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 13, background: T.inputBg, color: T.inputColor, outline: "none" }} />
-      </div>
-
-      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10, color: T.text }}>Flashcard Sets</div>
-      <div style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" } : { display: "flex", flexDirection: "column", gap: 10 }}>
-        {filteredLibrary.map(([folder, subs], fi) => (
-          <div key={folder} className={minimal ? "" : "card rise"} style={minimal ? {
-            position: "relative", borderTop: fi > 0 ? `1px solid ${T.border}` : "none",
-          } : { background: T.surface, borderRadius: 16, overflow: "hidden", position: "relative", animationDelay: `${fi * 45}ms` }}>
-            {!minimal && <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: folderColors[folder] || col.primary }} />}
-            <button onClick={() => setExpandedFolder(expandedFolder === folder ? null : folder)} style={{ width: "100%", padding: minimal ? "10px 12px" : "14px 16px 14px 20px", display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
-              <span style={{ fontWeight: minimal ? 500 : 700, fontSize: minimal ? 14 : 14, flex: 1, color: T.text }}>{folder}</span>
-              <span style={{ color: T.textMuted, fontSize: 12 }}>{subs.length} sets</span>
-              <span style={{ color: minimal ? T.textMuted : (folderColors[folder] || col.primary), fontSize: 11 }}>{isFolderOpen(folder) ? "▲" : "▼"}</span>
-            </button>
-            <Collapse open={isFolderOpen(folder)}>
-              <div style={{ padding: "0 16px 14px" }}>
-                {subs.map(([sub, cards]) => (
-                  <div key={sub} style={{ border: `1px solid ${T.border}`, borderRadius: 10, marginBottom: 8, overflow: "hidden" }}>
-                    <button onClick={() => setExpandedSub(expandedSub === sub ? null : sub)} style={{ width: "100%", padding: "9px 12px", display: "flex", justifyContent: "space-between", alignItems: "center", background: T.surface2, border: "none", cursor: "pointer" }}>
-                      <span style={{ fontWeight: 600, fontSize: 13, color: T.text }}>{sub}</span>
-                      <span style={{ fontSize: 11, color: T.textMuted }}>{cards.length} cards</span>
-                    </button>
-                    <Collapse open={isSubOpen(sub, subs)}>
-                      <div style={{ padding: 10, background: T.surface }}>
-                        {cards.map((c, i) => (
-                          <div key={i} style={{ padding: "6px 0", borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.text }}>
-                            <strong><MathText>{c.term}</MathText></strong> — <MathText>{c.def}</MathText>
-                          </div>
-                        ))}
-                        <Btn col={col} onClick={() => importSet(folder, sub, cards)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Import to Library</Btn>
-                      </div>
-                    </Collapse>
-                  </div>
-                ))}
-              </div>
-            </Collapse>
-          </div>
-        ))}
-        {!filteredLibrary.length && <EmptyState T={T} col={col} title="No topics found" hint={`Nothing matches "${query}" — try a different search.`} />}
-      </div>
-      {/* Below the pre-made sets, and only once it has something to show — so opening Explore
-          looks and animates exactly like it always did, with nothing loading in above and
-          pushing the list down. */}
-      <ExploreCommunity q={q} myId={myId} setSets={setSets} setNotes={setNotes} col={col} isDark={isDark} T={T} addNotification={addNotification} addXP={addXP} trackEvent={trackEvent} />
     </div>
   );
 }

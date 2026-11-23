@@ -7,7 +7,7 @@
 -- useful for studying? matches its title?), and only then writes it here using the server's
 -- service_role key. Every edit to a public set/note goes through the same check again.
 --
--- Signed-in students can READ everything here (that's Explore). Nobody can write to it with the
+-- Signed-in students can list what's here (that's Explore) — the material itself only via /api/publish (see the end). Nobody can write to it with the
 -- browser's anon key — there are deliberately no insert/update/delete policies — so the AI check
 -- can't be skipped. Items reported by 3 different students disappear from Explore.
 --
@@ -39,3 +39,15 @@ drop policy if exists "public_items_read" on public.public_items;
 create policy "public_items_read" on public.public_items
   for select to authenticated
   using (cardinality(reporters) < 3 or owner = auth.uid());
+
+-- ---- Share-to-see (added 2026-11-22) -----------------------------------------------------------
+-- Safe to run again on an existing table.
+-- Search keywords the AI writes when it approves something.
+alter table public.public_items add column if not exists keywords text[] not null default '{}';
+
+-- Explore is "share to see": every 4 approved uploads unlocks it for a month. Students can still
+-- list titles/subjects, but the material itself (body) is only handed out by /api/publish after
+-- it checks the student has Explore unlocked — so the browser key can't read body directly.
+revoke select on public.public_items from anon, authenticated;
+grant select (id, owner, owner_name, kind, title, subject, size, hash, keywords, created_at, updated_at)
+  on public.public_items to authenticated;
