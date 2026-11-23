@@ -8106,7 +8106,7 @@ function IconActionBtn({ id, label, onClick, col, isDark, active, style }) {
 }
 
 // A dropdown you can type into to filter a long list of options, instead of scrolling one giant <select>.
-function SearchableSelect({ col, isDark, T, value, onChange, options, placeholder = "Search..." }) {
+function SearchableSelect({ col, isDark, T, value, onChange, options, placeholder = "Search...", allowCustom = false }) {
   const [open, setOpen] = useState(false);
   const { rendered, closing } = useExitAnimation(open, 150);
   const [query, setQuery] = useState("");
@@ -8120,6 +8120,10 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 
   const q = query.trim().toLowerCase();
   const filtered = q ? options.filter(o => o.toLowerCase().includes(q)) : options;
+  // allowCustom: what you typed (e.g. "Bio 101") can be used as the subject itself.
+  const custom = allowCustom ? query.trim().replace(/\s+/g, " ").slice(0, 60) : "";
+  const showCustom = !!custom && !options.some(o => o.toLowerCase() === custom.toLowerCase());
+  const pick = (o) => { onChange(o); setOpen(false); setQuery(""); };
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
@@ -8138,17 +8142,23 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
           maxHeight: 260, display: "flex", flexDirection: "column", overflow: "hidden",
           transformOrigin: "top", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both`,
         }}>
-          <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Search subjects..." style={{
+          <input autoFocus value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (showCustom || filtered.length)) { e.preventDefault(); pick(showCustom ? custom : (filtered.find(o => o.toLowerCase() === custom.toLowerCase()) || filtered[0])); } }} placeholder={allowCustom ? "Search or type your own (e.g. Bio 101)..." : "Search subjects..."} style={{
             padding: "10px 12px", border: "none", borderBottom: `1px solid ${T.border}`, outline: "none",
             fontSize: 13, background: T.inputBg, color: T.inputColor,
           }} />
           <div style={{ overflowY: "auto" }}>
+            {showCustom && (
+              <button type="button" onClick={() => pick(custom)} style={{
+                display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: "none", borderBottom: `1px solid ${T.border}`, cursor: "pointer",
+                fontSize: 13, color: T.text, background: "none",
+              }}>Use “<b>{custom}</b>”</button>
+            )}
             {filtered.length ? filtered.map(o => (
-              <button key={o} type="button" onClick={() => { onChange(o); setOpen(false); setQuery(""); }} style={{
+              <button key={o} type="button" onClick={() => pick(o)} style={{
                 display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: "none", cursor: "pointer",
                 fontSize: 13, color: T.text, background: o === value ? (isDark ? col.primary + "22" : col.light) : "none",
               }}>{o}</button>
-            )) : <div style={{ padding: 12, fontSize: 12, color: T.textMuted }}>No matches</div>}
+            )) : !showCustom && <div style={{ padding: 12, fontSize: 12, color: T.textMuted }}>No matches</div>}
           </div>
         </div>
       )}
@@ -22240,7 +22250,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         )}
         <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, marginBottom: 6 }}>Subject</div>
         <div style={{ marginBottom: 16 }}>
-          <SearchableSelect col={col} isDark={isDark} T={T} value={shareTarget?.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} placeholder="Choose a subject — helps you and others find it..." />
+          <SearchableSelect col={col} isDark={isDark} T={T} value={shareTarget?.subject} onChange={setNoteSubject} options={SUBJECT_OPTIONS} allowCustom placeholder="Choose or type a subject — helps you and others find it..." />
         </div>
         <PublicToggleCard compact kind="note" item={shareTarget?.id ? liveShareNote : null} onPublish={onPublish} publishing={publishing} requestConfirm={requestConfirm} col={col} T={T} isDark={isDark} />
       </div>
