@@ -6628,7 +6628,7 @@ export default function FMinusAI() {
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
           <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: minimalMode ? T.text : col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode ? T.surface : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
-          {isTablet && (
+          {isTablet && !isPhone && (
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
               <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
               {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
@@ -6689,7 +6689,7 @@ export default function FMinusAI() {
               <span className="stat-num" style={{ marginLeft: "auto" }}>Lvl {level}</span>
             </div>
           )}
-          {isTablet && !isMobile && (focusSupported || isPhone) && !focusMode && (
+          {isTablet && !isPhone && focusSupported && !focusMode && (
             <button onClick={() => { setMobileNavOpen(false); enterFocusMode(); }} title="Focus mode" {...navHover(false)} style={{
               display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 44, padding: "8px 10px",
               borderRadius: 8, border: "none", cursor: "pointer", background: navBg(false), color: T.textMuted, whiteSpace: "nowrap",
@@ -6723,13 +6723,15 @@ export default function FMinusAI() {
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
         {/* Status-bar strip: with the page drawn edge to edge, this keeps the header below the
             clock/notch and paints that strip the header's own color (not a Safari tint band). */}
-        {isPhone && <div style={{ flexShrink: 0, height: "env(safe-area-inset-top)", background: isTablet ? "transparent" : T.header }} />}
+        {isPhone && <div style={{ flexShrink: 0, height: "env(safe-area-inset-top)", background: focusMode ? "transparent" : T.header }} />}
         {/* Top bar — tablet has no permanent header at all (reclaims the height for content,
             Tutor especially); its one job here (opening the sidebar) moves to the floating
-            button below, and notifications/profile move into the sidebar's Logo row above. */}
-        {!isTablet && !(isPhone && focusMode) && (
+            button below, and notifications/profile move into the sidebar's Logo row above.
+            Phones ALWAYS keep the header, in either orientation — a phone turned sideways is
+            wider than 700px and matches the tablet test, but it is not an iPad. */}
+        {(!isTablet || isPhone) && !(isPhone && focusMode) && (
         <header style={{
-          height: 56, display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: isMobile ? "0 12px" : "0 20px", gap: 12,
+          height: 56, display: "grid", gridTemplateColumns: (isMobile || isPhone) ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: (isMobile || isPhone) ? "0 12px" : "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
           flexShrink: 0, // (no backdrop blur: nothing scrolls under this bar, and the blur cost a GPU layer on every frame)
           // backdropFilter makes the header its own stacking layer, so without this the page
@@ -6738,7 +6740,7 @@ export default function FMinusAI() {
         }}>
           {/* Left: hamburger (mobile) + breadcrumb — shows where the current page sits, Notion-style */}
           <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
-            {isMobile && (
+            {(isMobile || isPhone) && (
               <button onClick={() => setMobileNavOpen(true)} title="Menu" aria-label="Open navigation menu" style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 4, width: 38, height: 38, marginRight: 2, padding: "0 9px", borderRadius: 9, background: "none", border: "none", cursor: "pointer", flexShrink: 0 }}>
                 <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
                 <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
@@ -6773,12 +6775,12 @@ export default function FMinusAI() {
           {/* Middle: your rarest earned badge — hover it to reveal every badge you've earned.
               A dedicated grid column, so it's genuinely centered and never overlaps anything.
               Minimal mode moves gamification chrome out of the header entirely (see sidebar). */}
-          {!minimalMode && !isMobile && <RarestBadge earnedBadges={earnedBadges} navigate={navigate} col={col} T={T} />}
-          {minimalMode && !isMobile && <div />}
+          {!minimalMode && !isMobile && !isPhone && <RarestBadge earnedBadges={earnedBadges} navigate={navigate} col={col} T={T} />}
+          {minimalMode && !isMobile && !isPhone && <div />}
 
           {/* Right: level, streak, notifications, profile */}
           <div style={{ display: "flex", alignItems: "center", gap: 12, justifyContent: "flex-end", minWidth: 0 }}>
-            {!minimalMode && !isMobile && (<>
+            {!minimalMode && !isMobile && !isPhone && (<>
             {/* Level + XP — click to see full mastery breakdown on Progress */}
             <button onClick={() => navigate("progress")} title={`Level ${level} — ${xp} XP. Click for your progress.`} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 12px", borderRadius: 20, background: isDark ? col.primary + "1a" : col.light, border: "none", cursor: "pointer", flexShrink: 0 }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 3z" /></svg>
@@ -6803,12 +6805,12 @@ export default function FMinusAI() {
             )}
 
             {/* Phones have no free margin for the floating checklist button, so it lives in the bar here. */}
-            {isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
-            {isMobile && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
+            {(isMobile || isPhone) && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
+            {(isMobile || isPhone) && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
             <TimerChip timer={timer} setTimer={setTimer} col={col} T={T} />
             {/* One button, in the header's own row: enters focus mode, and while it's on, the
                 same spot exits it — instead of a floating exit button laid over the avatar. */}
-            {((focusSupported && !isMobile) || (isPhone && isMobile)) && <FocusModeButton exit={focusMode} onClick={focusMode ? () => window.dispatchEvent(new Event("fm-focus-exit")) : enterFocusMode} T={T} col={col} />}
+            {((focusSupported && !isMobile) || isPhone) && <FocusModeButton exit={focusMode} onClick={focusMode ? () => window.dispatchEvent(new Event("fm-focus-exit")) : enterFocusMode} T={T} col={col} />}
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
@@ -6821,14 +6823,14 @@ export default function FMinusAI() {
           </div>
         </header>
         )}
-        {!isMobile && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} top={(isTablet ? 14 : 56 + 12 + noteHeaderPush) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
-        {!isMobile && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={isTablet ? 14 : 56 + 12 + noteHeaderPush} soundOn={soundOn} />}
+        {!isMobile && !isPhone && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} top={(isTablet ? 14 : 56 + 12 + noteHeaderPush) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
+        {!isMobile && !isPhone && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={isTablet ? 14 : 56 + 12 + noteHeaderPush} soundOn={soundOn} />}
 
         {/* Tablet's stand-in for the header: a small floating button that opens the same
             sidebar drawer mobile uses. Carries its own unread dot (mirroring the bell's)
             so there's still a reason to check it even though the bell itself now lives
             inside the drawer, not here. */}
-        {isTablet && !mobileNavOpen && (
+        {isTablet && !isPhone && !mobileNavOpen && (
           <button onClick={() => setMobileNavOpen(true)} title="Menu" aria-label="Open navigation menu" style={{
             position: "fixed", top: isPhone ? "calc(14px + env(safe-area-inset-top))" : 14, left: isPhone ? "calc(14px + env(safe-area-inset-left))" : 14, zIndex: 55, width: 42, height: 42, borderRadius: "50%",
             background: isDark ? "#20242cE6" : "#ffffffE6", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)",
@@ -6845,7 +6847,7 @@ export default function FMinusAI() {
         )}
 
         <TimerPopup timer={timer} setTimer={setTimer} top={12} right={16} col={col} T={T} isDark={isDark} />
-        {isTablet && timer && <div style={{ position: "fixed", top: isPhone ? "calc(14px + env(safe-area-inset-top))" : 14, right: 20 + 42 + 12, zIndex: 150 }}><TimerChip timer={timer} setTimer={setTimer} col={col} T={T} floating /></div>}
+        {isTablet && !isPhone && timer && <div style={{ position: "fixed", top: isPhone ? "calc(14px + env(safe-area-inset-top))" : 14, right: 20 + 42 + 12, zIndex: 150 }}><TimerChip timer={timer} setTimer={setTimer} col={col} T={T} floating /></div>}
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
