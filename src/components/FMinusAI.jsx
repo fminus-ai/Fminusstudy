@@ -8904,7 +8904,8 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
           }}>{sec.label}</button>
         ))}
       </div>
-      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{active.desc}</div>
+      {/* Phones skip the one-line mode blurb — the mode names say enough on a small screen. */}
+      {isPhonePortrait() ? <div style={{ marginBottom: 12 }} /> : <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 18 }}>{active.desc}</div>}
 
       {minimal ? (() => {
         const row = (s, i, borderTop) => {
@@ -12836,7 +12837,7 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
           opacity: (draggedFileId === file.id || (draggedFileId && selectMode && selectedFileIds.has(draggedFileId) && selectedFileIds.has(file.id))) ? 0.4 : 1,
           cursor: selectMode ? "pointer" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
         }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, ...(isPhonePortrait() ? { flexWrap: "wrap", rowGap: 10 } : null) }}>
           {/* Circular selection mark — same shape as the photo-picker checkmarks in Google
               Photos/Drive: an outlined circle that fills solid with a check once selected.
               Only shown once "Select" is on, so the row stays uncluttered by default. */}
@@ -12869,15 +12870,19 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
               />
             ) : (
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <div style={{ fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: T.text }}>{file.name}</div>
+                <div style={{ fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", color: T.text, ...(isPhonePortrait() ? { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", wordBreak: "break-word", lineHeight: 1.3 } : { whiteSpace: "nowrap" }) }}>{file.name}</div>
                 <button onClick={() => startRenameFile(file)} title="Rename" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, flexShrink: 0, padding: 0, display: "flex" }}>
                   <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2-6.5 6.5H3v-2z" /></svg>
                 </button>
               </div>
             )}
-            <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{kind.link ? linkDomain(file.linkUrl) : `${(file.size / 1024).toFixed(1)} KB`} — {file.added}</div>
+            {/* Phones: no "242.5 KB — Dec 1" line (it squeezed the file name down to "Bio…");
+                a link still shows its site, since that's what tells two links apart. */}
+            {isPhonePortrait()
+              ? (kind.link && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{linkDomain(file.linkUrl)}</div>)
+              : <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{kind.link ? linkDomain(file.linkUrl) : `${(file.size / 1024).toFixed(1)} KB`} — {file.added}</div>}
           </div>
-          <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center", ...(isPhonePortrait() ? { width: "100%", justifyContent: "flex-end" } : null) }}>
             <button onClick={() => openFileOrLink(file)} style={{ padding: "6px 12px", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>{kind.link ? "Open ↗" : "View"}</button>
 
             {/* Generate — the three "turn this file into study material" actions grouped
