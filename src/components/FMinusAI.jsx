@@ -427,9 +427,39 @@ function extractSvg(raw) {
   return svg;
 }
 
+// The model writes math as LaTeX inside JSON strings, and sometimes forgets to double the
+// backslash — "\cdot", "\circ", "\pi" — which JSON.parse rejects outright ("Invalid escape
+// character c"), throwing away the whole deck. This runs ONLY after a plain JSON.parse has
+// already failed: inside strings it doubles every backslash that isn't a valid JSON escape,
+// plus known LaTeX commands that happen to start with a valid escape letter (\frac, \theta,
+// \times, \neq, \rho, \beta...), which would otherwise turn into a form feed, tab, newline...
+const LATEX_ESCAPE_WORDS = new Set(["frac", "forall", "flat", "frown", "beta", "bar", "bf", "binom", "big", "bigl", "bigr", "bigcup", "bigcap", "bmatrix", "boldsymbol", "begin", "bot", "bullet", "backslash", "nu", "ne", "neq", "nabla", "not", "notin", "neg", "nmid", "nparallel", "newline", "nearrow", "rho", "right", "rightarrow", "rightleftharpoons", "rangle", "rceil", "rfloor", "rm", "times", "theta", "text", "textbf", "textit", "textrm", "tan", "tanh", "tau", "to", "top", "triangle", "tfrac", "tilde", "therefore", "textdegree"]);
+function repairJsonEscapes(text) {
+  let out = "", inStr = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (!inStr) { out += ch; if (ch === '"') inStr = true; continue; }
+    if (ch === '"') { out += ch; inStr = false; continue; }
+    if (ch !== "\\") { out += ch; continue; }
+    const next = text[i + 1] || "";
+    if (next === '"' || next === "\\" || next === "/") { out += ch + next; i++; continue; }
+    if (next === "u" && /^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6))) { out += ch; continue; }
+    if ("bfnrt".includes(next)) {
+      const word = (text.slice(i + 1).match(/^[a-zA-Z]+/) || [""])[0];
+      if (!LATEX_ESCAPE_WORDS.has(word)) { out += ch + next; i++; continue; } // a real \n, \t...
+    }
+    out += "\\\\"; // a literal backslash (LaTeX), escaped properly
+  }
+  return out;
+}
+function parseJsonLenient(text) {
+  try { return JSON.parse(text); } catch (e) {
+    try { return JSON.parse(repairJsonEscapes(text)); } catch { throw e; }
+  }
+}
 function parseAiJson(raw) {
   const text = String(raw || "").replace(/```json|```/g, "").trim();
-  try { return JSON.parse(text); } catch { /* fall through to salvage */ }
+  try { return parseJsonLenient(text); } catch { /* fall through to salvage */ }
   const start = text.search(/[[{]/);
   if (start !== -1) {
     const open = text[start], close = open === "{" ? "}" : "]";
@@ -443,7 +473,7 @@ function parseAiJson(raw) {
       } else if (ch === '"') inStr = true;
       else if (ch === open) depth++;
       else if (ch === close && --depth === 0) {
-        return JSON.parse(text.slice(start, i + 1)); // may throw — caller's catch handles it
+        return parseJsonLenient(text.slice(start, i + 1)); // may throw — caller's catch handles it
       }
     }
   }
@@ -474,7 +504,7 @@ function salvagePartialArray(raw) {
     else if (ch === "}") {
       depth--;
       if (depth === 0 && itemStart !== -1) {
-        try { items.push(JSON.parse(text.slice(itemStart, i + 1))); } catch { /* the cut-off tail item — skip it */ }
+        try { items.push(parseJsonLenient(text.slice(itemStart, i + 1))); } catch { /* the cut-off tail item — skip it */ }
         itemStart = -1;
       }
     }
@@ -9326,7 +9356,7 @@ function PublicToggleCard({ kind, item, onPublish, publishing = {}, requestConfi
   );
 }
 
-function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob, initialFiles, clearInitialFiles }) {
+function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addXP, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob, initialFiles, clearInitialFiles }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext) && isPhoneScreen();
   // Phone only: subject/folder/color tucked behind a ⋯ next to the title, and each card's
@@ -9375,14 +9405,16 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const parsePastedCards = (raw) => {
-    const lines = String(raw || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    let lines = String(raw || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    // A whole list run together on one line ("A (x) · B (y) · C → z") — split it into items first.
+    if (lines.length === 1 && /\s[·•;|]\s/.test(lines[0])) lines = lines[0].split(/\s[·•;|]\s/).map(l => l.trim()).filter(Boolean);
     if (!lines.length) return [];
     // Pick whichever separator shows up in the most lines; on a tie, earlier in this list wins.
     // Order matters: a Tab (Quizlet's copy format) or a spaced dash is a deliberate delimiter,
     // whereas commas and colons often live inside the definition itself — so those rank lower and
     // only win when they're clearly the intended separator. Split on the FIRST occurrence so a
     // definition that also contains commas/dashes stays intact.
-    const seps = [/\t/, /\s[–—-]\s/, /,/, /\s*:\s/];
+    const seps = [/\t/, /\s*(?:->|=>|→)\s*/, /\s[–—-]\s/, /\s=\s/, /,/, /\s*:\s/];
     let best = null, bestCount = 0;
     for (const re of seps) {
       const count = lines.filter(l => re.test(l)).length;
@@ -9391,7 +9423,9 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
     if (!best) return [];
     const out = [];
     for (const line of lines) {
-      const m = line.match(best);
+      // Mixed formats: a line without the list's main separator uses the first one it does have.
+      const re = best.test(line) ? best : seps.find(r => r.test(line));
+      const m = re && line.match(re);
       if (!m) continue;
       const at = line.indexOf(m[0]);
       const term = line.slice(0, at).trim();
@@ -9407,7 +9441,7 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
   // fails (offline, server error), it falls back to the plain separator parser above.
   const [pasteParsing, setPasteParsing] = useState(false);
   const aiParsePastedCards = async (raw) => {
-    const system = "You turn a student's pasted list into flashcards. Work out where each term ends and its definition begins, whatever format they used: arrows (->, =>, →), =, :, commas, dashes, Tabs, \"X is Y\" / \"X means Y\", numbered or bulleted lines, a term on one line with its definition on the next line(s), or a table copied from somewhere. Keep the student's exact wording for both sides — just strip separators, list numbers and bullets. NEVER add, invent, reword, correct, or complete anything; never make a card from a line that has no definition in the text. Skip headings and blank lines. Keep the original order. Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text.";
+    const system = "You turn a student's pasted study list into flashcards — one card per term. Read it like a person would. The items may be on separate lines OR all run together on one line, split by things like ·, •, ;, |, /, numbers (1. 2) 3)), bullets, or just commas between \"term: definition\" pairs — split them into separate cards either way; NEVER put the whole list into one card. Within an item, whenever something looks like a term and its definition/answer follows it — after an arrow (->, =>, →), =, :, a dash, a comma, a Tab, \"is\"/\"are\"/\"means\", or in parentheses right after the term — the term is the front and what follows is the back. Example: \"Hurricane (Atlantic/NE Pacific) · Typhoon (NW Pacific) · Tsunami→NOT a storm, it's quake-driven waves\" is THREE cards: Hurricane / Atlantic/NE Pacific; Typhoon / NW Pacific; Tsunami / NOT a storm, it's quake-driven waves. A term on one line with its definition on the next line(s) is also one card. Keep the student's exact wording for both sides — only strip separators, numbering and bullets. NEVER add, invent, reword, correct or complete anything; skip headings, and skip an item that has no definition in the text. Keep the original order. Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text.";
     const items = await generateJsonArrayUntilDone(system, String(raw || ""), 4000);
     return (Array.isArray(items) ? items : [])
       .map(c => ({ term: String(c?.term ?? "").trim(), def: String(c?.def ?? c?.definition ?? "").trim() }))
