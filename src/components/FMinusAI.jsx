@@ -3770,6 +3770,18 @@ export default function FMinusAI() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, []);
+  // iOS Safari zooms the whole page in whenever a field under 16px gets focus (almost every
+  // input here is 13–15px) and never zooms back out, so typing a card or a chat message left
+  // the app stuck half off-screen. maximum-scale=1 stops ONLY that auto-zoom on iOS — iOS
+  // still lets you pinch-zoom regardless — so it's scoped to iOS: Android does honor it as a
+  // pinch-zoom block, and Android doesn't do the focus-zoom in the first place.
+  useEffect(() => {
+    if (typeof navigator === "undefined") return;
+    const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (!iOS || !meta || /maximum-scale/.test(meta.content)) return;
+    meta.content = meta.content + ", maximum-scale=1";
+  }, []);
   // A third device class between phone and mouse-driven desktop: a tablet (iPad and
   // similar) is wide enough that the phone's slide-out drawer used to feel wasteful, but —
   // same root problem as the phone comment above — a touchscreen has no hover, so the
@@ -6397,7 +6409,10 @@ export default function FMinusAI() {
         /* Phone layout: the generous 24px page gutters cost too much of a narrow screen,
            so trim the horizontal padding of each page's root wrapper (top/bottom keep theirs). */
         @media (max-width: 700px) {
-          .fm-main > div { padding-left: 14px !important; padding-right: 14px !important; }
+          /* Most pages sit inside the .fm-zoom wrapper (see ZOOM_SAFE_PAGES), so the page's
+             own root is one level further down — target that, not the wrapper, or the page
+             keeps its 24px desktop gutter on top of this one (38px a side on a 390px phone). */
+          .fm-main > div:not(.fm-zoom), .fm-main > .fm-zoom > div { padding-left: 14px !important; padding-right: 14px !important; }
           /* Phones: folder rows give the name the room (count + icon box hidden). */
           .fm-main [data-fcount], .fm-main [data-ficon] { display: none !important; }
         }
@@ -6751,9 +6766,46 @@ export default function FMinusAI() {
             // `inner` bare when the zoom turns off (e.g. opening a note) changed the tree shape,
             // remounted NotesPage, and wiped the note that was just opened.
             const z = (page === "notes" && notesEditorOpen) ? 1 : (PAGE_ZOOM_SCALE[page] || desktopZoomScale) * effectiveZoom;
-            return <div style={{ zoom: z }}>{inner}</div>;
+            return <div className="fm-zoom" style={{ zoom: z }}>{inner}</div>;
           })()}
         </main>
+
+        {/* Phone tab bar — the five places people actually go, one thumb-tap away instead of
+            hamburger → drawer → item every time. It's in the column's normal flow (not
+            position:fixed), so <main> simply ends above it and nothing ever scrolls underneath.
+            Everything else (Explore, Bin, Badges, Progress, Settings) stays in the drawer.
+            Hidden while studying a set or editing a note, where the screen belongs to the task. */}
+        {isMobile && !focusMode && page !== "study" && !(page === "notes" && notesEditorOpen) && (
+          <nav aria-label="Main" style={{
+            flexShrink: 0, display: "flex", justifyContent: "space-around", alignItems: "stretch",
+            background: T.header, borderTop: `1px solid ${T.border}`,
+            paddingBottom: "env(safe-area-inset-bottom)", position: "relative", zIndex: 20,
+          }}>
+            {[
+              { id: "home", label: "Home" },
+              { id: "library", label: "Sets" },
+              { id: "tutor", label: "Tutor" },
+              { id: "calendar", label: "Calendar" },
+              { id: "notes", label: "Notes" },
+            ].map(item => {
+              const active = page === item.id;
+              return (
+                <button key={item.id} onClick={() => active ? mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" }) : navigate(item.id)}
+                  aria-current={active ? "page" : undefined}
+                  style={{
+                    flex: 1, minWidth: 0, height: 56, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3,
+                    background: "none", border: "none", cursor: "pointer", padding: 0,
+                    color: active ? col.primary : T.textMuted, fontSize: 11, fontWeight: active ? 700 : 500,
+                  }}>
+                  <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 48, height: 26, borderRadius: 13, background: active ? (isDark ? col.primary + "26" : col.light) : "transparent", transition: "background 0.15s" }}>
+                    <NavIcon id={item.id} active={active} col={col} />
+                  </span>
+                  <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{tr(item.label)}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </div>
 
       {/* Tutor quick-access panel — a floating card over whatever page is open (Notion-
@@ -6943,7 +6995,7 @@ export default function FMinusAI() {
           (a save-retry here could overwrite real cloud data with an empty session).
           saveError: baseline is good and a local copy is kept, so Retry just re-syncs. */}
       {(loadFailed || saveError) && account && (
-        <div style={{ position: "fixed", left: 16, bottom: 16, zIndex: 9999, display: "flex", alignItems: "center", gap: 10, background: isDark ? "#3b1d1d" : "#fef2f2", color: isDark ? "#fecaca" : "#b91c1c", border: `1px solid ${isDark ? "#7f1d1d" : "#fecaca"}`, borderRadius: 12, padding: "10px 14px", fontSize: 13, fontWeight: 600, boxShadow: "0 8px 24px rgba(0,0,0,0.18)", maxWidth: "min(360px, calc(100vw - 32px))" }}>
+        <div style={{ position: "fixed", left: 16, bottom: isMobile ? 76 : 16, zIndex: 9999, display: "flex", alignItems: "center", gap: 10, background: isDark ? "#3b1d1d" : "#fef2f2", color: isDark ? "#fecaca" : "#b91c1c", border: `1px solid ${isDark ? "#7f1d1d" : "#fecaca"}`, borderRadius: 12, padding: "10px 14px", fontSize: 13, fontWeight: 600, boxShadow: "0 8px 24px rgba(0,0,0,0.18)", maxWidth: "min(360px, calc(100vw - 32px))" }}>
           {loadFailed ? (
             <>
               <span>⚠️ Couldn't load your latest progress. Don't make changes — reload to try again.</span>
@@ -6998,7 +7050,7 @@ export default function FMinusAI() {
 }
 
 const PAGE_TITLES = {
-  home: "Home", library: "Library", createSet: "Create Set", bin: "Resource Bin",
+  home: "Home", library: "Sets", createSet: "Create Set", bin: "Resource Bin",
   calendar: "Calendar", tutor: "Tutor", explore: "Explore", notes: "Notes",
   progress: "Progress", badges: "Badges", settings: "Settings",
   study: "Study",
@@ -7466,6 +7518,7 @@ function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
 
 function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
   const minimal = useContext(MinimalModeContext);
+  const mobile = useContext(MobileModeContext);
   const { rendered, closing } = useExitAnimation(!!badge, 350);
   // Keep the last badge around while the exit animation plays, since `badge` itself
   // goes null the instant the parent starts closing this. `badge || lastBadge` shows the
@@ -7477,7 +7530,7 @@ function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
   if (!rendered || !b) return null;
   const rc = { common: "#94a3b8", rare: "#3b82f6", epic: "#a855f7", legendary: "#f59e0b", mythical: "#db2777" }[b.rarity] || col.primary;
   return (
-    <div style={{ position: "fixed", right: 20, top: 80, zIndex: 60, width: 300, maxWidth: "calc(100vw - 40px)", animation: `${closing ? "badgeOut" : "badgeIn"} ${closing ? "0.3s" : "0.5s"} cubic-bezier(.16,1,.3,1) both` }}>
+    <div style={{ position: "fixed", zIndex: 60, ...(mobile ? { left: 12, right: 12, top: 64 } : { right: 20, top: 80, width: 300, maxWidth: "calc(100vw - 40px)" }), animation: `${closing ? "badgeOut" : "badgeIn"} ${closing ? "0.3s" : "0.5s"} cubic-bezier(.16,1,.3,1) both` }}>
       <div className="card" style={{ background: T.surface, borderRadius: 16, padding: 14, display: "flex", alignItems: "center", gap: 13, boxShadow: `0 16px 44px ${rc}44, 0 6px 18px rgba(0,0,0,0.18)`, border: `1px solid ${rc}55`, userSelect: "none", WebkitUserSelect: "none" }}>
         <div style={{ width: 48, height: 48, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(135deg, ${rc}33, ${rc}14)`, boxShadow: `0 0 0 3px ${rc}22`, color: rc, animation: minimal ? "none" : "badgePulse 1.4s ease-in-out infinite" }}>
           <BadgeIcon id={b.id} color="currentColor" size={26} />
@@ -9184,6 +9237,7 @@ function PublicToggleCard({ kind, item, onPublish, publishing = {}, requestConfi
 
 function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob, initialFiles, clearInitialFiles }) {
   const minimal = useContext(MinimalModeContext);
+  const mobile = useContext(MobileModeContext);
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
   const [subject, setSubject] = useState(editSet ? (editSet.subject || "Science") : "Science");
@@ -9585,11 +9639,11 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
       <div style={{ background: T.surface, borderRadius: 14, padding: 20, border: `1px solid ${T.border}`, marginBottom: 14 }}>
         <Input T={T} value={title} onChange={e => setTitle(e.target.value)} placeholder="Set title..." style={{ width: "100%", marginBottom: 12, fontWeight: 600, fontSize: 15 }} />
         <div style={{ display: "flex", gap: 10, marginBottom: STANDARD_SUBJECTS.includes(subject) ? 12 : 8 }}>
-          <select value={STANDARD_SUBJECTS.includes(subject) ? subject : "Other"} onChange={e => setSubject(e.target.value === "Other" ? "" : e.target.value)} style={{ ...selStyle, flex: 1 }}>
+          <select value={STANDARD_SUBJECTS.includes(subject) ? subject : "Other"} onChange={e => setSubject(e.target.value === "Other" ? "" : e.target.value)} style={{ ...selStyle, flex: 1, minWidth: 0 }}>
             {STANDARD_SUBJECTS.map(s => <option key={s}>{s}</option>)}
             <option value="Other">Other</option>
           </select>
-          <Input T={T} value={folder} onChange={e => setFolder(e.target.value)} placeholder="Folder (subject, or anything else)" list="folder-options" style={{ flex: 1 }} />
+          <Input T={T} value={folder} onChange={e => setFolder(e.target.value)} placeholder={mobile ? "Folder (optional)" : "Folder (subject, or anything else)"} list="folder-options" style={{ flex: 1, minWidth: 0 }} />
           <datalist id="folder-options">
             {/* Only folders already relevant to Sets — one made fresh on the Bin or in Notes
                 (and never imported into Sets) shouldn't suggest itself here. */}
@@ -9686,10 +9740,14 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
         {cards.map((card, i) => (
-          <div key={i} style={{ background: T.surface, borderRadius: 12, padding: 12, border: `1px solid ${T.border}`, display: "flex", gap: 10, alignItems: "center" }}>
+          <div key={i} style={{ background: T.surface, borderRadius: 12, padding: mobile ? 10 : 12, border: `1px solid ${T.border}`, display: "flex", gap: mobile ? 8 : 10, alignItems: "center" }}>
             <div style={{ width: 22, height: 22, background: isDark ? col.primary + "33" : col.light, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: col.primary, flexShrink: 0 }}>{i + 1}</div>
-            <Input T={T} value={card.term} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, term: e.target.value } : c))} placeholder="Term" style={{ flex: 1 }} />
-            <Input T={T} value={card.def} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, def: e.target.value } : c))} placeholder="Definition" style={{ flex: 2 }} />
+            {/* Phones stack Term over Definition — side by side, two inputs plus the image and
+                × buttons can't fit a ~360px row, and the Definition box ran off the screen. */}
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: mobile ? "column" : "row", gap: mobile ? 6 : 10 }}>
+              <Input T={T} value={card.term} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, term: e.target.value } : c))} placeholder="Term" style={mobile ? { width: "100%", boxSizing: "border-box" } : { flex: 1, minWidth: 0 }} />
+              <Input T={T} value={card.def} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, def: e.target.value } : c))} placeholder="Definition" style={mobile ? { width: "100%", boxSizing: "border-box" } : { flex: 2, minWidth: 0 }} />
+            </div>
             {card.image ? (
               <div style={{ position: "relative", flexShrink: 0 }}>
                 <img src={card.image} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover", display: "block" }} />
@@ -10146,9 +10204,13 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
           </div>
         )}
         <div className={`flip-card${flipped ? " is-flipped" : ""}`} onClick={toggleFlip}
-          style={{ minHeight: card.image ? 460 : (isMobileWidth() ? 320 : 400), cursor: "pointer" }}>
-          {cardFace({ side: "front", label: frontLabel, text: frontText, size: cardFontSize(frontText, 48), big: false })}
-          {cardFace({ side: "back", label: backLabel, text: backText, size: card.type === "tf" && !defFirst ? 34 : cardFontSize(backText, 30), big: false })}
+          // Phones: sized to the screen rather than a fixed 320px, so after flipping, the
+          // Didn't know / Almost / Got it buttons are still on screen without scrolling on
+          // every single card (on an iPhone SE they were entirely below the fold). Text scales
+          // down to match — 48px headings broke words mid-word ("mitochondr-ia") at this width.
+          style={{ minHeight: card.image ? (isMobileWidth() ? 380 : 460) : (isMobileWidth() ? "clamp(240px, 40vh, 320px)" : 400), cursor: "pointer" }}>
+          {cardFace({ side: "front", label: frontLabel, text: frontText, size: cardFontSize(frontText, isMobileWidth() ? 34 : 48), big: false })}
+          {cardFace({ side: "back", label: backLabel, text: backText, size: card.type === "tf" && !defFirst ? (isMobileWidth() ? 28 : 34) : cardFontSize(backText, isMobileWidth() ? 24 : 30), big: false })}
         </div>
       </div>
 
@@ -10159,7 +10221,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
             { label: "Almost",      confidence: 1, color: "#e5a50a", key: "2" },
             { label: "Got it",      confidence: 2, color: FC.know, key: "3" },
           ].map(opt => (
-            <button key={opt.label} onClick={() => mark(opt.confidence)} className="fc-rate" style={{ flex: 1, padding: "14px 10px", background: opt.color, color: "#fff", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 800, fontSize: 15, boxShadow: `0 6px 16px ${opt.color}44` }}>{opt.label}</button>
+            <button key={opt.label} onClick={() => mark(opt.confidence)} className="fc-rate" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", padding: isMobileWidth() ? "14px 6px" : "14px 10px", background: opt.color, color: "#fff", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 800, fontSize: isMobileWidth() ? 14 : 15, boxShadow: `0 6px 16px ${opt.color}44` }}>{opt.label}</button>
           ))}
         </div>
       ) : (
@@ -17310,6 +17372,9 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
 
   // The message input row — identical whether it's centered (empty state) or docked at the
   // bottom (once a conversation has started), so it's one function instead of two copies.
+  // Phones: 44px round buttons instead of 52 — three 52px circles left the text box itself
+  // only ~140px wide on a 390px screen. 44 is still a full-size touch target.
+  const composerBtn = mobile ? 44 : 52;
   const renderComposer = () => (
     <>
       <input ref={tutorPhotoInputRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => { Array.from(e.target.files).forEach(attachFile); e.target.value = ""; }} />
@@ -17319,7 +17384,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
           bottom-aligned so the textarea can grow upward as you type multiple lines, but at
           the textarea's own resting single-line height that left a 4px gap floating above
           these buttons instead of lining up flush with the box next to them. */}
-      <button type="button" onClick={() => setShowAttachMenu(true)} title="Attach a photo or document" style={{ width: 52, height: 52, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+      <button type="button" onClick={() => setShowAttachMenu(true)} title="Attach a photo or document" style={{ width: composerBtn, height: composerBtn, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
       </button>
       {/* Same tiny iOS-style action sheet as the Calendar's "File" button — a grouped card of
@@ -17340,7 +17405,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       )}
       <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); attachFile(file); }} />
       {dictationSupported && (
-        <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: 52, height: 52, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
+        <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: composerBtn, height: composerBtn, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="23" /><line x1="8" y1="23" x2="16" y2="23" /></svg>
         </button>
       )}
@@ -17361,11 +17426,11 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         }}
       />
       {(loading || streaming) ? (
-        <button onClick={stopReply} title="Stop" style={{ width: 52, height: 52, borderRadius: "50%", background: col.primary, color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+        <button onClick={stopReply} title="Stop" style={{ width: composerBtn, height: composerBtn, borderRadius: "50%", background: col.primary, color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <span style={{ width: 14, height: 14, borderRadius: 3, background: "#fff" }} />
         </button>
       ) : (
-        <button onClick={() => send()} disabled={!input.trim()} style={{ width: 52, height: 52, borderRadius: "50%", background: input.trim() ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
+        <button onClick={() => send()} disabled={!input.trim()} style={{ width: composerBtn, height: composerBtn, borderRadius: "50%", background: input.trim() ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
           <svg width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><polyline points="4,12 8,4 12,12"/><polyline points="6,9 10,9"/></svg>
         </button>
       )}
@@ -17593,7 +17658,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       )}
 
       {isEmpty ? (
-        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px 20px", gap: 20 }}>
+        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: mobile ? "24px 0" : "24px 20px", gap: 20 }}>
           <div style={{ width: 56, height: 56, borderRadius: "50%", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}88)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
             {/* viewBox centers the glyph — without it the raw path coordinates render flush
                 to one side of the box instead of centered within it. */}
@@ -17605,7 +17670,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
             {renderAttachments()}
           </div>
 
-          <div style={{ width: "100%", maxWidth: 560, display: "flex", gap: 8, alignItems: "flex-end" }}>
+          <div style={{ width: "100%", maxWidth: 560, display: "flex", gap: mobile ? 6 : 8, alignItems: "flex-end" }}>
             {renderComposer()}
           </div>
 
@@ -21825,10 +21890,14 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       <ToolbarIconBtn isDark={isDark} title="Redo (Ctrl/Cmd+Shift+Z)" onClick={() => { if (restoreSavedRange()) { document.execCommand("redo"); syncContentFromDom(); } }}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 9H7a4 4 0 1 0 0 8h3" /><path d="M14 9l-3.2-3.2M14 9l-3.2 3.2" /></svg>
       </ToolbarIconBtn>
+      {/* Phones: desktop-only extras (page zoom, font family, extra alignments, spacing,
+          indent) are left off so the bar is two rows, not four — it filled ~40% of the screen. */}
+      {!mobile && (<>
       {toolbarDivider}
       <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} style={{ ...toolbarSelect, width: 76 }} title="Zoom">
         {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
       </select>
+      </>)}
       {toolbarDivider}
       <select value={fmt.block} onMouseDown={() => restoreSavedRange()} onChange={e => setHeading(Number(e.target.value))} style={{ ...toolbarSelect, width: 130 }} title="Paragraph style">
         <option value="0">Normal text</option>
@@ -21836,11 +21905,13 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         <option value="2">Heading 2</option>
         <option value="3">Heading 3</option>
       </select>
+      {!mobile && (<>
       {toolbarDivider}
       <select value={fmt.fontCss || "cur"} onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "cur" ? null : e.target.value)} style={{ ...toolbarSelect, width: 140 }} title="Font">
         {!fmt.fontCss && <option value="cur" disabled hidden>{fmt.fontLabel}</option>}
         {NOTE_FONTS.map(f => <option key={f.name} value={f.css} style={{ fontFamily: f.css }}>{f.name}</option>)}
       </select>
+      </>)}
       {toolbarDivider}
       <select value={NOTE_FONT_SIZES.includes(fmt.size) ? String(fmt.size) : "cur"} onMouseDown={() => restoreSavedRange()} onChange={e => setFontSize(e.target.value === "cur" ? null : Number(e.target.value))} style={{ ...toolbarSelect, width: 62 }} title="Font size">
         {!NOTE_FONT_SIZES.includes(fmt.size) && <option value="cur" disabled hidden>{fmt.size}</option>}
@@ -21889,6 +21960,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       <ToolbarIconBtn isDark={isDark} title="Align left" onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyLeft"); syncContentFromDom(); } }}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M2 8h9M2 12h14M2 16h9" /></svg>
       </ToolbarIconBtn>
+      {!mobile && (<>
       <ToolbarIconBtn isDark={isDark} title="Align center" onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyCenter"); syncContentFromDom(); } }}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M4.5 8h9M2 12h14M4.5 16h9" /></svg>
       </ToolbarIconBtn>
@@ -21905,6 +21977,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         <option value="1.5">1.5</option>
         <option value="2">Double</option>
       </select>
+      </>)}
       {toolbarDivider}
       <ToolbarIconBtn isDark={isDark} title="Numbered list" onClick={toggleNumbered}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><text x="0" y="5.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">1.</text><path d="M6 4h10" /><text x="0" y="10.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">2.</text><path d="M6 9h10" /><text x="0" y="15.6" fontSize="5" fontFamily="Arial, sans-serif" stroke="none" fill="currentColor">3.</text><path d="M6 14h10" /></svg>
@@ -21915,6 +21988,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       <ToolbarIconBtn isDark={isDark} title="Checklist" onClick={toggleChecklist}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="0.8" y="2.3" width="4" height="4" rx="1" /><path d="M1.6 4.3l1 1 1.8-2" /><path d="M6.5 4.3h10" /><rect x="0.8" y="11.3" width="4" height="4" rx="1" /><path d="M6.5 13.3h10" /></svg>
       </ToolbarIconBtn>
+      {!mobile && (<>
       {toolbarDivider}
       <ToolbarIconBtn isDark={isDark} title="Decrease indent" onClick={() => changeIndent(-1)}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M5.5 6.5l-2.5 2 2.5 2" /></svg>
@@ -21922,6 +21996,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       <ToolbarIconBtn isDark={isDark} title="Increase indent (or Tab in a list — turns a bullet into a sub-bullet)" onClick={() => changeIndent(1)}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M3 6.5l2.5 2-2.5 2" /></svg>
       </ToolbarIconBtn>
+      </>)}
       <ToolbarIconBtn isDark={isDark} title="Quote" onClick={toggleQuote}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z" /></svg>
       </ToolbarIconBtn>
