@@ -9338,9 +9338,27 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
     }
     return out;
   };
-  const importPasted = () => {
-    const parsed = parsePastedCards(pasteText);
-    if (!parsed.length) { addNotification("Couldn't find term/definition pairs — put a Tab, comma, or dash between them."); return; }
+  // Smart import: the AI reads the list the way a person would, so any format works —
+  // "banana->yellow fruit", "banana = yellow fruit", "Banana: a yellow fruit", "banana is a
+  // yellow fruit", numbered/bulleted lists, a term on one line and its definition on the next.
+  // It only splits what's there (the student's own wording, nothing invented). If the AI call
+  // fails (offline, server error), it falls back to the plain separator parser above.
+  const [pasteParsing, setPasteParsing] = useState(false);
+  const aiParsePastedCards = async (raw) => {
+    const system = "You turn a student's pasted list into flashcards. Work out where each term ends and its definition begins, whatever format they used: arrows (->, =>, →), =, :, commas, dashes, Tabs, \"X is Y\" / \"X means Y\", numbered or bulleted lines, a term on one line with its definition on the next line(s), or a table copied from somewhere. Keep the student's exact wording for both sides — just strip separators, list numbers and bullets. NEVER add, invent, reword, correct, or complete anything; never make a card from a line that has no definition in the text. Skip headings and blank lines. Keep the original order. Return ONLY a JSON array: [{\"term\":\"...\",\"def\":\"...\"}]. No markdown, no extra text.";
+    const items = await generateJsonArrayUntilDone(system, String(raw || ""), 4000);
+    return (Array.isArray(items) ? items : [])
+      .map(c => ({ term: String(c?.term ?? "").trim(), def: String(c?.def ?? c?.definition ?? "").trim() }))
+      .filter(c => c.term && c.def);
+  };
+  const importPasted = async () => {
+    if (pasteParsing || !pasteText.trim()) return;
+    setPasteParsing(true);
+    let parsed = [];
+    try { parsed = await aiParsePastedCards(pasteText); } catch { parsed = []; }
+    if (!parsed.length) parsed = parsePastedCards(pasteText);
+    setPasteParsing(false);
+    if (!parsed.length) { addNotification("Couldn't find term/definition pairs — put each term and its definition on the same line."); return; }
     setCards(prev => {
       const kept = prev.filter(c => (c.term || "").trim() || (c.def || "").trim());
       return [...kept, ...parsed];
@@ -9757,7 +9775,7 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
       </div>
       {pasteOpen && (
         <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: 12, marginBottom: 12 }}>
-          <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 8, lineHeight: 1.5 }}>One card per line. Put a <b>Tab</b>, comma, or dash between the term and its definition. Pasting straight from Quizlet works.</div>
+          <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 8, lineHeight: 1.5 }}>Paste your list in any format — <b>banana -&gt; yellow fruit</b>, <b>banana = yellow fruit</b>, commas, dashes, Tabs… it figures out each term and definition. Pasting straight from Quizlet works.</div>
           <textarea
             value={pasteText}
             onChange={e => setPasteText(e.target.value)}
@@ -9766,7 +9784,7 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
             style={{ width: "100%", boxSizing: "border-box", resize: "vertical", background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 10, padding: 10, fontSize: 13, fontFamily: "inherit", marginBottom: 8 }}
           />
           <div style={{ display: "flex", gap: 8 }}>
-            <Btn col={col} onClick={importPasted} style={{ padding: "8px 16px" }}>Add cards</Btn>
+            <Btn col={col} onClick={importPasted} disabled={pasteParsing} style={{ padding: "8px 16px", opacity: pasteParsing || !pasteText.trim() ? 0.6 : 1 }}>{pasteParsing ? <>Reading your list<Dots /></> : "Add cards"}</Btn>
             <button onClick={() => { setPasteOpen(false); setPasteText(""); }} style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 10, padding: "8px 16px", cursor: "pointer", color: T.textMuted, fontSize: 13 }}>Cancel</button>
           </div>
         </div>
