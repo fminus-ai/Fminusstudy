@@ -3886,7 +3886,7 @@ export default function FMinusAI() {
   // up by how much the window grew, so focus mode looks like the normal window, just bigger.
   // Height can grow a bit more than width (a maximized window mostly gains height when the
   // browser bars go away); the 1.1 slack lets that count without squeezing the layout width.
-  const focusScale = (focusMode && focusBase && focusViewport && !isMobile)
+  const focusScale = (focusMode && focusBase && focusViewport && !isMobile && !(isPhone && !focusSupported))
     ? Math.min(1.6, Math.max(1, Math.min((focusViewport.w / focusBase.w) * 1.1, focusViewport.h / focusBase.h)))
     : 1;
   const effectiveZoom = (uiZoom != null ? uiZoom : (isTablet ? IPAD_ZOOM * 100 : 100)) / 100 * focusScale;
@@ -4248,8 +4248,12 @@ export default function FMinusAI() {
 
   const enterFocusMode = async () => {
     if (!document.fullscreenElement) setFocusBase({ w: window.innerWidth, h: window.innerHeight });
-    try { await enterBrowserFullscreen(); }
-    catch { addNotification("Your browser blocked fullscreen. Try again, or check its site permissions."); return; }
+    // iPhone Safari has no fullscreen API at all, so on a phone without it focus mode still
+    // works — it just hides the app's own header/tab bar instead of going fullscreen.
+    if (!(isPhone && !document.fullscreenEnabled)) {
+      try { await enterBrowserFullscreen(); }
+      catch { addNotification("Your browser blocked fullscreen. Try again, or check its site permissions."); return; }
+    }
     setFocusFlag(true);
     setFocusMode(true);
     trackEvent("focus_mode_enter", {});
@@ -6685,7 +6689,7 @@ export default function FMinusAI() {
               <span className="stat-num" style={{ marginLeft: "auto" }}>Lvl {level}</span>
             </div>
           )}
-          {isTablet && !isMobile && focusSupported && !focusMode && (
+          {isTablet && !isMobile && (focusSupported || isPhone) && !focusMode && (
             <button onClick={() => { setMobileNavOpen(false); enterFocusMode(); }} title="Focus mode" {...navHover(false)} style={{
               display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 44, padding: "8px 10px",
               borderRadius: 8, border: "none", cursor: "pointer", background: navBg(false), color: T.textMuted, whiteSpace: "nowrap",
@@ -6708,6 +6712,10 @@ export default function FMinusAI() {
             </span>
             {sidebarExpanded && <span style={{ fontSize: minimalMode ? 13 : 13, fontWeight: page === "settings" ? 600 : 400, animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{tr("Settings")}</span>}
           </button>
+          {/* Phones: which build this is, so "did the update land?" has a quick answer. */}
+          {isPhone && process.env.NEXT_PUBLIC_BUILD_COMMIT && (
+            <div style={{ padding: "4px 12px 2px", fontSize: 10.5, color: T.textMuted, opacity: 0.7 }}>Version {process.env.NEXT_PUBLIC_BUILD_COMMIT}</div>
+          )}
         </div>
       </aside>
 
@@ -6719,7 +6727,7 @@ export default function FMinusAI() {
         {/* Top bar — tablet has no permanent header at all (reclaims the height for content,
             Tutor especially); its one job here (opening the sidebar) moves to the floating
             button below, and notifications/profile move into the sidebar's Logo row above. */}
-        {!isTablet && (
+        {!isTablet && !(isPhone && focusMode) && (
         <header style={{
           height: 56, display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: isMobile ? "0 12px" : "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
@@ -6800,7 +6808,7 @@ export default function FMinusAI() {
             <TimerChip timer={timer} setTimer={setTimer} col={col} T={T} />
             {/* One button, in the header's own row: enters focus mode, and while it's on, the
                 same spot exits it — instead of a floating exit button laid over the avatar. */}
-            {focusSupported && !isMobile && <FocusModeButton exit={focusMode} onClick={focusMode ? () => window.dispatchEvent(new Event("fm-focus-exit")) : enterFocusMode} T={T} col={col} />}
+            {((focusSupported && !isMobile) || (isPhone && isMobile)) && <FocusModeButton exit={focusMode} onClick={focusMode ? () => window.dispatchEvent(new Event("fm-focus-exit")) : enterFocusMode} T={T} col={col} />}
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
@@ -7133,7 +7141,7 @@ export default function FMinusAI() {
           )}
         </div>
       )}
-      <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} floating={isMobile} />
+      <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} floating={isMobile || isPhone} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
@@ -15763,7 +15771,7 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark, fl
       {/* Only where there's no header button to use instead (phones). */}
       {!prompt && floating && (
         <button onClick={() => setPrompt("asking")} title="Exit focus mode" aria-label="Exit focus mode" style={{
-          position: "fixed", top: 14, right: 20, zIndex: 9000,
+          position: "fixed", top: "calc(14px + env(safe-area-inset-top))", right: 20, zIndex: 9000,
           width: 36, height: 36, borderRadius: "50%", flexShrink: 0, cursor: "pointer", padding: 0,
           background: isDark ? "#20242cE6" : "#ffffffE6", border: `1px solid ${T.border}`, boxShadow: "var(--sh-sm)",
           backdropFilter: "blur(10px)", color: col.primary,
