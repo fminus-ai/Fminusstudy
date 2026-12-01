@@ -9373,31 +9373,41 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const parsePastedCards = (raw) => {
+    // Never picky: if a term and an answer can be told apart at all, it becomes a card.
     let lines = String(raw || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    // A whole list run together on one line ("A (x) · B (y) · C → z") — split it into items first.
-    if (lines.length === 1 && /\s[·•;|]\s/.test(lines[0])) lines = lines[0].split(/\s[·•;|]\s/).map(l => l.trim()).filter(Boolean);
+    // Items run together on a line ("A→x · B→y", "A: x; B: y", "1. A x 2. B y") — split them apart.
+    lines = lines.flatMap(l => {
+      let parts = l.split(/\s*[·•;|]\s*/);
+      parts = parts.flatMap(x => x.split(/\s+(?=\d{1,3}[.)]\s)/));
+      // "cat: animal, dog: animal" — a comma that's followed by another "term:" / "term→" starts a new item.
+      parts = parts.flatMap(x => x.split(/,\s*(?=[^,:→=]{1,40}\s*(?::|->|=>|→|=)\s)/));
+      return parts.map(x => x.trim()).filter(Boolean);
+    });
+    // Strip bullets and numbering.
+    lines = lines.map(l => l.replace(/^(?:[-*•◦▪]|\d{1,3}[.)])\s+/, "").trim()).filter(Boolean);
     if (!lines.length) return [];
     // Pick whichever separator shows up in the most lines; on a tie, earlier in this list wins.
-    // Order matters: a Tab (Quizlet's copy format) or a spaced dash is a deliberate delimiter,
-    // whereas commas and colons often live inside the definition itself — so those rank lower and
-    // only win when they're clearly the intended separator. Split on the FIRST occurrence so a
-    // definition that also contains commas/dashes stays intact.
-    const seps = [/\t/, /\s*(?:->|=>|→)\s*/, /\s[–—-]\s/, /\s=\s/, /,/, /\s*:\s/];
+    // Split on the FIRST occurrence so a definition that also contains commas/dashes stays intact.
+    const seps = [/\t/, /\s*(?:->|=>|→|⇒|>)\s*/, /\s[–—-]\s/, /\s*=\s*/, /\s*:\s*/, /,\s*/, /\s[–—-]|[–—-]\s/, /\s+(?:is|are|means)\s+/i];
     let best = null, bestCount = 0;
     for (const re of seps) {
       const count = lines.filter(l => re.test(l)).length;
       if (count > bestCount) { bestCount = count; best = re; }
     }
-    if (!best) return [];
     const out = [];
     for (const line of lines) {
-      // Mixed formats: a line without the list's main separator uses the first one it does have.
-      const re = best.test(line) ? best : seps.find(r => r.test(line));
+      let term = "", def = "";
+      const re = best && best.test(line) ? best : seps.find(r => r.test(line));
       const m = re && line.match(re);
-      if (!m) continue;
-      const at = line.indexOf(m[0]);
-      const term = line.slice(0, at).trim();
-      const def = line.slice(at + m[0].length).trim();
+      if (m) {
+        const at = line.indexOf(m[0]);
+        term = line.slice(0, at).trim(); def = line.slice(at + m[0].length).trim();
+      } else {
+        // "Term (answer)" — or, last resort, "Term answer": first word is the term.
+        const paren = line.match(/^(.+?)\s*\((.+)\)\s*$/);
+        if (paren) { term = paren[1].trim(); def = paren[2].trim(); }
+        else { const sp = line.match(/^(\S+)\s+(.+)$/); if (sp) { term = sp[1]; def = sp[2].trim(); } }
+      }
       if (term && def) out.push({ term, def });
     }
     return out;
@@ -9422,7 +9432,7 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
     try { parsed = await aiParsePastedCards(pasteText); } catch { parsed = []; }
     if (!parsed.length) parsed = parsePastedCards(pasteText);
     setPasteParsing(false);
-    if (!parsed.length) { addNotification("Couldn't find term/definition pairs — put each term and its definition on the same line."); return; }
+    if (!parsed.length) { addNotification("Couldn't spot a term and an answer in that — each item needs at least two words."); return; }
     setCards(prev => {
       const kept = prev.filter(c => (c.term || "").trim() || (c.def || "").trim());
       return [...kept, ...parsed];
