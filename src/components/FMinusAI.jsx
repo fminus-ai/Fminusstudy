@@ -9329,6 +9329,10 @@ function PublicToggleCard({ kind, item, onPublish, publishing = {}, requestConfi
 function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob, initialFiles, clearInitialFiles }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext) && isPhoneScreen();
+  // Phone only: subject/folder/color tucked behind a ⋯ next to the title, and each card's
+  // image/delete actions behind its own ⋯ menu — so the screen shows just what you type.
+  const [showSetDetails, setShowSetDetails] = useState(false);
+  const [cardMenu, setCardMenu] = useState(null); // index of the card whose ⋯ menu is open
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
   const [subject, setSubject] = useState(editSet ? (editSet.subject || "Science") : "Science");
@@ -9720,8 +9724,8 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
           </div>
         </div>
       )}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 12 }}>
-        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>{isEditing ? "Edit Set" : "Create New Set"}</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: mobile ? 12 : 20, gap: 12 }}>
+        <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: mobile ? 18 : (minimal ? 28 : 20), color: T.text }}>{isEditing ? "Edit Set" : "Create New Set"}</div>
         {!isEditing && hasDraftContent && (
           <button onClick={clearDraft} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 12, fontWeight: 600, flexShrink: 0 }}>Clear everything</button>
         )}
@@ -9731,10 +9735,10 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
       )}
 
       {!isEditing && (
-        <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+        <div style={{ display: "flex", gap: 6, marginBottom: mobile ? 10 : 14 }}>
           {[{ id: "manual", label: "Write manually" }, { id: "ai", label: "Generate with AI" }].map(t => (
             <button key={t.id} onClick={() => setMode(t.id)} style={{
-              flex: 1, padding: "9px 14px", borderRadius: minimal ? 6 : 10, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600,
+              flex: 1, padding: mobile ? "7px 10px" : "9px 14px", borderRadius: minimal ? 6 : 10, border: "none", cursor: "pointer", fontSize: mobile ? 12.5 : 13, fontWeight: 600,
               background: mode === t.id ? col.primary : (minimal ? "transparent" : (isDark ? col.primary + "1a" : col.light)),
               color: mode === t.id ? "#fff" : col.primary,
               ...(minimal && mode !== t.id ? { border: `1px solid ${T.border}`, color: T.textMuted } : {}),
@@ -9745,14 +9749,25 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
 
       {/* Name, subject, folder, color — set once, works the same whether you write cards
           manually or generate them with AI, instead of only appearing after generating. */}
-      <div style={{ background: T.surface, borderRadius: 14, padding: 20, border: `1px solid ${T.border}`, marginBottom: 14 }}>
+      <div style={{ background: T.surface, borderRadius: 14, padding: mobile ? 10 : 20, border: `1px solid ${T.border}`, marginBottom: mobile ? 10 : 14 }}>
+        {mobile ? (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: showSetDetails ? 10 : 0 }}>
+            <Input T={T} value={title} onChange={e => setTitle(e.target.value)} placeholder="Set title..." style={{ flex: 1, minWidth: 0, padding: "9px 12px", fontWeight: 600, fontSize: 15 }} />
+            <button type="button" onClick={() => setShowSetDetails(o => !o)} aria-expanded={showSetDetails} aria-label="Subject, folder and color" title="Subject, folder and color"
+              style={{ width: 38, height: 38, borderRadius: 10, flexShrink: 0, border: `1px solid ${showSetDetails ? col.primary : T.border}`, background: showSetDetails ? (isDark ? col.primary + "22" : col.light) : "none", color: showSetDetails ? col.primary : T.textMuted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.5" /><circle cx="8" cy="8" r="1.5" /><circle cx="13" cy="8" r="1.5" /></svg>
+            </button>
+          </div>
+        ) : (
         <Input T={T} value={title} onChange={e => setTitle(e.target.value)} placeholder="Set title..." style={{ width: "100%", marginBottom: 12, fontWeight: 600, fontSize: 15 }} />
+        )}
+        {(!mobile || showSetDetails) && (<>
         <div style={{ display: "flex", gap: 10, marginBottom: STANDARD_SUBJECTS.includes(subject) ? 12 : 8 }}>
-          <select value={STANDARD_SUBJECTS.includes(subject) ? subject : "Other"} onChange={e => setSubject(e.target.value === "Other" ? "" : e.target.value)} style={{ ...selStyle, flex: 1, minWidth: 0 }}>
+          <select value={STANDARD_SUBJECTS.includes(subject) ? subject : "Other"} onChange={e => setSubject(e.target.value === "Other" ? "" : e.target.value)} style={{ ...selStyle, flex: 1, ...(mobile ? { minWidth: 0 } : null) }}>
             {STANDARD_SUBJECTS.map(s => <option key={s}>{s}</option>)}
             <option value="Other">Other</option>
           </select>
-          <Input T={T} value={folder} onChange={e => setFolder(e.target.value)} placeholder={mobile ? "Folder (optional)" : "Folder (subject, or anything else)"} list="folder-options" style={{ flex: 1, minWidth: 0 }} />
+          <Input T={T} value={folder} onChange={e => setFolder(e.target.value)} placeholder={mobile ? "Folder (optional)" : "Folder (subject, or anything else)"} list="folder-options" style={{ flex: 1, ...(mobile ? { minWidth: 0 } : null) }} />
           <datalist id="folder-options">
             {/* Only folders already relevant to Sets — one made fresh on the Bin or in Notes
                 (and never imported into Sets) shouldn't suggest itself here. */}
@@ -9773,6 +9788,7 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
             <svg width="13" height="13" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 2v11M2 7.5h11" /></svg>
           </button>
         </div>
+        </>)}
       </div>
 
       {mode === "ai" && !isEditing ? (
@@ -9849,15 +9865,39 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
         {cards.map((card, i) => (
-          <div key={i} style={{ background: T.surface, borderRadius: 12, padding: mobile ? 10 : 12, border: `1px solid ${T.border}`, display: "flex", gap: mobile ? 8 : 10, alignItems: "center" }}>
+          <div key={i} style={{ background: T.surface, borderRadius: 12, padding: mobile ? 8 : 12, border: `1px solid ${T.border}`, display: "flex", gap: mobile ? 8 : 10, alignItems: "center" }}>
             <div style={{ width: 22, height: 22, background: isDark ? col.primary + "33" : col.light, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: col.primary, flexShrink: 0 }}>{i + 1}</div>
             {/* Phones stack Term over Definition — side by side, two inputs plus the image and
                 × buttons can't fit a ~360px row, and the Definition box ran off the screen. */}
-            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: mobile ? "column" : "row", gap: mobile ? 6 : 10 }}>
-              <Input T={T} value={card.term} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, term: e.target.value } : c))} placeholder="Term" style={mobile ? { width: "100%", boxSizing: "border-box" } : { flex: 1, minWidth: 0 }} />
-              <Input T={T} value={card.def} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, def: e.target.value } : c))} placeholder="Definition" style={mobile ? { width: "100%", boxSizing: "border-box" } : { flex: 2, minWidth: 0 }} />
+            {mobile ? (
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+              <Input T={T} value={card.term} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, term: e.target.value } : c))} placeholder="Term" style={{ width: "100%", boxSizing: "border-box", padding: "8px 10px" }} />
+              <Input T={T} value={card.def} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, def: e.target.value } : c))} placeholder="Definition" style={{ width: "100%", boxSizing: "border-box", padding: "8px 10px" }} />
             </div>
-            {card.image ? (
+            ) : (<>
+            <Input T={T} value={card.term} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, term: e.target.value } : c))} placeholder="Term" style={{ flex: 1 }} />
+            <Input T={T} value={card.def} onChange={e => setCards(prev => prev.map((c, j) => j === i ? { ...c, def: e.target.value } : c))} placeholder="Definition" style={{ flex: 2 }} />
+            </>)}
+            {mobile ? (<>
+              {card.image && <img src={card.image} alt="" style={{ width: 32, height: 32, borderRadius: 6, objectFit: "cover", display: "block", flexShrink: 0 }} />}
+              <div style={{ position: "relative", flexShrink: 0 }}>
+                <button type="button" onClick={() => setCardMenu(m => (m === i ? null : i))} aria-label={`Card ${i + 1} options`} aria-expanded={cardMenu === i}
+                  style={{ width: 32, height: 32, borderRadius: 8, border: "none", background: cardMenu === i ? T.surface2 : "none", color: T.textMuted, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.5" /><circle cx="8" cy="8" r="1.5" /><circle cx="8" cy="13" r="1.5" /></svg>
+                </button>
+                {cardMenu === i && (<>
+                  <div onClick={() => setCardMenu(null)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
+                  <div role="menu" style={{ position: "absolute", right: 0, top: 36, zIndex: 41, minWidth: 160, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: "var(--sh-lg)", overflow: "hidden" }}>
+                    <button role="menuitem" type="button" onClick={() => { setCardMenu(null); if (card.image) setCards(prev => prev.map((c, j) => j === i ? { ...c, image: null } : c)); else pickCardImage(i); }}
+                      style={{ display: "block", width: "100%", textAlign: "left", padding: "11px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 14, color: T.text }}>{card.image ? "Remove image" : "Add image"}</button>
+                    {cards.length > 1 && (
+                      <button role="menuitem" type="button" onClick={() => { setCardMenu(null); setCards(prev => prev.filter((_, j) => j !== i)); }}
+                        style={{ display: "block", width: "100%", textAlign: "left", padding: "11px 14px", background: "none", border: "none", borderTop: `1px solid ${T.border}`, cursor: "pointer", fontSize: 14, color: "#ef4444" }}>Delete card</button>
+                    )}
+                  </div>
+                </>)}
+              </div>
+            </>) : card.image ? (
               <div style={{ position: "relative", flexShrink: 0 }}>
                 <img src={card.image} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover", display: "block" }} />
                 <button onClick={() => setCards(prev => prev.map((c, j) => j === i ? { ...c, image: null } : c))} title="Remove image" style={{ position: "absolute", top: -6, right: -6, width: 16, height: 16, borderRadius: "50%", background: "#ef4444", color: "#fff", border: "none", cursor: "pointer", fontSize: 10, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>×</button>
@@ -9867,7 +9907,7 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5" /><circle cx="5.5" cy="6.5" r="1" /><path d="M2 11l3.5-3 3 2.5L12 7l2 2" /></svg>
               </button>
             )}
-            {cards.length > 1 && <button onClick={() => setCards(prev => prev.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, flexShrink: 0 }}>×</button>}
+            {!mobile && cards.length > 1 && <button onClick={() => setCards(prev => prev.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, flexShrink: 0 }}>×</button>}
           </div>
         ))}
       </div>
