@@ -1743,9 +1743,8 @@ const LatexModeContext = createContext(true);
 // Narrow / touch layout. Read deep in the tree (HomePage etc.) so pages can drop
 // nonessential chrome and shrink controls on phones without prop-threading.
 const MobileModeContext = createContext(false);
-// Tablet (iPad-class touch device, not narrow). Unlike mobile, read by very few components —
-// mainly so a page can tell whether the permanent 56px top header exists at all, since tablet
-// has none (TutorPage's full-height calc needs this; most pages don't care).
+// Tablet (iPad-class touch device, not narrow). Unlike mobile, read by very few components
+// (e.g. whether the desktop-only checklist gutter applies).
 const TabletModeContext = createContext(false);
 // Reported: on iPad, needing to scroll just a little to reach buttons at the bottom of a
 // view was "kinda annoying" — this is tablet's DEFAULT Settings > Page Zoom level (90%,
@@ -6272,6 +6271,8 @@ export default function FMinusAI() {
   // Phone Calendar is landscape-only: upright it asks you to turn the phone; sideways it's the
   // regular calendar, shrunk (CSS zoom) to fit the short screen — nothing rearranged.
   const phoneCal = isPhone && page === "calendar";
+  // The 56px top bar is on every device; only a phone in focus mode hides it.
+  const headerHidden = isPhone && focusMode;
   const [calFit, setCalFit] = useState(1);
   useEffect(() => {
     if (!(phoneCal && isLandscape)) return;
@@ -6349,6 +6350,7 @@ export default function FMinusAI() {
       // column off the visual viewport by hand, so it reads these to stay clear of both.
       "--fm-tabbar-h": showTabBar ? "calc(57px + env(safe-area-inset-bottom))" : "0px",
       "--fm-top-inset": isPhone ? "env(safe-area-inset-top)" : "0px",
+      "--fm-header-h": headerHidden ? "0px" : "56px",
       background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
@@ -6623,21 +6625,10 @@ export default function FMinusAI() {
           display: "flex", flexDirection: "column",
           overflow: "hidden", zIndex: 50,
         }}>
-        {/* Logo — on tablet this also carries notifications + profile, since there's no
-            permanent header left to hold them (they used to live there). */}
+        {/* Logo */}
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
           <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: minimalMode ? T.text : col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode ? T.surface : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
-          {isTablet && !isPhone && (
-            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-              <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
-              {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
-                <button onClick={() => navigate("settings")} title="Profile" style={{ width: 30, height: 30, borderRadius: "50%", background: "#fff", border: `2px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", padding: 0 }}>
-                  <AvatarGlyph id={av.id} size={24} color="#15212e" />
-                </button>
-              ); })()}
-            </div>
-          )}
         </div>
 
         {/* Nav */}
@@ -6689,15 +6680,6 @@ export default function FMinusAI() {
               <span className="stat-num" style={{ marginLeft: "auto" }}>Lvl {level}</span>
             </div>
           )}
-          {isTablet && !isPhone && focusSupported && !focusMode && (
-            <button onClick={() => { setMobileNavOpen(false); enterFocusMode(); }} title="Focus mode" {...navHover(false)} style={{
-              display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 44, padding: "8px 10px",
-              borderRadius: 8, border: "none", cursor: "pointer", background: navBg(false), color: T.textMuted, whiteSpace: "nowrap",
-            }}>
-              <span style={{ width: 20, display: "flex", justifyContent: "center", flexShrink: 0 }}><FullscreenEnterIcon size={18} /></span>
-              <span style={{ fontSize: 13 }}>{tr("Focus mode")}</span>
-            </button>
-          )}
           <button onClick={() => navigate("settings")} title="Settings" {...navHover(page === "settings")} style={{
             display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
             minHeight: minimalMode ? 30 : 44,
@@ -6724,12 +6706,10 @@ export default function FMinusAI() {
         {/* Status-bar strip: with the page drawn edge to edge, this keeps the header below the
             clock/notch and paints that strip the header's own color (not a Safari tint band). */}
         {isPhone && <div style={{ flexShrink: 0, height: "env(safe-area-inset-top)", background: focusMode ? "transparent" : T.header }} />}
-        {/* Top bar — tablet has no permanent header at all (reclaims the height for content,
-            Tutor especially); its one job here (opening the sidebar) moves to the floating
-            button below, and notifications/profile move into the sidebar's Logo row above.
-            Phones ALWAYS keep the header, in either orientation — a phone turned sideways is
-            wider than 700px and matches the tablet test, but it is not an iPad. */}
-        {(!isTablet || isPhone) && !(isPhone && focusMode) && (
+        {/* Top bar — on every device: desktop, iPad and phone (either orientation). Only a
+            phone in focus mode hides it (no fullscreen API on iPhone, so focus mode there means
+            hiding the app's own chrome). iPad/phone open the sidebar drawer from its hamburger. */}
+        {!headerHidden && (
         <header style={{
           height: 56, display: "grid", gridTemplateColumns: (isMobile || isPhone) ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: (isMobile || isPhone) ? "0 12px" : "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
@@ -6740,7 +6720,7 @@ export default function FMinusAI() {
         }}>
           {/* Left: hamburger (mobile) + breadcrumb — shows where the current page sits, Notion-style */}
           <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
-            {(isMobile || isPhone) && (
+            {(isMobile || isTablet) && (
               <button onClick={() => setMobileNavOpen(true)} title="Menu" aria-label="Open navigation menu" style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 4, width: 38, height: 38, marginRight: 2, padding: "0 9px", borderRadius: 9, background: "none", border: "none", cursor: "pointer", flexShrink: 0 }}>
                 <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
                 <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
@@ -6805,8 +6785,8 @@ export default function FMinusAI() {
             )}
 
             {/* Phones have no free margin for the floating checklist button, so it lives in the bar here. */}
-            {(isMobile || isPhone) && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
-            {(isMobile || isPhone) && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
+            {(isMobile || isTablet) && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
+            {(isMobile || isTablet) && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
             <TimerChip timer={timer} setTimer={setTimer} col={col} T={T} />
             {/* One button, in the header's own row: enters focus mode, and while it's on, the
                 same spot exits it — instead of a floating exit button laid over the avatar. */}
@@ -6823,31 +6803,11 @@ export default function FMinusAI() {
           </div>
         </header>
         )}
-        {!isMobile && !isPhone && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} top={(isTablet ? 14 : 56 + 12 + noteHeaderPush) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
-        {!isMobile && !isPhone && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={isTablet ? 14 : 56 + 12 + noteHeaderPush} soundOn={soundOn} />}
+        {!isMobile && !isTablet && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} top={(isTablet ? 14 : 56 + 12 + noteHeaderPush) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
+        {!isMobile && !isTablet && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={56 + 12 + noteHeaderPush} soundOn={soundOn} />}
 
-        {/* Tablet's stand-in for the header: a small floating button that opens the same
-            sidebar drawer mobile uses. Carries its own unread dot (mirroring the bell's)
-            so there's still a reason to check it even though the bell itself now lives
-            inside the drawer, not here. */}
-        {isTablet && !isPhone && !mobileNavOpen && (
-          <button onClick={() => setMobileNavOpen(true)} title="Menu" aria-label="Open navigation menu" style={{
-            position: "fixed", top: isPhone ? "calc(14px + env(safe-area-inset-top))" : 14, left: isPhone ? "calc(14px + env(safe-area-inset-left))" : 14, zIndex: 55, width: 42, height: 42, borderRadius: "50%",
-            background: isDark ? "#20242cE6" : "#ffffffE6", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)",
-            backdropFilter: "blur(12px)", display: "flex", alignItems: "center", justifyContent: "center",
-            cursor: "pointer", padding: 0,
-          }}>
-            <span style={{ position: "relative", display: "flex", flexDirection: "column", justifyContent: "center", gap: 4, width: 16, height: 11 }}>
-              <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
-              <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
-              <span style={{ display: "block", height: 2, borderRadius: 2, background: T.text }} />
-              {notifications.length > 0 && <span style={{ position: "absolute", top: -6, right: -6, width: 8, height: 8, background: "#ef4444", borderRadius: "50%" }} />}
-            </span>
-          </button>
-        )}
 
         <TimerPopup timer={timer} setTimer={setTimer} top={12} right={16} col={col} T={T} isDark={isDark} />
-        {isTablet && !isPhone && timer && <div style={{ position: "fixed", top: isPhone ? "calc(14px + env(safe-area-inset-top))" : 14, right: 20 + 42 + 12, zIndex: 150 }}><TimerChip timer={timer} setTimer={setTimer} col={col} T={T} floating /></div>}
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
@@ -6874,10 +6834,7 @@ export default function FMinusAI() {
             // `inner` bare when the zoom turns off (e.g. opening a note) changed the tree shape,
             // remounted NotesPage, and wiped the note that was just opened.
             const z = (phoneCal && isLandscape) ? calFit : (page === "notes" && notesEditorOpen) ? 1 : (PAGE_ZOOM_SCALE[page] || desktopZoomScale) * effectiveZoom;
-            // Sideways phone with no header (the tablet-style layout): leave room on both sides for
-            // the floating menu (left) and checklist (right) buttons so they don't cover the
-            // calendar's title or its + Add Event button.
-            return <div className="fm-zoom" style={{ zoom: z, ...(phoneCal && isLandscape && isTablet ? { paddingLeft: 52 / z, paddingRight: 52 / z } : null) }}>{inner}</div>;
+            return <div className="fm-zoom" style={{ zoom: z }}>{inner}</div>;
           })()}
         </main>
 
@@ -17820,7 +17777,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
 
   return (
     <div style={{
-      display: "flex", height: inPanel ? "100%" : `calc((${viewportH != null ? viewportH + "px" : "100dvh"} - ${tablet ? 0 : 56}px - var(--fm-top-inset, 0px) - var(--fm-tabbar-h, 0px)) / ${zoom})`,
+      display: "flex", height: inPanel ? "100%" : `calc((${viewportH != null ? viewportH + "px" : "100dvh"} - var(--fm-header-h, 56px) - var(--fm-top-inset, 0px) - var(--fm-tabbar-h, 0px)) / ${zoom})`,
       // Only the full page, never the floating quick-access panel — that panel's own drag/
       // resize math (in the parent App component) reads real mouse/window coordinates and
       // was never written with zoom in mind; scoping this to !inPanel keeps it out of scope
