@@ -30,8 +30,7 @@ export default function LegalPage({
             --border: #1d3f3a; --accent: #5eead4; --surface: #123330;
           }
         }
-        .legal-wrap { max-width: 760px; margin: 0 auto; padding: 32px 24px 80px;
-          padding: calc(32px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left)); }
+        .legal-wrap { max-width: 760px; margin: 0 auto; padding: 32px 24px 80px; }
         .legal-top { display: flex; align-items: center; justify-content: space-between;
           padding-bottom: 24px; border-bottom: 1px solid var(--border); margin-bottom: 40px; }
         .legal-brand { display: flex; align-items: center; gap: 10px; font-weight: 800;

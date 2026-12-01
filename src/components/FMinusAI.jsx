@@ -3782,18 +3782,38 @@ export default function FMinusAI() {
     vv.addEventListener("resize", check);
     return () => vv.removeEventListener("resize", check);
   }, []);
-  // iOS Safari zooms the whole page in whenever a field under 16px gets focus (almost every
-  // input here is 13–15px) and never zooms back out, so typing a card or a chat message left
-  // the app stuck half off-screen. maximum-scale=1 stops ONLY that auto-zoom on iOS — iOS
-  // still lets you pinch-zoom regardless — so it's scoped to iOS: Android does honor it as a
-  // pinch-zoom block, and Android doesn't do the focus-zoom in the first place.
+  // PHONE (either orientation) — a touch screen whose short side is under 600 CSS px. Every
+  // iPhone/Android phone is ~320–440; the smallest iPad (mini) is 744. Unlike isMobile (a
+  // narrow WINDOW), this stays true when a phone is turned sideways, so phone-only changes
+  // can't leak onto iPad or desktop. Phone-only behavior below keys off this.
+  const [isPhone, setIsPhone] = useState(false);
+  const [isLandscape, setIsLandscape] = useState(false);
   useEffect(() => {
-    if (typeof navigator === "undefined") return;
-    const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    const meta = document.querySelector('meta[name="viewport"]');
-    if (!iOS || !meta || /maximum-scale/.test(meta.content)) return;
-    meta.content = meta.content + ", maximum-scale=1";
+    if (typeof window === "undefined") return;
+    setIsPhone(isPhoneScreen());
+    const apply = () => setIsLandscape(window.innerWidth > window.innerHeight);
+    apply();
+    window.addEventListener("resize", apply);
+    window.addEventListener("orientationchange", apply);
+    return () => { window.removeEventListener("resize", apply); window.removeEventListener("orientationchange", apply); };
   }, []);
+  // Phones only:
+  //  • viewport-fit=cover — the app draws edge to edge (under the status bar / browser
+  //    toolbar) instead of stopping short and leaving Safari to fill those strips with a
+  //    tinted band; the shell pads itself with env(safe-area-inset-*).
+  //  • iPhone: maximum-scale=1 — iOS Safari zooms the page in whenever a field under 16px gets
+  //    focus (most inputs here are 13–15px) and never zooms back out. On iOS this ONLY stops
+  //    that auto-zoom; pinch-zoom still works. Not on Android, where it would block pinch-zoom
+  //    (and Android doesn't focus-zoom anyway).
+  useEffect(() => {
+    if (!isPhone) return;
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (!meta) return;
+    let c = meta.content;
+    if (!/viewport-fit/.test(c)) c += ", viewport-fit=cover";
+    if (/iPhone|iPod/.test(navigator.userAgent) && !/maximum-scale/.test(c)) c += ", maximum-scale=1";
+    meta.content = c;
+  }, [isPhone]);
   // A third device class between phone and mouse-driven desktop: a tablet (iPad and
   // similar) is wide enough that the phone's slide-out drawer used to feel wasteful, but —
   // same root problem as the phone comment above — a touchscreen has no hover, so the
@@ -4151,13 +4171,6 @@ export default function FMinusAI() {
   // Night mode only ever swaps a LIGHT background choice to a dark one — if the student already
   // picked a dark background, or night mode isn't active, their own bgKey is used as-is.
   const bgOpt = (!bgSchedule.enabled && nightActive && !BG_OPTIONS[activeBgKey].dark) ? BG_OPTIONS.midnight : BG_OPTIONS[activeBgKey];
-  // The page behind the app (what shows when Safari over-scrolls, and what it samples to tint
-  // its own status bar/toolbar) matches the app's background instead of default white.
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    document.documentElement.style.backgroundColor = bgOpt.hex;
-    document.body.style.backgroundColor = bgOpt.hex;
-  }, [bgOpt.hex]);
   // The page behind the app wears the app's own background, so a scroll bounce (or any sliver
   // the app doesn't cover) shows the same color instead of a white strip.
   useEffect(() => {
@@ -6222,7 +6235,28 @@ export default function FMinusAI() {
   // with a constant 56px placeholder below reserving its rail width so nothing else has to move.
   // Mobile and tablet are never in this state at all — their drawer is always fixed/overlaid.
   const sidebarOverlays = !isMobile && !minimalMode && !isTablet;
-  const showTabBar = isMobile && !focusMode && !keyboardOpen && page !== "study" && !(page === "notes" && notesEditorOpen);
+  // Phone Calendar is landscape-only: upright it asks you to turn the phone; sideways it's the
+  // regular calendar, shrunk (CSS zoom) to fit the short screen — nothing rearranged.
+  const phoneCal = isPhone && page === "calendar";
+  const [calFit, setCalFit] = useState(1);
+  useEffect(() => {
+    if (!(phoneCal && isLandscape)) return;
+    const m = mainScrollRef.current;
+    const w = m && m.querySelector(".fm-zoom");
+    if (!w || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const zNow = parseFloat(w.style.zoom) || 1;
+      const natural = w.getBoundingClientRect().height / zNow;
+      if (!natural) return;
+      const fit = Math.max(0.5, Math.min(1, (m.clientHeight - 4) / natural));
+      setCalFit(prev => (Math.abs(prev - fit) > 0.01 ? fit : prev));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(w); ro.observe(m);
+    return () => ro.disconnect();
+  }, [phoneCal, isLandscape]);
+  const showTabBar = isMobile && isPhone && !(phoneCal && isLandscape) && !focusMode && !keyboardOpen && page !== "study" && !(page === "notes" && notesEditorOpen);
 
   // Before the app shows, wait for storage, then require an account. A first-time
   // visitor sees the marketing LandingScreen; a CTA there reveals the AuthScreen.
@@ -6276,11 +6310,11 @@ export default function FMinusAI() {
       display: "flex", height: "100dvh",
       // The viewport is edge-to-edge (viewportFit "cover" in layout.tsx), so keep content out
       // from under a landscape notch; top/bottom insets are handled by the column's spacers.
-      paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)", boxSizing: "border-box",
+      ...(isPhone ? { paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)", boxSizing: "border-box" } : null),
       // How much of the screen the phone tab bar / top safe area take — TutorPage sizes its
       // column off the visual viewport by hand, so it reads these to stay clear of both.
       "--fm-tabbar-h": showTabBar ? "calc(57px + env(safe-area-inset-bottom))" : "0px",
-      "--fm-top-inset": (isMobile || isTablet) ? "env(safe-area-inset-top)" : "0px",
+      "--fm-top-inset": isPhone ? "env(safe-area-inset-top)" : "0px",
       background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
@@ -6439,7 +6473,9 @@ export default function FMinusAI() {
           /* Most pages sit inside the .fm-zoom wrapper (see ZOOM_SAFE_PAGES), so the page's
              own root is one level further down — target that, not the wrapper, or the page
              keeps its 24px desktop gutter on top of this one (38px a side on a 390px phone). */
-          .fm-main > div:not(.fm-zoom), .fm-main > .fm-zoom > div { padding-left: 14px !important; padding-right: 14px !important; }
+          ${isPhone
+            ? ".fm-main > div:not(.fm-zoom), .fm-main > .fm-zoom > div { padding-left: 14px !important; padding-right: 14px !important; }"
+            : ".fm-main > div { padding-left: 14px !important; padding-right: 14px !important; }"}
           /* Phones: folder rows give the name the room (count + icon box hidden). */
           .fm-main [data-fcount], .fm-main [data-ficon] { display: none !important; }
         }
@@ -6537,7 +6573,7 @@ export default function FMinusAI() {
           transition: "transform 0.26s cubic-bezier(.4,0,.2,1)",
           ...solidGlass, borderRight: `1px solid ${T.border}`,
           display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 200,
-          paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)", paddingLeft: "env(safe-area-inset-left)", boxSizing: "border-box",
+          ...(isPhone ? { paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)", paddingLeft: "env(safe-area-inset-left)", boxSizing: "border-box" } : null),
           boxShadow: mobileNavOpen ? "0 12px 40px rgba(0,0,0,0.35)" : "none",
         } : sidebarOverlays ? {
           position: "fixed", top: 0, bottom: 0, left: 0, width: sidebarW, willChange: "width",
@@ -6649,7 +6685,7 @@ export default function FMinusAI() {
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
         {/* Status-bar strip: with the page drawn edge to edge, this keeps the header below the
             clock/notch and paints that strip the header's own color (not a Safari tint band). */}
-        {(isMobile || isTablet) && <div style={{ flexShrink: 0, height: "env(safe-area-inset-top)", background: isTablet ? "transparent" : T.header }} />}
+        {isPhone && <div style={{ flexShrink: 0, height: "env(safe-area-inset-top)", background: isTablet ? "transparent" : T.header }} />}
         {/* Top bar — tablet has no permanent header at all (reclaims the height for content,
             Tutor especially); its one job here (opening the sidebar) moves to the floating
             button below, and notifications/profile move into the sidebar's Logo row above. */}
@@ -6680,7 +6716,7 @@ export default function FMinusAI() {
                 // navigate to notes — we're already on that page, so a plain navigate(id)
                 // would be a no-op and leave the note (NotesPage's own local state) open.
                 ? [{ label: "Home", id: "home" }, { label: "Notes", id: "notes", onClick: () => setCloseActiveNoteSignal(n => n + 1) }, { label: ((notes || []).find(n => n.id === viewingNoteId) || {}).title || "Untitled", id: null }]
-                : [{ label: "Home", id: "home" }, { label: tr(PAGE_TITLES[page]) || page, id: null }]
+                : [{ label: "Home", id: "home" }, { label: tr(isMobile && isPhone && page === "library" ? "Sets" : PAGE_TITLES[page]) || page, id: null }]
             ).map((c, i, arr) => {
               const isLast = i === arr.length - 1;
               return (
@@ -6756,7 +6792,7 @@ export default function FMinusAI() {
             inside the drawer, not here. */}
         {isTablet && !mobileNavOpen && (
           <button onClick={() => setMobileNavOpen(true)} title="Menu" aria-label="Open navigation menu" style={{
-            position: "fixed", top: "calc(14px + env(safe-area-inset-top))", left: "calc(14px + env(safe-area-inset-left))", zIndex: 55, width: 42, height: 42, borderRadius: "50%",
+            position: "fixed", top: isPhone ? "calc(14px + env(safe-area-inset-top))" : 14, left: isPhone ? "calc(14px + env(safe-area-inset-left))" : 14, zIndex: 55, width: 42, height: 42, borderRadius: "50%",
             background: isDark ? "#20242cE6" : "#ffffffE6", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)",
             backdropFilter: "blur(12px)", display: "flex", alignItems: "center", justifyContent: "center",
             cursor: "pointer", padding: 0,
@@ -6771,7 +6807,7 @@ export default function FMinusAI() {
         )}
 
         <TimerPopup timer={timer} setTimer={setTimer} top={12} right={16} col={col} T={T} isDark={isDark} />
-        {isTablet && timer && <div style={{ position: "fixed", top: "calc(14px + env(safe-area-inset-top))", right: 20 + 42 + 12, zIndex: 150 }}><TimerChip timer={timer} setTimer={setTimer} col={col} T={T} floating /></div>}
+        {isTablet && timer && <div style={{ position: "fixed", top: isPhone ? "calc(14px + env(safe-area-inset-top))" : 14, right: 20 + 42 + 12, zIndex: 150 }}><TimerChip timer={timer} setTimer={setTimer} col={col} T={T} floating /></div>}
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
@@ -6791,13 +6827,17 @@ export default function FMinusAI() {
           {/* The wrapper itself stays put while Bin/Notes toggle their zoom off (file viewer or
               note editor open) — swapping it out would remount the page and lose its state. */}
           {(() => {
+            if (phoneCal && !isLandscape) return <RotatePhonePrompt col={col} T={T} isDark={isDark} />;
             const inner = page === "study" && pages.study ? pages.study : pages[page] || pages.home;
             if (!ZOOM_SAFE_PAGES.has(page)) return inner;
             // Always the same wrapper element on a zoom-safe page, even at zoom 1 — returning
             // `inner` bare when the zoom turns off (e.g. opening a note) changed the tree shape,
             // remounted NotesPage, and wiped the note that was just opened.
-            const z = (page === "notes" && notesEditorOpen) ? 1 : (PAGE_ZOOM_SCALE[page] || desktopZoomScale) * effectiveZoom;
-            return <div className="fm-zoom" style={{ zoom: z }}>{inner}</div>;
+            const z = (phoneCal && isLandscape) ? calFit : (page === "notes" && notesEditorOpen) ? 1 : (PAGE_ZOOM_SCALE[page] || desktopZoomScale) * effectiveZoom;
+            // Sideways phone with no header (the tablet-style layout): leave room on both sides for
+            // the floating menu (left) and checklist (right) buttons so they don't cover the
+            // calendar's title or its + Add Event button.
+            return <div className="fm-zoom" style={{ zoom: z, ...(phoneCal && isLandscape && isTablet ? { paddingLeft: 52 / z, paddingRight: 52 / z } : null) }}>{inner}</div>;
           })()}
         </main>
 
@@ -6838,7 +6878,7 @@ export default function FMinusAI() {
             })}
           </nav>
         )}
-        {(isMobile || isTablet) && !showTabBar && !keyboardOpen && <div style={{ flexShrink: 0, height: "env(safe-area-inset-bottom)" }} />}
+        {isPhone && !showTabBar && !keyboardOpen && <div style={{ flexShrink: 0, height: "env(safe-area-inset-bottom)" }} />}
       </div>
 
       {/* Tutor quick-access panel — a floating card over whatever page is open (Notion-
@@ -6976,7 +7016,7 @@ export default function FMinusAI() {
           modals (which are z-index 300) so it's still reachable while a file viewer is open. */}
       {/* Hidden on phones — the floating pill eats scarce screen space there; the Tutor
           is still reachable from the sidebar drawer. Kept on desktop. */}
-      {tutorBubbleRendered && !isMobile && (
+      {tutorBubbleRendered && !isMobile && !phoneCal && (
         <button onClick={() => { if (soundOn) playSound("nav"); viewingBinFileId ? askTutorInPanel(viewingBinFileId) : setTutorOpen(true); }} title={viewingBinFileId ? "Ask the Tutor about this file" : "Tutor — quick access"} style={{
           position: "fixed", bottom: 24, right: 24, height: 60, padding: "0 22px 0 18px", borderRadius: 30,
           background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, color: readableTextOn(col.primary), border: "none",
@@ -7028,7 +7068,7 @@ export default function FMinusAI() {
           (a save-retry here could overwrite real cloud data with an empty session).
           saveError: baseline is good and a local copy is kept, so Retry just re-syncs. */}
       {(loadFailed || saveError) && account && (
-        <div style={{ position: "fixed", left: 16, bottom: isMobile ? 76 : 16, zIndex: 9999, display: "flex", alignItems: "center", gap: 10, background: isDark ? "#3b1d1d" : "#fef2f2", color: isDark ? "#fecaca" : "#b91c1c", border: `1px solid ${isDark ? "#7f1d1d" : "#fecaca"}`, borderRadius: 12, padding: "10px 14px", fontSize: 13, fontWeight: 600, boxShadow: "0 8px 24px rgba(0,0,0,0.18)", maxWidth: "min(360px, calc(100vw - 32px))" }}>
+        <div style={{ position: "fixed", left: 16, bottom: showTabBar ? 76 : 16, zIndex: 9999, display: "flex", alignItems: "center", gap: 10, background: isDark ? "#3b1d1d" : "#fef2f2", color: isDark ? "#fecaca" : "#b91c1c", border: `1px solid ${isDark ? "#7f1d1d" : "#fecaca"}`, borderRadius: 12, padding: "10px 14px", fontSize: 13, fontWeight: 600, boxShadow: "0 8px 24px rgba(0,0,0,0.18)", maxWidth: "min(360px, calc(100vw - 32px))" }}>
           {loadFailed ? (
             <>
               <span>⚠️ Couldn't load your latest progress. Don't make changes — reload to try again.</span>
@@ -7083,7 +7123,7 @@ export default function FMinusAI() {
 }
 
 const PAGE_TITLES = {
-  home: "Home", library: "Sets", createSet: "Create Set", bin: "Resource Bin",
+  home: "Home", library: "Library", createSet: "Create Set", bin: "Resource Bin",
   calendar: "Calendar", tutor: "Tutor", explore: "Explore", notes: "Notes",
   progress: "Progress", badges: "Badges", settings: "Settings",
   study: "Study",
@@ -7102,6 +7142,24 @@ const TABLER_ICON_MAP = {
 };
 function TablerIcon({ id, size = 16, color = "currentColor", style }) {
   return <i className={`ti ${TABLER_ICON_MAP[id] || "ti-circle"}`} style={{ fontSize: size, color, lineHeight: 1, ...style }} aria-hidden="true" />;
+}
+
+// Phone Calendar, held upright: the calendar is landscape-only on phones.
+function RotatePhonePrompt({ col, T, isDark }) {
+  return (
+    <div style={{ minHeight: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", padding: "40px 24px", gap: 14, boxSizing: "border-box" }}>
+      <style>{`@keyframes fmTurnPhone { 0%, 20% { transform: rotate(0deg); } 50%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
+        @media (prefers-reduced-motion: reduce) { .fm-turn-phone { animation: none !important; transform: rotate(-90deg); } }`}</style>
+      <div style={{ width: 84, height: 84, borderRadius: 24, background: isDark ? col.primary + "22" : col.light, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <svg className="fm-turn-phone" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ animation: "fmTurnPhone 2.6s ease-in-out infinite" }}>
+          <rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" />
+        </svg>
+      </div>
+      <div style={{ fontSize: 20, fontWeight: 800, color: T.text }}>Turn your phone sideways</div>
+      <div style={{ fontSize: 14, color: T.textMuted, lineHeight: 1.5, maxWidth: 300 }}>The calendar opens in landscape so you can see the whole month.</div>
+      <div style={{ fontSize: 12, color: T.textMuted, lineHeight: 1.5, maxWidth: 300, marginTop: 4 }}>Not rotating? Turn off Rotation Lock in Control Center.</div>
+    </div>
+  );
 }
 
 function NavIcon({ id, active, col }) {
@@ -7551,7 +7609,7 @@ function NotificationBell({ notifications, setNotifications, col, isDark, T }) {
 
 function BadgePopup({ badge, onClose, onView, col, isDark, T }) {
   const minimal = useContext(MinimalModeContext);
-  const mobile = useContext(MobileModeContext);
+  const mobile = useContext(MobileModeContext) && isPhoneScreen();
   const { rendered, closing } = useExitAnimation(!!badge, 350);
   // Keep the last badge around while the exit animation plays, since `badge` itself
   // goes null the instant the parent starts closing this. `badge || lastBadge` shows the
@@ -9270,7 +9328,7 @@ function PublicToggleCard({ kind, item, onPublish, publishing = {}, requestConfi
 
 function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFolder, col, isDark, T, navigate, earnBadge, addNotification, editSet, onDoneEdit, setBinFiles, trackEvent, requestConfirm, activePalette, openPaletteManager, folderTabs, startJob, finishJob, initialFiles, clearInitialFiles }) {
   const minimal = useContext(MinimalModeContext);
-  const mobile = useContext(MobileModeContext);
+  const mobile = useContext(MobileModeContext) && isPhoneScreen();
   const isEditing = !!editSet;
   const [title, setTitle] = useState(editSet ? editSet.title : "");
   const [subject, setSubject] = useState(editSet ? (editSet.subject || "Science") : "Science");
@@ -10259,9 +10317,9 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
           // Didn't know / Almost / Got it buttons are still on screen without scrolling on
           // every single card (on an iPhone SE they were entirely below the fold). Text scales
           // down to match — 48px headings broke words mid-word ("mitochondr-ia") at this width.
-          style={{ minHeight: card.image ? (isMobileWidth() ? 380 : 460) : (isMobileWidth() ? "clamp(240px, 40vh, 320px)" : 400), cursor: "pointer" }}>
-          {cardFace({ side: "front", label: frontLabel, text: frontText, size: cardFontSize(frontText, isMobileWidth() ? 34 : 48), big: false })}
-          {cardFace({ side: "back", label: backLabel, text: backText, size: card.type === "tf" && !defFirst ? (isMobileWidth() ? 28 : 34) : cardFontSize(backText, isMobileWidth() ? 24 : 30), big: false })}
+          style={{ minHeight: card.image ? (isPhonePortrait() ? 380 : 460) : (isPhonePortrait() ? "clamp(240px, 40vh, 320px)" : (isMobileWidth() ? 320 : 400)), cursor: "pointer" }}>
+          {cardFace({ side: "front", label: frontLabel, text: frontText, size: cardFontSize(frontText, isPhonePortrait() ? 34 : 48), big: false })}
+          {cardFace({ side: "back", label: backLabel, text: backText, size: card.type === "tf" && !defFirst ? (isPhonePortrait() ? 28 : 34) : cardFontSize(backText, isPhonePortrait() ? 24 : 30), big: false })}
         </div>
       </div>
 
@@ -10272,7 +10330,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
             { label: "Almost",      confidence: 1, color: "#e5a50a", key: "2" },
             { label: "Got it",      confidence: 2, color: FC.know, key: "3" },
           ].map(opt => (
-            <button key={opt.label} onClick={() => mark(opt.confidence)} className="fc-rate" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", padding: isMobileWidth() ? "14px 6px" : "14px 10px", background: opt.color, color: "#fff", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 800, fontSize: isMobileWidth() ? 14 : 15, boxShadow: `0 6px 16px ${opt.color}44` }}>{opt.label}</button>
+            <button key={opt.label} onClick={() => mark(opt.confidence)} className="fc-rate" style={{ flex: 1, ...(isPhonePortrait() ? { minWidth: 0, whiteSpace: "nowrap", padding: "14px 6px" } : { padding: "14px 10px" }), background: opt.color, color: "#fff", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 800, fontSize: isPhonePortrait() ? 14 : 15, boxShadow: `0 6px 16px ${opt.color}44` }}>{opt.label}</button>
           ))}
         </div>
       ) : (
@@ -10502,6 +10560,16 @@ function cardFontSize(text, max, big = false) {
   const steps = big ? [[4, 1], [12, 0.8], [40, 0.6], [100, 0.48], [200, 0.4]] : [[4, 1.3], [12, 1], [40, 0.8], [100, 0.66], [200, 0.58]];
   for (const [len, k] of steps) if (n <= len) return Math.round(max * k);
   return Math.round(max * (big ? 0.34 : 0.5));
+}
+// A phone held upright: a phone-sized touch screen (short side < 600 CSS px — every phone,
+// never an iPad or a computer) in a phone-narrow window. Phone-only tweaks use this so they
+// can't show up on iPad or in a desktop browser that's just been dragged narrow.
+function isPhoneScreen() {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(hover: none) and (pointer: coarse)").matches && Math.min(window.screen.width, window.screen.height) < 600;
+}
+function isPhonePortrait() {
+  return isPhoneScreen() && isMobileWidth();
 }
 function isMobileWidth() {
   return typeof window !== "undefined" && window.innerWidth < 700;
@@ -16021,7 +16089,10 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
   // Input box grows with what you type (like ChatGPT's) instead of scrolling internally,
   // up to a max height — past that it scrolls, same as a normal textarea would.
   const inputRef = useRef(null);
-  const INPUT_MIN_H = 52, INPUT_MAX_H = 220;
+  // Phone (only — never iPad or a narrow desktop window): Claude-app style chat — see the
+  // phoneUI branches in the composer and message list below.
+  const phoneUI = mobile && isPhoneScreen();
+  const INPUT_MIN_H = phoneUI ? 28 : 52, INPUT_MAX_H = phoneUI ? 160 : 220;
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
@@ -16065,8 +16136,8 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
   // also covers the right gutter (chatGutter), so the right side gets that much extra to stay
   // centered in the visible area.
   const chatGutter = !inPanel && !mobile && !tablet ? CHECKLIST_GUTTER / (zoom || 1) : 0;
-  const chatSideL = inPanel ? "16px" : `max(16px, calc((100% - ${chatGutter}px - 688px) / 2))`;
-  const chatSideR = inPanel ? "16px" : `calc(${chatSideL} + ${chatGutter}px)`;
+  const chatSideL = phoneUI ? "2px" : inPanel ? "16px" : `max(16px, calc((100% - ${chatGutter}px - 688px) / 2))`;
+  const chatSideR = phoneUI ? "2px" : inPanel ? "16px" : `calc(${chatSideL} + ${chatGutter}px)`;
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const scrollAnimRef = useRef(null);
   const scrollToLatest = () => {
@@ -17425,19 +17496,63 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
   // bottom (once a conversation has started), so it's one function instead of two copies.
   // Phones: 44px round buttons instead of 52 — three 52px circles left the text box itself
   // only ~140px wide on a 390px screen. 44 is still a full-size touch target.
-  const composerBtn = mobile ? 44 : 52;
+  // Phone composer, Claude-app style: one rounded card — the text box on top, then a row with
+  // ＋ (attach) on the left and mic + a round ↑ send (■ stop while replying) on the right.
+  // Same handlers/refs as the desktop row; only one of the two is ever rendered.
+  const renderPhoneComposerCard = () => (
+    <div style={{ flex: 1, minWidth: 0, background: T.inputBg, border: `1px solid ${T.border}`, borderRadius: 24, padding: "10px 10px 8px 14px", boxShadow: isDark ? "none" : "0 2px 12px rgba(0,0,0,0.06)" }}>
+      <textarea
+        ref={inputRef}
+        className="fm-tutor-input"
+        data-tour="tutor"
+        value={input}
+        onChange={e => setInput(e.target.value)}
+        onKeyDown={e => { clearTimeout(autoSendTimerRef.current); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+        onPaste={onInputPaste}
+        placeholder={`Ask ${tutorName || "your tutor"} anything…`}
+        rows={1}
+        style={{
+          display: "block", width: "100%", padding: "4px 2px", border: "none", outline: "none", fontSize: 16,
+          resize: "none", height: INPUT_MIN_H, maxHeight: INPUT_MAX_H, overflowY: "hidden", boxSizing: "border-box",
+          background: "transparent", color: T.inputColor, lineHeight: 1.4, fontFamily: "inherit",
+        }}
+      />
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
+        <button type="button" onClick={() => setShowAttachMenu(true)} title="Attach a photo or document" aria-label="Attach" style={{ width: 34, height: 34, borderRadius: "50%", background: "transparent", color: T.text, border: `1px solid ${T.border}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, padding: 0 }}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M8 3v10M3 8h10" /></svg>
+        </button>
+        <div style={{ flex: 1 }} />
+        {dictationSupported && (
+          <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} aria-label={dictating ? "Stop dictating" : "Dictate"} style={{ width: 34, height: 34, borderRadius: "50%", background: dictating ? "#ef4444" : "transparent", color: dictating ? "#fff" : T.textMuted, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, padding: 0 }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="23" /></svg>
+          </button>
+        )}
+        {(loading || streaming) ? (
+          <button onClick={stopReply} title="Stop" aria-label="Stop" style={{ width: 34, height: 34, borderRadius: "50%", background: col.primary, color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, padding: 0 }}>
+            <span style={{ width: 11, height: 11, borderRadius: 2, background: "#fff" }} />
+          </button>
+        ) : (
+          <button onClick={() => send()} disabled={!input.trim()} title="Send" aria-label="Send" style={{ width: 34, height: 34, borderRadius: "50%", background: input.trim() ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0, padding: 0 }}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" /></svg>
+          </button>
+        )}
+      </div>
+    </div>
+  );
   const renderComposer = () => (
     <>
       <input ref={tutorPhotoInputRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => { Array.from(e.target.files).forEach(attachFile); e.target.value = ""; }} />
       <input ref={tutorDocInputRef} type="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.csv,.md" multiple style={{ display: "none" }} onChange={e => { Array.from(e.target.files).forEach(attachFile); e.target.value = ""; }} />
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) attachFile(f); }} />
+      {phoneUI ? renderPhoneComposerCard() : (<>
       {/* 52px, matching INPUT_MIN_H exactly (not the 48px these used to be) — this row is
           bottom-aligned so the textarea can grow upward as you type multiple lines, but at
           the textarea's own resting single-line height that left a 4px gap floating above
           these buttons instead of lining up flush with the box next to them. */}
-      <button type="button" onClick={() => setShowAttachMenu(true)} title="Attach a photo or document" style={{ width: composerBtn, height: composerBtn, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+      <button type="button" onClick={() => setShowAttachMenu(true)} title="Attach a photo or document" style={{ width: 52, height: 52, borderRadius: "50%", background: isDark ? col.primary + "22" : col.light, color: col.primary, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
       </button>
+      </>)}
       {/* Same tiny iOS-style action sheet as the Calendar's "File" button — a grouped card of
           the three choices, then a separate "Cancel" pill below it, anchored to the bottom. */}
       {showAttachMenu && (
@@ -17455,8 +17570,9 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         </div>
       )}
       <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); attachFile(file); }} />
+      {!phoneUI && (<>
       {dictationSupported && (
-        <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: composerBtn, height: composerBtn, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
+        <button type="button" onClick={startDictation} title={dictating ? "Stop dictating" : "Dictate your message"} style={{ width: 52, height: 52, borderRadius: "50%", background: dictating ? "#ef4444" : (isDark ? col.primary + "22" : col.light), color: dictating ? "#fff" : col.primary, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s" }}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="23" /><line x1="8" y1="23" x2="16" y2="23" /></svg>
         </button>
       )}
@@ -17477,14 +17593,15 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         }}
       />
       {(loading || streaming) ? (
-        <button onClick={stopReply} title="Stop" style={{ width: composerBtn, height: composerBtn, borderRadius: "50%", background: col.primary, color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+        <button onClick={stopReply} title="Stop" style={{ width: 52, height: 52, borderRadius: "50%", background: col.primary, color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <span style={{ width: 14, height: 14, borderRadius: 3, background: "#fff" }} />
         </button>
       ) : (
-        <button onClick={() => send()} disabled={!input.trim()} style={{ width: composerBtn, height: composerBtn, borderRadius: "50%", background: input.trim() ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
+        <button onClick={() => send()} disabled={!input.trim()} style={{ width: 52, height: 52, borderRadius: "50%", background: input.trim() ? col.primary : T.border, color: "#fff", border: "none", cursor: input.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", flexShrink: 0 }}>
           <svg width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><polyline points="4,12 8,4 12,12"/><polyline points="6,9 10,9"/></svg>
         </button>
       )}
+      </>)}
     </>
   );
 
@@ -17708,8 +17825,22 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         </div>
       )}
 
-      {isEmpty ? (
-        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: mobile ? "24px 0" : "24px 20px", gap: 20 }}>
+      {isEmpty && phoneUI ? (
+        // Phone, Claude-app style: the greeting sits in the middle of the screen and the
+        // composer stays docked at the bottom where your thumb is (suggestions just above it).
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: "24px 8px" }}>
+            <div style={{ width: 44, height: 44, borderRadius: "50%", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}88)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <svg width="21" height="21" viewBox="0 0 18 19" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
+            </div>
+            <div style={{ fontSize: 24, fontWeight: 700, color: T.text, textAlign: "center", lineHeight: 1.25 }}>What can I help you study?</div>
+          </div>
+          {renderAttachments()}
+          <div style={{ flexShrink: 0, paddingBottom: 8 }}>{renderSuggestions()}</div>
+          <div style={{ flexShrink: 0, display: "flex", paddingBottom: 10 }}>{renderComposer()}</div>
+        </div>
+      ) : isEmpty ? (
+        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px 20px", gap: 20 }}>
           <div style={{ width: 56, height: 56, borderRadius: "50%", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}88)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
             {/* viewBox centers the glyph — without it the raw path coordinates render flush
                 to one side of the box instead of centered within it. */}
@@ -17721,7 +17852,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
             {renderAttachments()}
           </div>
 
-          <div style={{ width: "100%", maxWidth: 560, display: "flex", gap: mobile ? 6 : 8, alignItems: "flex-end" }}>
+          <div style={{ width: "100%", maxWidth: 560, display: "flex", gap: 8, alignItems: "flex-end" }}>
             {renderComposer()}
           </div>
 
@@ -17741,7 +17872,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
           const isLastOfGroup = i === messages.length - 1 || messages[i + 1].role !== m.role;
           return (
           <div key={i} className="tutor-msg-row" style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", gap: 8, alignItems: m.role === "user" ? "flex-end" : "flex-start", marginTop: i === 0 ? 0 : (sameAsPrev ? 4 : 16) }}>
-            {m.role === "ai" && (
+            {m.role === "ai" && !phoneUI && (
               isLastOfGroup ? (
                 <div style={{ width: 28, height: 28, borderRadius: "50%", background: minimal ? T.surface2 : (isDark ? col.primary + "33" : col.light), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                   <svg width="14" height="14" viewBox="0 0 14 15" fill="none" stroke={minimal ? T.textMuted : col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
@@ -17760,6 +17891,8 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                 background: minimal ? T.surface2 : (isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.015)"),
                 border: `1px solid ${isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)"}`,
                 color: T.text, fontSize: 13, lineHeight: 1.6, whiteSpace: "normal",
+                // Phone: Claude-app style — the reply is just text on the page, full width.
+                ...(phoneUI ? { maxWidth: "100%", width: "100%", padding: "2px 2px", borderRadius: 0, background: "transparent", border: "none", fontSize: 15, lineHeight: 1.65 } : null),
               }}>
                 {m.imageLoading ? (
                   // The F mark inside a circular bubble, filling like a liquid gauge while the
@@ -17873,6 +18006,8 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                     background: col.primary, color: readableTextOn(col.primary),
                     fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap",
                     boxShadow: (isDark || minimal) ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
+                    // Phone: Claude-app style — a soft neutral bubble, not a brand-colored one.
+                    ...(phoneUI ? { borderRadius: 18, background: isDark ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.055)", color: T.text, fontSize: 15, lineHeight: 1.5, boxShadow: "none" } : null),
                   }}>
                     {m.text}
                   </div>
@@ -17901,9 +18036,11 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         })}
         {loading && (showThinking || loadingLabel) && (
           <div style={{ display: "flex", justifyContent: "flex-start", gap: 8, alignItems: "flex-end" }}>
+            {!phoneUI && (
             <div style={{ width: 28, height: 28, borderRadius: "50%", background: isDark ? col.primary + "33" : col.light, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="14" height="14" fill="none" stroke={col.primary} strokeWidth="2" strokeLinecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 13c0-2.5 2.4-4.5 6-4.5s6 2 6 4.5"/></svg>
             </div>
+            )}
             <div style={{ padding: "12px 16px", background: T.surface, border: `1px solid ${T.border}`, borderRadius: "18px 18px 18px 4px", display: "flex", alignItems: "center", gap: 5 }}>
               {[0, 1, 2].map(d => (
                 <span key={d} style={{ width: 7, height: 7, borderRadius: "50%", background: col.primary, display: "inline-block", animation: minimal ? `blink 1s ${d * 0.15}s steps(1) infinite` : `floatDot 1.9s ${d * 0.22}s infinite ease-in-out` }} />
@@ -17928,13 +18065,18 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
 
       {renderAttachments()}
 
-      {/* Suggestions — auto-scrolls, pausing for 4s after you click one or scroll it yourself */}
+      {/* Suggestions — auto-scrolls, pausing for 4s after you click one or scroll it yourself.
+          (Phone: Claude-style, so no strip once a chat is going — just the composer.) */}
+      {!phoneUI && (
       <div style={{ padding: `8px ${chatSideR} 8px ${chatSideL}`, borderTop: `1px solid ${T.border}`, flexShrink: 0 }}>
         {renderSuggestions()}
       </div>
+      )}
 
       {/* Input */}
-      <div style={{ padding: `10px ${chatSideR} 10px ${chatSideL}`, borderTop: `1px solid ${T.border}`, background: T.header, display: "flex", gap: 8, flexShrink: 0, alignItems: "flex-end" }}>
+      <div style={phoneUI
+        ? { padding: "6px 0 10px", display: "flex", flexShrink: 0 }
+        : { padding: `10px ${chatSideR} 10px ${chatSideL}`, borderTop: `1px solid ${T.border}`, background: T.header, display: "flex", gap: 8, flexShrink: 0, alignItems: "flex-end" }}>
         {renderComposer()}
       </div>
       </>)}
@@ -20690,6 +20832,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   const minimal = useContext(MinimalModeContext);
   const tabletMode = useContext(TabletModeContext);
   const mobile = useContext(MobileModeContext);
+  const phoneUI = mobile && isPhoneScreen(); // phone-only toolbar trim (never iPad / narrow desktop)
   const latexMode = useContext(LatexModeContext);
   const notesFileInputRef = useRef(null);
   const notesFolderInputRef = useRef(null);
@@ -21943,7 +22086,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       </ToolbarIconBtn>
       {/* Phones: desktop-only extras (page zoom, font family, extra alignments, spacing,
           indent) are left off so the bar is two rows, not four — it filled ~40% of the screen. */}
-      {!mobile && (<>
+      {!phoneUI && (<>
       {toolbarDivider}
       <select value={pageZoom} onChange={e => setPageZoom(Number(e.target.value))} style={{ ...toolbarSelect, width: 76 }} title="Zoom">
         {ZOOM_LEVELS.map(z => <option key={z} value={z}>{z}%</option>)}
@@ -21956,7 +22099,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         <option value="2">Heading 2</option>
         <option value="3">Heading 3</option>
       </select>
-      {!mobile && (<>
+      {!phoneUI && (<>
       {toolbarDivider}
       <select value={fmt.fontCss || "cur"} onMouseDown={() => restoreSavedRange()} onChange={e => setFontFamily(e.target.value === "cur" ? null : e.target.value)} style={{ ...toolbarSelect, width: 140 }} title="Font">
         {!fmt.fontCss && <option value="cur" disabled hidden>{fmt.fontLabel}</option>}
@@ -22011,7 +22154,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       <ToolbarIconBtn isDark={isDark} title="Align left" onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyLeft"); syncContentFromDom(); } }}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M2 8h9M2 12h14M2 16h9" /></svg>
       </ToolbarIconBtn>
-      {!mobile && (<>
+      {!phoneUI && (<>
       <ToolbarIconBtn isDark={isDark} title="Align center" onClick={() => { if (restoreSavedRange()) { document.execCommand("justifyCenter"); syncContentFromDom(); } }}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h14M4.5 8h9M2 12h14M4.5 16h9" /></svg>
       </ToolbarIconBtn>
@@ -22039,7 +22182,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       <ToolbarIconBtn isDark={isDark} title="Checklist" onClick={toggleChecklist}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="0.8" y="2.3" width="4" height="4" rx="1" /><path d="M1.6 4.3l1 1 1.8-2" /><path d="M6.5 4.3h10" /><rect x="0.8" y="11.3" width="4" height="4" rx="1" /><path d="M6.5 13.3h10" /></svg>
       </ToolbarIconBtn>
-      {!mobile && (<>
+      {!phoneUI && (<>
       {toolbarDivider}
       <ToolbarIconBtn isDark={isDark} title="Decrease indent" onClick={() => changeIndent(-1)}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h14M8 8h8M8 13h8M2 16h14" /><path d="M5.5 6.5l-2.5 2 2.5 2" /></svg>

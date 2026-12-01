@@ -1,4 +1,4 @@
-import type { Metadata, Viewport } from "next";
+import type { Metadata } from "next";
 import "./globals.css";
 import "katex/dist/katex.min.css";
 import { SITE_URL } from "./site";
@@ -41,23 +41,6 @@ export const metadata: Metadata = {
     index: true,
     follow: true,
   },
-  // "Add to Home Screen" on iPhone opens it full-screen like an app, with no Safari bars;
-  // black-translucent lets the app draw under the status bar (the app pads for it itself).
-  appleWebApp: {
-    capable: true,
-    title: "F-Minus",
-    statusBarStyle: "black-translucent",
-  },
-};
-
-// viewportFit "cover": the app fills the whole screen, under the notch/status bar and the
-// browser toolbar, instead of stopping short and leaving Safari to fill those strips with a
-// tinted band. The app shell pads itself with env(safe-area-inset-*) so nothing ends up
-// under them.
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  viewportFit: "cover",
 };
 
 export default function RootLayout({
