@@ -3154,7 +3154,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
     .lp-glow { position: absolute; border-radius: 50%; filter: blur(70px); pointer-events: none; z-index: 0; }
     .lp-glow-a { animation: lpFloat 13s ease-in-out infinite; }
     .lp-glow-b { animation: lpFloat2 16s ease-in-out infinite; }
-    .lp-nav { position: sticky; top: 0; z-index: 30; background: var(--lp-navbg); backdrop-filter: saturate(1.5) blur(14px); -webkit-backdrop-filter: saturate(1.5) blur(14px); border-bottom: 1px solid var(--lp-border); }
+    .lp-nav { position: sticky; top: 0; z-index: 30; padding-top: env(safe-area-inset-top); background: var(--lp-navbg); backdrop-filter: saturate(1.5) blur(14px); -webkit-backdrop-filter: saturate(1.5) blur(14px); border-bottom: 1px solid var(--lp-border); }
     .lp-cta { position: relative; border: none; cursor: pointer; color: #fff; font-weight: 700; background: linear-gradient(135deg, var(--lp-p), var(--lp-pd)); box-shadow: 0 10px 30px var(--lp-glow), inset 0 1px 0 rgba(255,255,255,.22); transition: transform .18s var(--lp-ease), box-shadow .25s ease, filter .18s ease; }
     .lp-cta:hover { transform: translateY(-2px); box-shadow: 0 16px 40px var(--lp-glow), inset 0 1px 0 rgba(255,255,255,.28); filter: brightness(1.04); }
     .lp-cta:active { transform: translateY(0); }
@@ -3770,6 +3770,18 @@ export default function FMinusAI() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, []);
+  // On-screen keyboard: the visual viewport shrinks well below the window's height. While
+  // it's up, the phone tab bar is hidden so the keyboard + composer get the space (the tab
+  // bar would otherwise sit wedged between the field you're typing in and the keyboard).
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!vv) return;
+    const check = () => setKeyboardOpen(window.innerHeight - vv.height > 150);
+    check();
+    vv.addEventListener("resize", check);
+    return () => vv.removeEventListener("resize", check);
+  }, []);
   // iOS Safari zooms the whole page in whenever a field under 16px gets focus (almost every
   // input here is 13–15px) and never zooms back out, so typing a card or a chat message left
   // the app stuck half off-screen. maximum-scale=1 stops ONLY that auto-zoom on iOS — iOS
@@ -4139,6 +4151,13 @@ export default function FMinusAI() {
   // Night mode only ever swaps a LIGHT background choice to a dark one — if the student already
   // picked a dark background, or night mode isn't active, their own bgKey is used as-is.
   const bgOpt = (!bgSchedule.enabled && nightActive && !BG_OPTIONS[activeBgKey].dark) ? BG_OPTIONS.midnight : BG_OPTIONS[activeBgKey];
+  // The page behind the app (what shows when Safari over-scrolls, and what it samples to tint
+  // its own status bar/toolbar) matches the app's background instead of default white.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.style.backgroundColor = bgOpt.hex;
+    document.body.style.backgroundColor = bgOpt.hex;
+  }, [bgOpt.hex]);
   // The page behind the app wears the app's own background, so a scroll bounce (or any sliver
   // the app doesn't cover) shows the same color instead of a white strip.
   useEffect(() => {
@@ -6203,6 +6222,7 @@ export default function FMinusAI() {
   // with a constant 56px placeholder below reserving its rail width so nothing else has to move.
   // Mobile and tablet are never in this state at all — their drawer is always fixed/overlaid.
   const sidebarOverlays = !isMobile && !minimalMode && !isTablet;
+  const showTabBar = isMobile && !focusMode && !keyboardOpen && page !== "study" && !(page === "notes" && notesEditorOpen);
 
   // Before the app shows, wait for storage, then require an account. A first-time
   // visitor sees the marketing LandingScreen; a CTA there reveals the AuthScreen.
@@ -6254,6 +6274,13 @@ export default function FMinusAI() {
     <FocusModeContext.Provider value={focusMode}>
     <div style={{
       display: "flex", height: "100dvh",
+      // The viewport is edge-to-edge (viewportFit "cover" in layout.tsx), so keep content out
+      // from under a landscape notch; top/bottom insets are handled by the column's spacers.
+      paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)", boxSizing: "border-box",
+      // How much of the screen the phone tab bar / top safe area take — TutorPage sizes its
+      // column off the visual viewport by hand, so it reads these to stay clear of both.
+      "--fm-tabbar-h": showTabBar ? "calc(57px + env(safe-area-inset-bottom))" : "0px",
+      "--fm-top-inset": (isMobile || isTablet) ? "env(safe-area-inset-top)" : "0px",
       background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
@@ -6510,6 +6537,7 @@ export default function FMinusAI() {
           transition: "transform 0.26s cubic-bezier(.4,0,.2,1)",
           ...solidGlass, borderRight: `1px solid ${T.border}`,
           display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 200,
+          paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)", paddingLeft: "env(safe-area-inset-left)", boxSizing: "border-box",
           boxShadow: mobileNavOpen ? "0 12px 40px rgba(0,0,0,0.35)" : "none",
         } : sidebarOverlays ? {
           position: "fixed", top: 0, bottom: 0, left: 0, width: sidebarW, willChange: "width",
@@ -6619,6 +6647,9 @@ export default function FMinusAI() {
 
       {/* ── MAIN ── */}
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
+        {/* Status-bar strip: with the page drawn edge to edge, this keeps the header below the
+            clock/notch and paints that strip the header's own color (not a Safari tint band). */}
+        {(isMobile || isTablet) && <div style={{ flexShrink: 0, height: "env(safe-area-inset-top)", background: isTablet ? "transparent" : T.header }} />}
         {/* Top bar — tablet has no permanent header at all (reclaims the height for content,
             Tutor especially); its one job here (opening the sidebar) moves to the floating
             button below, and notifications/profile move into the sidebar's Logo row above. */}
@@ -6725,7 +6756,7 @@ export default function FMinusAI() {
             inside the drawer, not here. */}
         {isTablet && !mobileNavOpen && (
           <button onClick={() => setMobileNavOpen(true)} title="Menu" aria-label="Open navigation menu" style={{
-            position: "fixed", top: 14, left: 14, zIndex: 55, width: 42, height: 42, borderRadius: "50%",
+            position: "fixed", top: "calc(14px + env(safe-area-inset-top))", left: "calc(14px + env(safe-area-inset-left))", zIndex: 55, width: 42, height: 42, borderRadius: "50%",
             background: isDark ? "#20242cE6" : "#ffffffE6", border: `1px solid ${T.border}`, boxShadow: "var(--sh-lg)",
             backdropFilter: "blur(12px)", display: "flex", alignItems: "center", justifyContent: "center",
             cursor: "pointer", padding: 0,
@@ -6740,7 +6771,7 @@ export default function FMinusAI() {
         )}
 
         <TimerPopup timer={timer} setTimer={setTimer} top={12} right={16} col={col} T={T} isDark={isDark} />
-        {isTablet && timer && <div style={{ position: "fixed", top: 14, right: 20 + 42 + 12, zIndex: 150 }}><TimerChip timer={timer} setTimer={setTimer} col={col} T={T} floating /></div>}
+        {isTablet && timer && <div style={{ position: "fixed", top: "calc(14px + env(safe-area-inset-top))", right: 20 + 42 + 12, zIndex: 150 }}><TimerChip timer={timer} setTimer={setTimer} col={col} T={T} floating /></div>}
         <QuickSearch open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} navGroups={navGroups} sets={sets} navigate={navigate} setActiveSet={setActiveSet} setStudyMode={setStudyMode} col={col} T={T} />
 
         {/* Page content */}
@@ -6774,8 +6805,9 @@ export default function FMinusAI() {
             hamburger → drawer → item every time. It's in the column's normal flow (not
             position:fixed), so <main> simply ends above it and nothing ever scrolls underneath.
             Everything else (Explore, Bin, Badges, Progress, Settings) stays in the drawer.
-            Hidden while studying a set or editing a note, where the screen belongs to the task. */}
-        {isMobile && !focusMode && page !== "study" && !(page === "notes" && notesEditorOpen) && (
+            Hidden while studying a set or editing a note, where the screen belongs to the task,
+            and while the keyboard is up. */}
+        {showTabBar && (
           <nav aria-label="Main" style={{
             flexShrink: 0, display: "flex", justifyContent: "space-around", alignItems: "stretch",
             background: T.header, borderTop: `1px solid ${T.border}`,
@@ -6806,6 +6838,7 @@ export default function FMinusAI() {
             })}
           </nav>
         )}
+        {(isMobile || isTablet) && !showTabBar && !keyboardOpen && <div style={{ flexShrink: 0, height: "env(safe-area-inset-bottom)" }} />}
       </div>
 
       {/* Tutor quick-access panel — a floating card over whatever page is open (Notion-
@@ -17563,7 +17596,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
 
   return (
     <div style={{
-      display: "flex", height: inPanel ? "100%" : (viewportH != null ? (viewportH - (tablet ? 0 : 56)) / zoom : `calc((100dvh - ${tablet ? 0 : 56}px) / ${zoom})`),
+      display: "flex", height: inPanel ? "100%" : `calc((${viewportH != null ? viewportH + "px" : "100dvh"} - ${tablet ? 0 : 56}px - var(--fm-top-inset, 0px) - var(--fm-tabbar-h, 0px)) / ${zoom})`,
       // Only the full page, never the floating quick-access panel — that panel's own drag/
       // resize math (in the parent App component) reads real mouse/window coordinates and
       // was never written with zoom in mind; scoping this to !inPanel keeps it out of scope

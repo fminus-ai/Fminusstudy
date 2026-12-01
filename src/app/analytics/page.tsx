@@ -88,7 +88,7 @@ export default function AnalyticsDashboard() {
   }, []);
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0e0e0e", color: "#fff", fontFamily: "system-ui, sans-serif", padding: "40px 24px" }}>
+    <div style={{ minHeight: "100vh", background: "#0e0e0e", color: "#fff", fontFamily: "system-ui, sans-serif", padding: "calc(40px + env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom))" }}>
       <div style={{ maxWidth: 960, margin: "0 auto" }}>
         <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 4 }}>F-Minus usage analytics</h1>
         <p style={{ color: "#888", fontSize: 14, marginBottom: 24 }}>
