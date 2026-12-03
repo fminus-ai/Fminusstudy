@@ -13821,8 +13821,10 @@ const weekRange = (e) => {
 };
 // Side-by-side lanes for overlapping blocks, like any real calendar — each run of mutually
 // overlapping events splits the column width between however many lanes it needs.
+// Entries can be events (placed by their own time) or ready-made { e, start, end, seg } pieces —
+// a multi-day timed event is one piece per day it covers.
 function layoutWeekDay(list) {
-  const items = list.map(e => ({ e, ...weekRange(e) })).sort((a, b) => a.start - b.start || b.end - a.end);
+  const items = list.map(x => (x && x.e ? { ...x } : { e: x, ...weekRange(x) })).sort((a, b) => a.start - b.start || b.end - a.end);
   const out = [];
   let cluster = [], laneEnds = [], clusterEnd = -1;
   const flush = () => { cluster.forEach(it => { it.lanes = laneEnds.length; }); out.push(...cluster); cluster = []; laneEnds = []; };
@@ -13857,9 +13859,20 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
   const holidayMap = {};
   [...new Set(dates.map(d => d.getFullYear()))].forEach(y => getHolidays(y).forEach(h => { holidayMap[h.date] = h.name; }));
 
-  const isTimed = (e) => /^\d{2}:\d{2}$/.test(e.time || "") && !(e.endDate && e.endDate > e.date);
-  const allDayByDay = dateStrs.map(ds => events.filter(e => !isTimed(e) && (e.endDate && e.endDate > e.date ? e.date <= ds && ds <= e.endDate : e.date === ds)));
-  const timedByDay = dateStrs.map(ds => layoutWeekDay(events.filter(e => isTimed(e) && e.date === ds)));
+  const hasTime = (e) => /^\d{2}:\d{2}$/.test(e.time || "");
+  const isMultiDay = (e) => !!(e.endDate && e.endDate > e.date);
+  const isTimed = (e) => hasTime(e) && !isMultiDay(e);
+  // A multi-day event with a start time (e.g. Sun 10 AM → Tue 3 PM) is drawn in the hours on
+  // every day it covers: from its start on day one, all day in between, until its end on the last.
+  const allDayByDay = dateStrs.map(ds => events.filter(e => !hasTime(e) && (isMultiDay(e) ? e.date <= ds && ds <= e.endDate : e.date === ds)));
+  const timedByDay = dateStrs.map(ds => layoutWeekDay([
+    ...events.filter(e => isTimed(e) && e.date === ds),
+    ...events.filter(e => hasTime(e) && isMultiDay(e) && e.date <= ds && ds <= e.endDate).map(e => {
+      const start = ds === e.date ? weekMin(e.time) : 0;
+      const end = ds === e.endDate ? (/^\d{2}:\d{2}$/.test(e.endTime || "") ? weekMin(e.endTime) : 24 * 60) : 24 * 60;
+      return { e, start, end: Math.max(end, start + WEEK_SNAP), seg: true };
+    }),
+  ]));
 
   // The hour grid gets whatever height is left on screen, like the month grid does.
   const scrollRef = useRef(null);
@@ -13933,7 +13946,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
         const lo = Math.min(d.anchor, cur), hi = Math.max(d.anchor + WEEK_SNAP, cur);
         // Dragging sideways into other days makes it a multi-day event (from the first day
         // to the last one the pointer covers).
-        upd = { ...upd, start: lo, end: Math.min(hi, 24 * 60), dayEnd: dayIdx };
+        upd = { ...upd, start: lo, end: Math.min(hi, 24 * 60), dayEnd: dayIdx, cur };
       } else if (d.kind === "move") {
         const start = Math.max(0, Math.min(24 * 60 - d.len, snap(minute - d.grab)));
         // Dragged off the calendar entirely = delete on release.
@@ -13954,7 +13967,15 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
       if (d.moved) { justDraggedRef.current = true; setTimeout(() => { justDraggedRef.current = false; }, 0); }
       if (d.kind === "create" && d.moved && d.dayEnd !== d.day0) {
         const a = Math.min(d.day0, d.dayEnd), b = Math.max(d.day0, d.dayEnd);
-        onCreateRange(dateStrs[a], "", "", dateStrs[b]);
+        if (d.allDay) onCreateRange(dateStrs[a], "", "", dateStrs[b]);
+        else {
+          // Dragged across days in the hours: starts at the time it was grabbed on the first
+          // day and ends at the time it was let go on the last (either direction).
+          const fwd = d.dayEnd > d.day0;
+          const startMin = fwd ? d.anchor : (d.cur ?? d.anchor);
+          const endMin = Math.max(WEEK_SNAP, Math.min(24 * 60, fwd ? (d.cur ?? d.anchor + WEEK_SNAP) : d.anchor + WEEK_SNAP));
+          onCreateRange(dateStrs[a], weekHHMM(startMin), weekHHMM(endMin), dateStrs[b]);
+        }
       } else if (d.kind === "create" && d.allDay) {
         // A plain click on the All day strip is handled by the cell's own onClick.
         if (d.moved) onCreateRange(dateStrs[d.day0], "", "");
@@ -13998,26 +14019,28 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
   const spanLabel = spanDrag ? `${dates[spanDrag.a].toLocaleDateString("default", { weekday: "short", month: "short", day: "numeric" })} – ${dates[spanDrag.b].toLocaleDateString("default", { weekday: "short", month: "short", day: "numeric" })}` : "";
   const allDayCreateIdx = drag && drag.kind === "create" && drag.allDay && drag.moved && !spanDrag ? drag.day0 : -1;
 
-  const block = (e, start, end, leftPct, widthPct, { ghost = false, key } = {}) => {
+  const block = (e, start, end, leftPct, widthPct, { ghost = false, key, seg = false } = {}) => {
     const top = (start / 60) * WEEK_HOUR_H;
     const height = Math.max(((end - start) / 60) * WEEK_HOUR_H - 2, 16);
     const roomy = height >= 34;
+    const dayLbl = (ds) => new Date(ds + "T12:00:00").toLocaleDateString("default", { weekday: "short" });
+    const range = seg ? `${dayLbl(e.date)} ${formatEventTime(e.time)} – ${dayLbl(e.endDate)}${e.endTime ? " " + formatEventTime(e.endTime) : ""}` : fmtRange(start, end);
     return (
       <div key={key || e.id}
-        onPointerDown={ghost ? undefined : (ev) => { ev.stopPropagation(); const { minute } = pointAt(ev.clientX, ev.clientY); const r = weekRange(e); beginDrag({ kind: "move", event: e, dayIdx: dateStrs.indexOf(e.date), start: r.start, end: r.end, len: r.end - r.start, grab: minute - r.start, zone: "grid" }, ev); }}
-        onClick={ghost ? undefined : (ev) => { ev.stopPropagation(); if (lastPointerRef.current !== "mouse") onEditEvent(e); }}
-        title={`${e.title} · ${fmtRange(start, end)}${e.description ? `\n${e.description}` : ""}`}
+        onPointerDown={ghost ? undefined : seg ? (ev) => ev.stopPropagation() : (ev) => { ev.stopPropagation(); const { minute } = pointAt(ev.clientX, ev.clientY); const r = weekRange(e); beginDrag({ kind: "move", event: e, dayIdx: dateStrs.indexOf(e.date), start: r.start, end: r.end, len: r.end - r.start, grab: minute - r.start, zone: "grid" }, ev); }}
+        onClick={ghost ? undefined : (ev) => { ev.stopPropagation(); if (seg || lastPointerRef.current !== "mouse") onEditEvent(e); }}
+        title={`${e.title} · ${range}${e.description ? `\n${e.description}` : ""}`}
         style={{
           position: "absolute", top: top + 1, height, left: `calc(${leftPct}% + 2px)`, width: `calc(${widthPct}% - 4px)`,
           background: isDark ? e.color + "4d" : e.color + "2e", borderLeft: `3px solid ${e.color}`, borderRadius: 6,
-          padding: roomy ? "3px 6px" : "0 6px", overflow: "hidden", cursor: ghost ? "grabbing" : "grab", color: T.text,
+          padding: roomy ? "3px 6px" : "0 6px", overflow: "hidden", cursor: ghost ? "grabbing" : seg ? "pointer" : "grab", color: T.text,
           boxShadow: ghost ? "0 6px 16px rgba(0,0,0,0.18)" : "none", opacity: !ghost && draggingId === e.id && drag?.moved ? 0.35 : 1,
           zIndex: ghost ? 5 : 2, userSelect: "none", touchAction: "auto",
           display: "flex", flexDirection: roomy ? "column" : "row", gap: roomy ? 1 : 6, alignItems: roomy ? "stretch" : "center",
         }}>
         <div style={{ fontSize: 11.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", lineHeight: 1.25 }}>{e.title}</div>
-        {!mobile && <div style={{ fontSize: 10.5, color: T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.25 }}>{fmtRange(start, end)}</div>}
-        {!ghost && (
+        {!mobile && <div style={{ fontSize: 10.5, color: T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.25 }}>{range}</div>}
+        {!ghost && !seg && (
           <div onPointerDown={(ev) => { ev.stopPropagation(); const r = weekRange(e); beginDrag({ kind: "resize", event: e, dayIdx: dateStrs.indexOf(e.date), start: r.start, end: r.end }, ev); }}
             onClick={ev => ev.stopPropagation()}
             title="Drag to change how long it lasts"
@@ -14093,7 +14116,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
                   onClick={(ev) => { if (lastPointerRef.current === "mouse") return; const { minute } = pointAt(ev.clientX, ev.clientY); const a = Math.floor(minute / 30) * 30; onCreateRange(ds, weekHHMM(a), weekHHMM(Math.min(a + WEEK_DEFAULT_LEN, 24 * 60))); }}
                   style={{ position: "relative", borderLeft: `1px solid ${lineColor}`, minWidth: 0, cursor: "crosshair",
                     background: isToday ? (isDark ? col.primary + "10" : col.light + "88") : isWeekend ? (isDark ? "#ffffff05" : "#00000003") : "transparent" }}>
-                  {timedByDay[i].map(it => block(it.e, it.start, it.end, (it.lane / it.lanes) * 100, 100 / it.lanes))}
+                  {timedByDay[i].map(it => block(it.e, it.start, it.end, (it.lane / it.lanes) * 100, 100 / it.lanes, { seg: it.seg, key: it.e.id + (it.seg ? ":" + ds : "") }))}
                   {isToday && (
                     <div style={{ position: "absolute", left: 0, right: 0, top: (nowMin / 60) * WEEK_HOUR_H, height: 2, background: "#ef4444", zIndex: 4, pointerEvents: "none" }}>
                       <div style={{ position: "absolute", left: -5, top: -4, width: 10, height: 10, borderRadius: "50%", background: "#ef4444" }} />
@@ -14228,8 +14251,8 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
   const DRAFT_ID = "__draft__";
   const draftPreview = showAdd && newEvent.date ? (() => {
     const endDate = newEvent.endDate && newEvent.endDate > newEvent.date ? newEvent.endDate : "";
-    const time = !endDate && /^\d{2}:\d{2}$/.test(newEvent.time || "") ? newEvent.time : "";
-    const endTime = time && /^\d{2}:\d{2}$/.test(newEvent.endTime || "") && newEvent.endTime > time ? newEvent.endTime : "";
+    const time = /^\d{2}:\d{2}$/.test(newEvent.time || "") ? newEvent.time : "";
+    const endTime = time && /^\d{2}:\d{2}$/.test(newEvent.endTime || "") && (endDate || newEvent.endTime > time) ? newEvent.endTime : "";
     const type = newEvent.type === "other" ? (newEvent.customType.trim() || "other") : newEvent.type;
     return { title: newEvent.title.trim() || "(No title)", date: newEvent.date, time, endTime, endDate, description: newEvent.description, color: newEvent.color, type };
   })() : null;
@@ -14262,12 +14285,11 @@ function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBad
     // Only a real end date AFTER the start date counts as a span — an end date equal to (or
     // before) the start is just a single-day event, so drop it rather than store a no-op range.
     const endDate = newEvent.endDate && newEvent.endDate > newEvent.date ? newEvent.endDate : "";
-    // A specific time only means anything for a single day — a multi-day event (a vacation
-    // spanning a week) is dropped back to all-day, same as the time input itself being hidden
-    // for one.
-    const time = !endDate && /^\d{2}:\d{2}$/.test(newEvent.time || "") ? newEvent.time : "";
-    // End time only means something with a start time, and only if it's actually later.
-    const endTime = time && /^\d{2}:\d{2}$/.test(newEvent.endTime || "") && newEvent.endTime > time ? newEvent.endTime : "";
+    // A multi-day event can have times too (starts Sun 10 AM, ends Tue 3 PM) — or none, for an
+    // all-day span like a vacation.
+    const time = /^\d{2}:\d{2}$/.test(newEvent.time || "") ? newEvent.time : "";
+    // End time needs a start time; on a single day it must also be later than the start.
+    const endTime = time && /^\d{2}:\d{2}$/.test(newEvent.endTime || "") && (endDate || newEvent.endTime > time) ? newEvent.endTime : "";
     const remind = normalizeRemind(newEvent.remind);
     // Ask for notification permission now, while there's a real click to attach it to, so the
     // reminder can reach them from another tab or app.
@@ -14885,7 +14907,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
                 (and the only option for a multi-day one, where a single clock time wouldn't
                 mean anything). Setting one is what lets the reminder below count down in
                 minutes/hours instead of just flagging "today". */}
-            {!newEvent.endDate && (
+            {(
               <div style={{ marginBottom: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <input type="time" value={newEvent.time} title="Start time" onChange={e => setNewEvent(p => {
@@ -14893,7 +14915,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
                     const v = e.target.value;
                     const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
                     if (!v) return { ...p, time: "", endTime: "" };
-                    if (p.time && p.endTime && p.endTime > p.time) {
+                    if (!p.endDate && p.time && p.endTime && p.endTime > p.time) {
                       const end = Math.min(toMin(v) + toMin(p.endTime) - toMin(p.time), 23 * 60 + 59);
                       return { ...p, time: v, endTime: `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}` };
                     }
@@ -14901,10 +14923,10 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
                   })} style={{ ...selStyle, flex: 1, minWidth: 0 }} />
                   {newEvent.time && <>
                     <span style={{ fontSize: 12, color: T.textMuted }}>to</span>
-                    <input type="time" value={newEvent.endTime} title="End time" min={newEvent.time} onChange={e => setNewEvent(p => ({ ...p, endTime: e.target.value }))} style={{ ...selStyle, flex: 1, minWidth: 0 }} />
+                    <input type="time" value={newEvent.endTime} title={newEvent.endDate ? "End time on the last day" : "End time"} min={newEvent.endDate ? undefined : newEvent.time} onChange={e => setNewEvent(p => ({ ...p, endTime: e.target.value }))} style={{ ...selStyle, flex: 1, minWidth: 0 }} />
                   </>}
                 </div>
-                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 4 }}>Optional — leave blank for an all-day event. Add an end time to block out how long it lasts on the Week view.</div>
+                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 4 }}>{newEvent.endDate ? "Optional — leave blank for all-day. With a start time it shows in the hours on the Week view, from the first day's start to the last day's end." : "Optional — leave blank for an all-day event. Add an end time to block out how long it lasts on the Week view."}</div>
                 {newEvent.time && (
                   <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, fontSize: 12.5, color: T.textMuted }}>
                     <span style={{ flexShrink: 0 }}>Remind me</span>
@@ -14916,7 +14938,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
               </div>
             )}
             <label style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: newEvent.endDate ? 8 : 10, fontSize: 12.5, color: T.textMuted, cursor: "pointer" }}>
-              <input type="checkbox" checked={!!newEvent.endDate} onChange={e => setNewEvent(p => ({ ...p, endDate: e.target.checked ? p.date : "", time: e.target.checked ? "" : p.time }))} />
+              <input type="checkbox" checked={!!newEvent.endDate} onChange={e => setNewEvent(p => ({ ...p, endDate: e.target.checked ? p.date : "" }))} />
               Multi-day event (e.g. a vacation)
             </label>
             {!!newEvent.endDate && (
