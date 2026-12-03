@@ -6460,6 +6460,8 @@ export default function FMinusAI() {
         .fm-note-editor h3 { font-size: 1.1em; font-weight: 800; }
         .fm-note-editor blockquote { border-left: 3px solid currentColor; opacity: .85; padding-left: 12px; margin: 8px 0; font-style: italic; }
         .fm-note-editor ul, .fm-note-editor ol { padding-left: 26px; margin: 4px 0; }
+        .fm-note-editor li::marker { font-size: var(--fm-marker-size, 1em); }
+        .fm-note-editor ol > li { margin-left: max(0px, calc(var(--fm-marker-size, 14px) * 1.1 - 26px)); }
         .fm-note-editor ol { list-style: decimal; }
         .fm-note-editor ol ol { list-style: lower-alpha; }
         .fm-note-editor ol ol ol { list-style: lower-roman; }
@@ -18805,6 +18807,27 @@ function ToggleBlock({ title, color, headingColor, marks, onMarkClick, lineIndex
   );
 }
 
+// A list's bullet/number is drawn at the size of the text it starts with ("• ha" in 48px gets
+// a 48px dot), like Google Docs/Word — not stuck at the note's base size.
+function leadingSizeStyle(t) {
+  const lead = (String(t || "").match(/^(?:\{\{[^}]*\}\})+/) || [""])[0];
+  const m = lead.match(/\{\{size:([^}]+)\}\}/);
+  return m ? { fontSize: m[1] } : {};
+}
+// Editor: same rule for the browser's own list markers — each <li> carries the size of its first
+// letter in --fm-marker-size, which the li::marker CSS uses.
+function syncListMarkerSizes(root) {
+  if (!root) return;
+  root.querySelectorAll("li").forEach(li => {
+    const walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.nodeValue.trim() && n.parentElement && n.parentElement.closest("li") === li) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP });
+    const first = walker.nextNode();
+    const size = first ? getComputedStyle(first.parentElement).fontSize : "";
+    const liSize = getComputedStyle(li).fontSize;
+    // Always set (even when equal) so a nested list never inherits its parent item's size.
+    const want = size || liSize;
+    if (li.style.getPropertyValue("--fm-marker-size") !== want) li.style.setProperty("--fm-marker-size", want);
+  });
+}
 function NoteText({ text, color, headingColor, marks, onMarkClick }) {
   const lines = String(text || "").split("\n");
   const titleCase = (s) => s.toLowerCase().replace(/\b([a-z])/g, (m, c) => c.toUpperCase());
@@ -18969,7 +18992,7 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
     if (/^\d+\.\s+/.test(line)) {
       const num = line.match(/^(\d+)\./)[1];
       const t = line.replace(/^\d+\.\s+/, "");
-      blocks.push(<div key={i} data-mline={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0, fontWeight: 700, minWidth: 18 }}>{num}.</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
+      blocks.push(<div key={i} data-mline={i} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0, fontWeight: 700, minWidth: "1.3em", ...leadingSizeStyle(t) }}>{num}.</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
       i++; continue;
     }
 
@@ -18981,13 +19004,13 @@ function NoteText({ text, color, headingColor, marks, onMarkClick }) {
     // just two differently-shaped bullets.
     if (/^ {2}-\s+/.test(line)) {
       const t = line.replace(/^ {2}-\s+/, "");
-      blocks.push(<div key={i} data-mline={i} style={{ display: "flex", gap: 7, fontSize: 13, lineHeight: 1.65, color, opacity: 0.88, margin: "1px 0 1px 20px" }}><span style={{ color: headingColor, flexShrink: 0 }}>-</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
+      blocks.push(<div key={i} data-mline={i} style={{ display: "flex", alignItems: "baseline", gap: 7, fontSize: 13, lineHeight: 1.65, color, opacity: 0.88, margin: "1px 0 1px 20px" }}><span style={{ color: headingColor, flexShrink: 0, ...leadingSizeStyle(t) }}>-</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
       i++; continue;
     }
 
     if (/^[•\-*]\s+/.test(line)) {
       const t = line.replace(/^[•\-*]\s+/, "");
-      blocks.push(<div key={i} data-mline={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0 }}>•</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
+      blocks.push(<div key={i} data-mline={i} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 14, lineHeight: 1.7, color, margin: "2px 0" }}><span style={{ color: headingColor, flexShrink: 0, ...leadingSizeStyle(t) }}>•</span><span>{renderInline(t, marks, onMarkClick, i)}</span></div>);
       i++; continue;
     }
 
@@ -21558,6 +21581,16 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // which is what avoids the caret jumping to the start on every keystroke that a naive
   // "rebuild innerHTML from state" controlled component would cause.
   const contentRef = useRef(null);
+  // Bullets/numbers follow the size of the text in each list item (see syncListMarkerSizes).
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    let raf = 0;
+    const run = () => { raf = 0; mo.disconnect(); try { syncListMarkerSizes(el); } finally { mo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style", "class"] }); } };
+    const mo = new MutationObserver(() => { if (!raf) raf = requestAnimationFrame(run); });
+    run();
+    return () => { mo.disconnect(); if (raf) cancelAnimationFrame(raf); };
+  });
   const imageInputRef = useRef(null);
   const pendingImageSpot = useRef(null); // a cloned Range to insert the picked image at, while the file picker is open
   // The editor's last known selection/caret, kept fresh by onEditorSelect on every click/key/
