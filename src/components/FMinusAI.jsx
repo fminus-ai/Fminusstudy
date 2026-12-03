@@ -2475,6 +2475,7 @@ async function acquireMic() {
   if (!streamLive(sharedMic)) {
     if (!sharedMicPending) sharedMicPending = navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS).finally(() => { sharedMicPending = null; });
     sharedMic = await sharedMicPending;
+    if (!micGrantedThisPage) window.dispatchEvent(new CustomEvent("fm-perm-granted", { detail: "microphone" }));
   }
   sharedMicUsers++;
   micGrantedThisPage = true;
@@ -2493,6 +2494,7 @@ async function acquireCamera() {
   if (!streamLive(sharedCam)) {
     if (!sharedCamPending) sharedCamPending = navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS).finally(() => { sharedCamPending = null; });
     sharedCam = await sharedCamPending;
+    window.dispatchEvent(new CustomEvent("fm-perm-granted", { detail: "camera" }));
   }
   sharedCam.getVideoTracks().forEach(t => { t.enabled = true; });
   return sharedCam;
@@ -4340,6 +4342,29 @@ export default function FMinusAI() {
     setToasts(prev => [entry, ...prev.slice(0, 4)]);
     setTimeout(() => setToasts(prev => prev.filter(n => n.id !== id)), 4000);
   };
+
+  // Safari just asked for the mic/camera and will ask again next visit: say once how to make it
+  // remember (at most a few times ever, never twice in one visit).
+  useEffect(() => {
+    if (!isSafariBrowser()) return;
+    let shown = false;
+    const onGrant = async (e) => {
+      if (shown) return;
+      let state = "prompt";
+      try { state = (await navigator.permissions.query({ name: e.detail })).state; } catch { /* older Safari */ }
+      if (state === "granted") return;
+      let n = 0;
+      try { n = Number(localStorage.getItem("fminus-safari-remember-tip") || 0); } catch { /* ignore */ }
+      if (n >= 4) return;
+      shown = true;
+      try { localStorage.setItem("fminus-safari-remember-tip", String(n + 1)); } catch { /* ignore */ }
+      addNotification(isAppleTouch()
+        ? "Tired of Safari asking? Tap aA in the address bar → Website Settings → set Camera and Microphone to Allow. It remembers from then on."
+        : "Tired of Safari asking? Safari menu (top-left) → Settings for this website → set Camera and Microphone to Allow. It remembers from then on.");
+    };
+    window.addEventListener("fm-perm-granted", onGrant);
+    return () => window.removeEventListener("fm-perm-granted", onGrant);
+  }, []);
 
   // Calendar reminders, live app-wide — not just the heads-up banner the Tutor chat shows
   // while it happens to be open. Every event ever crossed a reminder threshold gets a key
@@ -20062,6 +20087,36 @@ function insertBlocksAtCaret(editorRoot, wrapperNodes) {
 // handling, which both use this.
 // How to make the browser REMEMBER an allow (instead of asking on every visit) — the site
 // itself can't grant or persist this; only the browser's own site settings can.
+const isSafariBrowser = () => typeof navigator !== "undefined" && /^((?!chrome|android|crios|fxios|edg|opr).)*safari/i.test(navigator.userAgent);
+const isAppleTouch = () => typeof navigator !== "undefined" && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+// Safari is the one browser that asks for the mic/camera on every visit — a website can't change
+// that, only Safari's own per-site setting can. This spells out the one-time fix.
+function SafariRememberCard({ col, T }) {
+  const host = typeof location !== "undefined" ? location.hostname : "this site";
+  const touch = isAppleTouch();
+  return (
+    <div className="card rise" style={{ padding: 18, borderRadius: 16, marginBottom: 16, border: `1.5px solid ${col.primary}`, background: col.primary + "12", color: T.text }}>
+      <div style={{ fontWeight: 800, fontSize: 14.5, marginBottom: 6 }}>Make Safari stop asking (one time, 20 seconds)</div>
+      <div style={{ fontSize: 12.5, color: T.textMuted, lineHeight: 1.55, marginBottom: 10 }}>
+        Safari asks for the microphone and camera on every visit unless you tell it to always allow this site. No website can change that for you, but once you set it, Safari remembers it for good. You can switch it back here or in Safari any time.
+      </div>
+      {touch ? (
+        <ol style={{ margin: 0, paddingLeft: 20, fontSize: 13, lineHeight: 1.75 }}>
+          <li>Tap the <b>aA</b> (or the page-settings icon) in Safari&apos;s address bar.</li>
+          <li>Tap <b>Website Settings</b>.</li>
+          <li>Set <b>Camera</b> and <b>Microphone</b> to <b>Allow</b>.</li>
+        </ol>
+      ) : (
+        <ol style={{ margin: 0, paddingLeft: 20, fontSize: 13, lineHeight: 1.75 }}>
+          <li>With F-Minus open, click <b>Safari</b> in the menu bar at the very top-left of your screen.</li>
+          <li>Click <b>Settings for {host}…</b></li>
+          <li>Set <b>Camera</b> and <b>Microphone</b> to <b>Allow</b>.</li>
+        </ol>
+      )}
+      <div style={{ fontSize: 12, color: T.textMuted, marginTop: 8 }}>Notifications don&apos;t need this — Safari remembers those after the first Allow.</div>
+    </div>
+  );
+}
 function browserRememberHelp(kind) {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   const label = kind === "camera" ? "Camera" : "Microphone";
@@ -25552,7 +25607,10 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
       </div>
     );
   };
+  const safari = isSafariBrowser();
+  const safariAsks = safari && (perm.microphone !== "granted" || perm.camera !== "granted");
   return (<>
+    {safariAsks && <SafariRememberCard col={col} T={T} />}
     <div className="card rise" style={panel}>
       <div style={{ fontWeight: 700, fontSize: 14, color: T.text, marginBottom: 4 }}>Permissions</div>
       <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 6 }}>
