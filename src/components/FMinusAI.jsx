@@ -2570,6 +2570,46 @@ async function transcribeDictationClip(base64) {
   if (/^[([]?\s*(no (intelligible )?speech|silence|inaudible|no audio|nothing)[^a-z]*$/i.test(t)) t = "";
   return t;
 }
+const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const normWords = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// Names the student said to keep: "other than oapc", "except the bio test and OAPC", "but keep X".
+function eventDeleteExceptions(msg) {
+  const out = [];
+  const re = /\b(?:other than|except(?: for)?|but not|besides|apart from|aside from|excluding|but keep|keep)\s+(.+?)(?=$|[.;!?]|\s+(?:in|on|from|during|for|this|next|last|this|that are|which)\b)/gi;
+  for (const m of String(msg || "").matchAll(re)) {
+    m[1].split(/\s*(?:,|\band\b|\bor\b|&)\s*/i).forEach(part => {
+      const name = normWords(part).replace(/^(?:the|my|a|an)\s+/, "").replace(/\s+(?:events?|ones?|one)$/, "").trim();
+      if (name && !/^(?:it|that|this|those|them)$/.test(name)) out.push(name);
+    });
+  }
+  return out;
+}
+function eventMatchesName(ev, name) {
+  const title = ` ${normWords(ev && ev.title)} `;
+  return title.includes(` ${name} `);
+}
+function refineEventDeletes(msg, dels, events) {
+  const list = Array.isArray(events) ? events : [];
+  let ids = new Set((dels || []).map(d => String(d.id)));
+  const text = String(msg || "").toLowerCase();
+  // "all events / everything in <month>" — every event touching that month, not just some.
+  const months = MONTH_NAMES.filter(m => new RegExp(`\\b${m}\\b`).test(text));
+  const generic = /\beverything\b|\b(?:all|every)\s+(?:(?:of\s+)?(?:my|the)\s+)?(?:events?|things?|stuff|items?|plans?)\b|\ball of (?:my )?[a-z]+\b/.test(text);
+  if (months.length === 1 && generic) {
+    const mi = MONTH_NAMES.indexOf(months[0]);
+    const inMonth = (e, y) => {
+      const start = new Date(y, mi, 1), end = new Date(y, mi + 1, 0);
+      const a = new Date((e.date || "") + "T12:00:00"), b = new Date((e.endDate || e.date || "") + "T12:00:00");
+      return !isNaN(a) && a <= new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23) && b >= start;
+    };
+    const picked = list.filter(e => ids.has(String(e.id)));
+    const year = (picked.find(e => inMonth(e, Number(String(e.date).slice(0, 4)))) || {}).date?.slice(0, 4) || String(new Date().getFullYear());
+    list.forEach(e => { if (inMonth(e, Number(year))) ids.add(String(e.id)); });
+  }
+  const keep = eventDeleteExceptions(msg);
+  if (keep.length) list.forEach(e => { if (keep.some(n => eventMatchesName(e, n))) ids.delete(String(e.id)); });
+  return list.filter(e => ids.has(String(e.id))).map(e => ({ id: e.id }));
+}
 // Auto-send waits longer when what's been heard so far doesn't sound finished — it trails off
 // on "uh"/"um", a filler, or a word a sentence can't end on ("and", "the", "because"…), or a
 // comma/dash. A student who stutters or stops to think mid-sentence isn't cut off and sent.
@@ -16585,7 +16625,7 @@ Reading a schedule, planner, or syllabus for events: when what the student paste
 
 Editing a calendar event: when the student asks you to change, rename, reschedule, or update an event directly in chat, match what they describe against the calendar events list above (by title, date, or both) to find the right one's id, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): <edit_event>{"id":"...","title":"...","date":"YYYY-MM-DD","time":"HH:MM","endTime":"HH:MM","endDate":"YYYY-MM-DD","description":"...","type":"..."}</edit_event> — "time"/"endTime" are 24-hour start/end times (use them to move an event to another time or make it longer/shorter; "" makes it all-day again), "endDate" is the last day of a multi-day event, "remind" is minutes before to notify them (0 = at the start, "off" = none, "" = default); include ONLY the fields that are actually changing, plus id (always required); never include a field they didn't ask to change. For several events at once ("move all my overdue assignments to Friday", "push every test this week back a day"), use a JSON ARRAY of those objects inside one <edit_event> tag, one per event — "overdue"/"past" means every event above dated before today. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you renamed/changed/moved it does NOT actually change anything by itself — the edit ONLY happens if this exact tag is present in your reply, so never claim you edited an event unless you also emit the tag in that same reply.
 
-Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way, then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <delete_event>{"id":"..."}</delete_event>; for more than one — "delete all my overdue events," "clear everything from last week," "remove the chem test and the essay" — a JSON ARRAY of that same object shape instead, one entry per event: <delete_event>[{"id":"..."},{"id":"..."}]</delete_event>. "Overdue"/"past" means anything on the calendar events list above with a date before today's date given earlier — go through that whole list yourself and match every one that qualifies, don't stop at the first. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
+Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way (names match regardless of capitals — "oapc" is "OAPC"; "all … except X" means every one of them except X; a multi-day event counts as in every month it touches), then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <delete_event>{"id":"..."}</delete_event>; for more than one — "delete all my overdue events," "clear everything from last week," "remove the chem test and the essay" — a JSON ARRAY of that same object shape instead, one entry per event: <delete_event>[{"id":"..."},{"id":"..."}]</delete_event>. "Overdue"/"past" means anything on the calendar events list above with a date before today's date given earlier — go through that whole list yourself and match every one that qualifies, don't stop at the first. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
 Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"add_cards","set":"set title","cards":[{"term":"...","def":"..."}]} (several cards at once — when they ask you to add cards/words/terms to an existing set, write the actual cards yourself, accurate and in the set's style); {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}; {"action":"split_set","set":"set title","into":NUMBER_OR_0,"how":"optional, e.g. 'by chapter'"} (breaks one set back into several separate sets — "into" is how many they asked for, 0 if they didn't say); {"action":"add_checklist","items":["item 1","item 2"],"urgency":0-3 (optional; 3 = urgent)}; {"action":"check_checklist","item":"the item's text"}; {"action":"uncheck_checklist","item":"..."}; {"action":"delete_checklist","item":"..."}. The CHECKLIST is the quick to-do list in the app's top-right corner — "add X to my checklist / to-do list / list", "remind me to X" with no date, "cross off X" all use these. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
 
@@ -17091,6 +17131,10 @@ Formatting rules (important):
         } catch { /* leave as-is */ }
         setLoadingLabel(null);
       }
+      // Code backstop for bulk deletes: "all … in November" really means all of them (multi-day
+      // ones too), and anything named after "other than / except" is kept — matched ignoring
+      // capitals ("oapc" = "OAPC"), but a different name ("OAPCC") is not the same event.
+      if (eventsToDelete && eventsToDelete.length) eventsToDelete = refineEventDeletes(raw, eventsToDelete, testEvents);
       let appResult = null;
       if (appActions.length && onAppActions) appResult = onAppActions(appActions);
       // Last line of defense: the reply says it did something, but no action of any kind is
