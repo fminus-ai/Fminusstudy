@@ -2570,6 +2570,19 @@ async function transcribeDictationClip(base64) {
   if (/^[([]?\s*(no (intelligible )?speech|silence|inaudible|no audio|nothing)[^a-z]*$/i.test(t)) t = "";
   return t;
 }
+// Auto-send waits longer when what's been heard so far doesn't sound finished — it trails off
+// on "uh"/"um", a filler, or a word a sentence can't end on ("and", "the", "because"…), or a
+// comma/dash. A student who stutters or stops to think mid-sentence isn't cut off and sent.
+const AUTO_SEND_UNFINISHED_MS = 5000;
+const UNFINISHED_END_WORDS = new Set("uh uhh uhm um umm er erm ah hmm mm like so and or but because cause cuz then the a an of to in on at for with from about into is are was were be my your their his her its this that these those what which who how why when where if than as just i i'm it's can could would should will do does did not very really kind sort basically actually".split(" "));
+function dictationSoundsUnfinished(text) {
+  const t = String(text || "").trim();
+  if (!t || /…$/.test(t)) return true;
+  if (/[,;:\-–—]$/.test(t)) return true;
+  if (/[.?!]$/.test(t)) return false;
+  const last = (t.toLowerCase().match(/[a-z']+$/) || [""])[0];
+  return UNFINISHED_END_WORDS.has(last);
+}
 // Starts a recorded-dictation session. `emit(finalText, interim)` matches the Web Speech
 // callback shape; interim is "…" while a phrase is being heard or transcribed. Returns
 // { finish, cancel }: finish() keeps the last phrase and transcribes it, cancel() drops
@@ -16045,12 +16058,12 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
   // silence, which background noise kept resetting, so it sent sometimes and not others.
   // Now only NEW finalized words are appended, and the live (not yet final) words sit at the
   // end as a suffix that's swapped out on the next result. Typed edits are never touched.
-  // Sending: a short pause in speech (about 1.4s) sends what's in the box.
+  // Sending: a pause in speech (about 2.4s — 5s if it trails off on "uh", "and", "the"…) sends what's in the box.
   // The pause restarts on every word heard, and touching the keyboard cancels it, so a student
   // fixing a word by hand is never sent out from under them; they finish and press Enter.
   const dictConsumedRef = useRef(0); // how much of this session's final transcript is already in the box
   const dictInterimRef = useRef(""); // the live-words suffix currently shown at the end of the box
-  const AUTO_SEND_MS = 1400;
+  const AUTO_SEND_MS = 2400;
   const autoSendTimerRef = useRef(null);
   const sendRef = useRef(null);
   const resetDictationText = () => { dictConsumedRef.current = 0; dictInterimRef.current = ""; };
@@ -16072,7 +16085,8 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
       return next;
     });
     clearTimeout(autoSendTimerRef.current);
-    if ((finalText + interim).trim() && !opts?.noAutoSend) autoSendTimerRef.current = setTimeout(() => { sendRef.current && sendRef.current(); }, AUTO_SEND_MS);
+    const heard = (finalText + interim).trim();
+    if (heard && !opts?.noAutoSend) autoSendTimerRef.current = setTimeout(() => { sendRef.current && sendRef.current(); }, dictationSoundsUnfinished(heard) ? AUTO_SEND_UNFINISHED_MS : AUTO_SEND_MS);
   }, (msg) => addNotification(msg));
   useEffect(() => { if (!dictating) { clearTimeout(autoSendTimerRef.current); dictInterimRef.current = ""; } }, [dictating]);
   useEffect(() => () => clearTimeout(autoSendTimerRef.current), []);
