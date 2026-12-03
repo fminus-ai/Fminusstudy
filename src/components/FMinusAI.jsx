@@ -15827,6 +15827,10 @@ function FocusModeButton({ onClick, T, col, exit = false }) {
 // picker instead: the folder's files are listed right here, nothing leaves the screen. The folder
 // is remembered on this device (IndexedDB). "Other files…" still opens the normal window.
 const CONNECTED_FOLDER_KEY = "__connected_folder__";
+// When the computer's file/folder window last opened — it knocks the browser out of full screen,
+// and focus mode treats that as "picking a file", not "leaving".
+let lastFilePickerAt = 0;
+const markFilePicker = () => { lastFilePickerAt = Date.now(); };
 const connectedFolderSupported = () => typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
 const cfState = { handle: null, loaded: false, listeners: new Set() };
 function cfNotify() { cfState.listeners.forEach(fn => fn()); }
@@ -15838,10 +15842,18 @@ async function cfLoad() {
   cfNotify();
   return cfState.handle;
 }
+// Picking the folder asks for READ only — one window. Asking for edit access in the same step
+// made Opera/Chrome show a second "let this site edit files?" box; if that got dismissed (easy
+// while full screen is flickering) the whole pick was cancelled and the folder was never saved.
+// Edit access (for copying Bin files into the folder) is asked right after, and if that's
+// skipped the folder still works for uploads + adding its files to the Bin.
 async function cfConnect() {
-  const h = await window.showDirectoryPicker({ id: "fminus-study", mode: "readwrite", startIn: "documents" });
+  markFilePicker();
+  const h = await window.showDirectoryPicker({ id: "fminus-study", mode: "read", startIn: "documents" });
   cfState.handle = h; cfState.loaded = true;
+  cfNotify();
   await fileDbPut(CONNECTED_FOLDER_KEY, h);
+  try { await h.requestPermission({ mode: "readwrite" }); } catch { /* read-only is fine */ }
   cfNotify();
   return h;
 }
@@ -15889,6 +15901,19 @@ function binSyncRead(accountId) {
 function binSyncWrite(accountId, v) { try { localStorage.setItem(binSyncKey(accountId), JSON.stringify(v)); } catch { /* full — next pass retries */ } }
 const safeFsName = (s) => String(s || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/^\.+/, "").trim().slice(0, 120) || "file";
 const cfSig = (rel, f) => `${rel}|${f.size}|${f.lastModified}`;
+// "full" = read + copy into it, "read" = read only, "none" = needs a click to allow again.
+async function cfAccess(handle) {
+  try {
+    if (await handle.queryPermission({ mode: "readwrite" }) === "granted") return "full";
+    if (await handle.queryPermission({ mode: "read" }) === "granted") return "read";
+  } catch { /* fall through */ }
+  return "none";
+}
+async function cfAsk(handle) {
+  try { await handle.requestPermission({ mode: "readwrite" }); } catch { /* ignore */ }
+  try { if (await handle.queryPermission({ mode: "read" }) !== "granted") await handle.requestPermission({ mode: "read" }); } catch { /* ignore */ }
+  return cfAccess(handle);
+}
 async function cfPermission(handle, ask = false) {
   try {
     const q = await handle.queryPermission({ mode: "readwrite" });
@@ -15934,7 +15959,10 @@ function BinFolderSync({ accountId, binFiles, setBinFiles, createFolder, addNoti
     let alive = true;
     const pass = async () => {
       if (!alive || busyRef.current || document.visibilityState !== "visible") return;
-      if (await cfPermission(handle) !== "granted") return;
+      const canWrite = await cfPermission(handle) === "granted";
+      let canRead = canWrite;
+      if (!canRead) { try { canRead = (await handle.queryPermission({ mode: "read" })) === "granted"; } catch { canRead = false; } }
+      if (!canRead) return;
       busyRef.current = true;
       try {
         const syncId = `${accountId}:${handle.name}`;
@@ -15964,8 +15992,8 @@ function BinFolderSync({ accountId, binFiles, setBinFiles, createFolder, addNoti
           }).catch(() => {}));
           addNotification(incoming.length === 1 ? `"${incoming[0].f.name}" from your study folder is now in your Resource Bin.` : `${incoming.length} files from your study folder are now in your Resource Bin.`);
         }
-        // Bin → folder
-        for (const b of binRef.current) {
+        // Bin → folder (needs edit access)
+        for (const b of canWrite ? binRef.current : []) {
           if (!alive) break;
           if (b.linkUrl || state.exported[b.id]) continue;
           const blob = b.file || (b.dataUrl ? dataUrlToFile(b.dataUrl, b.name, b.type) : null);
@@ -15994,18 +16022,20 @@ function BinFolderSync({ accountId, binFiles, setBinFiles, createFolder, addNoti
 // again (browsers ask once per visit unless "Allow on every visit" was chosen).
 function StudyFolderResume({ col, T }) {
   const handle = useConnectedFolder();
-  const [perm, setPerm] = useState("granted");
+  const [access, setAccess] = useState("full");
   useEffect(() => {
     let alive = true;
     if (!handle) return;
-    cfPermission(handle).then(p => { if (alive) setPerm(p); });
+    cfAccess(handle).then(a => { if (alive) setAccess(a); });
     return () => { alive = false; };
   }, [handle]);
-  if (!handle || perm === "granted") return null;
+  if (!handle || access === "full") return null;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px", marginBottom: 14, borderRadius: 12, border: `1px solid ${T.border}`, background: col.primary + "14", fontSize: 13, color: T.text }}>
-      <span style={{ flex: 1, minWidth: 200 }}>📁 Your study folder <b>{handle.name}</b> is paused — one click lets it sync with the Bin again.</span>
-      <button onClick={async () => setPerm(await cfPermission(handle, true))} style={{ padding: "7px 14px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>Resume syncing</button>
+      <span style={{ flex: 1, minWidth: 200 }}>{access === "read"
+        ? <>📁 Files in <b>{handle.name}</b> come into the Bin. To also copy Bin files into that folder, allow F-Minus to save there.</>
+        : <>📁 Your study folder <b>{handle.name}</b> is paused — one click lets it sync with the Bin again.</>}</span>
+      <button onClick={async () => setAccess(await cfAsk(handle))} style={{ padding: "7px 14px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>{access === "read" ? "Allow saving" : "Resume syncing"}</button>
     </div>
   );
 }
@@ -16055,11 +16085,12 @@ function ConnectedFolderHost({ T, col, isDark }) {
 function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onClose, T, col, isDark }) {
   const [perm, setPerm] = useState("checking"); // checking | granted | prompt
   const [stack, setStack] = useState([]); // folder handles under the root
-  const [entries, setEntries] = useState(null);
+  const [listing, setListing] = useState(null); // { dir, list } — the list belongs to that folder
   const [chosen, setChosen] = useState([]); // file handles
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const dir = stack[stack.length - 1] || handle;
+  const entries = listing && listing.dir === dir ? listing.list : null;
   useEffect(() => {
     let alive = true;
     if (!handle) return;
@@ -16082,7 +16113,7 @@ function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onC
         }
       } catch { if (alive) setErr("Couldn't read this folder."); }
       list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.kind === "directory" ? -1 : 1));
-      if (alive) setEntries(list);
+      if (alive) setListing({ dir, list });
     })();
     return () => { alive = false; };
   }, [dir, perm, accept]);
@@ -16092,7 +16123,7 @@ function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onC
   };
   const connect = async () => {
     setErr("");
-    try { await cfConnect(); setStack([]); setEntries(null); setChosen([]); setPerm("granted"); }
+    try { await cfConnect(); setStack([]); setChosen([]); setPerm("granted"); }
     catch (e) { if (e?.name !== "AbortError") setErr("Couldn't connect that folder."); }
   };
   const isChosen = (h) => chosen.some(c => c === h);
@@ -16116,9 +16147,9 @@ function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onC
           <div style={{ fontWeight: 800, fontSize: 16 }}>{handle ? "Choose from your study folder" : "Upload without leaving the app"}</div>
           {handle && (
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginTop: 6, fontSize: 12.5, color: T.textMuted }}>
-              <button onClick={() => { setStack([]); setEntries(null); }} style={{ background: "none", border: "none", padding: 0, color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5, fontFamily: "inherit" }}>📁 {handle.name}</button>
+              <button onClick={() => { setStack([]); }} style={{ background: "none", border: "none", padding: 0, color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5, fontFamily: "inherit" }}>📁 {handle.name}</button>
               {stack.map((d, i) => (
-                <span key={i}> / <button onClick={() => { setStack(s => s.slice(0, i + 1)); setEntries(null); }} style={{ background: "none", border: "none", padding: 0, color: i === stack.length - 1 ? T.text : col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5, fontFamily: "inherit" }}>{d.name}</button></span>
+                <span key={i}> / <button onClick={() => { setStack(s => s.slice(0, i + 1)); }} style={{ background: "none", border: "none", padding: 0, color: i === stack.length - 1 ? T.text : col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5, fontFamily: "inherit" }}>{d.name}</button></span>
               ))}
             </div>
           )}
@@ -16143,7 +16174,7 @@ function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onC
           ) : entries.map(h => {
             const on = isChosen(h);
             return (
-              <button key={h.name} onClick={() => h.kind === "directory" ? (setStack(s => [...s, h]), setEntries(null)) : pickFile(h)} disabled={busy}
+              <button key={h.name} onClick={() => h.kind === "directory" ? setStack(s => [...s, h]) : pickFile(h)} disabled={busy}
                 style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "8px 10px", borderRadius: 10, border: "none", background: on ? col.primary + "22" : "transparent", color: T.text, cursor: "pointer", fontSize: 13.5, fontFamily: "inherit" }}
                 onMouseEnter={e => { if (!on) e.currentTarget.style.background = isDark ? "#ffffff0d" : "#0000000a"; }}
                 onMouseLeave={e => { e.currentTarget.style.background = on ? col.primary + "22" : "transparent"; }}>
@@ -16172,11 +16203,11 @@ function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onC
 function ConnectedFolderSettings({ panel, col, T }) {
   const handle = useConnectedFolder();
   const [err, setErr] = useState("");
-  const [perm, setPerm] = useState("granted");
+  const [access, setAccess] = useState("full");
   useEffect(() => {
     let alive = true;
     if (!handle) return;
-    cfPermission(handle).then(p => { if (alive) setPerm(p); });
+    cfAccess(handle).then(a => { if (alive) setAccess(a); });
     return () => { alive = false; };
   }, [handle]);
   if (!connectedFolderSupported()) {
@@ -16187,7 +16218,7 @@ function ConnectedFolderSettings({ panel, col, T }) {
       </div>
     );
   }
-  const connect = async () => { setErr(""); try { await cfConnect(); setPerm("granted"); } catch (e) { if (e?.name !== "AbortError") setErr("That folder can't be used — pick or make a folder inside Documents (not Documents itself)."); } };
+  const connect = async () => { setErr(""); try { const h = await cfConnect(); setAccess(await cfAccess(h)); } catch (e) { if (e?.name !== "AbortError") setErr("That folder can't be used — pick or make a folder inside Documents (not Documents itself)."); } };
   const btn = { padding: "8px 14px", borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontWeight: 700, fontSize: 13, fontFamily: "inherit" };
   return (
     <div className="card rise" style={panel}>
@@ -16199,12 +16230,12 @@ function ConnectedFolderSettings({ panel, col, T }) {
         <ol style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: 12.5, color: T.textMuted, lineHeight: 1.7 }}>
           <li>Click <b>Set up study folder</b> — a folder window opens in Documents.</li>
           <li>Click <b>New Folder</b>, name it <b>F-Minus</b> (or pick a folder you already use).</li>
-          <li>Click <b>Open</b>, then <b>Edit files</b> / <b>Allow</b> (choose “Allow on every visit” if your browser offers it).</li>
+          <li>Click <b>Open</b> (or <b>Select</b>). If it then asks to let F-Minus save files there, click <b>Allow</b> / <b>Edit files</b> — choose “Allow on every visit” if offered.</li>
         </ol>
       )}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        {handle && <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>📁 {handle.name} <span style={{ fontWeight: 600, color: perm === "granted" ? "#16a34a" : "#d97706" }}>· {perm === "granted" ? "syncing" : "paused"}</span></span>}
-        {handle && perm !== "granted" && <button onClick={async () => setPerm(await cfPermission(handle, true))} style={{ ...btn, background: col.primary, color: "#fff", border: "none" }}>Resume syncing</button>}
+        {handle && <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>📁 {handle.name} <span style={{ fontWeight: 600, color: access === "full" ? "#16a34a" : "#d97706" }}>· {access === "full" ? "syncing both ways" : access === "read" ? "folder → Bin only" : "paused"}</span></span>}
+        {handle && access !== "full" && <button onClick={async () => setAccess(await cfAsk(handle))} style={{ ...btn, background: col.primary, color: "#fff", border: "none" }}>{access === "read" ? "Allow saving into it" : "Resume syncing"}</button>}
         <button onClick={connect} style={{ ...btn, ...(handle ? {} : { background: col.primary, color: "#fff", border: "none" }) }}>{handle ? "Change folder" : "Set up study folder"}</button>
         {handle && <button onClick={cfDisconnect} style={{ ...btn, color: "#ef4444" }}>Disconnect</button>}
       </div>
@@ -16230,26 +16261,21 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark, fl
   // no site can turn off). That's not the student leaving — so no "Leave focus mode?" screen:
   // focus mode stays on, and fullscreen comes straight back on their next click or key press
   // (fullscreen needs a click/key to start, so it can't come back by itself).
-  const pickerAt = useRef(0);
+  // Picking a file: focus mode stays on (no "Leave focus mode?" screen) and a clear "Back to full
+  // screen" button appears at the top — fullscreen needs a click to start again, and jumping back
+  // in on whatever the next click happened to be felt like a glitch.
+  const [dropped, setDropped] = useState(false);
   useEffect(() => {
     if (!active) return;
-    const onClick = (e) => { if (e.target instanceof HTMLInputElement && e.target.type === "file") pickerAt.current = Date.now(); };
-    let resume = null;
-    const stopResume = () => { if (!resume) return; window.removeEventListener("pointerdown", resume, true); window.removeEventListener("keydown", resume, true); resume = null; };
+    const onClick = (e) => { if (e.target instanceof HTMLInputElement && e.target.type === "file") markFilePicker(); };
     const onChange = () => {
-      if (document.fullscreenElement) { stopResume(); return; }
-      if (Date.now() - pickerAt.current < 4000) {
-        stopResume();
-        resume = () => { stopResume(); enterBrowserFullscreen().catch(() => setPrompt("left")); };
-        window.addEventListener("pointerdown", resume, true);
-        window.addEventListener("keydown", resume, true);
-        return;
-      }
+      if (document.fullscreenElement) { setDropped(false); return; }
+      if (Date.now() - lastFilePickerAt < 6000) { setDropped(true); return; }
       setPrompt("left");
     };
     document.addEventListener("click", onClick, true);
     document.addEventListener("fullscreenchange", onChange);
-    return () => { stopResume(); document.removeEventListener("click", onClick, true); document.removeEventListener("fullscreenchange", onChange); };
+    return () => { document.removeEventListener("click", onClick, true); document.removeEventListener("fullscreenchange", onChange); };
   }, [active]);
 
   if (!active) return null;
@@ -16277,6 +16303,14 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark, fl
           inward-pointing icon, so it visibly reads as "the same button, now in its other
           state" rather than a different control appearing somewhere else on the screen. */}
       {/* Only where there's no header button to use instead (phones). */}
+      {!prompt && dropped && !document.fullscreenElement && (
+        <button onClick={() => enterBrowserFullscreen().then(() => setDropped(false)).catch(() => {})}
+          style={{ position: "fixed", top: "calc(12px + env(safe-area-inset-top))", left: "50%", transform: "translateX(-50%)", zIndex: 10100,
+            display: "flex", alignItems: "center", gap: 8, padding: "9px 16px", borderRadius: 999, border: "none", cursor: "pointer",
+            background: col.primary, color: "#fff", fontWeight: 700, fontSize: 13, fontFamily: "inherit", boxShadow: "0 8px 24px rgba(0,0,0,0.22)" }}>
+          <FullscreenEnterIcon size={15} color="#fff" /> Back to full screen
+        </button>
+      )}
       {!prompt && floating && (
         <button onClick={() => setPrompt("asking")} title="Exit focus mode" aria-label="Exit focus mode" style={{
           position: "fixed", top: "calc(14px + env(safe-area-inset-top))", right: 20, zIndex: 9000,
