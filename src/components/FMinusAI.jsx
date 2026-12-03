@@ -7165,6 +7165,7 @@ export default function FMinusAI() {
           )}
         </div>
       )}
+      <ConnectedFolderHost T={T} col={col} isDark={isDark} />
       <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} floating={isMobile || isPhone || headerHidden} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
@@ -15789,6 +15790,241 @@ function FocusModeButton({ onClick, T, col, exit = false }) {
     }}>
       {exit ? <FullscreenExitIcon /> : <FullscreenEnterIcon />}
     </button>
+  );
+}
+
+// ---- Connected folder: pick files from a folder on this computer INSIDE the app ----------------
+// The computer's own file window (Choose Files to Upload) knocks the app out of focus mode /
+// fullscreen and opens in its own space. Once a folder is connected (Chrome, Edge, Opera, Brave —
+// the File System Access API; Safari doesn't have it), every upload button opens this in-app
+// picker instead: the folder's files are listed right here, nothing leaves the screen. The folder
+// is remembered on this device (IndexedDB). "Other files…" still opens the normal window.
+const CONNECTED_FOLDER_KEY = "__connected_folder__";
+const connectedFolderSupported = () => typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
+const cfState = { handle: null, loaded: false, listeners: new Set() };
+function cfNotify() { cfState.listeners.forEach(fn => fn()); }
+async function cfLoad() {
+  if (cfState.loaded || !connectedFolderSupported()) return cfState.handle;
+  const h = await fileDbGet(CONNECTED_FOLDER_KEY);
+  cfState.handle = h && h.kind === "directory" ? h : null;
+  cfState.loaded = true;
+  cfNotify();
+  return cfState.handle;
+}
+async function cfConnect() {
+  const h = await window.showDirectoryPicker({ id: "fminus-study", mode: "read" });
+  cfState.handle = h; cfState.loaded = true;
+  await fileDbPut(CONNECTED_FOLDER_KEY, h);
+  cfNotify();
+  return h;
+}
+function cfDisconnect() {
+  cfState.handle = null;
+  fileDbDelete(CONNECTED_FOLDER_KEY);
+  cfNotify();
+}
+function useConnectedFolder() {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const fn = () => bump(n => n + 1);
+    cfState.listeners.add(fn);
+    cfLoad();
+    return () => { cfState.listeners.delete(fn); };
+  }, []);
+  return cfState.handle;
+}
+const CF_EXT_KIND = {
+  image: /\.(png|jpe?g|gif|webp|heic|heif|bmp|svg|avif|tiff?)$/i,
+  audio: /\.(mp3|wav|m4a|aac|ogg|oga|flac|opus|weba)$/i,
+  video: /\.(mp4|mov|webm|mkv|m4v|avi)$/i,
+};
+function cfAccepts(name, accept) {
+  const tokens = String(accept || "").split(",").map(t => t.trim().toLowerCase()).filter(Boolean);
+  if (!tokens.length) return true;
+  const lower = name.toLowerCase();
+  return tokens.some(t => t.startsWith(".") ? lower.endsWith(t)
+    : t.endsWith("/*") ? !!CF_EXT_KIND[t.slice(0, -2)]?.test(lower)
+    : t === "application/pdf" ? lower.endsWith(".pdf") : false);
+}
+
+// Hands picked files to the upload button's own <input>, exactly as if the file window chose them.
+function cfDeliverFiles(input, files) {
+  try {
+    const dt = new DataTransfer();
+    files.forEach(f => dt.items.add(f));
+    input.files = dt.files;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  } catch { /* ignore */ }
+}
+// Listens for any upload button (any <input type="file">) and shows the in-app picker instead
+// when a folder is connected — or, in focus mode, offers to connect one.
+function ConnectedFolderHost({ T, col, isDark }) {
+  const handle = useConnectedFolder();
+  const [req, setReq] = useState(null); // { input }
+  const bypassRef = useRef(null);
+  useEffect(() => {
+    if (!connectedFolderSupported()) return;
+    const onClick = (e) => {
+      const input = e.target;
+      if (!(input instanceof HTMLInputElement) || input.type !== "file") return;
+      if (bypassRef.current === input) { bypassRef.current = null; return; }
+      if (input.webkitdirectory || input.hasAttribute("capture")) return;
+      const inFocus = document.documentElement.dataset.focusMode === "on";
+      if (!cfState.handle && !inFocus) return;
+      e.preventDefault();
+      setReq({ input });
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
+  if (!req) return null;
+  const close = () => setReq(null);
+  const useNative = () => { const input = req.input; setReq(null); bypassRef.current = input; input.click(); };
+  const deliver = (files) => {
+    const input = req.input;
+    setReq(null);
+    cfDeliverFiles(input, files);
+  };
+  return <ConnectedFolderPicker handle={handle} multiple={req.input.multiple} accept={req.input.accept} onPick={deliver} onNative={useNative} onClose={close} T={T} col={col} isDark={isDark} />;
+}
+
+function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onClose, T, col, isDark }) {
+  const [perm, setPerm] = useState("checking"); // checking | granted | prompt
+  const [stack, setStack] = useState([]); // folder handles under the root
+  const [entries, setEntries] = useState(null);
+  const [chosen, setChosen] = useState([]); // file handles
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const dir = stack[stack.length - 1] || handle;
+  useEffect(() => {
+    let alive = true;
+    if (!handle) return;
+    (async () => {
+      let p = "prompt";
+      try { p = await handle.queryPermission({ mode: "read" }); } catch { /* treat as prompt */ }
+      if (alive) setPerm(p === "granted" ? "granted" : "prompt");
+    })();
+    return () => { alive = false; };
+  }, [handle]);
+  useEffect(() => {
+    let alive = true;
+    if (!dir || perm !== "granted") return;
+    (async () => {
+      const list = [];
+      try {
+        for await (const h of dir.values()) {
+          if (h.name.startsWith(".")) continue;
+          if (h.kind === "directory" || cfAccepts(h.name, accept)) list.push(h);
+        }
+      } catch { if (alive) setErr("Couldn't read this folder."); }
+      list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.kind === "directory" ? -1 : 1));
+      if (alive) setEntries(list);
+    })();
+    return () => { alive = false; };
+  }, [dir, perm, accept]);
+  const allow = async () => {
+    try { const p = await handle.requestPermission({ mode: "read" }); setPerm(p === "granted" ? "granted" : "prompt"); }
+    catch { setErr("Your browser didn't allow it — try again."); }
+  };
+  const connect = async () => {
+    setErr("");
+    try { await cfConnect(); setStack([]); setEntries(null); setChosen([]); setPerm("granted"); }
+    catch (e) { if (e?.name !== "AbortError") setErr("Couldn't connect that folder."); }
+  };
+  const isChosen = (h) => chosen.some(c => c === h);
+  const pickFile = (h) => {
+    if (!multiple) { finish([h]); return; }
+    setChosen(c => isChosen(h) ? c.filter(x => x !== h) : [...c, h]);
+  };
+  const finish = async (list) => {
+    if (!list.length) return;
+    setBusy(true);
+    try { onPick(await Promise.all(list.map(h => h.getFile()))); }
+    catch { setBusy(false); setErr("Couldn't open that file."); }
+  };
+  const btn = (primary) => ({ padding: "8px 14px", borderRadius: 10, border: primary ? "none" : `1px solid ${T.border}`, background: primary ? col.primary : "transparent", color: primary ? "#fff" : T.text, cursor: "pointer", fontWeight: 700, fontSize: 13, fontFamily: "inherit" });
+  const iconFor = (name) => CF_EXT_KIND.image.test(name) ? "🖼️" : CF_EXT_KIND.audio.test(name) ? "🎧" : CF_EXT_KIND.video.test(name) ? "🎬" : /\.pdf$/i.test(name) ? "📕" : /\.(docx?|pages|txt|md|rtf)$/i.test(name) ? "📄" : /\.(pptx?|key)$/i.test(name) ? "📊" : /\.(xlsx?|csv|tsv|numbers)$/i.test(name) ? "📈" : "📎";
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Choose files" onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+      style={{ position: "fixed", inset: 0, zIndex: 10050, background: "rgba(15,23,42,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div style={{ width: "min(560px, 100%)", maxHeight: "min(640px, calc(100dvh - 32px))", display: "flex", flexDirection: "column", background: isDark ? "#1b2230" : "#fff", color: T.text, borderRadius: 16, border: `1px solid ${T.border}`, boxShadow: "0 24px 60px rgba(15,23,42,0.3)", overflow: "hidden" }}>
+        <div style={{ padding: "16px 18px 10px", borderBottom: `1px solid ${T.border}` }}>
+          <div style={{ fontWeight: 800, fontSize: 16 }}>{handle ? "Choose from your study folder" : "Upload without leaving the app"}</div>
+          {handle && (
+            <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginTop: 6, fontSize: 12.5, color: T.textMuted }}>
+              <button onClick={() => { setStack([]); setEntries(null); }} style={{ background: "none", border: "none", padding: 0, color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5, fontFamily: "inherit" }}>📁 {handle.name}</button>
+              {stack.map((d, i) => (
+                <span key={i}> / <button onClick={() => { setStack(s => s.slice(0, i + 1)); setEntries(null); }} style={{ background: "none", border: "none", padding: 0, color: i === stack.length - 1 ? T.text : col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5, fontFamily: "inherit" }}>{d.name}</button></span>
+              ))}
+            </div>
+          )}
+        </div>
+        <div style={{ flex: 1, overflowY: "auto", padding: 10, minHeight: 160 }}>
+          {!handle ? (
+            <div style={{ padding: "8px 8px 4px", fontSize: 13.5, lineHeight: 1.55, color: T.textMuted }}>
+              Your computer&apos;s file window pulls you out of focus mode. Connect a folder on your computer once (for example a <b style={{ color: T.text }}>Study</b> folder with your PDFs, slides and photos) and its files show up right here from then on — no window, no leaving full screen.
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+                <button onClick={connect} style={btn(true)}>Connect a folder</button>
+              </div>
+            </div>
+          ) : perm === "checking" ? null : perm !== "granted" ? (
+            <div style={{ padding: 8, fontSize: 13.5, color: T.textMuted, lineHeight: 1.55 }}>
+              Let F-Minus see <b style={{ color: T.text }}>{handle.name}</b> again this visit.
+              <div style={{ marginTop: 12 }}><button onClick={allow} style={btn(true)}>Allow</button></div>
+            </div>
+          ) : !entries ? (
+            <div style={{ padding: 12, fontSize: 13, color: T.textMuted }}>Loading…</div>
+          ) : !entries.length ? (
+            <div style={{ padding: 12, fontSize: 13, color: T.textMuted }}>Nothing here that can be uploaded here. Put files in this folder on your computer, or use Other files….</div>
+          ) : entries.map(h => {
+            const on = isChosen(h);
+            return (
+              <button key={h.name} onClick={() => h.kind === "directory" ? (setStack(s => [...s, h]), setEntries(null)) : pickFile(h)} disabled={busy}
+                style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "8px 10px", borderRadius: 10, border: "none", background: on ? col.primary + "22" : "transparent", color: T.text, cursor: "pointer", fontSize: 13.5, fontFamily: "inherit" }}
+                onMouseEnter={e => { if (!on) e.currentTarget.style.background = isDark ? "#ffffff0d" : "#0000000a"; }}
+                onMouseLeave={e => { e.currentTarget.style.background = on ? col.primary + "22" : "transparent"; }}>
+                <span style={{ width: 22, textAlign: "center", flexShrink: 0 }}>{h.kind === "directory" ? "📁" : iconFor(h.name)}</span>
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: h.kind === "directory" ? 700 : 500 }}>{h.name}</span>
+                {h.kind === "directory" ? <span style={{ color: T.textMuted }}>›</span> : multiple && <span style={{ width: 18, height: 18, borderRadius: 5, border: `1.5px solid ${on ? col.primary : T.border}`, background: on ? col.primary : "transparent", color: "#fff", fontSize: 12, lineHeight: "15px", textAlign: "center", flexShrink: 0 }}>{on ? "✓" : ""}</span>}
+              </button>
+            );
+          })}
+          {err && <div style={{ padding: "6px 10px", fontSize: 12.5, color: "#dc2626" }}>{err}</div>}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderTop: `1px solid ${T.border}`, flexWrap: "wrap" }}>
+          <button onClick={onNative} style={{ ...btn(false), border: "none", color: T.textMuted, fontWeight: 600 }}>Other files…</button>
+          {handle && <button onClick={connect} style={{ ...btn(false), border: "none", color: T.textMuted, fontWeight: 600 }}>Change folder</button>}
+          <div style={{ flex: 1 }} />
+          <button onClick={onClose} style={btn(false)}>Cancel</button>
+          {handle && multiple && <button onClick={() => finish(chosen)} disabled={!chosen.length || busy} style={{ ...btn(true), opacity: chosen.length ? 1 : 0.5, cursor: chosen.length ? "pointer" : "default" }}>{busy ? "Adding…" : chosen.length ? `Add ${chosen.length}` : "Add"}</button>}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// Settings → Permissions: connect / change / disconnect the study folder.
+function ConnectedFolderSettings({ panel, col, T }) {
+  const handle = useConnectedFolder();
+  const [err, setErr] = useState("");
+  if (!connectedFolderSupported()) return null;
+  const connect = async () => { setErr(""); try { await cfConnect(); } catch (e) { if (e?.name !== "AbortError") setErr("Couldn't connect that folder."); } };
+  const btn = { padding: "8px 14px", borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontWeight: 700, fontSize: 13, fontFamily: "inherit" };
+  return (
+    <div className="card rise" style={panel}>
+      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6, color: T.text }}>Study folder on this computer</div>
+      <div style={{ fontSize: 12.5, color: T.textMuted, lineHeight: 1.55, marginBottom: 12 }}>
+        Connect a folder (like a <b>Study</b> folder with your PDFs, slides and photos) and every upload button shows its files right inside F-Minus — no file window, and focus mode stays full screen. F-Minus can only read the folder you pick.
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        {handle && <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>📁 {handle.name}</span>}
+        <button onClick={connect} style={{ ...btn, ...(handle ? {} : { background: col.primary, color: "#fff", border: "none" }) }}>{handle ? "Change folder" : "Connect a folder"}</button>
+        {handle && <button onClick={cfDisconnect} style={{ ...btn, color: "#ef4444" }}>Disconnect</button>}
+      </div>
+      {err && <div style={{ fontSize: 12, color: "#dc2626", marginTop: 8 }}>{err}</div>}
+    </div>
   );
 }
 
@@ -25299,7 +25535,10 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
       </div>
 
       {tab === "permissions" && (
-        <PermissionsSettings tutorName={tutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} panel={panel} col={col} isDark={isDark} T={T} addNotification={addNotification} />
+        <>
+          <PermissionsSettings tutorName={tutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} panel={panel} col={col} isDark={isDark} T={T} addNotification={addNotification} />
+          <ConnectedFolderSettings panel={panel} col={col} T={T} />
+        </>
       )}
 
       {tab === "account" && <>
