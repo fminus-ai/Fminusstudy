@@ -7166,6 +7166,7 @@ export default function FMinusAI() {
         </div>
       )}
       <ConnectedFolderHost T={T} col={col} isDark={isDark} />
+      {account && <BinFolderSync accountId={account.id} binFiles={binFiles} setBinFiles={setBinFiles} createFolder={createFolder} addNotification={addNotification} />}
       <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} floating={isMobile || isPhone || headerHidden} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
@@ -13029,6 +13030,7 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
           </div>
         </div>
       )}
+      <StudyFolderResume col={col} T={T} />
       {/* Title + "+ Folder" share one header row, same position as Notes' and Library's. */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Resource Bin</div>
@@ -15812,7 +15814,7 @@ async function cfLoad() {
   return cfState.handle;
 }
 async function cfConnect() {
-  const h = await window.showDirectoryPicker({ id: "fminus-study", mode: "read" });
+  const h = await window.showDirectoryPicker({ id: "fminus-study", mode: "readwrite", startIn: "documents" });
   cfState.handle = h; cfState.loaded = true;
   await fileDbPut(CONNECTED_FOLDER_KEY, h);
   cfNotify();
@@ -15845,6 +15847,142 @@ function cfAccepts(name, accept) {
   return tokens.some(t => t.startsWith(".") ? lower.endsWith(t)
     : t.endsWith("/*") ? !!CF_EXT_KIND[t.slice(0, -2)]?.test(lower)
     : t === "application/pdf" ? lower.endsWith(".pdf") : false);
+}
+
+// ---- Study folder ⇄ Resource Bin sync -----------------------------------------------------------
+// The connected study folder (see above) is also kept in step with the Resource Bin while the app
+// is open: a file dropped into the folder on the computer shows up in the Bin (a subfolder becomes
+// a Bin folder), and a file added to the Bin is copied into the folder. Deleting on one side never
+// deletes on the other — the folder is the student's own copy. Remembered per account on this
+// device, so nothing is imported or copied twice.
+const BIN_SYNC_MAX_BYTES = 60 * 1024 * 1024;
+const binSyncKey = (accountId) => `fminus-bin-sync:${accountId || "anon"}`;
+function binSyncRead(accountId) {
+  try { const v = JSON.parse(localStorage.getItem(binSyncKey(accountId)) || "null"); if (v && v.imported && v.exported) return v; } catch { /* fresh */ }
+  return { imported: {}, exported: {} };
+}
+function binSyncWrite(accountId, v) { try { localStorage.setItem(binSyncKey(accountId), JSON.stringify(v)); } catch { /* full — next pass retries */ } }
+const safeFsName = (s) => String(s || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/^\.+/, "").trim().slice(0, 120) || "file";
+const cfSig = (rel, f) => `${rel}|${f.size}|${f.lastModified}`;
+async function cfPermission(handle, ask = false) {
+  try {
+    const q = await handle.queryPermission({ mode: "readwrite" });
+    if (q === "granted" || !ask) return q;
+    return await handle.requestPermission({ mode: "readwrite" });
+  } catch { return "denied"; }
+}
+// Every file in the folder (and one level of subfolders): [{ rel, folder, handle }]
+async function cfListFiles(root) {
+  const out = [];
+  for await (const h of root.values()) {
+    if (h.name.startsWith(".")) continue;
+    if (h.kind === "file") out.push({ rel: h.name, folder: "", handle: h });
+    else if (h.kind === "directory") {
+      for await (const c of h.values()) if (c.kind === "file" && !c.name.startsWith(".")) out.push({ rel: `${h.name}/${c.name}`, folder: h.name, handle: c });
+    }
+  }
+  return out;
+}
+async function cfWriteFile(root, folder, name, blob) {
+  const dir = folder ? await root.getDirectoryHandle(safeFsName(folder), { create: true }) : root;
+  let base = safeFsName(name), finalName = base;
+  // Never overwrite something already there with the same name.
+  for (let n = 2; n < 50; n++) {
+    try { await dir.getFileHandle(finalName); } catch { break; }
+    const dot = base.lastIndexOf(".");
+    finalName = dot > 0 ? `${base.slice(0, dot)} (${n})${base.slice(dot)}` : `${base} (${n})`;
+  }
+  const fh = await dir.getFileHandle(finalName, { create: true });
+  const w = await fh.createWritable();
+  await w.write(blob);
+  await w.close();
+  return { rel: folder ? `${safeFsName(folder)}/${finalName}` : finalName, file: await fh.getFile() };
+}
+
+function BinFolderSync({ accountId, binFiles, setBinFiles, createFolder, addNotification }) {
+  const handle = useConnectedFolder();
+  const binRef = useRef(binFiles);
+  useEffect(() => { binRef.current = binFiles; }, [binFiles]);
+  const busyRef = useRef(false);
+  useEffect(() => {
+    if (!handle || !accountId) return;
+    let alive = true;
+    const pass = async () => {
+      if (!alive || busyRef.current || document.visibilityState !== "visible") return;
+      if (await cfPermission(handle) !== "granted") return;
+      busyRef.current = true;
+      try {
+        const syncId = `${accountId}:${handle.name}`;
+        const state = binSyncRead(syncId);
+        const files = await cfListFiles(handle);
+        // Folder → Bin
+        const incoming = [];
+        for (const it of files) {
+          let f;
+          try { f = await it.handle.getFile(); } catch { continue; }
+          const sig = cfSig(it.rel, f);
+          if (state.imported[sig]) continue;
+          const already = binRef.current.some(b => !b.linkUrl && b.name === f.name && (b.folder || "") === it.folder && Math.abs((b.size || 0) - f.size) < 2);
+          if (already || f.size > BIN_SYNC_MAX_BYTES) { state.imported[sig] = already ? "match" : "skipped"; continue; }
+          const id = "f" + Date.now() + Math.random().toString(36).slice(2, 7);
+          state.imported[sig] = id;
+          state.exported[id] = it.rel;
+          incoming.push({ id, f, folder: it.folder });
+        }
+        if (incoming.length) {
+          const stamp = new Date().toLocaleDateString();
+          [...new Set(incoming.map(x => x.folder).filter(Boolean))].forEach(name => createFolder && createFolder(name, { silent: true, tab: "bin" }));
+          const rows = incoming.map(({ id, f, folder }) => ({ id, name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder, added: stamp }));
+          setBinFiles(prev => [...rows, ...prev]);
+          rows.forEach(r => prepareBinFile(r.file).then(({ dataUrl, ...shrunk }) => {
+            setBinFiles(prev => prev.map(x => x.id === r.id ? { ...x, ...shrunk, dataUrl } : x));
+          }).catch(() => {}));
+          addNotification(incoming.length === 1 ? `"${incoming[0].f.name}" from your study folder is now in your Resource Bin.` : `${incoming.length} files from your study folder are now in your Resource Bin.`);
+        }
+        // Bin → folder
+        for (const b of binRef.current) {
+          if (!alive) break;
+          if (b.linkUrl || state.exported[b.id]) continue;
+          const blob = b.file || (b.dataUrl ? dataUrlToFile(b.dataUrl, b.name, b.type) : null);
+          if (!blob) continue; // content not loaded on this device yet — next pass
+          try {
+            const { rel, file } = await cfWriteFile(handle, b.folder || "", b.name, blob);
+            state.exported[b.id] = rel;
+            state.imported[cfSig(rel, file)] = b.id;
+          } catch { /* folder moved or full — try again next pass */ }
+        }
+        binSyncWrite(syncId, state);
+      } catch { /* folder unavailable right now */ }
+      finally { busyRef.current = false; }
+    };
+    pass();
+    const t = setInterval(pass, 8000);
+    const onVis = () => pass();
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onVis);
+    return () => { alive = false; clearInterval(t); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("focus", onVis); };
+  }, [handle, accountId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+// Shown on the Resource Bin when the browser needs one click to let the sync touch the folder
+// again (browsers ask once per visit unless "Allow on every visit" was chosen).
+function StudyFolderResume({ col, T }) {
+  const handle = useConnectedFolder();
+  const [perm, setPerm] = useState("granted");
+  useEffect(() => {
+    let alive = true;
+    if (!handle) return;
+    cfPermission(handle).then(p => { if (alive) setPerm(p); });
+    return () => { alive = false; };
+  }, [handle]);
+  if (!handle || perm === "granted") return null;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px", marginBottom: 14, borderRadius: 12, border: `1px solid ${T.border}`, background: col.primary + "14", fontSize: 13, color: T.text }}>
+      <span style={{ flex: 1, minWidth: 200 }}>📁 Your study folder <b>{handle.name}</b> is paused — one click lets it sync with the Bin again.</span>
+      <button onClick={async () => setPerm(await cfPermission(handle, true))} style={{ padding: "7px 14px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>Resume syncing</button>
+    </div>
+  );
 }
 
 // Hands picked files to the upload button's own <input>, exactly as if the file window chose them.
@@ -16005,22 +16143,44 @@ function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onC
   );
 }
 
-// Settings → Permissions: connect / change / disconnect the study folder.
+// Settings → Permissions: set up / change / disconnect the study folder (synced with the Bin).
 function ConnectedFolderSettings({ panel, col, T }) {
   const handle = useConnectedFolder();
   const [err, setErr] = useState("");
-  if (!connectedFolderSupported()) return null;
-  const connect = async () => { setErr(""); try { await cfConnect(); } catch (e) { if (e?.name !== "AbortError") setErr("Couldn't connect that folder."); } };
+  const [perm, setPerm] = useState("granted");
+  useEffect(() => {
+    let alive = true;
+    if (!handle) return;
+    cfPermission(handle).then(p => { if (alive) setPerm(p); });
+    return () => { alive = false; };
+  }, [handle]);
+  if (!connectedFolderSupported()) {
+    return (
+      <div className="card rise" style={panel}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6, color: T.text }}>Study folder on this computer</div>
+        <div style={{ fontSize: 12.5, color: T.textMuted, lineHeight: 1.55 }}>This browser can&apos;t connect to folders (Safari doesn&apos;t allow it). Open F-Minus in Chrome, Edge, Opera or Brave to set up a study folder that syncs with your Resource Bin.</div>
+      </div>
+    );
+  }
+  const connect = async () => { setErr(""); try { await cfConnect(); setPerm("granted"); } catch (e) { if (e?.name !== "AbortError") setErr("That folder can't be used — pick or make a folder inside Documents (not Documents itself)."); } };
   const btn = { padding: "8px 14px", borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontWeight: 700, fontSize: 13, fontFamily: "inherit" };
   return (
     <div className="card rise" style={panel}>
       <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6, color: T.text }}>Study folder on this computer</div>
       <div style={{ fontSize: 12.5, color: T.textMuted, lineHeight: 1.55, marginBottom: 12 }}>
-        Connect a folder (like a <b>Study</b> folder with your PDFs, slides and photos) and every upload button shows its files right inside F-Minus — no file window, and focus mode stays full screen. F-Minus can only read the folder you pick.
+        A folder on your computer that stays in sync with your <b>Resource Bin</b>: anything you put in the folder shows up in the Bin, and anything you add to the Bin gets a copy in the folder (subfolders = Bin folders). Upload buttons also show its files right inside F-Minus, so focus mode stays full screen. Deleting on one side never deletes on the other. F-Minus can only touch this one folder.
       </div>
+      {!handle && (
+        <ol style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: 12.5, color: T.textMuted, lineHeight: 1.7 }}>
+          <li>Click <b>Set up study folder</b> — a folder window opens in Documents.</li>
+          <li>Click <b>New Folder</b>, name it <b>F-Minus</b> (or pick a folder you already use).</li>
+          <li>Click <b>Open</b>, then <b>Edit files</b> / <b>Allow</b> (choose “Allow on every visit” if your browser offers it).</li>
+        </ol>
+      )}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        {handle && <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>📁 {handle.name}</span>}
-        <button onClick={connect} style={{ ...btn, ...(handle ? {} : { background: col.primary, color: "#fff", border: "none" }) }}>{handle ? "Change folder" : "Connect a folder"}</button>
+        {handle && <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>📁 {handle.name} <span style={{ fontWeight: 600, color: perm === "granted" ? "#16a34a" : "#d97706" }}>· {perm === "granted" ? "syncing" : "paused"}</span></span>}
+        {handle && perm !== "granted" && <button onClick={async () => setPerm(await cfPermission(handle, true))} style={{ ...btn, background: col.primary, color: "#fff", border: "none" }}>Resume syncing</button>}
+        <button onClick={connect} style={{ ...btn, ...(handle ? {} : { background: col.primary, color: "#fff", border: "none" }) }}>{handle ? "Change folder" : "Set up study folder"}</button>
         {handle && <button onClick={cfDisconnect} style={{ ...btn, color: "#ef4444" }}>Disconnect</button>}
       </div>
       {err && <div style={{ fontSize: 12, color: "#dc2626", marginTop: 8 }}>{err}</div>}
