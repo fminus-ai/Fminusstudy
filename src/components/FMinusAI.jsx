@@ -15857,6 +15857,13 @@ async function cfConnect() {
   cfNotify();
   return h;
 }
+// What to tell the student when connecting didn't work — never silent.
+function cfConnectProblem(e) {
+  const name = e?.name || "Error";
+  if (name === "AbortError") return `No folder got connected. If you did click Select/Open, your browser refused it right after (${name}). In Opera GX: click the icon at the left of the address bar → Site settings → set "File editing" to Allow, then try again — or use Chrome/Edge.`;
+  if (name === "NotAllowedError" || name === "SecurityError") return `Your browser blocked folder access (${name}). Click the icon at the left of the address bar → Site settings → set "File editing" to Allow, then try again.`;
+  return `That folder couldn't be connected (${name}${e?.message ? ": " + e.message : ""}). Try a folder inside Documents (not Documents, Desktop or Downloads itself).`;
+}
 function cfDisconnect() {
   cfState.handle = null;
   fileDbDelete(CONNECTED_FOLDER_KEY);
@@ -16124,7 +16131,7 @@ function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onC
   const connect = async () => {
     setErr("");
     try { await cfConnect(); setStack([]); setChosen([]); setPerm("granted"); }
-    catch (e) { if (e?.name !== "AbortError") setErr("Couldn't connect that folder."); }
+    catch (e) { setErr(cfConnectProblem(e)); }
   };
   const isChosen = (h) => chosen.some(c => c === h);
   const pickFile = (h) => {
@@ -16203,6 +16210,7 @@ function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onC
 function ConnectedFolderSettings({ panel, col, T }) {
   const handle = useConnectedFolder();
   const [err, setErr] = useState("");
+  const [status, setStatus] = useState(""); // "" | "waiting" | "done"
   const [access, setAccess] = useState("full");
   useEffect(() => {
     let alive = true;
@@ -16218,7 +16226,11 @@ function ConnectedFolderSettings({ panel, col, T }) {
       </div>
     );
   }
-  const connect = async () => { setErr(""); try { const h = await cfConnect(); setAccess(await cfAccess(h)); } catch (e) { if (e?.name !== "AbortError") setErr("That folder can't be used — pick or make a folder inside Documents (not Documents itself)."); } };
+  const connect = async () => {
+    setErr(""); setStatus("waiting");
+    try { const h = await cfConnect(); setAccess(await cfAccess(h)); setStatus("done"); }
+    catch (e) { setStatus(""); setErr(cfConnectProblem(e)); }
+  };
   const btn = { padding: "8px 14px", borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontWeight: 700, fontSize: 13, fontFamily: "inherit" };
   return (
     <div className="card rise" style={panel}>
@@ -16239,7 +16251,9 @@ function ConnectedFolderSettings({ panel, col, T }) {
         <button onClick={connect} style={{ ...btn, ...(handle ? {} : { background: col.primary, color: "#fff", border: "none" }) }}>{handle ? "Change folder" : "Set up study folder"}</button>
         {handle && <button onClick={cfDisconnect} style={{ ...btn, color: "#ef4444" }}>Disconnect</button>}
       </div>
-      {err && <div style={{ fontSize: 12, color: "#dc2626", marginTop: 8 }}>{err}</div>}
+      {status === "waiting" && <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 10 }}>Waiting for the folder window… pick (or make) a folder and click <b>Select</b>. If your browser then asks to let F-Minus see the files, click <b>Allow</b> / <b>View files</b>.</div>}
+      {status === "done" && handle && <div style={{ fontSize: 12.5, color: "#16a34a", fontWeight: 700, marginTop: 10 }}>✓ Connected “{handle.name}”. Its files will show up in your Resource Bin in a few seconds.</div>}
+      {err && <div style={{ fontSize: 12.5, color: "#dc2626", marginTop: 10, lineHeight: 1.5 }}>{err}</div>}
     </div>
   );
 }
