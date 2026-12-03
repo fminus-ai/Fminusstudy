@@ -3793,11 +3793,15 @@ export default function FMinusAI() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
+    // A phone is always "mobile", even turned sideways (wider than 700) — it must never fall
+    // through to the iPad/tablet layout. A computer or iPad only goes mobile when its window
+    // is actually phone-narrow.
     const mq = window.matchMedia("(max-width: 700px)");
-    const apply = () => setIsMobile(mq.matches);
+    const apply = () => setIsMobile(mq.matches || isPhoneScreen());
     apply();
     mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
+    window.addEventListener("orientationchange", apply);
+    return () => { mq.removeEventListener("change", apply); window.removeEventListener("orientationchange", apply); };
   }, []);
   // On-screen keyboard: the visual viewport shrinks well below the window's height. While
   // it's up, the phone tab bar is hidden so the keyboard + composer get the space (the tab
@@ -6291,7 +6295,10 @@ export default function FMinusAI() {
     ro.observe(w); ro.observe(m);
     return () => ro.disconnect();
   }, [phoneCal, isLandscape]);
-  const showTabBar = isMobile && isPhone && !(phoneCal && isLandscape) && !focusMode && !keyboardOpen && page !== "study" && !(page === "notes" && notesEditorOpen);
+  // Three device classes, never mixed: phone (any orientation), tablet (iPad & co — touch,
+  // not phone-sized), pc (mouse/trackpad). Exposed as data-device on the app root for CSS.
+  const device = isPhone ? "phone" : isTablet ? "tablet" : "pc";
+  const showTabBar = isMobile && isPhone && !isLandscape && !focusMode && !keyboardOpen && page !== "study" && !(page === "notes" && notesEditorOpen);
 
   // Before the app shows, wait for storage, then require an account. A first-time
   // visitor sees the marketing LandingScreen; a CTA there reveals the AuthScreen.
@@ -6341,7 +6348,7 @@ export default function FMinusAI() {
     <TabletModeContext.Provider value={isTablet}>
     <ZoomContext.Provider value={effectiveZoom}>
     <FocusModeContext.Provider value={focusMode}>
-    <div style={{
+    <div data-device={device} style={{
       display: "flex", height: "100dvh",
       // The viewport is edge-to-edge (viewportFit "cover" in layout.tsx), so keep content out
       // from under a landscape notch; top/bottom insets are handled by the column's spacers.
