@@ -7190,7 +7190,7 @@ export default function FMinusAI() {
           )}
         </div>
       )}
-      <ConnectedFolderHost T={T} col={col} isDark={isDark} />
+      <ConnectedFolderHost T={T} col={col} isDark={isDark} binFiles={binFiles} />
       {account && <BinFolderSync accountId={account.id} binFiles={binFiles} setBinFiles={setBinFiles} createFolder={createFolder} addNotification={addNotification} />}
       <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} floating={isMobile || isPhone || headerHidden} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
@@ -13095,7 +13095,7 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Add a link</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>A video, article, or slide deck</div>}
         </div>
-        <input ref={fileInput} type="file" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
+        <input ref={fileInput} data-fm-bin="1" type="file" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
         {/* webkitdirectory/directory turn this second hidden input into a folder-only picker —
             a single native input can't offer both "pick loose files" and "pick a whole folder"
             at once, so the tile's press-and-hold/right-click gesture opens this one instead of
@@ -15860,7 +15860,7 @@ async function cfConnect() {
 // What to tell the student when connecting didn't work — never silent.
 function cfConnectProblem(e) {
   const name = e?.name || "Error";
-  if (name === "AbortError") return `No folder got connected. If you did click Select/Open, your browser refused it right after (${name}). In Opera GX: click the icon at the left of the address bar → Site settings → set "File editing" to Allow, then try again — or use Chrome/Edge.`;
+  if (name === "AbortError") return `No folder got connected — your browser cancelled it right after you picked it (${name}). In Opera GX this is usually Opera's own "Easy Files" feature getting in the way: Opera menu → Settings → search "Easy Files" → turn it off, then try again. Also check the icon at the left of the address bar → Site settings → "File editing" → Allow. (Chrome and Edge work without this.) Either way, focus-mode uploads already work without a folder: they show your Resource Bin files.`;
   if (name === "NotAllowedError" || name === "SecurityError") return `Your browser blocked folder access (${name}). Click the icon at the left of the address bar → Site settings → set "File editing" to Allow, then try again.`;
   return `That folder couldn't be connected (${name}${e?.message ? ": " + e.message : ""}). Try a folder inside Documents (not Documents, Desktop or Downloads itself).`;
 }
@@ -16059,21 +16059,28 @@ function cfDeliverFiles(input, files) {
 }
 // Listens for any upload button (any <input type="file">) and shows the in-app picker instead
 // when a folder is connected — or, in focus mode, offers to connect one.
-function ConnectedFolderHost({ T, col, isDark }) {
+// In focus mode (any browser, Safari too) upload buttons open F-Minus's own file box instead of
+// the computer's window: it lists your Resource Bin files (already in F-Minus — no permission
+// needed) and, where the browser allows it, the connected study folder.
+function ConnectedFolderHost({ T, col, isDark, binFiles }) {
   const handle = useConnectedFolder();
-  const [req, setReq] = useState(null); // { input }
+  const [req, setReq] = useState(null); // { input, source }
   const bypassRef = useRef(null);
+  const binCountRef = useRef(0);
+  useEffect(() => { binCountRef.current = (binFiles || []).filter(b => !b.linkUrl).length; }, [binFiles]);
   useEffect(() => {
-    if (!connectedFolderSupported()) return;
     const onClick = (e) => {
       const input = e.target;
       if (!(input instanceof HTMLInputElement) || input.type !== "file") return;
       if (bypassRef.current === input) { bypassRef.current = null; return; }
       if (input.webkitdirectory || input.hasAttribute("capture")) return;
       const inFocus = document.documentElement.dataset.focusMode === "on";
+      const isBinUpload = input.dataset.fmBin === "1";
+      const binOk = !isBinUpload && binCountRef.current > 0;
       if (!cfState.handle && !inFocus) return;
+      if (!cfState.handle && !binOk && !connectedFolderSupported()) return; // nothing to offer — normal window
       e.preventDefault();
-      setReq({ input });
+      setReq({ input, source: binOk ? "bin" : "folder", binOk });
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
@@ -16086,10 +16093,74 @@ function ConnectedFolderHost({ T, col, isDark }) {
     setReq(null);
     cfDeliverFiles(input, files);
   };
-  return <ConnectedFolderPicker handle={handle} multiple={req.input.multiple} accept={req.input.accept} onPick={deliver} onNative={useNative} onClose={close} T={T} col={col} isDark={isDark} />;
+  const switcher = req.binOk && connectedFolderSupported() ? (
+    <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+      {[["bin", "Resource Bin"], ["folder", "Study folder"]].map(([id, label]) => (
+        <button key={id} onClick={() => setReq(r => ({ ...r, source: id }))} style={{ padding: "5px 12px", borderRadius: 999, border: `1px solid ${req.source === id ? col.primary : T.border}`, background: req.source === id ? col.primary : "transparent", color: req.source === id ? "#fff" : T.text, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>{label}</button>
+      ))}
+    </div>
+  ) : null;
+  if (req.source === "bin") return <BinFilesPicker binFiles={binFiles} multiple={req.input.multiple} accept={req.input.accept} onPick={deliver} onNative={useNative} onClose={close} switcher={switcher} T={T} col={col} isDark={isDark} />;
+  return <ConnectedFolderPicker handle={handle} multiple={req.input.multiple} accept={req.input.accept} onPick={deliver} onNative={useNative} onClose={close} switcher={switcher} T={T} col={col} isDark={isDark} />;
 }
 
-function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onClose, T, col, isDark }) {
+// Your Resource Bin files as an upload source — works in every browser, no permissions.
+function BinFilesPicker({ binFiles, multiple, accept, onPick, onNative, onClose, switcher, T, col, isDark }) {
+  const [chosen, setChosen] = useState([]);
+  const [q, setQ] = useState("");
+  const [err, setErr] = useState("");
+  const list = (binFiles || []).filter(b => !b.linkUrl && cfAccepts(b.name || "", accept) && (!q.trim() || (b.name || "").toLowerCase().includes(q.trim().toLowerCase())))
+    .sort((a, b) => (a.folder || "").localeCompare(b.folder || "") || (a.name || "").localeCompare(b.name || "", undefined, { numeric: true }));
+  const toFile = (b) => b.file || (b.dataUrl ? dataUrlToFile(b.dataUrl, b.name, b.type) : null);
+  const finish = (items) => {
+    const files = items.map(toFile).filter(Boolean);
+    if (!files.length) { setErr("That file is still loading on this device — try again in a few seconds."); return; }
+    onPick(files);
+  };
+  const pick = (b) => {
+    if (!multiple) { finish([b]); return; }
+    setChosen(c => c.includes(b) ? c.filter(x => x !== b) : [...c, b]);
+  };
+  const btn = (primary) => ({ padding: "8px 14px", borderRadius: 10, border: primary ? "none" : `1px solid ${T.border}`, background: primary ? col.primary : "transparent", color: primary ? "#fff" : T.text, cursor: "pointer", fontWeight: 700, fontSize: 13, fontFamily: "inherit" });
+  const iconFor = (name) => CF_EXT_KIND.image.test(name) ? "🖼️" : CF_EXT_KIND.audio.test(name) ? "🎧" : CF_EXT_KIND.video.test(name) ? "🎬" : /\.pdf$/i.test(name) ? "📕" : /\.(pptx?|key)$/i.test(name) ? "📊" : /\.(xlsx?|csv|tsv)$/i.test(name) ? "📈" : "📄";
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Choose files" onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+      style={{ position: "fixed", inset: 0, zIndex: 10050, background: "rgba(15,23,42,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div style={{ width: "min(560px, 100%)", maxHeight: "min(640px, calc(100dvh - 32px))", display: "flex", flexDirection: "column", background: isDark ? "#1b2230" : "#fff", color: T.text, borderRadius: 16, border: `1px solid ${T.border}`, boxShadow: "0 24px 60px rgba(15,23,42,0.3)", overflow: "hidden" }}>
+        <div style={{ padding: "16px 18px 12px", borderBottom: `1px solid ${T.border}` }}>
+          <div style={{ fontWeight: 800, fontSize: 16 }}>Choose from your Resource Bin</div>
+          {switcher}
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search your files…" style={{ marginTop: 10, width: "100%", boxSizing: "border-box", padding: "8px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.text, fontSize: 13.5, fontFamily: "inherit", outline: "none" }} />
+        </div>
+        <div style={{ flex: 1, overflowY: "auto", padding: 10, minHeight: 160 }}>
+          {!list.length && <div style={{ padding: 12, fontSize: 13, color: T.textMuted }}>{q ? "No files match that." : "Nothing in your Bin that fits here. Use Other files…, or drag a file onto the page."}</div>}
+          {list.map(b => {
+            const on = chosen.includes(b);
+            return (
+              <button key={b.id} onClick={() => pick(b)}
+                style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "8px 10px", borderRadius: 10, border: "none", background: on ? col.primary + "22" : "transparent", color: T.text, cursor: "pointer", fontSize: 13.5, fontFamily: "inherit" }}>
+                <span style={{ width: 22, textAlign: "center", flexShrink: 0 }}>{iconFor(b.name || "")}</span>
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 500 }}>{b.name}</span>
+                {b.folder && <span style={{ fontSize: 11.5, color: T.textMuted, flexShrink: 0 }}>📁 {b.folder.split("/").pop()}</span>}
+                {multiple && <span style={{ width: 18, height: 18, borderRadius: 5, border: `1.5px solid ${on ? col.primary : T.border}`, background: on ? col.primary : "transparent", color: "#fff", fontSize: 12, lineHeight: "15px", textAlign: "center", flexShrink: 0 }}>{on ? "✓" : ""}</span>}
+              </button>
+            );
+          })}
+          {err && <div style={{ padding: "6px 10px", fontSize: 12.5, color: "#dc2626" }}>{err}</div>}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderTop: `1px solid ${T.border}`, flexWrap: "wrap" }}>
+          <button onClick={onNative} style={{ ...btn(false), border: "none", color: T.textMuted, fontWeight: 600 }}>Other files…</button>
+          <div style={{ flex: 1 }} />
+          <button onClick={onClose} style={btn(false)}>Cancel</button>
+          {multiple && <button onClick={() => finish(chosen)} disabled={!chosen.length} style={{ ...btn(true), opacity: chosen.length ? 1 : 0.5, cursor: chosen.length ? "pointer" : "default" }}>{chosen.length ? `Add ${chosen.length}` : "Add"}</button>}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onClose, switcher, T, col, isDark }) {
   const [perm, setPerm] = useState("checking"); // checking | granted | prompt
   const [stack, setStack] = useState([]); // folder handles under the root
   const [listing, setListing] = useState(null); // { dir, list } — the list belongs to that folder
@@ -16152,6 +16223,7 @@ function ConnectedFolderPicker({ handle, multiple, accept, onPick, onNative, onC
       <div style={{ width: "min(560px, 100%)", maxHeight: "min(640px, calc(100dvh - 32px))", display: "flex", flexDirection: "column", background: isDark ? "#1b2230" : "#fff", color: T.text, borderRadius: 16, border: `1px solid ${T.border}`, boxShadow: "0 24px 60px rgba(15,23,42,0.3)", overflow: "hidden" }}>
         <div style={{ padding: "16px 18px 10px", borderBottom: `1px solid ${T.border}` }}>
           <div style={{ fontWeight: 800, fontSize: 16 }}>{handle ? "Choose from your study folder" : "Upload without leaving the app"}</div>
+          {switcher}
           {handle && (
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginTop: 6, fontSize: 12.5, color: T.textMuted }}>
               <button onClick={() => { setStack([]); }} style={{ background: "none", border: "none", padding: 0, color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 12.5, fontFamily: "inherit" }}>📁 {handle.name}</button>
@@ -16222,7 +16294,7 @@ function ConnectedFolderSettings({ panel, col, T }) {
     return (
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6, color: T.text }}>Study folder on this computer</div>
-        <div style={{ fontSize: 12.5, color: T.textMuted, lineHeight: 1.55 }}>This browser can&apos;t connect to folders (Safari doesn&apos;t allow it). Open F-Minus in Chrome, Edge, Opera or Brave to set up a study folder that syncs with your Resource Bin.</div>
+        <div style={{ fontSize: 12.5, color: T.textMuted, lineHeight: 1.55 }}>Safari doesn&apos;t let any website connect to a folder on your computer (that&apos;s Apple&apos;s rule, not a setting). You don&apos;t need it for focus mode though: in focus mode, upload buttons show your <b>Resource Bin</b> files right inside F-Minus, so nothing pulls you out of full screen. To get files into the Bin, drag them onto the page or use the Bin&apos;s <b>Folder</b> button. For a folder that syncs by itself, use Chrome or Edge.</div>
       </div>
     );
   }
