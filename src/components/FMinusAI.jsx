@@ -25698,6 +25698,7 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
         <>
           <PermissionsSettings tutorName={tutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} panel={panel} col={col} isDark={isDark} T={T} addNotification={addNotification} />
           <ConnectedFolderSettings panel={panel} col={col} T={T} />
+          <div style={{ fontSize: 11.5, color: T.textMuted, textAlign: "center", margin: "4px 0 12px" }}>F-Minus version {process.env.NEXT_PUBLIC_BUILD_COMMIT || "dev"}</div>
         </>
       )}
 
