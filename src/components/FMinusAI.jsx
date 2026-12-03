@@ -20432,6 +20432,33 @@ function pickSpeechVoices() {
 }
 
 const LISTEN_ENGINE_KEY = "fminus-listen-voice";
+// How long a part of the natural voice may take before the player switches to the device voice.
+const NATURAL_WAIT_MS = 8000;
+// Reads lines aloud with the device voice (podcast hosts get two different voices). Returns stop().
+function speakLinesWithDevice(lines, { onLine, onDone, rate = 1 } = {}) {
+  const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
+  if (!synth) { onDone?.(); return () => {}; }
+  let stopped = false;
+  try { synth.cancel(); } catch { /* ignore */ }
+  const [va, vb] = pickSpeechVoices();
+  const sentencesOf = (t) => (speakable(t).match(/[^.!?;:]+(?:[.!?;:]+["')\]]*|$)\s*/g) || [speakable(t)]).map(x => x.trim()).filter(Boolean);
+  const step = (i, part = 0) => {
+    if (stopped) return;
+    if (i >= lines.length) { onDone?.(); return; }
+    const parts = sentencesOf(lines[i].text);
+    if (part >= parts.length) { step(i + 1); return; }
+    if (part === 0 && onLine) onLine(i);
+    const u = new SpeechSynthesisUtterance(parts[part]);
+    const voice = lines[i].who === PODCAST_HOSTS[1].name ? vb : va;
+    if (voice) { u.voice = voice; u.lang = voice.lang; }
+    u.rate = rate * 0.96;
+    u.onend = () => step(i, part + 1);
+    u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") step(i, part + 1); };
+    synth.speak(u);
+  };
+  step(0);
+  return () => { stopped = true; try { synth.cancel(); } catch { /* ignore */ } };
+}
 // Points the player's <audio> at a new clip (kept outside the component: it mutates the element).
 // iPhone Safari: an inline, preloading element (kept in the page) is the most reliable to play.
 function makePlayerAudio() {
@@ -20619,35 +20646,32 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
       const silent = URL.createObjectURL(pcmToWav([new Uint8Array(480)], 24000));
       loadAudio(a, silent, 1).catch(() => {}).finally(() => setTimeout(() => URL.revokeObjectURL(silent), 1000));
     } catch { /* ignore */ }
+    // Same for the device voice it may switch to if the natural one is slow (Safari/iOS only
+    // allow speech that started from a click): a silent utterance now unlocks it.
+    try { if (canSpeak) { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; window.speechSynthesis.speak(u); } } catch { /* ignore */ }
     const run = async (ci, fromLine) => {
       const ch = chunks[ci];
       if (tokenRef.current !== token) return;
       if (!ch) { playingRef.current = false; setPlaying(false); setIdx(0); return; }
       setIdx(fromLine);
       setLoadingVoice(true);
-      // Never silently drop to the robot device voice mid-listen: if Gemini's voice is rate
-      // limited, wait and retry; if it's really out (daily free allowance) or broken, pause and
-      // say so — the student can pick "Device voice" themselves.
-      let res = null;
-      for (let attempt = 0; !res; attempt++) {
-        try {
-          res = await getChunk(ch.text, podcast, lifeRef.current?.signal);
-        } catch (e) {
-          if (tokenRef.current !== token || e?.name === "AbortError") return;
-          const busy = e?.status === 429 || e?.status === 503;
-          const daily = /per.?day|daily/i.test(e?.message || "");
-          if (busy && !daily && attempt < 4) {
-            setNotice("The voice service is busy — waiting a few seconds…");
-            await sleep(8000 * (attempt + 1));
-            if (tokenRef.current !== token) return;
-            continue;
-          }
-          haltPlay(busy && daily
-            ? "You've used up today's natural-voice allowance on the free Gemini plan (it resets tomorrow). Switch Voice to \"Device voice\" to keep listening."
-            : busy ? "The voice service is still busy. Press play to try again in a minute."
-            : "Sorry, the natural voice didn't load. Press play to try again.");
-          return;
-        }
+      // The natural voice gets a few seconds. If it's slow, busy, out for today or broken, the
+      // listen keeps going right away in the device voice from this same line instead of
+      // stalling — the student is told why.
+      let res = null, why = "slow";
+      try {
+        res = await Promise.race([getChunk(ch.text, podcast, lifeRef.current?.signal), sleep(NATURAL_WAIT_MS).then(() => null)]);
+      } catch (e) {
+        if (tokenRef.current !== token || e?.name === "AbortError") return;
+        why = /per.?day|daily/i.test(e?.message || "") ? "daily" : (e?.status === 429 || e?.status === 503) ? "busy" : "broken";
+      }
+      if (tokenRef.current !== token) return;
+      if (!res) {
+        setLoadingVoice(false);
+        haltAudio();
+        setNotice(why === "daily" ? "Today's free natural-voice allowance is used up, so it switched to the device voice." : why === "slow" ? "The natural voice was taking too long, so it switched to the device voice." : "The natural voice isn't available right now, so it switched to the device voice.");
+        speakDevice(fromLine, token);
+        return;
       }
       if (tokenRef.current !== token) return;
       setLoadingVoice(false);
@@ -20910,6 +20934,21 @@ function fmtDuration(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 function SavedAudioItem({ job, onRetry, item, loadBlob, onDelete, onRename, note, onOpenNote, requestConfirm, marked = new Set(), onMark, col, T, isDark }) {
+  // While the natural-voice file is still being made (or it couldn't finish), it can still be
+  // listened to right away with the device voice.
+  const [deviceLine, setDeviceLine] = useState(-1);
+  const deviceStopRef = useRef(null);
+  useEffect(() => () => { deviceStopRef.current?.(); }, []);
+  const toggleDevice = () => {
+    if (deviceStopRef.current) { deviceStopRef.current(); deviceStopRef.current = null; setDeviceLine(-1); return; }
+    setDeviceLine(0);
+    deviceStopRef.current = speakLinesWithDevice(item.lines || [], { onLine: setDeviceLine, onDone: () => { deviceStopRef.current = null; setDeviceLine(-1); } });
+  };
+  const deviceBtn = (item.lines || []).length > 0 && typeof window !== "undefined" && !!window.speechSynthesis && (
+    <button onClick={toggleDevice} style={{ padding: "6px 12px", borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontWeight: 700, fontSize: 12 }}>
+      {deviceLine >= 0 ? "Stop" : "Play with device voice"}
+    </button>
+  );
   const [url, setUrl] = useState(null);
   const [cur, setCur] = useState(-1);
   const audioElRef = useRef(null);
@@ -20984,11 +21023,13 @@ function SavedAudioItem({ job, onRetry, item, loadBlob, onDelete, onRename, note
             <div style={{ height: 6, borderRadius: 3, background: isDark ? "#ffffff14" : "#e5e7eb", overflow: "hidden" }}>
               <div style={{ width: `${job ? Math.max(4, (job.done / job.total) * 100) : 4}%`, height: "100%", background: col.primary, transition: "width .4s ease" }} />
             </div>
+            {deviceBtn && <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>{deviceBtn}<span>Don&apos;t want to wait? Listen now with the device voice.</span></div>}
           </div>
         ) : item.status === "failed" ? (
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <span style={{ fontSize: 12.5, color: "#dc2626" }}>{item.failReason === "daily" ? "Google's free natural-voice limit for today ran out — press Retry tomorrow." : item.failReason === "busy" ? "The voice service was busy — press Retry in a minute." : "The audio didn't finish."}</span>
             <button onClick={() => onRetry && onRetry(item)} style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontWeight: 700, fontSize: 12 }}>Retry</button>
+            {deviceBtn}
           </div>
         ) : url ? (
           <audio ref={audioElRef} controls autoPlay src={url} onTimeUpdate={onTime} style={{ width: "100%", height: 40 }} />
@@ -21008,7 +21049,7 @@ function SavedAudioItem({ job, onRetry, item, loadBlob, onDelete, onRename, note
         <button style={{ ...link, color: "#ef4444" }} onClick={() => requestConfirm ? requestConfirm({ title: "Delete this recording?", message: `"${item.title}" will be deleted from every device.`, confirmLabel: "Delete", kind: "delete-audio", onConfirm: () => onDelete(item) }) : onDelete(item)}>Delete</button>
       </div>
       {showText && (
-        <TranscriptView lines={item.lines || []} current={cur} onPick={seekLine} marked={marked} onMark={(t) => onMark && onMark(t)} col={col} T={T} isDark={isDark} maxHeight={300} />
+        <TranscriptView lines={item.lines || []} current={deviceLine >= 0 ? deviceLine : cur} onPick={seekLine} marked={marked} onMark={(t) => onMark && onMark(t)} col={col} T={T} isDark={isDark} maxHeight={300} />
       )}
     </div>
   );
