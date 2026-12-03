@@ -4253,7 +4253,10 @@ export default function FMinusAI() {
     if (!document.fullscreenElement) setFocusBase({ w: window.innerWidth, h: window.innerHeight });
     // iPhone Safari has no fullscreen API at all, so on a phone without it focus mode still
     // works — it just hides the app's own header/tab bar instead of going fullscreen.
-    if (!(isPhone && !document.fullscreenEnabled)) {
+    // iPad opened from the Home Screen is already full screen with no browser bars — the
+    // fullscreen API there would only add Safari's ✕ in the corner, so focus mode just hides
+    // the app's own header instead (same as iPhone).
+    if (!focusInAppOnly(isPhone, isTablet)) {
       try { await enterBrowserFullscreen(); }
       catch { addNotification("Your browser blocked fullscreen. Try again, or check its site permissions."); return; }
     }
@@ -6276,7 +6279,7 @@ export default function FMinusAI() {
   // regular calendar, shrunk (CSS zoom) to fit the short screen — nothing rearranged.
   const phoneCal = isPhone && page === "calendar";
   // The 56px top bar is on every device; only a phone in focus mode hides it.
-  const headerHidden = isPhone && focusMode;
+  const headerHidden = focusMode && (isPhone || focusInAppOnly(isPhone, isTablet));
   const [calFit, setCalFit] = useState(1);
   useEffect(() => {
     if (!(phoneCal && isLandscape)) return;
@@ -7107,7 +7110,7 @@ export default function FMinusAI() {
           )}
         </div>
       )}
-      <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} floating={isMobile || isPhone} />
+      <FocusModeController active={focusMode} setActive={setFocusMode} trackEvent={trackEvent} col={col} T={T} isDark={isDark} floating={isMobile || isPhone || headerHidden} />
       <BadgePopup badge={badgePopup} onClose={() => setBadgePopup(null)} onView={() => { setBadgePopup(null); navigate("badges"); }} col={col} isDark={isDark} T={T} />
       <ConfirmModal confirm={confirmDialog} onCancel={() => setConfirmDialog(null)} onConfirm={(dontAsk) => { trackEvent("delete_confirmed", { kind: confirmDialog?.kind }); confirmDialog?.onConfirm(); if (dontAsk && confirmDialog?.kind) skipConfirmKind(confirmDialog.kind); setConfirmDialog(null); }} T={T} isDark={isDark} />
       <PaletteManagerModal open={showPaletteManager} onClose={() => setShowPaletteManager(false)} palettes={colorPalettes} setPalettes={setColorPalettes} activeId={activePaletteId} setActiveId={setActivePaletteId} col={col} isDark={isDark} T={T} />
@@ -9525,7 +9528,9 @@ function CreateSetPage({ onPublish, publishing, sets, setSets, folders, createFo
   // Multi-select so a folder's worth of files picked from within the native dialog (not just
   // a single file) all come in at once — no separate folder-only picker needed for that.
   const pickFile = (e) => {
-    const files = e.target.files;
+    // Copy the list first — FileList is live, so clearing the input's value (needed so the same
+    // file can be picked again later) would empty it before it's read, and the upload did nothing.
+    const files = Array.from(e.target.files || []);
     e.target.value = ""; // allow re-selecting the same file(s) later
     applyUploadedFiles(files);
   };
@@ -15664,6 +15669,16 @@ function setFocusFlag(on) {
   if (on) document.documentElement.dataset.focusMode = "on";
   else delete document.documentElement.dataset.focusMode;
 }
+// Focus mode without the browser's fullscreen API: iPhone (no API at all) and an iPad running
+// as a Home Screen app (already full screen; the API would only add Safari's ✕ button).
+function isStandaloneApp() {
+  if (typeof window === "undefined") return false;
+  return !!(window.navigator.standalone || window.matchMedia?.("(display-mode: standalone)").matches || window.matchMedia?.("(display-mode: fullscreen)").matches);
+}
+function focusInAppOnly(isPhone, isTablet) {
+  if (typeof document === "undefined") return false;
+  return (isPhone && !document.fullscreenEnabled) || (isTablet && isStandaloneApp());
+}
 async function enterBrowserFullscreen() {
   if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: "hide" });
   try { await navigator.keyboard?.lock?.(["Escape"]); } catch { /* not Chromium — the leave screen still guards */ }
@@ -15713,11 +15728,30 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark, fl
     return () => window.removeEventListener("fm-focus-exit", ask);
   }, []);
 
+  // Chrome/Opera/Edge always drop fullscreen when a file dialog opens (a browser security rule
+  // no site can turn off). That's not the student leaving — so no "Leave focus mode?" screen:
+  // focus mode stays on, and fullscreen comes straight back on their next click or key press
+  // (fullscreen needs a click/key to start, so it can't come back by itself).
+  const pickerAt = useRef(0);
   useEffect(() => {
     if (!active) return;
-    const onChange = () => { if (!document.fullscreenElement) setPrompt("left"); };
+    const onClick = (e) => { if (e.target instanceof HTMLInputElement && e.target.type === "file") pickerAt.current = Date.now(); };
+    let resume = null;
+    const stopResume = () => { if (!resume) return; window.removeEventListener("pointerdown", resume, true); window.removeEventListener("keydown", resume, true); resume = null; };
+    const onChange = () => {
+      if (document.fullscreenElement) { stopResume(); return; }
+      if (Date.now() - pickerAt.current < 4000) {
+        stopResume();
+        resume = () => { stopResume(); enterBrowserFullscreen().catch(() => setPrompt("left")); };
+        window.addEventListener("pointerdown", resume, true);
+        window.addEventListener("keydown", resume, true);
+        return;
+      }
+      setPrompt("left");
+    };
+    document.addEventListener("click", onClick, true);
     document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
+    return () => { stopResume(); document.removeEventListener("click", onClick, true); document.removeEventListener("fullscreenchange", onChange); };
   }, [active]);
 
   if (!active) return null;

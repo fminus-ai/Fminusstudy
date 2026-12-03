@@ -15,6 +15,8 @@ export const metadata: Metadata = {
   },
   description,
   applicationName: "F-Minus AI",
+  // Opened from the Home Screen, iOS/iPadOS runs it full screen with no Safari bars.
+  appleWebApp: { capable: true, title: "F-Minus", statusBarStyle: "default" },
   keywords: [
     "free study app", "AI tutor", "flashcards", "active recall",
     "study tools", "nonprofit", "students", "spaced repetition", "quizzes",
