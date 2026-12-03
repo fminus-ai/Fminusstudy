@@ -4304,7 +4304,50 @@ export default function FMinusAI() {
     onMouseLeave: e => { e.currentTarget.style.background = navBg(active); },
   });
 
+  // PC: the window's own full screen (⌃⌘F / F11) IS focus mode — pressing the key turns focus
+  // mode on (the corner button flips to "exit"), pressing it again turns it off.
+  const pcDevice = !isPhone && !isTablet;
+  const focusModeRef = useRef(focusMode);
+  const winFocusRef = useRef(false); // this focus mode rides on the window's own full screen
+  const windowedSizeRef = useRef(null);
+  useEffect(() => { focusModeRef.current = focusMode; if (!focusMode) winFocusRef.current = false; });
+  useEffect(() => {
+    if (!pcDevice) return;
+    let was = isWindowFullscreen();
+    let t = 0;
+    if (!was) windowedSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
+    const check = () => {
+      const now = isWindowFullscreen();
+      if (!now && !document.fullscreenElement) windowedSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
+      if (now === was) return;
+      was = now;
+      if (now) {
+        winFocusRef.current = true;
+        if (!focusModeRef.current) {
+          if (windowedSizeRef.current) setFocusBase(windowedSizeRef.current);
+          setFocusFlag(true); setFocusMode(true);
+          trackEvent("focus_mode_enter", { via: "window" });
+        }
+      } else if (winFocusRef.current && focusModeRef.current && !document.fullscreenElement) {
+        winFocusRef.current = false;
+        setFocusFlag(false); setFocusMode(false);
+        trackEvent("focus_mode_exit", { via: "window" });
+      }
+    };
+    const onResize = () => { clearTimeout(t); t = setTimeout(check, 300); };
+    window.addEventListener("resize", onResize);
+    return () => { clearTimeout(t); window.removeEventListener("resize", onResize); };
+  }, [pcDevice]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const enterFocusMode = async () => {
+    // Already in the window's own full screen: nothing to ask the browser for, and file windows
+    // can't knock it out.
+    if (pcDevice && isWindowFullscreen()) {
+      winFocusRef.current = true;
+      setFocusFlag(true); setFocusMode(true);
+      trackEvent("focus_mode_enter", { via: "button-window" });
+      return;
+    }
     if (!document.fullscreenElement) setFocusBase({ w: window.innerWidth, h: window.innerHeight });
     // iPhone Safari has no fullscreen API at all, so on a phone without it focus mode still
     // works — it just hides the app's own header/tab bar instead of going fullscreen.
@@ -4318,6 +4361,14 @@ export default function FMinusAI() {
     setFocusFlag(true);
     setFocusMode(true);
     trackEvent("focus_mode_enter", {});
+    // A page can't press ⌃⌘F/F11 for the student, so say once in a while that it's the better way in.
+    if (pcDevice) {
+      let n = 0; try { n = +localStorage.getItem("fminus-fs-key-tip") || 0; } catch { /* private mode */ }
+      if (n < 3) {
+        try { localStorage.setItem("fminus-fs-key-tip", String(n + 1)); } catch { /* private mode */ }
+        addNotification(`Tip: press ${fullscreenKeyLabel()} instead of this button — focus mode turns on by itself, and choosing files never kicks you out of full screen.`);
+      }
+    }
   };
 
   const addXP = useCallback((amount) => {
@@ -15795,6 +15846,17 @@ function focusInAppOnly(isPhone, isTablet) {
   if (typeof document === "undefined") return false;
   return (isPhone && !document.fullscreenEnabled) || (isTablet && isStandaloneApp());
 }
+// The browser WINDOW's own full screen (⌃⌘F / the green button on a Mac, F11 on Windows), as
+// opposed to the page asking for full screen. Browsers drop page full screen whenever a file
+// window opens (a security rule), but never the window's own — so focus mode rides on it when
+// it's on, and turns on by itself when the student presses the key. A page can't press it.
+function isWindowFullscreen() {
+  if (typeof window === "undefined" || document.fullscreenElement) return false;
+  const s = window.screen;
+  return !!(window.matchMedia?.("(display-mode: fullscreen)").matches || (s && window.outerWidth === s.width && window.outerHeight === s.height));
+}
+const isMacLike = () => typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
+const fullscreenKeyLabel = () => (isMacLike() ? "⌃⌘F" : "F11");
 async function enterBrowserFullscreen() {
   if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: "hide" });
   try { await navigator.keyboard?.lock?.(["Escape"]); } catch { /* not Chromium — the leave screen still guards */ }
@@ -16365,14 +16427,19 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark, fl
   useEffect(() => {
     if (!active) return;
     const onClick = (e) => { if (e.target instanceof HTMLInputElement && e.target.type === "file") markFilePicker(); };
+    let t = 0;
     const onChange = () => {
+      clearTimeout(t);
       if (document.fullscreenElement) { setDropped(false); return; }
       if (Date.now() - lastFilePickerAt < 6000) { setDropped(true); return; }
-      setPrompt("left");
+      // Switched to the window's own full screen (⌃⌘F / F11) — still full screen, nothing to ask.
+      t = setTimeout(() => { if (!document.fullscreenElement && !isWindowFullscreen()) setPrompt("left"); }, 700);
     };
     document.addEventListener("click", onClick, true);
     document.addEventListener("fullscreenchange", onChange);
-    return () => { document.removeEventListener("click", onClick, true); document.removeEventListener("fullscreenchange", onChange); };
+    const onResize = () => { if (isWindowFullscreen()) setDropped(false); };
+    window.addEventListener("resize", onResize);
+    return () => { clearTimeout(t); window.removeEventListener("resize", onResize); document.removeEventListener("click", onClick, true); document.removeEventListener("fullscreenchange", onChange); };
   }, [active]);
 
   if (!active) return null;
@@ -16400,12 +16467,13 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark, fl
           inward-pointing icon, so it visibly reads as "the same button, now in its other
           state" rather than a different control appearing somewhere else on the screen. */}
       {/* Only where there's no header button to use instead (phones). */}
-      {!prompt && dropped && !document.fullscreenElement && (
+      {!prompt && dropped && !document.fullscreenElement && !isWindowFullscreen() && (
         <button onClick={() => enterBrowserFullscreen().then(() => setDropped(false)).catch(() => {})}
           style={{ position: "fixed", top: "calc(12px + env(safe-area-inset-top))", left: "50%", transform: "translateX(-50%)", zIndex: 10100,
             display: "flex", alignItems: "center", gap: 8, padding: "9px 16px", borderRadius: 999, border: "none", cursor: "pointer",
             background: col.primary, color: "#fff", fontWeight: 700, fontSize: 13, fontFamily: "inherit", boxShadow: "0 8px 24px rgba(0,0,0,0.22)" }}>
           <FullscreenEnterIcon size={15} color="#fff" /> Back to full screen
+          <span style={{ fontWeight: 500, opacity: 0.85 }}>· or press {fullscreenKeyLabel()} so this never happens</span>
         </button>
       )}
       {!prompt && floating && (
