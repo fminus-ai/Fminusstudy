@@ -8322,6 +8322,17 @@ function StudyModePickerModal({ picker, onClose, onPick, T }) {
     </div>
   );
 }
+// AI Writer: a pen writing a line, with AI sparkles beside it.
+function AiWriterIcon({ size = 17 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 20h7" />
+      <path d="M14.5 6.5l3 3L9 18H6v-3z" />
+      <path d="M18.5 2.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="currentColor" strokeWidth="1" />
+      <path d="M21 9.5l.4.9.9.4-.9.4-.4.9-.4-.9-.9-.4.9-.4z" fill="currentColor" strokeWidth="1" />
+    </svg>
+  );
+}
 function IconActionBtn({ id, label, onClick, col, isDark, active, style }) {
   return (
     <button onClick={onClick} title={label} aria-label={label} style={{
@@ -8331,7 +8342,7 @@ function IconActionBtn({ id, label, onClick, col, isDark, active, style }) {
       display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.15s, color 0.15s",
       ...style,
     }}>
-      <TablerIcon id={id} size={16} />
+      {id === "writing" ? <AiWriterIcon size={17} /> : <TablerIcon id={id} size={16} />}
     </button>
   );
 }
@@ -23562,6 +23573,24 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     setTimeout(() => { try { w.print(); } catch { /* user can print manually */ } }, 300);
   };
 
+  // Cmd/Ctrl+P with a note open prints the NOTE (same as the Print button), not the whole app
+  // screen with its sidebar, header and toolbars.
+  const printNoteRef = useRef(printNote);
+  useEffect(() => { printNoteRef.current = printNote; });
+  const noteOpenForPrint = !!activeNote;
+  useEffect(() => {
+    if (!noteOpenForPrint) return;
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === "p" || e.key === "P")) {
+        e.preventDefault();
+        e.stopPropagation();
+        printNoteRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [noteOpenForPrint]);
+
   // A plain, portable .txt copy — formatting tags stripped since plain text can't show them
   // anyway. For a formatted copy, Print (above) -> "Save as PDF" is the richer option.
   const downloadNoteAsText = () => {
@@ -23789,8 +23818,12 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
               <span style={{ fontSize: 11.5, color: T.textMuted, marginRight: 2, minWidth: 40 }}>
                 {notesAutosave ? (saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : "") : ""}
               </span>
+              {activeNote.id && <IconActionBtn id="tutor" label="Ask Tutor about this note" onClick={() => openNoteInTutor(activeNote.id)} col={col} isDark={isDark} />}
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
-              <IconActionBtn id="writing" label="Writing Mode" active={writingMode} onClick={() => setWritingMode(w => !w)} col={col} isDark={isDark} />
+              <IconActionBtn id="listen" label="Listen — read it aloud, or make it a podcast" active={!!listen} onClick={() => setListen(l => l ? null : { mode: "read", focus: "", download: false, nonce: Date.now() })} col={col} isDark={isDark} />
+              <IconActionBtn id="print" label="Print (⌘P)" onClick={printNote} col={col} isDark={isDark} />
+              <IconActionBtn id="download" label="Download" onClick={downloadNoteAsText} col={col} isDark={isDark} />
+              <IconActionBtn id="writing" label="AI Writer — let AI continue or rewrite your note" active={writingMode} onClick={() => setWritingMode(w => !w)} col={col} isDark={isDark} />
               {/* Saving is automatic (autosave above, plus this always checkpoints on the way
                   out) — one button, not a separate Exit/Save pair. This always lands back on
                   VIEWING the same note, same as how a real document editor's "Done" works;
@@ -23806,7 +23839,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
               {activeNote.id && <IconActionBtn id="tutor" label="Ask Tutor about this note" onClick={() => openNoteInTutor(activeNote.id)} col={col} isDark={isDark} />}
               {activeNote.id && <IconActionBtn id="history" label="Version history" onClick={() => setHistoryOpen(true)} col={col} isDark={isDark} />}
               <IconActionBtn id="listen" label="Listen — read it aloud, or make it a podcast" active={!!listen} onClick={() => setListen(l => l ? null : { mode: "read", focus: "", download: false, nonce: Date.now() })} col={col} isDark={isDark} />
-              <IconActionBtn id="print" label="Print" onClick={printNote} col={col} isDark={isDark} />
+              <IconActionBtn id="print" label="Print (⌘P)" onClick={printNote} col={col} isDark={isDark} />
               <IconActionBtn id="download" label="Download" onClick={downloadNoteAsText} col={col} isDark={isDark} />
               <IconActionBtn id="edit" label="Edit" onClick={() => { if (activeNote?.public) addNotification("Shared sets and notes can't be changed — they stay exactly as they were published."); else setEditing(true); }} col={col} isDark={isDark} />
               <Btn col={col} variant="secondary" onClick={closeNote} style={{ minHeight: 34, padding: "0 14px", fontSize: 12.5 }}>Exit</Btn>
@@ -24287,7 +24320,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
                       rendered text, not raw {{bold}}-style markup everywhere. The note's own
                       "Edit" button, right there once it's open, is the deliberate way in to
                       actually change the text. */}
-                  <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>View</button>
+                  <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Review</button>
                   {/* Only THIS note's button locks while it's generating — every other note's
                       Generate Terms stays clickable, so several can run at once instead of one
                       generation freezing every other button in the list. */}
