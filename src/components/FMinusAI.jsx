@@ -934,6 +934,9 @@ const INITIAL_SETS = [
   },
 ];
 
+// One accent color per top-level PREMADE_LIBRARY folder (Explore's premade browse view),
+// cycled by index so a new folder added later still gets a color automatically.
+const PREMADE_FOLDER_COLORS = ["#3b82f6", "#22c55e", "#f97316", "#a855f7", "#ef4444", "#0d9488", "#047857"];
 const PREMADE_LIBRARY = {
   Math: {
     "Algebra 1": [
@@ -19177,6 +19180,14 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
   // premade view. Two distinct views rather than one merged feed — premade is meant to be
   // browsed, student sharing is meant to be searched for something specific.
   const [browsingShared, setBrowsingShared] = useState(false);
+  // Collapsed by default — with every subject's full set list open at once, the premade
+  // browse view was an enormous scroll. A folder's sets only render once it's opened.
+  const [openFolders, setOpenFolders] = useState(() => new Set());
+  const toggleFolder = (folder) => setOpenFolders(prev => {
+    const next = new Set(prev);
+    if (next.has(folder)) next.delete(folder); else next.add(folder);
+    return next;
+  });
 
   // F-Minus's own sets.
   const premade = useMemo(() => Object.entries(PREMADE_LIBRARY).flatMap(([folder, subs]) => Object.entries(subs).map(([sub, cards]) => ({
@@ -19346,15 +19357,26 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
         <>
           <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>Ready-made flashcard sets across every subject — free for anyone to study, no sharing required.</p>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-            {Object.entries(premadeByFolder).map(([folder, sets]) => (
-              <div key={folder}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>{folder}</div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {sets.map(renderRow)}
+          <div style={{ fontSize: 12, fontWeight: 800, color: T.textMuted, marginBottom: 8 }}>Flashcard Sets</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {Object.entries(premadeByFolder).map(([folder, sets], i) => {
+              const accent = PREMADE_FOLDER_COLORS[i % PREMADE_FOLDER_COLORS.length];
+              const open = openFolders.has(folder);
+              return (
+                <div key={folder} style={{ borderRadius: minimal ? 8 : 12, overflow: "hidden", background: T.surface, border: `1px solid ${T.border}`, borderLeft: `4px solid ${accent}` }}>
+                  <button onClick={() => toggleFolder(folder)} aria-expanded={open} style={{ width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: "14px 18px", display: "flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ flex: 1, fontWeight: 700, fontSize: 14.5, color: T.text }}>{folder}</span>
+                    <span style={{ fontSize: 12.5, color: T.textMuted, fontWeight: 500 }}>{sets.length} {sets.length === 1 ? "set" : "sets"}</span>
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke={accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s ease", flexShrink: 0 }}><path d="M2.5 4.2l3.5 3.6 3.5-3.6" /></svg>
+                  </button>
+                  <Collapse open={open}>
+                    <div style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+                      {sets.map(renderRow)}
+                    </div>
+                  </Collapse>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* A wide, short, rounded "key" — shaped like a spacebar — leading into the
