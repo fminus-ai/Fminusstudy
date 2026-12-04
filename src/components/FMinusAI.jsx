@@ -3756,6 +3756,8 @@ export default function FMinusAI() {
   // Progress's "Test Scores" gradebook — subjects, each with its tests and what to work on:
   // [{ id, name, color, tests: [{ id, name, date, score, outOf, focus: [{ id, text, done }], notes }] }]
   const [testScores, setTestScores] = useState([]);
+  // 6-digit PIN that locks Progress > Test Scores: { salt, hash } (SHA-256), or null = none yet.
+  const [scoresPin, setScoresPin] = useState(null);
   // What the student calls their Tutor (Settings) — used in its replies, the Ask button, and
   // as the wake word. Saved with the account.
   const [tutorName, setTutorName] = useState("Tutor");
@@ -5633,7 +5635,7 @@ export default function FMinusAI() {
 
   // A brand-new account starts completely clean — nothing carried over.
   const freshData = (name) => ({
-    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], testScores: [], tutorName: "Tutor",
+    name, sets: [], folders: [], folderColors: {}, folderTabs: {}, folderOrder: [], dismissedTestReminders: [], studiedSetIds: [], perfectQuizCount: 0, sessionsCompleted: 0, xp: 0, xpHistory: [], earnedBadges: [], badgeEarnedDates: {}, notes: [], testEvents: [], binFiles: [], learningItems: [], checklist: [], testScores: [], scoresPin: null, tutorName: "Tutor",
     avatar: "bob", theme: "teal", bgKey: "cream", nightMode: "off", themeSchedule: THEME_SCHEDULE_DEFAULT, bgSchedule: BG_SCHEDULE_DEFAULT, language: "English", minimalMode: false, markColorLabels: {}, savedAudio: [], listenMarks: {}, studyLog: {}, seasonalUnlocks: [], avatarUnlockDates: null, cookieConsent: null, birthday: "", earlyAdopter: false, notesAutosave: true,
     streak: 0, streakFreezes: 1, lastActiveDate: null, claimedStreakMilestones: [],
     tutorChats: [], activeTutorChatId: null, tourDone: false,
@@ -5667,6 +5669,7 @@ export default function FMinusAI() {
     setLearningItems(Array.isArray(d.learningItems) ? d.learningItems : []);
     setChecklist(Array.isArray(d.checklist) ? d.checklist : []);
     setTestScores(Array.isArray(d.testScores) ? d.testScores : []);
+    setScoresPin(d.scoresPin && typeof d.scoresPin.hash === "string" && typeof d.scoresPin.salt === "string" ? d.scoresPin : null);
     setTutorName(typeof d.tutorName === "string" && d.tutorName.trim() ? d.tutorName : "Tutor");
     // Reconstruct a real, usable File from each file's persisted data: URI — without this a
     // reload would restore the Resource Bin's rows but leave every file dead (unreadable,
@@ -5849,7 +5852,7 @@ export default function FMinusAI() {
   useEffect(() => {
     if (!bootLoaded || !account || !saveGateRef.current) return;
     const blob = {
-      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, avatarUnlockDates, cookieConsent, birthday, earlyAdopter: perks.early, notesAutosave, uiZoom,
+      name: userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, scoresPin, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, avatarUnlockDates, cookieConsent, birthday, earlyAdopter: perks.early, notesAutosave, uiZoom,
       streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, colorPalettes, activePaletteId,
       // `file` (a raw File object) can't survive JSON.stringify — only `dataUrl` (set once the
       // FileReader conversion kicked off at upload time finishes) actually persists the content.
@@ -5891,7 +5894,7 @@ export default function FMinusAI() {
     });
     const t = setTimeout(() => { saveUserData(account.id, blob); }, 600);
     return () => clearTimeout(t);
-  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, avatarUnlockDates, cookieConsent, birthday, perks, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
+  }, [bootLoaded, account, userName, sets, folders, folderColors, folderTabs, folderOrder, dismissedTestReminders, studiedSetIds, perfectQuizCount, sessionsCompleted, xp, xpHistory, earnedBadges, badgeEarnedDates, notes, testEvents, learningItems, checklist, testScores, scoresPin, tutorName, avatar, theme, bgKey, nightMode, themeSchedule, bgSchedule, language, minimalMode, markColorLabels, savedAudio, listenMarks, studyLog, seasonalUnlocks, avatarUnlockDates, cookieConsent, birthday, perks, notesAutosave, uiZoom, streak, streakFreezes, lastActiveDate, claimedStreakMilestones, tutorChats, activeTutorChatId, tourDone, binFiles, colorPalettes, activePaletteId]);
 
   // Bring in changes saved from another tab/device: when this tab comes back into view or gets
   // focus, and every 30s while it's visible. Cheap when nothing changed — it only reads the
@@ -6329,7 +6332,7 @@ export default function FMinusAI() {
     setListenRequest({ noteId, mode, focus, download, nonce: Date.now() });
     if (page !== "notes") navigate("notes");
   };
-  const sharedProps = { onPublish: publishToExplore, publishing, onListenNote, checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
+  const sharedProps = { onPublish: publishToExplore, publishing, onListenNote, checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, scoresPin, setScoresPin, accountEmail: account?.email || "", onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -25143,6 +25146,110 @@ function ShowMoreButton({ step, setStep, len, T, col }) {
   return <button onClick={() => setStep(step + 1)} style={btn}>See more ({len - limit} more)</button>;
 }
 
+// ── Test Scores PIN ─────────────────────────────────────────────────────────────────────
+// Scores are private: the panel stays locked behind a 6-digit PIN the student makes the first
+// time. Only a salted SHA-256 of the PIN is saved (in the profile, so it works on every device).
+// Unlocking lasts until they leave Progress or press Lock. Forgot it? Their account password
+// lets them make a new one. Too many wrong tries → a short wait.
+async function hashScoresPin(salt, pin) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`fminus-scores:${salt}:${pin}`));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function newPinSalt() {
+  const a = new Uint8Array(16); crypto.getRandomValues(a);
+  return Array.from(a).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function PinField({ value, onChange, onDone, T, col, autoFocus, label }) {
+  const ref = useRef(null);
+  useEffect(() => { if (autoFocus) ref.current?.focus(); }, [autoFocus]);
+  return (
+    <div onClick={() => ref.current?.focus()} style={{ position: "relative", display: "flex", gap: 8, justifyContent: "center", cursor: "text" }}>
+      <input ref={ref} aria-label={label} value={value} inputMode="numeric" autoComplete="off" maxLength={6}
+        onChange={e => { const v = e.target.value.replace(/\D/g, "").slice(0, 6); onChange(v); if (v.length === 6) onDone?.(v); }}
+        style={{ position: "absolute", inset: 0, opacity: 0, width: "100%", height: "100%", fontSize: 16, caretColor: "transparent" }} />
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} style={{ width: 42, height: 50, borderRadius: 10, border: `1.5px solid ${i === value.length ? col.primary : T.border}`, background: T.inputBg, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, color: T.text }}>
+          {i < value.length ? "•" : ""}
+        </div>
+      ))}
+    </div>
+  );
+}
+function TestScoresGate({ pin, setPin, accountEmail, panel, col, isDark, T, children }) {
+  const [unlocked, setUnlocked] = useState(false);
+  const [mode, setMode] = useState(null); // null = normal | "forgot" | "change"
+  const [entry, setEntry] = useState("");
+  const [first, setFirst] = useState(""); // creating: the first time it was typed
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [password, setPassword] = useState("");
+  const [fails, setFails] = useState(0);
+  const [waitUntil, setWaitUntil] = useState(0);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!waitUntil) return;
+    const id = setInterval(() => { const t = Date.now(); setNow(t); if (t >= waitUntil) { setWaitUntil(0); clearInterval(id); } }, 500);
+    return () => clearInterval(id);
+  }, [waitUntil]);
+  const waiting = waitUntil > 0 && now < waitUntil;
+  const creating = !pin || mode === "change";
+
+  const lock = () => { setUnlocked(false); setEntry(""); setErr(""); setMode(null); };
+  if (unlocked && mode !== "change") return children(lock, () => { setMode("change"); setFirst(""); setEntry(""); setErr(""); });
+
+  const create = async (v) => {
+    if (!first) { setFirst(v); setEntry(""); setErr(""); return; }
+    if (v !== first) { setFirst(""); setEntry(""); setErr("Those didn't match. Type a new PIN again."); return; }
+    const salt = newPinSalt();
+    setPin({ salt, hash: await hashScoresPin(salt, v) });
+    setFirst(""); setEntry(""); setErr(""); setMode(null); setUnlocked(true);
+  };
+  const check = async (v) => {
+    if (waiting) return;
+    const ok = (await hashScoresPin(pin.salt, v)) === pin.hash;
+    setEntry("");
+    if (ok) { setFails(0); setErr(""); setUnlocked(true); return; }
+    const n = fails + 1; setFails(n);
+    if (n % 5 === 0) { const t = Date.now(); setNow(t); setWaitUntil(t + 30000); setErr("Too many wrong tries. Wait 30 seconds."); }
+    else setErr("Wrong PIN. Try again.");
+  };
+  const verifyPassword = async () => {
+    if (!password) return setErr("Enter your account password.");
+    setBusy(true); setErr("");
+    const { error } = await supabase.auth.signInWithPassword({ email: accountEmail, password });
+    setBusy(false);
+    if (error) return setErr("That password isn't right.");
+    setPassword(""); setPin(null); setMode("change"); setFirst(""); setEntry(""); setFails(0);
+  };
+
+  const lockIcon = <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>;
+  const linkBtn = { background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 12.5, fontWeight: 600, padding: 4 };
+  const title = mode === "forgot" ? "Forgot your PIN?" : creating ? (first ? "Type it once more" : mode === "change" ? "Choose a new PIN" : "Make a PIN for your test scores") : "Test Scores are locked";
+  const sub = mode === "forgot" ? "Enter your F-Minus account password and you can make a new PIN." : creating ? (first ? "Same 6 digits, to be sure." : "Pick 6 digits. You'll need it every time you open your scores, so they stay private.") : "Enter your 6-digit PIN to see them.";
+  return (
+    <div className="card rise" style={{ ...panel, textAlign: "center", padding: "28px 20px" }}>
+      <div style={{ width: 44, height: 44, borderRadius: 12, margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: isDark ? "#ffffff12" : col.light, color: col.primary }}>{lockIcon}</div>
+      <div style={{ fontWeight: 700, fontSize: 16, color: T.text }}>{title}</div>
+      <div style={{ fontSize: 13, color: T.textMuted, marginTop: 4, marginBottom: 18 }}>{sub}</div>
+      {mode === "forgot" ? (
+        <div style={{ maxWidth: 300, margin: "0 auto" }}>
+          <input type="password" value={password} onChange={e => setPassword(e.target.value)} onKeyDown={e => e.key === "Enter" && verifyPassword()} placeholder="Account password" autoComplete="current-password"
+            style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 14, outline: "none", fontFamily: "inherit" }} />
+          <Btn col={col} onClick={verifyPassword} style={{ width: "100%", marginTop: 10 }}>{busy ? <>Checking<Dots /></> : "Continue"}</Btn>
+        </div>
+      ) : (
+        <PinField key={creating ? "c" + (first ? 2 : 1) : "u"} value={entry} onChange={v => { setEntry(v); if (err && v) setErr(""); }} onDone={creating ? create : check} T={T} col={col} autoFocus={false} label={creating ? "New 6-digit PIN" : "6-digit PIN"} />
+      )}
+      {err && <div role="alert" style={{ fontSize: 12.5, color: "#ef4444", marginTop: 12 }}>{waiting ? `Too many wrong tries. Wait ${Math.max(1, Math.ceil((waitUntil - now) / 1000))}s.` : err}</div>}
+      <div style={{ marginTop: 14, display: "flex", gap: 10, justifyContent: "center" }}>
+        {pin && !creating && mode !== "forgot" && <button style={linkBtn} onClick={() => { setMode("forgot"); setErr(""); }}>Forgot PIN?</button>}
+        {mode === "forgot" && <button style={linkBtn} onClick={() => { setMode(null); setErr(""); setPassword(""); }}>Back</button>}
+        {mode === "change" && pin && <button style={linkBtn} onClick={() => { setMode(null); setFirst(""); setEntry(""); setErr(""); }}>Cancel</button>}
+      </div>
+    </div>
+  );
+}
+
 // ── Test Scores (Progress) ──────────────────────────────────────────────────────────────
 // A gradebook the student fills in themselves: subjects, each with its tests (score out of
 // whatever the test was out of), notes, and a "what to work on" checklist per test. The
@@ -25245,7 +25352,7 @@ function TestScoresChart({ subjects, col, isDark, T }) {
   );
 }
 
-function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDark, T }) {
+function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDark, T, onLock, onChangePin }) {
   const [newSubject, setNewSubject] = useState("");
   const [openSubjectId, setOpenSubjectId] = useState(null);
   const [openTestId, setOpenTestId] = useState(null);
@@ -25308,6 +25415,8 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
     <div className="card rise" style={panel}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
         <div style={{ fontWeight: 700, fontSize: 14, color: T.text, flex: 1 }}>Test Scores</div>
+        {onChangePin && <button onClick={onChangePin} title="Change your test scores PIN" style={{ padding: "5px 9px", borderRadius: 8, border: "none", background: "transparent", color: T.textMuted, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Change PIN</button>}
+        {onLock && <button onClick={onLock} title="Lock your test scores" aria-label="Lock test scores" style={{ padding: "5px 11px", borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>Lock</button>}
         <button onClick={() => importRef.current?.click()} disabled={importing} title="Upload a photo or file of a graded test — the score and every problem you missed get added" style={{ padding: "5px 11px", borderRadius: 8, border: `1px solid ${col.primary}`, background: "transparent", color: col.primary, cursor: importing ? "default" : "pointer", fontSize: 12, fontWeight: 700 }}>{importing ? "Reading test…" : "Import a test"}</button>
         <div role="tablist" aria-label="Test scores view" style={{ display: "flex", gap: 2, background: isDark ? "#ffffff10" : "#f1f2f4", borderRadius: 8, padding: 2 }}>
           {[["list", "List"], ["chart", "Chart"]].map(([k, label]) => (
@@ -25439,7 +25548,7 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
   );
 }
 
-function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T, learningItems, setLearningItems, testScores, setTestScores }) {
+function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T, learningItems, setLearningItems, testScores, setTestScores, scoresPin, setScoresPin, accountEmail }) {
   const minimal = useContext(MinimalModeContext);
   const [xpRange, setXpRange] = useState("month"); // "week" | "month" | "year" — how far back XPTrendChart plots
   const XP_RANGE_DAYS = { week: 7, month: 30, year: 365 };
@@ -25549,7 +25658,9 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, s
         ))}
       </div>
 
-      <TestScoresPanel subjects={testScores || []} setSubjects={setTestScores} sets={sets} sendToTutor={sendToTutor} panel={panel} col={col} isDark={isDark} T={T} />
+      <TestScoresGate pin={scoresPin} setPin={setScoresPin} accountEmail={accountEmail} panel={panel} col={col} isDark={isDark} T={T}>
+        {(lock, changePin) => <TestScoresPanel subjects={testScores || []} setSubjects={setTestScores} sets={sets} sendToTutor={sendToTutor} panel={panel} col={col} isDark={isDark} T={T} onLock={lock} onChangePin={changePin} />}
+      </TestScoresGate>
 
       {/* Things to Learn — any topic, not just flashcards; the Tutor adds to this on its own
           mid-conversation (see TutorPage's log_learning), and it can be edited by hand here too. */}
