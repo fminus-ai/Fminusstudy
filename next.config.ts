@@ -24,10 +24,10 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  // Which commit this build came from (Render sets RENDER_GIT_COMMIT during the build), shown
+  // Which commit this build came from (Render sets RENDER_GIT_COMMIT, Vercel VERCEL_GIT_COMMIT_SHA), shown
   // in small print at the bottom of the phone menu so it's easy to tell whether a deploy landed.
   env: {
-    NEXT_PUBLIC_BUILD_COMMIT: (process.env.RENDER_GIT_COMMIT || "").slice(0, 7),
+    NEXT_PUBLIC_BUILD_COMMIT: (process.env.RENDER_GIT_COMMIT || process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7),
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

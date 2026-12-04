@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+// Serverless hosts (Vercel) stop a request after a time limit; the voice (TTS) calls can take up
+// to 2 minutes, so allow up to 5. Ignored on an always-on server like Render.
+export const maxDuration = 300;
+
 // ---- Auth gate ------------------------------------------------------------
 // /api/ai spends a real, rate-limited Gemini quota, so it must not be an open endpoint anyone
 // can script. We require a valid Supabase session token (the client attaches it as a Bearer
