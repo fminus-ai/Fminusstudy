@@ -1646,7 +1646,7 @@ const MINIMAL_T = {
   bg: "#FFFFFF",
   surface:   "#FFFFFF",
   surface2:  "#F7F7F5",
-  border:    "#E9E9E7",
+  border:    "#DCDCD8", // visible hairline (Notion's #E9E9E7 vanished on bright screens)
   text:      "#191919",
   textMuted: "#787774",
   header:    "#FBFBFA",
@@ -1663,7 +1663,7 @@ const MINIMAL_T_DARK = {
   bg: "#191919",
   surface:   "#ffffff0a",
   surface2:  "#ffffff10",
-  border:    "#ffffff1f",
+  border:    "#ffffff2e",
   text:      "#e6e6e4",
   textMuted: "#9a9a97",
   header:    "#ffffff08",
@@ -6573,9 +6573,9 @@ export default function FMinusAI() {
       "--fm-header-h": headerHidden ? "0px" : (!isPhone && (isTablet || isMobile)) ? `${56 * IPAD_HEADER_ZOOM}px` : "56px",
       background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
-      "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
-      "--sh-md": minimalMode ? "none" : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
-      "--sh-lg": minimalMode ? "none" : (isDark ? "0 18px 44px rgba(0,0,0,0.55)" : "0 18px 44px rgba(15,23,42,0.16)"),
+      "--sh-sm": minimalMode ? (isDark ? "none" : "0 1px 2px rgba(0,0,0,0.04)") : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
+      "--sh-md": minimalMode ? (isDark ? "0 4px 14px rgba(0,0,0,0.35)" : "0 4px 14px rgba(0,0,0,0.06)") : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
+      "--sh-lg": minimalMode ? (isDark ? "0 12px 32px rgba(0,0,0,0.5)" : "0 12px 32px rgba(0,0,0,0.12)") : (isDark ? "0 18px 44px rgba(0,0,0,0.55)" : "0 18px 44px rgba(15,23,42,0.16)"),
       "--sh-lift": minimalMode ? "none" : (isDark ? "0 14px 30px rgba(0,0,0,0.55)" : "0 14px 30px rgba(15,23,42,0.14)"),
       "--hairline": T.border,
     }}>
@@ -6761,6 +6761,9 @@ export default function FMinusAI() {
            Drop the transform/shadow and fall back to a plain brightness dim — works whether
            or not the element even has a border, unlike a border-color swap would. */
         .card { transition: border-color .12s ease; }
+        /* Elevated cards (calendar, etc.) normally swap their border for a shadow — in
+           minimal mode they keep the hairline border so they never end up edgeless. */
+        .card-md { box-shadow: none !important; border-color: var(--hairline) !important; }
         .lift:hover { transform: none; box-shadow: none !important; filter: brightness(0.97); }
         .card.lift:hover { border-color: ${T.text}66 !important; }
         /* Notion/Vercel-style type: semibold, never heavy. Pages set weights inline, so cap
@@ -8413,8 +8416,8 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   const styles = minimal ? {
     // Flat buttons invert on dark backgrounds so they stay visible.
     primary: { background: dark ? "#e6e6e4" : "#191919", color: dark ? "#191919" : "#fff", border: "none", boxShadow: "none" },
-    secondary: { background: "transparent", color: dark ? "#e6e6e4" : "#191919", border: `1px solid ${dark ? "#ffffff2b" : "#E9E9E7"}` },
-    ghost: { background: "transparent", color: dark ? "#e6e6e4" : "#191919", border: `1px solid ${dark ? "#ffffff2b" : "#E9E9E7"}` },
+    secondary: { background: "transparent", color: dark ? "#e6e6e4" : "#191919", border: `1px solid ${dark ? "#ffffff2e" : "#DCDCD8"}` },
+    ghost: { background: "transparent", color: dark ? "#e6e6e4" : "#191919", border: `1px solid ${dark ? "#ffffff2e" : "#DCDCD8"}` },
   } : {
     primary: { background: col.primary, color: "#fff", border: "none", boxShadow: "var(--sh-sm)" },
     secondary: { background: "transparent", color: col.primary, border: `1px solid ${col.primary}` },
