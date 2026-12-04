@@ -4375,6 +4375,14 @@ export default function FMinusAI() {
     setFocusFlag(true);
     setFocusMode(true);
     trackEvent("focus_mode_enter", {});
+    // iPad in Safari: Safari's own bars stay — a Home Screen app has none at all.
+    if (isTablet && isAppleTouch() && !isStandaloneApp()) {
+      let n = 0; try { n = +localStorage.getItem("fminus-ipad-home-tip") || 0; } catch { /* private mode */ }
+      if (n < 3) {
+        try { localStorage.setItem("fminus-ipad-home-tip", String(n + 1)); } catch { /* private mode */ }
+        addNotification("Tip: for focus mode with no Safari bars at all, tap Share → Add to Home Screen and open F-Minus from there.");
+      }
+    }
     // A page can't press ⌃⌘F/F11 for the student, so say once in a while that it's the better way in.
     if (pcDevice) {
       let n = 0; try { n = +localStorage.getItem("fminus-fs-key-tip") || 0; } catch { /* private mode */ }
@@ -6950,7 +6958,7 @@ export default function FMinusAI() {
             <TimerChip timer={timer} setTimer={setTimer} col={col} T={T} />
             {/* One button, in the header's own row: enters focus mode, and while it's on, the
                 same spot exits it — instead of a floating exit button laid over the avatar. */}
-            {((focusSupported && !isMobile) || isPhone) && <FocusModeButton exit={focusMode} onClick={focusMode ? () => window.dispatchEvent(new Event("fm-focus-exit")) : enterFocusMode} T={T} col={col} />}
+            {(((focusSupported || isTablet) && !isMobile) || isPhone) && <FocusModeButton exit={focusMode} onClick={focusMode ? () => window.dispatchEvent(new Event("fm-focus-exit")) : enterFocusMode} T={T} col={col} />}
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
               <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
@@ -15901,15 +15909,17 @@ function setFocusFlag(on) {
   if (on) document.documentElement.dataset.focusMode = "on";
   else delete document.documentElement.dataset.focusMode;
 }
-// Focus mode without the browser's fullscreen API: iPhone (no API at all) and an iPad running
-// as a Home Screen app (already full screen; the API would only add Safari's ✕ button).
+// Focus mode without the browser's fullscreen API: iPhone (no API at all) and iPad — Safari's
+// full screen there always adds a big ✕ in the top-left corner (covering the menu) and an
+// off-color status-bar strip above the app, neither of which a site can hide or restyle. So on
+// iPad focus mode just hides the app's own bars; a Home Screen app is already full screen.
 function isStandaloneApp() {
   if (typeof window === "undefined") return false;
   return !!(window.navigator.standalone || window.matchMedia?.("(display-mode: standalone)").matches || window.matchMedia?.("(display-mode: fullscreen)").matches);
 }
 function focusInAppOnly(isPhone, isTablet) {
   if (typeof document === "undefined") return false;
-  return (isPhone && !document.fullscreenEnabled) || (isTablet && isStandaloneApp());
+  return (isPhone && !document.fullscreenEnabled) || (isTablet && (isStandaloneApp() || isAppleTouch()));
 }
 // The browser WINDOW's own full screen (⌃⌘F / the green button on a Mac, F11 on Windows), as
 // opposed to the page asking for full screen. Browsers drop page full screen whenever a file
