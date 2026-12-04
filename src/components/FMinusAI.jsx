@@ -1653,6 +1653,12 @@ const MINIMAL_T = {
   inputBg:   "#FFFFFF",
   inputColor:"#191919",
 };
+// Minimal mode's monochrome "accent" (stands in for the theme color everywhere col.* is used)
+// and its two backgrounds.
+const MINIMAL_COL = { primary: "#191919", light: "#F1F1EF", deep: "#000000" };
+const MINIMAL_COL_DARK = { primary: "#6F6F6C", light: "#2F2F2F", deep: "#5A5A57" };
+const MINIMAL_BG = { hex: "#FFFFFF", dark: false, label: "White" };
+const MINIMAL_BG_DARK = { hex: "#191919", dark: true, label: "Dark" };
 const MINIMAL_T_DARK = {
   bg: "#191919",
   surface:   "#ffffff0a",
@@ -4306,7 +4312,10 @@ export default function FMinusAI() {
   }, [nightMode, themeSchedule.enabled, bgSchedule.enabled]);
 
   const activeThemeName = themeSchedule.enabled ? (themeSchedule[timeSlotNow()] || theme) : theme;
-  const col = THEMES[activeThemeName];
+  // Minimal mode is monochrome like Notion/Vercel: black-on-white (soft grey on dark) instead
+  // of the theme color, so nothing teal/rose/etc. leaks into the flat UI. Turning minimal off
+  // brings the chosen theme straight back.
+  const themeCol = THEMES[activeThemeName];
   const nightActive = nightMode === "on" || (nightMode === "auto" && isNightHoursNow());
   // The background schedule (when on) picks the slot's own background outright — it already
   // lets you choose a dark one for "night", so the older night-mode forced-midnight-swap below
@@ -4315,7 +4324,10 @@ export default function FMinusAI() {
   const activeBgKey = bgSchedule.enabled ? (bgSchedule[timeSlotNow()] || bgKey) : bgKey;
   // Night mode only ever swaps a LIGHT background choice to a dark one — if the student already
   // picked a dark background, or night mode isn't active, their own bgKey is used as-is.
-  const bgOpt = (!bgSchedule.enabled && nightActive && !BG_OPTIONS[activeBgKey].dark) ? BG_OPTIONS.midnight : BG_OPTIONS[activeBgKey];
+  const pickedBg = (!bgSchedule.enabled && nightActive && !BG_OPTIONS[activeBgKey].dark) ? BG_OPTIONS.midnight : BG_OPTIONS[activeBgKey];
+  // Minimal mode keeps only light vs dark from the background choice: plain white, or
+  // Notion's near-black — tinted backgrounds (cream, mint, navy...) clash with its flat surfaces.
+  const bgOpt = minimalMode ? (pickedBg.dark ? MINIMAL_BG_DARK : MINIMAL_BG) : pickedBg;
   // The page behind the app wears the app's own background, so a scroll bounce (or any sliver
   // the app doesn't cover) shows the same color instead of a white strip.
   useEffect(() => {
@@ -4324,6 +4336,7 @@ export default function FMinusAI() {
   }, [bgOpt.hex]);
   const isDark = bgOpt.dark;
   const T = th(isDark, minimalMode);
+  const col = minimalMode ? (isDark ? MINIMAL_COL_DARK : MINIMAL_COL) : themeCol;
   const solidGlass = { backgroundColor: bgOpt.hex, backgroundImage: `linear-gradient(${T.header}, ${T.header})` };
   const sidebarHoverTimer = useRef(null);
 
@@ -6573,8 +6586,8 @@ export default function FMinusAI() {
         input, textarea, button, select { font-family: inherit; }
         /* Accent face for stat numbers (XP, level, streak) — tabular figures line up
            cleanly as they change, and a monospace face for numbers reads more "considered." */
-        .stat-num { font-family: ${minimalMode ? "'Space Grotesk', ui-monospace, sans-serif" : "'JetBrains Mono', ui-monospace, 'SF Mono', monospace"}; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-        .display-face { font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif; }
+        .stat-num { font-family: ${minimalMode ? "'Inter', system-ui, sans-serif" : "'JetBrains Mono', ui-monospace, 'SF Mono', monospace"}; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        .display-face { font-family: ${minimalMode ? "'Inter', system-ui, sans-serif; letter-spacing: -0.025em; font-weight: 600" : "'Space Grotesk', 'Inter', system-ui, sans-serif"}; }
         /* Physical motion: big, transform-driven slides — things arrive FROM somewhere and
            leave TOWARD somewhere, rather than just fading. Opacity is a light finishing
            touch, not the main effect. Backdrops are the one exception (a dimming veil has
@@ -6747,6 +6760,10 @@ export default function FMinusAI() {
         .card { transition: border-color .12s ease; }
         .lift:hover { transform: none; box-shadow: none !important; filter: brightness(0.97); }
         .card.lift:hover { border-color: ${T.text}66 !important; }
+        /* Notion/Vercel-style type: semibold, never heavy. Pages set weights inline, so cap
+           the heavy ones here instead of touching every page. */
+        [style*="font-weight: 800"], [style*="font-weight: 900"] { font-weight: 650 !important; }
+        [style*="font-weight: 700"] { font-weight: 600 !important; }
         ` : ""}
         /* 3D flashcard flip — user-select: none because clicking to flip (badges use the same
            flip mechanic) otherwise catches the term/definition text in a selection highlight
@@ -6835,7 +6852,7 @@ export default function FMinusAI() {
         }}>
         {/* Logo */}
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
-          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: minimalMode ? T.text : col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode ? T.surface : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
+          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: minimalMode ? T.text : col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode ? (isDark ? "#191919" : "#fff") : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
         </div>
 
@@ -19481,10 +19498,10 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
           <div style={{ fontSize: 12, fontWeight: 800, color: T.textMuted, marginBottom: 8 }}>Flashcard Sets</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {Object.entries(premadeByFolder).map(([folder, sets], i) => {
-              const accent = PREMADE_FOLDER_COLORS[i % PREMADE_FOLDER_COLORS.length];
+              const accent = minimal ? T.textMuted : PREMADE_FOLDER_COLORS[i % PREMADE_FOLDER_COLORS.length];
               const open = openFolders.has(folder);
               return (
-                <div key={folder} style={{ borderRadius: minimal ? 8 : 12, overflow: "hidden", background: T.surface, border: `1px solid ${T.border}`, borderLeft: `4px solid ${accent}` }}>
+                <div key={folder} style={{ borderRadius: minimal ? 8 : 12, overflow: "hidden", background: T.surface, border: `1px solid ${T.border}`, ...(minimal ? null : { borderLeft: `4px solid ${accent}` }) }}>
                   <button onClick={() => toggleFolder(folder)} aria-expanded={open} style={{ width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: "14px 18px", display: "flex", alignItems: "center", gap: 10 }}>
                     <span style={{ flex: 1, fontWeight: 700, fontSize: 14.5, color: T.text }}>{folder}</span>
                     <span style={{ fontSize: 12.5, color: T.textMuted, fontWeight: 500 }}>{sets.length} {sets.length === 1 ? "set" : "sets"}</span>
