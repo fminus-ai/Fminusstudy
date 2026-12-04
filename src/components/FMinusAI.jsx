@@ -17433,7 +17433,7 @@ Full app context — you can see everything the student has in F-Minus, not just
 - Files the student uploaded to their Resource Bin: ${binFiles.length ? binFiles.map(f => `"${f.name}"`).join(", ") : "none"}
 - Things to Learn (topics/skills the student is still working on — see the log_learning tag below): ${toLearnList.length ? toLearnList.join(", ") : "none yet"}
 - Learned (topics/skills already checked off): ${learnedList.length ? learnedList.join(", ") : "none yet"}
-- Test scores the student logged on the Progress page (use these to know where they're struggling): ${describeTestScores(testScores)}
+- Topics the student wants to work on (from their own test review on the Progress page): ${describeTestScores(testScores)}. You never see their scores or grades, and you never talk about how they did — no "you're struggling", "you're weak at", "you did badly". If one of these topics fits, just offer it positively: "Let's work on ___."
 
 You can see the names AND colors of the student's folders, plus their sets, notes, and Resource Bin files (listed above) — when they mention "my [folder] folder", "my green folder", a set or note by name, or ask what's in a folder or what color it is, you already know, so answer directly instead of saying you can't see it. You cannot see the inside contents of a Bin file or a set's individual flashcards beyond what's listed above, unless the student pastes the text, attaches it, or it's the set/note currently open with you. When the student mentions "my file", "my notes", "my PowerPoint", "my worksheet", or asks what they should study, refer to these by name, help them decide which to focus on, and remind them they can turn any file into flashcards, a quiz, or notes from the Resource Bin.
 
@@ -25253,7 +25253,8 @@ function TestScoresGate({ pin, setPin, accountEmail, panel, col, isDark, T, chil
 // ── Test Scores (Progress) ──────────────────────────────────────────────────────────────
 // A gradebook the student fills in themselves: subjects, each with its tests (score out of
 // whatever the test was out of), notes, and a "what to work on" checklist per test. The
-// Tutor sees a summary of it (describeTestScores) so it knows where they're struggling.
+// Tutor only ever gets the topics still left to work on (describeTestScores) — never scores,
+// averages, test names or notes — so it can say "let's work on X", nothing about how they did.
 const SCORE_SUBJECT_COLORS = ["#60a5fa", "#f97316", "#a855f7", "#22c55e", "#ef4444", "#eab308", "#14b8a6", "#ec4899"];
 const testPct = (t) => {
   const s = Number(t.score), o = Number(t.outOf);
@@ -25265,16 +25266,12 @@ const subjectAvg = (subj) => {
 };
 const scoreColor = (p) => p === null ? "#94a3b8" : p >= 90 ? "#16a34a" : p >= 80 ? "#65a30d" : p >= 70 ? "#ca8a04" : p >= 60 ? "#ea580c" : "#dc2626";
 function describeTestScores(subjects) {
-  if (!Array.isArray(subjects) || !subjects.length) return "none logged yet";
-  return subjects.map(s => {
-    const avg = subjectAvg(s);
-    const tests = (s.tests || []).map(t => {
-      const p = testPct(t);
-      const open = (t.focus || []).filter(f => !f.done).map(f => f.text);
-      return `${t.name || "Test"}${t.date ? ` (${t.date})` : ""}: ${p === null ? "no score yet" : `${t.score}/${t.outOf} = ${p}%`}${open.length ? `; still needs to work on: ${open.join(", ")}` : ""}${t.notes ? `; notes: ${t.notes}` : ""}`;
-    });
-    return `${s.name}${avg !== null ? ` (average ${avg}%)` : ""} — ${tests.length ? tests.join(" | ") : "no tests yet"}`;
-  }).join("; ");
+  if (!Array.isArray(subjects)) return "none yet";
+  const parts = subjects.map(s => {
+    const topics = [...new Set((s.tests || []).flatMap(t => (t.focus || []).filter(f => !f.done && f.text).map(f => String(f.text).trim())))];
+    return topics.length ? `${s.name}: ${topics.join(", ")}` : "";
+  }).filter(Boolean);
+  return parts.length ? parts.join("; ") : "none yet";
 }
 
 // Reads a graded test (photo, scan, PDF, Word/text) and pulls out the score and every problem
@@ -25425,7 +25422,7 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
         </div>
         <input ref={importRef} type="file" accept="image/*,.pdf,.docx,.txt,.md" style={{ display: "none" }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; importTest(f); }} />
       </div>
-      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Log your scores by subject and write down what to work on for each test — or import a graded test and the problems you missed are added for you. The Tutor can see these too.</div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Log your scores by subject and write down what to work on for each test — or import a graded test and the problems you missed are added for you. The Tutor never sees your scores, only what you want to work on.</div>
       {importMsg && <div style={{ fontSize: 12.5, color: T.text, background: isDark ? col.primary + "1f" : col.light, borderRadius: 10, padding: "8px 12px", marginBottom: 12 }}>{importMsg}</div>}
       {view === "chart" ? (
         <TestScoresChart subjects={subjects || []} col={col} isDark={isDark} T={T} />
@@ -25524,7 +25521,7 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
                                 {sendToTutor && (
                                   <button onClick={() => {
                                     const todo = focus.filter(f => !f.done).map(f => f.text);
-                                    sendToTutor(`I got ${p === null ? "a score I haven't entered yet" : `${t.score}/${t.outOf} (${p}%)`} on my ${s.name} test "${t.name}".${todo.length ? ` I need to work on: ${todo.join(", ")}.` : ""}${t.notes ? ` Notes: ${t.notes}.` : ""} Help me improve on this.`, "explain");
+                                    sendToTutor(todo.length ? `Let's work on these from ${s.name}: ${todo.join(", ")}.` : `Let's review ${s.name} together.`, "explain");
                                   }} style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: col.primary + "1f", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 700 }}>Ask Tutor to help</button>
                                 )}
                                 <div style={{ flex: 1 }} />
