@@ -159,10 +159,10 @@ function setCookieConsent(value) {
 function CookieConsentBanner({ onAccept, onReject, col, T, isDark }) {
   return (
     <div role="dialog" aria-label="Cookie preferences" style={{
-      position: "fixed", bottom: 16, left: 16, right: 16, zIndex: 2147483000,
-      maxWidth: 520, margin: "0 auto", display: "flex", flexDirection: "column", gap: 12,
+      position: "fixed", bottom: 16, right: 16, zIndex: 2147483000,
+      width: "min(340px, calc(100vw - 32px))", display: "flex", flexDirection: "column", gap: 12,
       background: isDark ? "#20242cF2" : "#ffffffF5", border: `1px solid ${T.border}`, borderRadius: 16,
-      boxShadow: "var(--sh-lg)", backdropFilter: "blur(14px)", padding: "18px 20px",
+      boxShadow: "var(--sh-lg)", backdropFilter: "blur(14px)", padding: "16px 18px",
     }}>
       <div style={{ fontSize: 13, lineHeight: 1.5, color: T.text }}>
         F-Minus uses essential local storage to keep you signed in. With your OK, it also logs
@@ -4228,10 +4228,16 @@ export default function FMinusAI() {
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState("signup"); // which mode AuthScreen opens in
 
-  // Cookie/analytics consent — null until the visitor actually chooses, so the banner (below)
-  // shows on every screen (landing, auth, and the signed-in app) until they do. See
-  // getCookieConsent/track's own comments for why this gates analytics specifically.
-  const [cookieConsent, setCookieConsentState] = useState(() => getCookieConsent());
+  // Cookie/analytics consent — undefined ("haven't checked yet") vs null ("checked — genuinely
+  // undecided") is deliberate: reading localStorage straight into useState's initializer ran on
+  // the server too (no localStorage there -> always null), so the server-rendered/first-paint
+  // HTML always showed the banner even for a returning visitor who'd already decided, then
+  // "corrected" itself a beat later once the client's real value came through — the reported
+  // "flashes for ~2 sec on every load." Starting at undefined and only ever reading localStorage
+  // inside an effect (client-only, after hydration) means the very first paint already shows
+  // nothing rather than a wrong answer that has to self-correct.
+  const [cookieConsent, setCookieConsentState] = useState(undefined);
+  useEffect(() => { setCookieConsentState(getCookieConsent()); }, []);
   const decideCookieConsent = (value) => { setCookieConsent(value); setCookieConsentState(value); };
 
   // Theme accent and background color apply in minimal mode too — minimal only flattens
@@ -7252,7 +7258,7 @@ export default function FMinusAI() {
       {zoomSrc && <ImageZoomer src={zoomSrc} onClose={() => setZoomSrc(null)} />}
       {/* Asked once per account (right after signing up), and remembered with the account so it
           never comes back on another visit, browser or device. */}
-      {bootLoaded && account && cookieConsent == null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
+      {bootLoaded && account && cookieConsent === null && <CookieConsentBanner onAccept={() => decideCookieConsent("accepted")} onReject={() => decideCookieConsent("rejected")} col={col} T={T} isDark={isDark} />}
     </div>
     </FocusModeContext.Provider>
     </ZoomContext.Provider>
