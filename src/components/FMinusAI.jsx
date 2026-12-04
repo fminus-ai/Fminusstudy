@@ -19399,25 +19399,40 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 3L5 8l5 5" /></svg>
             Back to Explore
           </button>
-          <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes shared by students. Share {per} of your own to unlock this for a month. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing policy</a></p>
+          <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes shared by students. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing policy</a></p>
 
-          {/* Your sharing: how many sets and notes you've shared, and your pin */}
+          {/* Your sharing, in one card: the pin/progress toward the next one, then — a thin
+              divider down — the separate "share N to unlock" access gate. These used to be
+              two back-to-back bordered boxes both saying some version of "share more," which
+              read as redundant; one card now carries both without repeating the same count twice. */}
           {items && (
-            <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", marginBottom: 16, borderRadius: minimal ? 8 : 16, border: `1px solid ${T.border}`, background: T.surface }}>
-              <SharerPin count={myTotal} size={44} goal />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 800, fontSize: 14, color: T.text }}>{myPin ? `${myPin.name} sharer` : "No pin yet"}</div>
-                <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: T.textMuted, marginTop: 2 }}>
-                  <span><b style={{ color: T.text }}>{mySets}</b> {mySets === 1 ? "set" : "sets"} shared</span>
-                  <span><b style={{ color: T.text }}>{myNotes}</b> {myNotes === 1 ? "note" : "notes"} shared</span>
-                </div>
-                <div style={{ height: 6, borderRadius: 3, background: isDark ? "#ffffff14" : "#e9e6dc", overflow: "hidden", marginTop: 8 }}>
-                  <div style={{ width: `${myNext ? Math.max(4, ((myTotal - pinFloor) / (myNext.min - pinFloor)) * 100) : 100}%`, height: "100%", borderRadius: 3, background: myPin ? myPin.base : col.primary, transition: "width .5s ease" }} />
-                </div>
-                <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 5 }}>
-                  {myNext ? `${myNext.min - myTotal} more to reach ${myNext.name}` : "You've reached the top pin!"}
+            <div style={{ padding: "14px 16px", marginBottom: 16, borderRadius: minimal ? 8 : 16, border: `1px solid ${T.border}`, background: T.surface }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                <SharerPin count={myTotal} size={44} goal />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, fontSize: 14, color: T.text }}>{myPin ? `${myPin.name} sharer` : "No pin yet"}</div>
+                  <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: T.textMuted, marginTop: 2 }}>
+                    <span><b style={{ color: T.text }}>{mySets}</b> {mySets === 1 ? "set" : "sets"} shared</span>
+                    <span><b style={{ color: T.text }}>{myNotes}</b> {myNotes === 1 ? "note" : "notes"} shared</span>
+                  </div>
+                  <div style={{ height: 6, borderRadius: 3, background: isDark ? "#ffffff14" : "#e9e6dc", overflow: "hidden", marginTop: 8 }}>
+                    <div style={{ width: `${myNext ? Math.max(4, ((myTotal - pinFloor) / (myNext.min - pinFloor)) * 100) : 100}%`, height: "100%", borderRadius: 3, background: myPin ? myPin.base : col.primary, transition: "width .5s ease" }} />
+                  </div>
+                  <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 5 }}>
+                    {myNext ? `${myNext.min - myTotal} more to reach ${myNext.name}` : "You've reached the top pin!"}
+                  </div>
                 </div>
               </div>
+              {access && !access.dev && (
+                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 14, paddingTop: 14, borderTop: `1px solid ${T.border}` }}>
+                  <div style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: T.text, lineHeight: 1.5 }}>
+                    {unlocked
+                      ? <><b>Unlocked until {untilText}.</b> Share {access.toNext} more to add another month.</>
+                      : <><b>Share {access.toNext} more {access.toNext === 1 ? "set or note" : "sets or notes"} to unlock this for a month.</b> Only your own work counts — no copies of textbooks, slides or anything already here.</>}
+                  </div>
+                  {!unlocked && shareButtons}
+                </div>
+              )}
             </div>
           )}
 
@@ -19431,22 +19446,10 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
             ))}
           </div>
 
-          <div data-tour="explore" style={{ position: "relative", marginBottom: 14 }}>
+          <div data-tour="explore" style={{ position: "relative", marginBottom: 16 }}>
             <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
             <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic or class — e.g. "Bio 101" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 13, background: T.inputBg, color: T.inputColor, outline: "none" }} />
           </div>
-
-          {/* Share-to-see status */}
-          {access && !access.dev && (
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 14px", marginBottom: 16, borderRadius: minimal ? 8 : 14, border: `1px solid ${T.border}`, background: T.surface }}>
-              <div style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: T.text, lineHeight: 1.5 }}>
-                {unlocked
-                  ? <><b>Unlocked until {untilText}.</b> Share {access.toNext} more to add another month.</>
-                  : <><b>Share {access.toNext} more {access.toNext === 1 ? "set or note" : "sets or notes"} to unlock this for a month.</b> You&apos;ve shared {access.uploads % per} of {per}. Only your own work counts — no copies of textbooks, slides or anything already here.</>}
-              </div>
-              {!unlocked && shareButtons}
-            </div>
-          )}
 
           {items === null ? (
             <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div>
