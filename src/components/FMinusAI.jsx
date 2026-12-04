@@ -1759,6 +1759,8 @@ const TabletModeContext = createContext(false);
 // DESKTOP_ZOOM_SCALE already uses, plus TutorPage applying it directly to itself (Tutor was
 // deliberately left out of that allowlist — see its own comment).
 const IPAD_ZOOM = 0.9;
+// The iPad top bar, a little smaller than the content (which runs at IPAD_ZOOM).
+const IPAD_HEADER_ZOOM = 0.84;
 // Read deep in the tree (TutorPage) so its height calc can cancel out whatever zoom is
 // actually in effect without prop-threading uiZoom/isTablet through everything in between.
 const ZoomContext = createContext(1);
@@ -6501,7 +6503,7 @@ export default function FMinusAI() {
       // column off the visual viewport by hand, so it reads these to stay clear of both.
       "--fm-tabbar-h": showTabBar ? "calc(57px + env(safe-area-inset-bottom))" : "0px",
       "--fm-top-inset": isPhone ? "env(safe-area-inset-top)" : "0px",
-      "--fm-header-h": headerHidden ? "0px" : "56px",
+      "--fm-header-h": headerHidden ? "0px" : (!isPhone && (isTablet || isMobile)) ? `${56 * IPAD_HEADER_ZOOM}px` : "56px",
       background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
@@ -6866,6 +6868,9 @@ export default function FMinusAI() {
             hiding the app's own chrome). iPad/phone open the sidebar drawer from its hamburger. */}
         {!headerHidden && (
         <header style={{
+          // iPad: the page content runs at 90% (IPAD_ZOOM), so the bar is scaled a touch more so
+          // it reads as quieter than the content under it rather than bigger.
+          ...((!isPhone && (isTablet || isMobile)) ? { zoom: IPAD_HEADER_ZOOM } : {}),
           height: 56, display: "grid", gridTemplateColumns: (isMobile || isPhone) ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: (isMobile || isPhone) ? "0 12px" : "0 20px", gap: 12,
           background: T.header, borderBottom: `1px solid ${T.border}`,
           flexShrink: 0, // (no backdrop blur: nothing scrolls under this bar, and the blur cost a GPU layer on every frame)
