@@ -6354,7 +6354,7 @@ export default function FMinusAI() {
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
-    calendar: <CalendarPage testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
+    calendar: <CalendarPage checklist={checklist} onAddToChecklist={(text) => setChecklist(prev => (prev || []).some(i => !i.done && i.text.trim().toLowerCase() === text.trim().toLowerCase()) ? prev : [...(prev || []), { id: "ck" + Date.now(), text, done: false, urgency: 0 }])} testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} lastActionText={lastTutorActionText} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={null} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} setNotes={setNotes} myId={account?.id || null} {...sharedProps} />,
     notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
@@ -6664,6 +6664,8 @@ export default function FMinusAI() {
         .card { border: 1px solid var(--hairline) !important; box-shadow: none; transition: transform .26s cubic-bezier(.22,.61,.36,1), box-shadow .26s cubic-bezier(.22,.61,.36,1), border-color .18s ease, filter .18s ease; }
         .card-md { box-shadow: var(--sh-md) !important; border-color: transparent !important; }
         .lift { cursor: pointer; }
+        .fm-day-event { transition: background .15s ease; }
+        .fm-day-event:hover { background: ${isDark ? "#ffffff0d" : "#00000008"}; border-bottom-color: transparent !important; }
         .lift:hover { transform: translateY(-4px); box-shadow: var(--sh-lift) !important; border-color: transparent !important; }
         .rise { animation: rise .5s cubic-bezier(.22,.61,.36,1) both; }
         /* Buttons: smooth, and darken under the cursor for clear hover feedback */
@@ -14229,7 +14231,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
   );
 }
 
-function CalendarPage({ testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, weekRequest, clearWeekRequest, startJob, finishJob, desktopZoomScale = 1 }) {
+function CalendarPage({ checklist = [], onAddToChecklist, testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, weekRequest, clearWeekRequest, startJob, finishJob, desktopZoomScale = 1 }) {
   // Focus mode only: arrows sit beside the month name. Normal mode keeps them at the grid's edges.
   const inFocus = useContext(FocusModeContext);
   const minimal = useContext(MinimalModeContext);
@@ -15096,8 +15098,12 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
 
               <div style={{ borderTop: `1px solid ${T.border}`, padding: "4px 32px" }}>
                 {dayEvents.length > 0 ? (
-                  dayEvents.map(e => (
-                    <div key={e.id} className="lift" style={{ padding: "14px 0", borderBottom: `1px solid ${T.border}` }}>
+                  dayEvents.map(e => {
+                    // To-do text: the event plus its (start) date, e.g. "History Worksheet (Dec 14)".
+                    const todoText = `${e.title} (${new Date(e.date + "T00:00:00").toLocaleDateString("default", { month: "short", day: "numeric" })})`;
+                    const onTodo = checklist.some(i => !i.done && i.text.trim().toLowerCase() === todoText.toLowerCase());
+                    return (
+                    <div key={e.id} className="fm-day-event" style={{ padding: "14px 12px", margin: "0 -12px", borderRadius: 10, borderBottom: `1px solid ${T.border}` }}>
                       <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
                         <span style={{ width: 8, height: 8, borderRadius: "50%", background: e.color, flexShrink: 0, marginTop: 6 }} />
                         <div style={{ flex: 1, minWidth: 0 }}>
@@ -15107,7 +15113,17 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
                           </div>
                           {e.endDate ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{e.date} → {e.endDate}</div> : e.time ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3 }}>{formatEventTime(e.time)}{e.endTime ? ` – ${formatEventTime(e.endTime)}` : ""}</div> : null}
                           {e.description && <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 5, lineHeight: 1.55 }}>{e.description}</div>}
-                          <button onClick={() => generatePlan(e)} style={{ marginTop: 7, background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11.5, fontWeight: 700, padding: 0 }}>{e.plan ? "View study plan →" : "Generate a study plan →"}</button>
+                          <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
+                            <button onClick={() => generatePlan(e)} style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, fontSize: 11.5, fontWeight: 700, padding: 0 }}>{e.plan ? "View study plan →" : "Generate a study plan →"}</button>
+                            {onAddToChecklist && (
+                              <button onClick={() => { if (!onTodo) { onAddToChecklist(todoText); addNotification(`Added "${todoText}" to your to-do list.`); } }} disabled={onTodo}
+                                title={onTodo ? "Already on your to-do list" : "Add this to your to-do list (top right)"}
+                                style={{ display: "flex", alignItems: "center", gap: 5, background: "none", border: "none", cursor: onTodo ? "default" : "pointer", color: onTodo ? T.textMuted : col.primary, fontSize: 11.5, fontWeight: 700, padding: 0 }}>
+                                <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="1.5" width="11" height="11" rx="2.5" />{onTodo ? <path d="M4.5 7.2l1.8 1.8 3.4-3.6" /> : <path d="M7 4.5v5M4.5 7h5" />}</svg>
+                                {onTodo ? "On your to-do list" : "Add to to-do list"}
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
                           <button onClick={() => { setDayView(null); startEditEvent(e); }} title="Edit" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, padding: 5, display: "flex", borderRadius: 6 }}>
@@ -15119,7 +15135,8 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
                         </div>
                       </div>
                     </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <div style={{ padding: "18px 0", fontSize: 13, color: T.textMuted }}>Nothing on the calendar for this day yet.</div>
                 )}
