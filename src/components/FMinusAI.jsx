@@ -25350,11 +25350,12 @@ function TestScoresChart({ subjects, col, isDark, T }) {
 }
 
 function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDark, T, onLock, onChangePin }) {
-  const [newSubject, setNewSubject] = useState("");
   const [openSubjectId, setOpenSubjectId] = useState(null);
   const [openTestId, setOpenTestId] = useState(null);
   const [testStep, setTestStep] = useState(0);
-  const [adding, setAdding] = useState(null); // { subjectId, name, date, score, outOf }
+  // The one "Add a test score" form: { subject, name, date, score, outOf, work } or null.
+  const [quick, setQuick] = useState(null);
+  const [quickErr, setQuickErr] = useState("");
   const [focusDraft, setFocusDraft] = useState("");
   const [view, setView] = useState(() => { try { return localStorage.getItem("fminus-scores-view") === "chart" ? "chart" : "list"; } catch { return "list"; } });
   const [importing, setImporting] = useState(false);
@@ -25393,20 +25394,28 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
 
   const updateSubject = (id, fn) => setSubjects(prev => (prev || []).map(s => s.id === id ? fn(s) : s));
   const updateTest = (sid, tid, patch) => updateSubject(sid, s => ({ ...s, tests: s.tests.map(t => t.id === tid ? { ...t, ...(typeof patch === "function" ? patch(t) : patch) } : t) }));
-  const addSubject = () => {
-    const name = newSubject.trim();
-    if (!name) return;
-    if ((subjects || []).some(s => s.name.toLowerCase() === name.toLowerCase())) { setNewSubject(""); return; }
-    const id = "sub" + Date.now();
-    setSubjects(prev => [...(prev || []), { id, name, color: SCORE_SUBJECT_COLORS[(prev || []).length % SCORE_SUBJECT_COLORS.length], tests: [] }]);
-    setNewSubject(""); setOpenSubjectId(id); setTestStep(0);
+  const openQuick = (subjectName = "") => { setQuickErr(""); setImportMsg(""); setView("list"); setQuick({ subject: subjectName, name: "", date: localDateStr(), score: "", outOf: "100", work: "" }); };
+  const saveQuick = () => {
+    if (!quick) return;
+    const subjName = quick.subject.trim();
+    if (!subjName) return setQuickErr("Pick or type a subject.");
+    if (quick.score === "" || !isFinite(Number(quick.score))) return setQuickErr("Type the score you got.");
+    if (!isFinite(Number(quick.outOf)) || Number(quick.outOf) <= 0) return setQuickErr("\u201cOut of\u201d needs to be a number above 0.");
+    const when = quick.date ? new Date(quick.date + "T00:00:00").toLocaleDateString("default", { month: "short", day: "numeric" }) : "";
+    const test = {
+      id: "tst" + Date.now(), name: quick.name.trim() || `Test${when ? ` (${when})` : ""}`, date: quick.date, score: String(Number(quick.score)), outOf: String(Number(quick.outOf)),
+      focus: quick.work.split("\n").map(x => x.trim()).filter(Boolean).slice(0, 40).map((text, i) => ({ id: "fc" + Date.now() + i, text, done: false })),
+      notes: "",
+    };
+    const existing = (subjects || []).find(x => x.name.toLowerCase() === subjName.toLowerCase());
+    const sid = existing ? existing.id : "sub" + Date.now();
+    setSubjects(prev => existing
+      ? (prev || []).map(x => x.id === sid ? { ...x, tests: [test, ...(x.tests || [])] } : x)
+      : [...(prev || []), { id: sid, name: subjName, color: SCORE_SUBJECT_COLORS[(prev || []).length % SCORE_SUBJECT_COLORS.length], tests: [test] }]);
+    setQuick(null); setQuickErr(""); setOpenSubjectId(sid); setOpenTestId(null); setTestStep(0);
   };
-  const saveNewTest = () => {
-    if (!adding || !adding.name.trim()) return;
-    const id = "tst" + Date.now();
-    updateSubject(adding.subjectId, s => ({ ...s, tests: [{ id, name: adding.name.trim(), date: adding.date, score: adding.score, outOf: adding.outOf || "100", focus: [], notes: "" }, ...s.tests] }));
-    setAdding(null); setOpenTestId(id);
-  };
+  const qLabel = { fontSize: 12, fontWeight: 600, color: T.textMuted, marginBottom: 5, display: "block" };
+  const qField = { ...field, width: "100%", padding: "10px 12px", fontSize: 14, borderRadius: 10 };
 
   return (
     <div className="card rise" style={panel}>
@@ -25414,7 +25423,6 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
         <div style={{ fontWeight: 700, fontSize: 14, color: T.text, flex: 1 }}>Test Scores</div>
         {onChangePin && <button onClick={onChangePin} title="Change your test scores PIN" style={{ padding: "5px 9px", borderRadius: 8, border: "none", background: "transparent", color: T.textMuted, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Change PIN</button>}
         {onLock && <button onClick={onLock} title="Lock your test scores" aria-label="Lock test scores" style={{ padding: "5px 11px", borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>Lock</button>}
-        <button onClick={() => importRef.current?.click()} disabled={importing} title="Upload a photo or file of a graded test — the score and every problem you missed get added" style={{ padding: "5px 11px", borderRadius: 8, border: `1px solid ${col.primary}`, background: "transparent", color: col.primary, cursor: importing ? "default" : "pointer", fontSize: 12, fontWeight: 700 }}>{importing ? "Reading test…" : "Import a test"}</button>
         <div role="tablist" aria-label="Test scores view" style={{ display: "flex", gap: 2, background: isDark ? "#ffffff10" : "#f1f2f4", borderRadius: 8, padding: 2 }}>
           {[["list", "List"], ["chart", "Chart"]].map(([k, label]) => (
             <button key={k} role="tab" aria-selected={view === k} onClick={() => setViewSaved(k)} style={{ padding: "4px 10px", borderRadius: 6, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: view === k ? col.primary : "transparent", color: view === k ? "#fff" : T.textMuted }}>{label}</button>
@@ -25422,15 +25430,65 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
         </div>
         <input ref={importRef} type="file" accept="image/*,.pdf,.docx,.txt,.md" style={{ display: "none" }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; importTest(f); }} />
       </div>
-      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Log your scores by subject and write down what to work on for each test — or import a graded test and the problems you missed are added for you. The Tutor never sees your scores, only what you want to work on.</div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Keep track of your test scores and what to work on next. The Tutor never sees your scores, only what you want to work on.</div>
+      {!quick && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+          <button onClick={() => openQuick()} style={{ padding: "10px 16px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13.5, fontWeight: 700 }}>+ Add a test score</button>
+          <button onClick={() => importRef.current?.click()} disabled={importing} title="Take or upload a photo of a graded test — the score and every problem you missed get filled in for you" style={{ padding: "10px 16px", borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: importing ? "default" : "pointer", fontSize: 13.5, fontWeight: 600, opacity: importing ? 0.7 : 1 }}>{importing ? <>Reading your test<Dots /></> : "📷 Upload a graded test"}</button>
+        </div>
+      )}
+      {quick && (
+        <div style={{ border: `1px solid ${T.border}`, borderRadius: 12, padding: 16, marginBottom: 14, background: soft }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: T.text, marginBottom: 12 }}>Add a test score</div>
+
+          <label style={qLabel} htmlFor="ts-subject">1. Which class?</label>
+          {(subjects || []).length > 0 && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+              {subjects.map(x => {
+                const on = quick.subject.trim().toLowerCase() === x.name.toLowerCase();
+                return <button key={x.id} onClick={() => setQuick(q => ({ ...q, subject: x.name }))} style={{ padding: "6px 12px", borderRadius: 20, border: `1px solid ${on ? col.primary : T.border}`, background: on ? col.primary : T.surface, color: on ? "#fff" : T.text, cursor: "pointer", fontSize: 12.5, fontWeight: 600 }}>{x.name}</button>;
+              })}
+            </div>
+          )}
+          <input id="ts-subject" autoFocus={!(subjects || []).length} value={quick.subject} onChange={e => setQuick(q => ({ ...q, subject: e.target.value }))} placeholder={(subjects || []).length ? "…or type a new class" : "e.g. Biology"} style={{ ...qField, marginBottom: 14 }} />
+
+          <label style={qLabel} htmlFor="ts-score">2. What did you get?</label>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+            <input id="ts-score" type="number" inputMode="decimal" value={quick.score} onChange={e => setQuick(q => ({ ...q, score: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") saveQuick(); }} placeholder="88" style={{ ...qField, width: 100, textAlign: "center" }} />
+            <span style={{ fontSize: 14, color: T.textMuted }}>out of</span>
+            <input aria-label="Out of" type="number" inputMode="decimal" value={quick.outOf} onChange={e => setQuick(q => ({ ...q, outOf: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") saveQuick(); }} style={{ ...qField, width: 100, textAlign: "center" }} />
+            {quick.score !== "" && Number(quick.outOf) > 0 && isFinite(Number(quick.score)) && (
+              <span className="stat-num" style={{ fontWeight: 800, fontSize: 16, color: scoreColor(Math.round(Number(quick.score) / Number(quick.outOf) * 100)) }}>{Math.round(Number(quick.score) / Number(quick.outOf) * 100)}%</span>
+            )}
+          </div>
+          <div style={{ fontSize: 11.5, color: T.textMuted, marginBottom: 14 }}>Got a percent? Leave &ldquo;out of&rdquo; at 100.</div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(0, 1fr)", gap: 10, marginBottom: 14 }}>
+            <div>
+              <label style={qLabel} htmlFor="ts-name">3. Test name <span style={{ fontWeight: 400 }}>(optional)</span></label>
+              <input id="ts-name" value={quick.name} onChange={e => setQuick(q => ({ ...q, name: e.target.value }))} placeholder="e.g. Unit 3 Test" style={qField} />
+            </div>
+            <div>
+              <label style={qLabel} htmlFor="ts-date">Date</label>
+              <input id="ts-date" type="date" value={quick.date} onChange={e => setQuick(q => ({ ...q, date: e.target.value }))} style={qField} />
+            </div>
+          </div>
+
+          <label style={qLabel} htmlFor="ts-work">4. Anything to work on? <span style={{ fontWeight: 400 }}>(optional, one per line)</span></label>
+          <textarea id="ts-work" value={quick.work} onChange={e => setQuick(q => ({ ...q, work: e.target.value }))} rows={2} placeholder={"e.g. Mitosis phases\nCell membrane transport"} style={{ ...qField, resize: "vertical", marginBottom: 12 }} />
+
+          {quickErr && <div role="alert" style={{ fontSize: 12.5, color: "#ef4444", marginBottom: 10 }}>{quickErr}</div>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button onClick={() => { setQuick(null); setQuickErr(""); }} style={{ padding: "9px 14px", borderRadius: 10, border: "none", background: "none", color: T.textMuted, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Cancel</button>
+            <button onClick={saveQuick} style={{ padding: "9px 18px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13.5, fontWeight: 700 }}>Save score</button>
+          </div>
+        </div>
+      )}
       {importMsg && <div style={{ fontSize: 12.5, color: T.text, background: isDark ? col.primary + "1f" : col.light, borderRadius: 10, padding: "8px 12px", marginBottom: 12 }}>{importMsg}</div>}
       {view === "chart" ? (
         <TestScoresChart subjects={subjects || []} col={col} isDark={isDark} T={T} />
       ) : (<>
-      <div style={{ display: "flex", gap: 8, marginBottom: subjects.length ? 14 : 0 }}>
-        <input value={newSubject} onChange={e => setNewSubject(e.target.value)} onKeyDown={e => { if (e.key === "Enter") addSubject(); }} placeholder="Add a subject (e.g. Biology)..." style={{ ...field, flex: 1, padding: "9px 12px", borderRadius: 10 }} />
-        <button onClick={addSubject} style={{ padding: "9px 16px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>Add</button>
-      </div>
+      {!subjects.length && !quick && <div style={{ fontSize: 12.5, color: T.textMuted, textAlign: "center", padding: "6px 0 2px" }}>No scores yet. Add your first one above.</div>}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {subjects.map(s => {
@@ -25440,7 +25498,7 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
           const shownTests = tests.slice(0, showMoreLimit(testStep, tests.length));
           return (
             <div key={s.id} style={{ background: soft, borderRadius: 12, borderLeft: `4px solid ${s.color}`, overflow: "hidden" }}>
-              <div onClick={() => { setOpenSubjectId(isOpen ? null : s.id); setOpenTestId(null); setAdding(null); setTestStep(0); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", cursor: "pointer" }}>
+              <div onClick={() => { setOpenSubjectId(isOpen ? null : s.id); setOpenTestId(null); setTestStep(0); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", cursor: "pointer" }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</div>
                   <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 1 }}>{tests.length} test{tests.length === 1 ? "" : "s"}{tests.length ? ` · latest: ${tests[0].name}` : ""}</div>
@@ -25452,26 +25510,14 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
               {isOpen && (
                 <div style={{ padding: "0 12px 12px" }}>
                   <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-                    {!adding && <button onClick={() => setAdding({ subjectId: s.id, name: "", date: localDateStr(), score: "", outOf: "100" })} style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>+ Add test</button>}
+                    {!quick && <button onClick={() => openQuick(s.name)} style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>+ Add a {s.name} score</button>}
                     <div style={{ flex: 1 }} />
                     <button onClick={() => { const n = prompt("Rename subject", s.name); if (n && n.trim()) updateSubject(s.id, x => ({ ...x, name: n.trim() })); }} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>Rename</button>
                     <button onClick={() => { if (confirm(`Delete ${s.name} and all its tests?`)) { setSubjects(prev => prev.filter(x => x.id !== s.id)); setOpenSubjectId(null); } }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 12, fontWeight: 600 }}>Delete subject</button>
                   </div>
 
-                  {adding && adding.subjectId === s.id && (
-                    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 6, marginBottom: 10, alignItems: "center" }}>
-                      <input autoFocus value={adding.name} onChange={e => setAdding(a => ({ ...a, name: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") saveNewTest(); }} placeholder="Test name (e.g. Unit 3 Test)" style={field} />
-                      <input type="date" value={adding.date} onChange={e => setAdding(a => ({ ...a, date: e.target.value }))} style={field} />
-                      <input type="number" value={adding.score} onChange={e => setAdding(a => ({ ...a, score: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") saveNewTest(); }} placeholder="Score" style={field} />
-                      <input type="number" value={adding.outOf} onChange={e => setAdding(a => ({ ...a, outOf: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") saveNewTest(); }} placeholder="Out of" title="Out of" style={field} />
-                      <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                        <button onClick={() => setAdding(null)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>Cancel</button>
-                        <button onClick={saveNewTest} style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>Save test</button>
-                      </div>
-                    </div>
-                  )}
 
-                  {!tests.length && !adding && <div style={{ fontSize: 12, color: T.textMuted }}>No tests yet — add your first one.</div>}
+                  {!tests.length && !quick && <div style={{ fontSize: 12, color: T.textMuted }}>No tests yet — add your first one.</div>}
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {shownTests.map(t => {
                       const p = testPct(t);
