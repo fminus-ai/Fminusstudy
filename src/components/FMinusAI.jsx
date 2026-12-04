@@ -19351,7 +19351,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
 
   return (
     <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
-      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
+      {!browsingShared && <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>}
 
       {!browsingShared ? (
         <>
