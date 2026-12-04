@@ -15538,7 +15538,24 @@ function sanitizeSvg(svg) {
 // it a genuinely isolated, opaque origin instead: its script can run and respond to clicks, but
 // it cannot read this page's DOM, storage, or cookies, and cannot navigate the top window. That
 // isolation is what makes it safe to let the model write real JS here at all.
-function InteractiveWidget({ html }) {
+// A small "pop out to the side" glyph — a window with its right edge filled, the same idiom
+// editors/IDEs use for "open in side panel."
+function SidePanelIcon({ size = 14, color = "currentColor" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke={color} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="3" width="12" height="10" rx="2" />
+      <path d="M10 3v10" />
+      <rect x="10.4" y="3.6" width="3.1" height="8.8" rx="0.8" fill={color} stroke="none" />
+    </svg>
+  );
+}
+
+// `fill` makes the iframe fill its flex parent (the side panel / fullscreen overlay) instead
+// of auto-sizing to its own measured content height — those two contexts have real room to
+// give it, unlike a narrow chat bubble. `onFullscreen`/`onSidePanel` are only passed in the
+// normal inline (chat-bubble) rendering — they draw a small toolbar over the top-right corner
+// letting a model be popped out of that cramped bubble into one of those roomier views.
+function InteractiveWidget({ html, fill, onFullscreen, onSidePanel }) {
   const [height, setHeight] = useState(420);
   const frameId = useMemo(() => "fm-interactive-" + Math.random().toString(36).slice(2), []);
 
@@ -15557,13 +15574,27 @@ function InteractiveWidget({ html }) {
   // it's explicitly exempted from sandboxing since it's the intended communication channel.
   const srcDoc = `${html}\n<script>(function(){function report(){try{parent.postMessage({__fminusInteractive:${JSON.stringify(frameId)},height:document.documentElement.scrollHeight},"*");}catch(err){}}window.addEventListener("load",report);try{new ResizeObserver(report).observe(document.documentElement);}catch(err){}setTimeout(report,300);setTimeout(report,1200);})();</script>`;
 
+  const toolbarBtn = { width: 26, height: 26, borderRadius: 7, border: "none", background: "rgba(0,0,0,0.55)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 };
+
   return (
-    <div style={{ margin: "8px 0", border: "1px solid rgba(127,127,127,0.25)", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
+    <div style={{
+      margin: fill ? 0 : "8px 0", border: fill ? "none" : "1px solid rgba(127,127,127,0.25)", borderRadius: fill ? 0 : 12,
+      overflow: "hidden", background: "#fff", position: "relative",
+      ...(fill ? { height: "100%", display: "flex", flexDirection: "column" } : null),
+    }}>
+      {(onFullscreen || onSidePanel) && (
+        <div style={{ position: "absolute", top: 8, right: 8, zIndex: 2, display: "flex", gap: 6 }}>
+          {onSidePanel && <button onClick={onSidePanel} title="Open in side panel" aria-label="Open in side panel" style={toolbarBtn}><SidePanelIcon color="#fff" /></button>}
+          {onFullscreen && <button onClick={onFullscreen} title="Fullscreen" aria-label="Fullscreen" style={toolbarBtn}><FullscreenEnterIcon size={14} color="#fff" /></button>}
+        </div>
+      )}
       <iframe
         srcDoc={srcDoc}
         sandbox="allow-scripts"
         title="Interactive"
-        style={{ width: "100%", height, border: "none", display: "block", transition: "height 0.15s ease" }}
+        style={fill
+          ? { width: "100%", flex: 1, minHeight: 0, border: "none", display: "block" }
+          : { width: "100%", height, border: "none", display: "block", transition: "height 0.15s ease" }}
       />
     </div>
   );
@@ -16739,6 +16770,12 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
   // half of why the whole thing read as abrupt no matter how the opening side was tuned.
   const { rendered: chatSidebarRendered, closing: chatSidebarClosing } = useExitAnimation(chatSidebarOpen, 260);
   const [fileDragOver, setFileDragOver] = useState(false); // dragging a real OS file over the chat
+  // An interactive model (<generate_interactive>) can be popped out of its small chat-bubble
+  // rendering into either a full-viewport overlay, or a Claude-artifact-style side panel that
+  // sits next to the chat rather than covering it. Side panel only makes sense on the full
+  // page (!inPanel) — the floating quick-access panel has no room to split in half.
+  const [sidePanelHtml, setSidePanelHtml] = useState(null);
+  const [fullscreenHtml, setFullscreenHtml] = useState(null);
   // The note the tutor is currently "looking at" (live — edits show up immediately)
   const anote = attachedNoteId ? (notes || []).find(n => n.id === attachedNoteId) : null;
   // The note to build a test/worksheet from: the attached one, or else the one open on screen
@@ -17335,7 +17372,7 @@ Images (colorful artwork only): use <generate_image> ONLY when the student wants
 
 Real photos: <generate_image> makes AI art — good for anything imagined, stylized, or not literally real, but a generated "photo" of a specific real person, place, species, historical event, flag, or object can just be wrong, which matters for a study app. When the student wants an ACTUAL photo of something real and identifiable — "a real picture of the Eiffel Tower," "an actual photo of a blue whale," "a stock photo of a classroom," a specific historical figure or event, anything where visual accuracy is the point — reply with ONE short confirming sentence and end with this exact tag instead: <find_image>a specific, searchable name or description of the real subject</find_image> (e.g. "Eiffel Tower," "blue whale," "students studying in a library"). If genuinely unsure which they want, prefer <find_image> for anything factual/encyclopedic (a real person, place, animal, object) and <generate_image> for anything explicitly creative or imaginary. Never emit both tags for the same request. Same rule as images: do this immediately, and never claim you can't — the app reports its own error if no real photo is found.
 
-Interactives: when the student asks for something interactive — a clickable/labeled diagram, a drag-and-drop matching exercise, a click-to-reveal flashcard grid, a simple slider-based simulation, an interactive timeline, a mini quiz with instant feedback — or when one would clearly teach the concept better than a static explanation or image would, build a real one instead of just describing it. Reply with ONE short confirming sentence, then end with this exact tag: <generate_interactive>a complete, self-contained HTML document</generate_interactive>. That document must be fully self-contained: a <style> block and a <script> block inline in the same document, no external stylesheets/scripts/fonts/images from a CDN or anywhere else — everything it needs (colors, shapes, icons) has to be plain CSS/HTML/inline SVG/canvas you write yourself, since it renders in an isolated sandbox with no network dependency. Make it genuinely interactive (respond to clicks/drags/input, not just animate on load) and visually clean — real spacing, a real color scheme, readable text, not a bare unstyled page. Keep the whole thing on reasonable size (a few hundred lines is plenty) and don't wrap it in markdown fences. Do this immediately, don't ask for confirmation first, and never claim you can't build one.
+Interactives: when the student asks for something interactive — a clickable/labeled diagram, a drag-and-drop matching exercise, a click-to-reveal flashcard grid, a slider-based simulation, an interactive timeline, a mini quiz with instant feedback, a model of a system or process — or when one would clearly teach the concept better than a static explanation or image would, build a real, detailed one instead of just describing it, and instead of the smallest thing that technically qualifies. Favor depth over a bare-minimum version: genuinely label every part worth labeling, give it the real number of interactive pieces the actual subject has (every organelle, every stage, every control a real instrument/simulation would have) rather than a token one or two, and build it to look like a finished, polished piece of software — considered layout, a real color scheme, legible type at every size, hover/active states on anything clickable — not a rough sketch of the idea. Students can pop these out to fullscreen or a side panel to actually use them at size, so there's real room for this; don't hold back on scope to keep it small. Reply with ONE short confirming sentence, then end with this exact tag: <generate_interactive>a complete, self-contained HTML document</generate_interactive>. That document must be fully self-contained: a <style> block and a <script> block inline in the same document, no external stylesheets/scripts/fonts/images from a CDN or anywhere else — everything it needs (colors, shapes, icons) has to be plain CSS/HTML/inline SVG/canvas you write yourself, since it renders in an isolated sandbox with no network dependency. Make it genuinely interactive (respond to clicks/drags/input, not just animate on load). Don't wrap it in markdown fences. Do this immediately, don't ask for confirmation first, and never claim you can't build one.
 Graphing a function or equation (a real, Desmos-style plot — "graph y=x^2", "plot sin(x) from -10 to 10", "show me what this parabola looks like"): this is also <generate_interactive>, not <generate_image> — build a genuine computed graph, not AI art of one. In the document's <script>, actually evaluate the function in real JS (e.g. Math.sin, Math.pow, or plain arithmetic — translate their notation into valid JS yourself, don't try to eval their original text) and draw it on a <canvas> the honest way: draw light gridlines, draw the x and y axes (through the origin if it's in view, otherwise along whichever edge is closest, with a small arrow or line marking it), label a handful of evenly-spaced tick values on each axis, then plot the curve by evaluating the function at many closely-spaced x pixel-columns and connecting them — start a new path segment (don't draw a connecting line) wherever the result is NaN, Infinity, or jumps by an enormous amount (an asymptote), rather than drawing a bogus vertical line straight across the canvas. Pick a sensible default viewing window (roughly -10 to 10 on each axis, or whatever actually fits the function's interesting behavior) unless they gave one. Multiple functions in one request get distinct colors plus a small legend. If it's genuinely useful, add draggable/zoomable panning, but a correct static plot matters far more than that being interactive. This renders inside a chat bubble of unpredictable, often narrow width — give the canvas a CSS size (100% width, a fixed height like 320-380px), never a hardcoded wide pixel size like 600, and size+draw it with a ResizeObserver on the canvas element itself: \`new ResizeObserver(() => { canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight; draw(); }).observe(canvas)\`, with your actual drawing code inside that \`draw()\` function — NOT a plain \`draw()\` call at the top level and NOT a window "load"/"resize" listener. Both of those read clientWidth/clientHeight as 0 here (this sandbox's canvas isn't necessarily laid out yet when your script first runs), which silently produces a totally blank canvas — ResizeObserver is the one thing that reliably fires once the real size is actually available, and again on every real resize after that.
 
 Tables: when the answer is genuinely tabular — a comparison, a timeline, verb conjugations, pros vs cons, formulas with meanings, or any grid of parallel facts — format it as a GitHub-style markdown table (a header row, then a |---|---| separator row, then the data rows); the app renders these as real tables. Keep them tight (ideally 2-4 columns) and put a heading line above the table. Use a table ONLY when the content is actually a grid — normal explanations, steps, and single lists should stay as prose or bullets, not tables.
@@ -18760,7 +18797,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                     <img data-zoomable="" title="Click to zoom" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(m.svg)} alt="Diagram" style={{ cursor: "zoom-in", background: "#fff", width: "100%", maxWidth: 640, display: "block", margin: "0 auto" }} />
                   </div>
                 ) : m.interactiveHtml ? (
-                  <InteractiveWidget html={m.interactiveHtml} />
+                  <InteractiveWidget html={m.interactiveHtml} onFullscreen={() => setFullscreenHtml(m.interactiveHtml)} onSidePanel={!inPanel ? () => setSidePanelHtml(m.interactiveHtml) : undefined} />
                 ) : (
                   // **bold**, LaTeX, and tables now format progressively as the reply streams
                   // in rather than only once at the very end — the streaming message reads off
@@ -18904,6 +18941,39 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       </>)}
       </div>
       </div>
+      {/* Claude-artifact-style side panel — a real sibling column next to the chat (not an
+          overlay on top of it), roughly half the screen, so the model stays visible while you
+          keep talking. Only on the full page: the floating quick-access panel has no spare
+          width to split in half. */}
+      {!inPanel && sidePanelHtml && (
+        <div style={{ flex: "0 0 50%", minWidth: 0, display: "flex", flexDirection: "column", borderLeft: `1px solid ${T.border}`, background: T.surface }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0 }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>Model</span>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button onClick={() => setFullscreenHtml(sidePanelHtml)} title="Fullscreen" aria-label="Fullscreen" style={{ width: 28, height: 28, borderRadius: 7, border: `1px solid ${T.border}`, background: "transparent", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                <FullscreenEnterIcon size={14} />
+              </button>
+              <button onClick={() => setSidePanelHtml(null)} title="Close" aria-label="Close side panel" style={{ width: 28, height: 28, borderRadius: 7, border: `1px solid ${T.border}`, background: "transparent", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 16, lineHeight: 1 }}>×</button>
+            </div>
+          </div>
+          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 14 }}>
+            <InteractiveWidget html={sidePanelHtml} fill />
+          </div>
+        </div>
+      )}
+      {fullscreenHtml && createPortal(
+        <div style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "#fff", display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", padding: 10, flexShrink: 0 }}>
+            <button onClick={() => setFullscreenHtml(null)} title="Exit fullscreen" aria-label="Exit fullscreen" style={{ width: 36, height: 36, borderRadius: "50%", border: `1px solid ${T.border}`, background: T.surface, color: T.text, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+              <FullscreenExitIcon />
+            </button>
+          </div>
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <InteractiveWidget html={fullscreenHtml} fill />
+          </div>
+        </div>,
+        document.body
+      )}
       <WorksheetModal
         worksheet={worksheet}
         grading={grading}
