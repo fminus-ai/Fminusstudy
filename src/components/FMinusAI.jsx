@@ -8512,6 +8512,14 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
     .sort((a, b) => a.days - b.days);
   const nearest = future[0] || null;
   const whenText = (d) => d === 0 ? "Today" : d === 1 ? "Tomorrow" : `In ${d} days`;
+  // F-Minus launched December 3, 2026. Dec 3 every year is "launch day"; launch week 2026
+  // (Dec 3–10) also gets a thank-you line under the greeting.
+  const [today] = useState(() => new Date());
+  const isLaunchDay = today.getMonth() === 11 && today.getDate() === 3;
+  const launchYears = today.getFullYear() - 2026;
+  const launchWeek = today.getFullYear() === 2026 && today.getMonth() === 11 && today.getDate() >= 3 && today.getDate() <= 10;
+  const launchTitle = isLaunchDay ? (launchYears > 0 ? `🎉 Happy ${launchYears}-year launch anniversary!` : "🎉 Happy launch day!") : launchWeek ? "🎉 Happy launch week!" : null;
+  const launchSub = launchWeek ? "F-Minus launched December 3, 2026. Thanks for studying with us!" : isLaunchDay ? "F-Minus launched December 3, 2026." : null;
 
   const activities = [
     { label: "Study Flashcards", minimalLabel: "Flashcards",   id: "library",  accent: "#60a5fa", tabler: "flashcards" },
@@ -8526,6 +8534,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       {minimal ? (
         <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 16 }}>
           <div>
+            {launchTitle && <div style={{ fontSize: 13, fontWeight: 600, color: T.text, marginBottom: 6 }}>{launchTitle}{launchSub ? ` ${launchSub}` : ""}</div>}
             <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 4 }}>{inProgress ? "Continue where you left off" : "Nothing in progress"}</div>
             <div className="display-face" style={{ fontSize: 17, fontWeight: 500, color: T.text }}>
               {inProgress ? inProgress.title : "Ready to study?"}
@@ -8542,7 +8551,10 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
         </div>
       ) : (
       <div style={{ background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, borderRadius: mobile ? 16 : 20, padding: mobile ? "18px 20px" : "28px 28px", color: "#fff", marginBottom: mobile ? 20 : 32, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
-        <div style={{ fontSize: mobile ? 20 : 26, fontWeight: 800 }}>{tr("Welcome back!")}</div>
+        <div>
+          <div style={{ fontSize: mobile ? 20 : 26, fontWeight: 800 }}>{launchTitle || tr("Welcome back!")}</div>
+          {launchSub && <div style={{ fontSize: mobile ? 13 : 15, fontWeight: 500, opacity: 0.92, marginTop: 6 }}>{launchSub}</div>}
+        </div>
         {/* Streak card is redundant on phones — it also lives in the streak modal and on
             Progress — so drop it here to reclaim width and stop the header from overflowing. */}
         {!mobile && (
