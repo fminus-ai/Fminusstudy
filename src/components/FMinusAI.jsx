@@ -4239,8 +4239,11 @@ export default function FMinusAI() {
   // "flashes for ~2 sec on every load." Starting at undefined and only ever reading localStorage
   // inside an effect (client-only, after hydration) means the very first paint already shows
   // nothing rather than a wrong answer that has to self-correct.
-  const [cookieConsent, setCookieConsentState] = useState(undefined);
-  useEffect(() => { setCookieConsentState(getCookieConsent()); }, []);
+  // (Read via useSyncExternalStore: the server snapshot is undefined, the client's is the real
+  // stored value from its very first render after hydration — no setState-in-effect needed.)
+  const storedCookieConsent = useSyncExternalStore(noopSubscribe, getCookieConsent, () => undefined);
+  const [cookieConsentSet, setCookieConsentState] = useState(undefined);
+  const cookieConsent = cookieConsentSet !== undefined ? cookieConsentSet : storedCookieConsent;
   const decideCookieConsent = (value) => { setCookieConsent(value); setCookieConsentState(value); };
 
   // Theme accent and background color apply in minimal mode too — minimal only flattens
