@@ -21085,7 +21085,28 @@ const LISTEN_ENGINE_KEY = "fminus-listen-voice";
 // How long a part of the natural voice may take before the player switches to the device voice.
 const NATURAL_WAIT_MS = 8000;
 // Reads lines aloud with the device voice (podcast hosts get two different voices). Returns stop().
-function speakLinesWithDevice(lines, { onLine, onDone, rate = 1 } = {}) {
+// Where you were in each listen / podcast, on this device, so closing it (or leaving the page)
+// never loses your place. "r:<note>" / "p:<note>" = the Listen player (line + podcast script),
+// "a:<recording>" = a saved recording (seconds), "d:<recording>" = its device-voice line.
+const LISTEN_POS_KEY = "fminus-listen-pos";
+function listenPosRead(key) {
+  try { return JSON.parse(localStorage.getItem(LISTEN_POS_KEY) || "{}")[key] || null; } catch { return null; }
+}
+function listenPosWrite(key, val) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LISTEN_POS_KEY) || "{}");
+    if (val == null) delete all[key]; else all[key] = { ...val, at: Date.now() };
+    const ks = Object.keys(all);
+    if (ks.length > 150) ks.sort((a, b) => (all[a].at || 0) - (all[b].at || 0)).slice(0, ks.length - 150).forEach(k => delete all[k]);
+    localStorage.setItem(LISTEN_POS_KEY, JSON.stringify(all));
+  } catch { /* full or private mode — just won't remember */ }
+}
+// Rough listening time for lines (device voices and the natural voice both run ~15 characters a
+// second at 1x) — for the drag bar's time labels when there's no audio file to measure.
+const LISTEN_CPS = 15;
+const lineStarts = (lines) => { const out = [0]; for (const l of lines) out.push(out[out.length - 1] + (l.text || "").length + 2); return out; };
+
+function speakLinesWithDevice(lines, { onLine, onDone, rate = 1, start = 0 } = {}) {
   const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
   if (!synth) { onDone?.(); return () => {}; }
   let stopped = false;
@@ -21106,7 +21127,7 @@ function speakLinesWithDevice(lines, { onLine, onDone, rate = 1 } = {}) {
     u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") step(i, part + 1); };
     synth.speak(u);
   };
-  step(0);
+  step(Math.max(0, Math.min(start, lines.length - 1)));
   return () => { stopped = true; try { synth.cancel(); } catch { /* ignore */ } };
 }
 // Points the player's <audio> at a new clip (kept outside the component: it mutates the element).
@@ -21198,13 +21219,20 @@ function TranscriptView({ lines, current, onPick, marked, onMark, col, T, isDark
 function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDownload = false, onClose, onSave, marked = new Set(), onMark, col, T, isDark }) {
   const [mode, setMode] = useState(initialMode);
   const [focus, setFocus] = useState(initialFocus);
-  const [script, setScript] = useState(null); // podcast lines [{who,text}]
+  // Picks up where you left off: the last podcast made for this note (unless the Tutor asked for
+  // a new one with a focus) and the line you were on, in either mode.
+  const [script, setScript] = useState(() => (initialFocus ? null : listenPosRead("p:" + note.id)?.script || null)); // podcast lines [{who,text}]
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [playing, setPlaying] = useState(false);
   const [loadingVoice, setLoadingVoice] = useState(false);
-  const [idx, setIdx] = useState(0);
+  const [idx, setIdx] = useState(() => {
+    const saved = listenPosRead((initialMode === "podcast" ? "p:" : "r:") + note.id);
+    if (initialMode === "podcast" && (initialFocus || !saved?.script)) return 0;
+    return Math.max(0, saved?.idx || 0);
+  });
+  const [drag, setDrag] = useState(null); // line under the drag bar's thumb while it's held
   const [rate, setRate] = useState(1);
   // "ai" = Gemini's natural voices (what the download uses too); "device" = the browser's own
   // voices (instant, works offline, sounds more robotic). The student picks; it's remembered.
@@ -21225,6 +21253,12 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
   const podcastLines = useMemo(() => podcastLinesFor(script), [script]);
   const lines = mode === "podcast" ? podcastLines : readLines;
   const chunks = useMemo(() => buildChunks(lines), [lines]);
+  const starts = useMemo(() => lineStarts(lines), [lines]);
+  // Remember the spot (and the podcast itself) as it plays, so closing never loses it.
+  useEffect(() => {
+    if (mode === "podcast") { if (script) listenPosWrite("p:" + note.id, { idx, script }); }
+    else listenPosWrite("r:" + note.id, { idx });
+  }, [idx, mode, script, note.id]);
   const canSpeak = typeof window !== "undefined" && !!window.speechSynthesis;
 
   const getChunk = (text, podcast, signal, retries = 0) => {
@@ -21468,16 +21502,28 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
   useEffect(() => {
     const t = setTimeout(() => {
       if (autoRef.current) { autoRef.current = false; download(); }
-      else if (initialMode === "podcast") makeScript();
+      else if (initialMode === "podcast" && !script) makeScript();
     }, 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const switchMode = (m) => { stopSpeech(); setIdx(0); setError(""); setMode(m); };
+  const switchMode = (m) => {
+    stopSpeech(); setError(""); setMode(m);
+    const saved = listenPosRead((m === "podcast" ? "p:" : "r:") + note.id);
+    setIdx(m === "podcast" && !script ? 0 : Math.max(0, saved?.idx || 0));
+  };
+  const at = Math.min(Math.max(0, drag ?? idx), Math.max(0, lines.length - 1));
+  const commitDrag = () => {
+    if (drag == null) return;
+    const i = Math.min(drag, Math.max(0, lines.length - 1));
+    setDrag(null);
+    setIdx(i);
+    if (playing) speakFrom(i);
+  };
   const narrow = typeof window !== "undefined" && window.innerWidth < 520;
   const iconBtn = { width: 36, height: 36, borderRadius: "50%", border: `1px solid ${T.border}`, background: T.surface, color: T.text, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, flexShrink: 0 };
-  const cur = lines[idx];
+  const cur = lines[at];
   const needsScript = mode === "podcast" && !script;
 
   return createPortal(
@@ -21504,11 +21550,22 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
           <div style={{ minHeight: 44, maxHeight: 88, overflowY: "auto", fontSize: 13.5, lineHeight: 1.5, padding: "8px 12px", borderRadius: 10, background: isDark ? "#ffffff0a" : "#f7f8fa", marginBottom: 12 }}>
             {lines.length ? (<>{cur?.who && <b style={{ color: col.primary }}>{cur.who}: </b>}{cur?.text}</>) : <span style={{ color: T.textMuted }}>This note is empty.</span>}
           </div>
+          {lines.length > 1 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+              <span style={{ fontSize: 11, color: T.textMuted, minWidth: 34, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmtDuration(starts[at] / LISTEN_CPS / rate)}</span>
+              <input type="range" min={0} max={lines.length - 1} step={1} value={at} aria-label="Position — drag to jump"
+                title="Drag to jump anywhere"
+                onChange={e => setDrag(Number(e.target.value))}
+                onPointerUp={commitDrag} onKeyUp={commitDrag} onTouchEnd={commitDrag} onBlur={commitDrag}
+                style={{ flex: 1, accentColor: col.primary, cursor: "pointer" }} />
+              <span style={{ fontSize: 11, color: T.textMuted, minWidth: 34, fontVariantNumeric: "tabular-nums" }}>{fmtDuration(starts[starts.length - 1] / LISTEN_CPS / rate)}</span>
+            </div>
+          )}
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <button style={iconBtn} title="Back" aria-label="Back" onClick={() => { const i = Math.max(0, idx - 1); if (playing) speakFrom(i); else setIdx(i); }}>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2h2v12H3zM14 2v12L6 8z" /></svg>
             </button>
-            <button style={{ ...iconBtn, width: 44, height: 44, background: col.primary, color: "#fff", border: "none" }} disabled={!canSpeak || !lines.length} title={playing ? "Pause" : "Play"} aria-label={playing ? "Pause" : "Play"} onClick={() => playing ? stopSpeech() : speakFrom(idx)}>
+            <button style={{ ...iconBtn, width: 44, height: 44, background: col.primary, color: "#fff", border: "none" }} disabled={!canSpeak || !lines.length} title={playing ? "Pause" : "Play"} aria-label={playing ? "Pause" : "Play"} onClick={() => playing ? stopSpeech() : speakFrom(at)}>
               {playing
                 ? <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2h3v12H4zM9 2h3v12H9z" /></svg>
                 : <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2l10 6-10 6z" /></svg>}
@@ -21533,7 +21590,7 @@ function NoteListenPanel({ note, initialMode = "read", initialFocus = "", autoDo
               <option value="ai">Natural voice</option>
               <option value="device">Device voice (instant)</option>
             </select>
-            <span style={{ fontSize: 11.5, color: T.textMuted }}>{loadingVoice ? "Loading voice…" : lines.length ? `${idx + 1} / ${lines.length}` : ""}</span>
+            <span style={{ fontSize: 11.5, color: T.textMuted }}>{loadingVoice ? "Loading voice…" : lines.length ? `${at + 1} / ${lines.length}` : ""}</span>
             <div style={{ flex: 1 }} />
             {mode === "podcast" && <button onClick={() => { stopSpeech(); setScript(null); }} title="Write a new version" style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>Redo</button>}
             <button onClick={() => setShowText(s => !s)} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>{showText ? "Hide text" : "Show text"}</button>
@@ -21589,14 +21646,20 @@ function SavedAudioItem({ job, onRetry, item, loadBlob, onDelete, onRename, note
   const [deviceLine, setDeviceLine] = useState(-1);
   const deviceStopRef = useRef(null);
   useEffect(() => () => { deviceStopRef.current?.(); }, []);
+  const [deviceSaved, setDeviceSaved] = useState(() => listenPosRead("d:" + item.id)?.line || 0);
   const toggleDevice = () => {
     if (deviceStopRef.current) { deviceStopRef.current(); deviceStopRef.current = null; setDeviceLine(-1); return; }
-    setDeviceLine(0);
-    deviceStopRef.current = speakLinesWithDevice(item.lines || [], { onLine: setDeviceLine, onDone: () => { deviceStopRef.current = null; setDeviceLine(-1); } });
+    const from = Math.min(deviceSaved, Math.max(0, (item.lines || []).length - 1));
+    setDeviceLine(from);
+    deviceStopRef.current = speakLinesWithDevice(item.lines || [], {
+      start: from,
+      onLine: (i) => { setDeviceLine(i); setDeviceSaved(i); listenPosWrite("d:" + item.id, { line: i }); },
+      onDone: () => { deviceStopRef.current = null; setDeviceLine(-1); setDeviceSaved(0); listenPosWrite("d:" + item.id, null); },
+    });
   };
   const deviceBtn = (item.lines || []).length > 0 && typeof window !== "undefined" && !!window.speechSynthesis && (
     <button onClick={toggleDevice} style={{ padding: "6px 12px", borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontWeight: 700, fontSize: 12 }}>
-      {deviceLine >= 0 ? "Stop" : "Play with device voice"}
+      {deviceLine >= 0 ? "Stop" : deviceSaved > 0 ? `Resume with device voice (line ${deviceSaved + 1})` : "Play with device voice"}
     </button>
   );
   const [url, setUrl] = useState(null);
@@ -21604,9 +21667,19 @@ function SavedAudioItem({ job, onRetry, item, loadBlob, onDelete, onRename, note
   const audioElRef = useRef(null);
   // Which line is playing, worked out from how far through the audio it is (by text length).
   const cum = useMemo(() => { const out = []; let n = 0; for (const l of item.lines || []) { out.push(n); n += (l.who ? l.who.length + 2 : 0) + l.text.length + 1; } out.push(n); return out; }, [item.lines]);
+  const [savedAt, setSavedAt] = useState(() => listenPosRead("a:" + item.id)?.t || 0);
+  const lastSaveRef = useRef(0);
+  const onMeta = (e) => {
+    const a = e.currentTarget;
+    if (savedAt > 2 && isFinite(a.duration) && savedAt < a.duration - 3) seekAudio(a, savedAt);
+  };
   const onTime = (e) => {
     const a = e.currentTarget;
     if (!a.duration || !isFinite(a.duration)) return;
+    if (Date.now() - lastSaveRef.current > 1500 && a.currentTime > 0) {
+      lastSaveRef.current = Date.now();
+      listenPosWrite("a:" + item.id, { t: a.currentTime });
+    }
     const at = (a.currentTime / a.duration) * cum[cum.length - 1];
     let k = 0;
     while (k + 2 < cum.length && cum[k + 1] <= at) k++;
@@ -21682,11 +21755,13 @@ function SavedAudioItem({ job, onRetry, item, loadBlob, onDelete, onRename, note
             {deviceBtn}
           </div>
         ) : url ? (
-          <audio ref={audioElRef} controls autoPlay src={url} onTimeUpdate={onTime} style={{ width: "100%", height: 40 }} />
+          <audio ref={audioElRef} controls autoPlay src={url} onLoadedMetadata={onMeta} onTimeUpdate={onTime}
+            onPause={e => { if (e.currentTarget.currentTime > 0) { listenPosWrite("a:" + item.id, { t: e.currentTarget.currentTime }); setSavedAt(e.currentTarget.currentTime); } }}
+            onEnded={() => { listenPosWrite("a:" + item.id, null); setSavedAt(0); }} style={{ width: "100%", height: 40 }} />
         ) : (
           <button onClick={ensure} disabled={loading} aria-label={`Play ${item.title}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: loading ? "default" : "pointer", fontWeight: 700, fontSize: 12.5 }}>
             <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2l10 6-10 6z" /></svg>
-            {loading ? "Loading…" : "Play"}
+            {loading ? "Loading…" : savedAt > 2 ? `Resume from ${fmtDuration(savedAt)}` : "Play"}
           </button>
         )}
         {failed && <div style={{ fontSize: 12, color: "#dc2626", marginTop: 6 }}>Sorry, this recording isn&apos;t on this device and couldn&apos;t be downloaded. Try again when you&apos;re online.</div>}
