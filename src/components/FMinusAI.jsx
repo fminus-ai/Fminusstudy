@@ -19172,24 +19172,36 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
     return () => { on = false; };
   }, []);
 
-  // F-Minus's own sets, as items in the same list.
+  // Whether we're showing F-Minus's own premade library (the default landing view) or the
+  // searchable feed of student-shared sets/notes, reached via the CTA at the bottom of the
+  // premade view. Two distinct views rather than one merged feed — premade is meant to be
+  // browsed, student sharing is meant to be searched for something specific.
+  const [browsingShared, setBrowsingShared] = useState(false);
+
+  // F-Minus's own sets.
   const premade = useMemo(() => Object.entries(PREMADE_LIBRARY).flatMap(([folder, subs]) => Object.entries(subs).map(([sub, cards]) => ({
     id: `pre:${folder}/${sub}`, premade: true, kind: "set", title: sub, subject: folder, size: cards.length, owner_name: "F-Minus", cards,
   }))), []);
+  // Grouped by subject for the browse view, same grouping the library's own folders use.
+  const premadeByFolder = useMemo(() => {
+    const groups = {};
+    premade.forEach(it => { (groups[it.subject] ||= []).push(it); });
+    return groups;
+  }, [premade]);
   const unlocked = !!access?.unlocked;
   const isMine = (it) => !it.premade && myId && it.owner === myId;
 
   // Smart search: every word you type has to match somewhere — title, subject, who shared it,
-  // the AI's search keywords (topics, terms, short forms like "bio"/"apush"), or a pre-made
-  // set's own terms.
+  // or the AI's search keywords (topics, terms, short forms like "bio"/"apush").
   const qWords = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const matches = (it) => {
     if (!qWords.length) return true;
-    const hay = [it.title, it.subject, it.owner_name, ...(Array.isArray(it.keywords) ? it.keywords : []), ...(it.premade ? it.cards.map(c => c.term) : [])].join(" ").toLowerCase();
+    const hay = [it.title, it.subject, it.owner_name, ...(Array.isArray(it.keywords) ? it.keywords : [])].join(" ").toLowerCase();
     const words = hay.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     return qWords.every(w => hay.includes(w) || words.some(h => h.startsWith(w.slice(0, Math.max(3, w.length - 1)))));
   };
-  const everything = [...(items || []), ...premade].filter(it => !reported.has(it.id) && matches(it));
+  // Student-shared only now — premade has its own browse view, not merged into this search.
+  const everything = (items || []).filter(it => !reported.has(it.id) && matches(it));
   const sharedBy = useMemo(() => { const m = {}; (items || []).forEach(it => { m[it.owner] = (m[it.owner] || 0) + 1; }); return m; }, [items]);
   const shown = everything.filter(it => kinds[it.kind]);
   // Your own sharing, for the counter + pin at the top.
@@ -19253,133 +19265,176 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
     </div>
   );
 
+  // One item's row — reused by both the premade browse view and the student-shared search
+  // view below. Premade (F-Minus's own) is never behind the share-to-unlock paywall; only
+  // student-shared content is.
+  const renderRow = (it) => {
+    const open = openId === it.id;
+    const body = bodies[it.id];
+    const mine = isMine(it);
+    const locked = !it.premade && !unlocked && !mine;
+    const date = it.updated_at ? new Date(it.updated_at) : null;
+    return (
+      <div key={it.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: minimal ? 8 : 14, overflow: "hidden" }}>
+        <button onClick={() => toggle(it)} aria-expanded={open} style={{ width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: "12px 14px", display: "flex", gap: 10, alignItems: "center" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
+              <span style={{ fontWeight: 700, fontSize: 13.5, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</span>
+              {it.subject && <span style={chip}>{it.subject}</span>}
+              {mine && <span style={greyChip}>Yours</span>}
+            </div>
+            <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+              <span>{it.kind === "set" ? `Set · ${it.size} cards` : `Note · ${it.size} words`}{it.owner_name ? ` · by ${it.owner_name}` : ""}</span>
+              {!it.premade && it.owner_name && <SharerPin count={sharedBy[it.owner] || 0} size={13} />}
+              {date && !isNaN(date) && <span>· {date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>}
+            </div>
+          </div>
+          {locked
+            ? <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={T.textMuted} strokeWidth="1.8" strokeLinecap="round" aria-label="Locked"><rect x="3" y="7" width="10" height="7" rx="1.6" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>
+            : <span style={{ color: T.textMuted, fontSize: 11 }}>{open ? "▲" : "▼"}</span>}
+        </button>
+        <Collapse open={open}>
+          <div style={{ padding: "0 14px 12px" }}>
+            {locked ? (
+              <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 12 }}>
+                <div style={{ fontSize: 12.5, color: T.text, marginBottom: 10, lineHeight: 1.5 }}>
+                  {access?.problem
+                    ? "Explore can't be opened right now — try again in a minute."
+                    : <>Share {access?.toNext ?? per} more of your own {(access?.toNext ?? per) === 1 ? "set or note" : "sets or notes"} to open this and everything else shared by students for a month.</>}
+                </div>
+                {!access?.problem && shareButtons}
+              </div>
+            ) : !body ? (
+              <div style={{ fontSize: 12, color: T.textMuted }}>Loading<Dots /></div>
+            ) : body.missing ? (
+              <div style={{ fontSize: 12, color: T.textMuted }}>This one isn&apos;t available any more.</div>
+            ) : it.kind === "set" ? (
+              <>
+                <div style={{ maxHeight: 260, overflowY: "auto", borderTop: `1px solid ${T.border}` }}>
+                  {(body.cards || []).map((c, i) => (
+                    <div key={i} style={{ padding: "6px 0", borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.text }}>
+                      <strong><MathText>{c.term}</MathText></strong> — <MathText>{c.def}</MathText>
+                    </div>
+                  ))}
+                </div>
+                <Btn col={col} onClick={() => importSet(it)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Import to Library</Btn>
+              </>
+            ) : (
+              <>
+                <div style={{ maxHeight: 360, overflowY: "auto", borderTop: `1px solid ${T.border}`, paddingTop: 8 }}>
+                  <NoteText text={body.content || ""} color={T.text} headingColor={col.primary} marks={[]} />
+                </div>
+                <Btn col={col} onClick={() => saveNote(it)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Save to my Notes</Btn>
+              </>
+            )}
+            {!locked && body && !body.missing && !mine && !it.premade && (
+              <div style={{ textAlign: "right", marginTop: 4 }}>
+                <button style={link} onClick={() => report(it)}>Report</button>
+              </div>
+            )}
+          </div>
+        </Collapse>
+      </div>
+    );
+  };
+
   return (
     <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes shared by students. Share {per} of your own to unlock Explore for a month. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing policy</a></p>
 
-      {/* Your sharing: how many sets and notes you've shared, and your pin */}
-      {items && (
-        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", marginBottom: 16, borderRadius: minimal ? 8 : 16, border: `1px solid ${T.border}`, background: T.surface }}>
-          <SharerPin count={myTotal} size={44} goal />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 800, fontSize: 14, color: T.text }}>{myPin ? `${myPin.name} sharer` : "No pin yet"}</div>
-            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: T.textMuted, marginTop: 2 }}>
-              <span><b style={{ color: T.text }}>{mySets}</b> {mySets === 1 ? "set" : "sets"} shared</span>
-              <span><b style={{ color: T.text }}>{myNotes}</b> {myNotes === 1 ? "note" : "notes"} shared</span>
-            </div>
-            <div style={{ height: 6, borderRadius: 3, background: isDark ? "#ffffff14" : "#e9e6dc", overflow: "hidden", marginTop: 8 }}>
-              <div style={{ width: `${myNext ? Math.max(4, ((myTotal - pinFloor) / (myNext.min - pinFloor)) * 100) : 100}%`, height: "100%", borderRadius: 3, background: myPin ? myPin.base : col.primary, transition: "width .5s ease" }} />
-            </div>
-            <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 5 }}>
-              {myNext ? `${myNext.min - myTotal} more to reach ${myNext.name}` : "You've reached the top pin!"}
-            </div>
-          </div>
-        </div>
-      )}
+      {!browsingShared ? (
+        <>
+          <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>Ready-made flashcard sets across every subject — free for anyone to study, no sharing required.</p>
 
-      {/* What you're looking for — sets, notes, or both */}
-      <div role="group" aria-label="Show" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-        {[["set", "Sets"], ["note", "Notes"]].map(([k, label]) => (
-          <button key={k} type="button" aria-pressed={kinds[k]} onClick={() => toggleKind(k)} style={{ padding: "7px 14px", borderRadius: 20, border: `1px solid ${kinds[k] ? col.primary : T.border}`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, background: kinds[k] ? col.primary : "transparent", color: kinds[k] ? "#fff" : T.textMuted, display: "flex", alignItems: "center", gap: 6 }}>
-            {kinds[k] && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5" /></svg>}
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div data-tour="explore" style={{ position: "relative", marginBottom: 14 }}>
-        <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
-        <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic or class — e.g. "Bio 101" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 13, background: T.inputBg, color: T.inputColor, outline: "none" }} />
-      </div>
-
-      {/* Share-to-see status */}
-      {access && !access.dev && (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 14px", marginBottom: 16, borderRadius: minimal ? 8 : 14, border: `1px solid ${T.border}`, background: T.surface }}>
-          <div style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: T.text, lineHeight: 1.5 }}>
-            {unlocked
-              ? <><b>Explore is unlocked until {untilText}.</b> Share {access.toNext} more to add another month.</>
-              : <><b>Share {access.toNext} more {access.toNext === 1 ? "set or note" : "sets or notes"} to unlock Explore for a month.</b> You&apos;ve shared {access.uploads % per} of {per}. Only your own work counts — no copies of textbooks, slides or anything already on Explore.</>}
-          </div>
-          {!unlocked && shareButtons}
-        </div>
-      )}
-
-      {items === null ? (
-        <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {shown.map(it => {
-            const open = openId === it.id;
-            const body = bodies[it.id];
-            const mine = isMine(it);
-            const locked = !unlocked && !mine;
-            const date = it.updated_at ? new Date(it.updated_at) : null;
-            return (
-              <div key={it.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: minimal ? 8 : 14, overflow: "hidden" }}>
-                <button onClick={() => toggle(it)} aria-expanded={open} style={{ width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: "12px 14px", display: "flex", gap: 10, alignItems: "center" }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
-                      <span style={{ fontWeight: 700, fontSize: 13.5, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</span>
-                      {it.subject && <span style={chip}>{it.subject}</span>}
-                      {mine && <span style={greyChip}>Yours</span>}
-                    </div>
-                    <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 3, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-                      <span>{it.kind === "set" ? `Set · ${it.size} cards` : `Note · ${it.size} words`}{it.owner_name ? ` · by ${it.owner_name}` : ""}</span>
-                      {!it.premade && it.owner_name && <SharerPin count={sharedBy[it.owner] || 0} size={13} />}
-                      {date && !isNaN(date) && <span>· {date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>}
-                    </div>
-                  </div>
-                  {locked
-                    ? <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={T.textMuted} strokeWidth="1.8" strokeLinecap="round" aria-label="Locked"><rect x="3" y="7" width="10" height="7" rx="1.6" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>
-                    : <span style={{ color: T.textMuted, fontSize: 11 }}>{open ? "▲" : "▼"}</span>}
-                </button>
-                <Collapse open={open}>
-                  <div style={{ padding: "0 14px 12px" }}>
-                    {locked ? (
-                      <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 12 }}>
-                        <div style={{ fontSize: 12.5, color: T.text, marginBottom: 10, lineHeight: 1.5 }}>
-                          {access?.problem
-                            ? "Explore can't be opened right now — try again in a minute."
-                            : <>Share {access?.toNext ?? per} more of your own {(access?.toNext ?? per) === 1 ? "set or note" : "sets or notes"} to open this and everything else on Explore for a month.</>}
-                        </div>
-                        {!access?.problem && shareButtons}
-                      </div>
-                    ) : !body ? (
-                      <div style={{ fontSize: 12, color: T.textMuted }}>Loading<Dots /></div>
-                    ) : body.missing ? (
-                      <div style={{ fontSize: 12, color: T.textMuted }}>This one isn&apos;t available any more.</div>
-                    ) : it.kind === "set" ? (
-                      <>
-                        <div style={{ maxHeight: 260, overflowY: "auto", borderTop: `1px solid ${T.border}` }}>
-                          {(body.cards || []).map((c, i) => (
-                            <div key={i} style={{ padding: "6px 0", borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.text }}>
-                              <strong><MathText>{c.term}</MathText></strong> — <MathText>{c.def}</MathText>
-                            </div>
-                          ))}
-                        </div>
-                        <Btn col={col} onClick={() => importSet(it)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Import to Library</Btn>
-                      </>
-                    ) : (
-                      <>
-                        <div style={{ maxHeight: 360, overflowY: "auto", borderTop: `1px solid ${T.border}`, paddingTop: 8 }}>
-                          <NoteText text={body.content || ""} color={T.text} headingColor={col.primary} marks={[]} />
-                        </div>
-                        <Btn col={col} onClick={() => saveNote(it)} style={{ marginTop: 10, width: "100%", padding: 9 }}>Save to my Notes</Btn>
-                      </>
-                    )}
-                    {!locked && body && !body.missing && !mine && !it.premade && (
-                      <div style={{ textAlign: "right", marginTop: 4 }}>
-                        <button style={link} onClick={() => report(it)}>Report</button>
-                      </div>
-                    )}
-                  </div>
-                </Collapse>
+          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+            {Object.entries(premadeByFolder).map(([folder, sets]) => (
+              <div key={folder}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>{folder}</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {sets.map(renderRow)}
+                </div>
               </div>
-            );
-          })}
-          {!shown.length && <EmptyState T={T} col={col} title="Nothing found" hint={query ? `Nothing matches "${query}" — try a different search.` : "Nothing here yet."} />}
-        </div>
+            ))}
+          </div>
+
+          {/* A wide, short, rounded "key" — shaped like a spacebar — leading into the
+              searchable feed of student-shared sets/notes, kept as its own view rather than
+              merged into the premade browse list above. */}
+          <button onClick={() => setBrowsingShared(true)} style={{
+            display: "flex", alignItems: "center", justifyContent: "center", gap: 10, width: "100%",
+            marginTop: 24, padding: "17px 20px", borderRadius: 10, border: `1px solid ${T.border}`,
+            background: T.surface, boxShadow: isDark ? "inset 0 -3px 0 rgba(0,0,0,0.35)" : "inset 0 -3px 0 rgba(0,0,0,0.07)",
+            cursor: "pointer", fontSize: 13.5, fontWeight: 700, color: T.text,
+          }}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={col.primary} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="5.3" cy="5" r="2" /><path d="M1.3 13c0-2.2 1.8-4 4-4s4 1.8 4 4" /><circle cx="11.3" cy="5.3" r="1.6" /><path d="M9.2 9.1c1.9.2 3.3 1.8 3.3 3.9" /></svg>
+            Explore sets made by other students
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke={col.primary} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3l5 5-5 5" /></svg>
+          </button>
+        </>
+      ) : (
+        <>
+          <button onClick={() => setBrowsingShared(false)} style={{ display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12.5, fontWeight: 600, padding: "4px 0", marginBottom: 12 }}>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 3L5 8l5 5" /></svg>
+            Back to Explore
+          </button>
+          <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes shared by students. Share {per} of your own to unlock this for a month. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing policy</a></p>
+
+          {/* Your sharing: how many sets and notes you've shared, and your pin */}
+          {items && (
+            <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", marginBottom: 16, borderRadius: minimal ? 8 : 16, border: `1px solid ${T.border}`, background: T.surface }}>
+              <SharerPin count={myTotal} size={44} goal />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: 14, color: T.text }}>{myPin ? `${myPin.name} sharer` : "No pin yet"}</div>
+                <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: T.textMuted, marginTop: 2 }}>
+                  <span><b style={{ color: T.text }}>{mySets}</b> {mySets === 1 ? "set" : "sets"} shared</span>
+                  <span><b style={{ color: T.text }}>{myNotes}</b> {myNotes === 1 ? "note" : "notes"} shared</span>
+                </div>
+                <div style={{ height: 6, borderRadius: 3, background: isDark ? "#ffffff14" : "#e9e6dc", overflow: "hidden", marginTop: 8 }}>
+                  <div style={{ width: `${myNext ? Math.max(4, ((myTotal - pinFloor) / (myNext.min - pinFloor)) * 100) : 100}%`, height: "100%", borderRadius: 3, background: myPin ? myPin.base : col.primary, transition: "width .5s ease" }} />
+                </div>
+                <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 5 }}>
+                  {myNext ? `${myNext.min - myTotal} more to reach ${myNext.name}` : "You've reached the top pin!"}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* What you're looking for — sets, notes, or both */}
+          <div role="group" aria-label="Show" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+            {[["set", "Sets"], ["note", "Notes"]].map(([k, label]) => (
+              <button key={k} type="button" aria-pressed={kinds[k]} onClick={() => toggleKind(k)} style={{ padding: "7px 14px", borderRadius: 20, border: `1px solid ${kinds[k] ? col.primary : T.border}`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, background: kinds[k] ? col.primary : "transparent", color: kinds[k] ? "#fff" : T.textMuted, display: "flex", alignItems: "center", gap: 6 }}>
+                {kinds[k] && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5" /></svg>}
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div data-tour="explore" style={{ position: "relative", marginBottom: 14 }}>
+            <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic or class — e.g. "Bio 101" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 13, background: T.inputBg, color: T.inputColor, outline: "none" }} />
+          </div>
+
+          {/* Share-to-see status */}
+          {access && !access.dev && (
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 14px", marginBottom: 16, borderRadius: minimal ? 8 : 14, border: `1px solid ${T.border}`, background: T.surface }}>
+              <div style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: T.text, lineHeight: 1.5 }}>
+                {unlocked
+                  ? <><b>Unlocked until {untilText}.</b> Share {access.toNext} more to add another month.</>
+                  : <><b>Share {access.toNext} more {access.toNext === 1 ? "set or note" : "sets or notes"} to unlock this for a month.</b> You&apos;ve shared {access.uploads % per} of {per}. Only your own work counts — no copies of textbooks, slides or anything already here.</>}
+              </div>
+              {!unlocked && shareButtons}
+            </div>
+          )}
+
+          {items === null ? (
+            <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {shown.map(renderRow)}
+              {!shown.length && <EmptyState T={T} col={col} title="Nothing found" hint={query ? `Nothing matches "${query}" — try a different search.` : "Nothing here yet."} />}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
