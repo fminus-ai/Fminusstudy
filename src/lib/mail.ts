@@ -1,0 +1,29 @@
+// Sends an email to the team inbox (FEEDBACK_TO, default fminusstudy@gmail.com).
+// Resend when RESEND_API_KEY is set (FEEDBACK_FROM = a verified sender), otherwise FormSubmit
+// (no key needed — the very first message makes FormSubmit email the inbox an "Activate" link
+// that has to be clicked once; until then messages aren't delivered). Server-only.
+
+const TO = process.env.FEEDBACK_TO || "fminusstudy@gmail.com";
+const RESEND_KEY = process.env.RESEND_API_KEY;
+const FROM = process.env.FEEDBACK_FROM || "F-Minus Feedback <onboarding@resend.dev>";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://f-minus.onrender.com";
+
+export const escHtml = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+
+export async function sendTeamEmail(mail: { subject: string; plain: string; html: string }, replyTo = "") {
+  if (RESEND_KEY) {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: FROM, to: [TO], subject: mail.subject, text: mail.plain, html: mail.html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+    });
+    return r.ok;
+  }
+  const r = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(TO)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json", Origin: SITE, Referer: `${SITE}/` },
+    body: JSON.stringify({ _subject: mail.subject, _template: "box", _captcha: "false", ...(replyTo ? { _replyto: replyTo } : {}), Report: mail.plain }),
+  });
+  const data = await r.json().catch(() => ({}));
+  return r.ok && String(data?.success) !== "false";
+}

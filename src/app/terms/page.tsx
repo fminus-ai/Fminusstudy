@@ -9,10 +9,19 @@ export const metadata: Metadata = {
 
 export default function Terms() {
   return (
-    <LegalPage title="Terms of Service" lastUpdated="November 20, 2026">
+    <LegalPage title="Terms of Service" lastUpdated="December 4, 2026">
       <p>
         F-Minus AI is a free, nonprofit study app. By using it, you agree to these simple
         terms. We’ve kept them short and readable.
+      </p>
+
+      <h2>Who can use F-Minus</h2>
+      <p>
+        You must be at least 13 years old to create an F-Minus account. If you’re under 18,
+        please make sure a parent or guardian is okay with you using F-Minus and has read these
+        terms. If we learn that someone under 13 has made an account, we’ll delete it and its
+        data. Parents can email us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to
+        ask us to do this.
       </p>
 
       <h2>Using F-Minus</h2>
@@ -79,10 +88,26 @@ export default function Terms() {
         anything for them. Thank you — it genuinely shapes what we build.
       </p>
 
-      <h2>The AI tutor</h2>
+      <h2>AI features can be wrong</h2>
       <p>
-        The AI tutor is a study aid and can make mistakes. Always double-check important
-        information — don’t rely on it as your only source, especially for graded work.
+        F-Minus uses AI for the tutor, generated flashcards and tests, note summaries, podcasts,
+        and other features. AI is a study aid and it can make mistakes — including facts that
+        sound right but aren’t. Always double-check important information against your class
+        materials, and don’t rely on AI output as your only source, especially for graded work.
+        We aren’t responsible for errors in AI-generated content.
+      </p>
+
+      <h2>Reporting content &amp; copyright complaints</h2>
+      <p>
+        If something shared in Explore is inappropriate, copied, an answer key, or contains
+        personal information, tap <strong>Report</strong> on it — our team is notified and it’s
+        hidden automatically after a few reports. If you believe content on F-Minus infringes
+        your copyright, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with: what
+        the work is, where it appears on F-Minus, your contact details, and a statement that you
+        believe in good faith the use isn’t authorized and that your notice is accurate. We’ll
+        review it and remove infringing material promptly. Accounts that repeatedly share
+        infringing material may be closed. If your content was removed and you think it was a
+        mistake, email us and we’ll take another look.
       </p>
 
       <h2>“As is” &amp; availability</h2>

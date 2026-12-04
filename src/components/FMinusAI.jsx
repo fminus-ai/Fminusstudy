@@ -3020,6 +3020,13 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
   const [notice, setNotice] = useState(""); // good news (e.g. "check your email") — shown in green, not red
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false); // reset link emailed
+  // Neutral age screen (COPPA): ask the birth year without hinting at the cut-off, and if it
+  // says under 13, block sign-up on this device so changing the answer doesn't just work.
+  // Only "13 or older" is stored on the account, never the birth year itself.
+  const [birthYear, setBirthYear] = useState("");
+  const [agreed, setAgreed] = useState(false);
+  const [ageBlocked, setAgeBlocked] = useState(() => { try { return localStorage.getItem("fminus-age-block") === "1"; } catch { return false; } });
+  const thisYear = new Date().getFullYear();
 
   const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
   const go = (m) => { setErr(""); setNotice(""); setMode(m); setConfirm(""); setPassword(""); setSent(false); };
@@ -3031,6 +3038,14 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
     const pwErr = validatePassword(password, name, email);
     if (pwErr) return setErr(pwErr);
     if (password !== confirm) return setErr("Passwords don't match.");
+    if (!birthYear) return setErr("Please choose the year you were born.");
+    // Born this year minus 13 might still be 12, so that year counts as under 13 (safe side).
+    if (thisYear - Number(birthYear) <= 13) {
+      try { localStorage.setItem("fminus-age-block", "1"); } catch {}
+      setAgeBlocked(true);
+      return;
+    }
+    if (!agreed) return setErr("Please agree to the Terms of Service and Privacy Policy.");
     setBusy(true); const e = await onSignUp(name, email, password); setBusy(false);
     if (e && typeof e === "object") setNotice(e.info);
     else if (e) setErr(e);
@@ -3085,6 +3100,25 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
 
   const isSignup = mode === "signup";
   const onEnter = isSignup ? signup : signin;
+  if (isSignup && ageBlocked) {
+    return (
+      <div className="rise" style={wrap}>
+        {Header({ title: "Sorry, you can't make an account yet", sub: "F-Minus accounts are for students 13 and older." })}
+        <div style={{ fontSize: 13, color: T.textMuted, lineHeight: 1.6 }}>
+          {"We'd love to have you once you're 13. If a parent or teacher has questions, they can email us at fminusstudy@gmail.com."}
+        </div>
+        <div style={{ fontSize: 13, color: T.textMuted, marginTop: 16, textAlign: "center" }}>
+          Already have an account?{" "}
+          <button onClick={() => go("signin")} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontWeight: 700, fontSize: 13 }}>Sign in</button>
+        </div>
+        {onBack && (
+          <div style={{ textAlign: "center", marginTop: 14 }}>
+            <button onClick={onBack} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>← Back to home</button>
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="rise" style={wrap}>
       <Header title={isSignup ? "Create your account" : "Welcome back"} sub={isSignup ? "Set up your study account so we know your name and your progress is saved." : "Sign in to pick up right where you left off."} />
@@ -3102,7 +3136,16 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onResetPassword, initi
 
       {isSignup && (<>
         <label style={label}>Confirm password</label>
-        <Input T={T} type="password" value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Re-enter your password" onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: 6 }} />
+        <Input T={T} type="password" value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Re-enter your password" onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
+        <label style={label} htmlFor="fm-birth-year">Year you were born</label>
+        <select id="fm-birth-year" value={birthYear} onChange={e => setBirthYear(e.target.value)} style={{ width: "100%", marginTop: 5, marginBottom: 12, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.surface, color: birthYear ? T.text : T.textMuted, fontSize: 14, fontFamily: "inherit" }}>
+          <option value="">Choose a year</option>
+          {Array.from({ length: 100 }, (_, i) => thisYear - i).map(y => <option key={y} value={y}>{y}</option>)}
+        </select>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: T.textMuted, lineHeight: 1.5, marginBottom: 6, cursor: "pointer" }}>
+          <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} style={{ marginTop: 2, accentColor: col.primary }} />
+          <span>I agree to the <a href="/terms" target="_blank" rel="noopener" style={{ color: col.primary, fontWeight: 600 }}>Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener" style={{ color: col.primary, fontWeight: 600 }}>Privacy Policy</a>.</span>
+        </label>
       </>)}
 
       {!isSignup && (
@@ -5885,7 +5928,7 @@ export default function FMinusAI() {
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { name: name.trim() } },
+      options: { data: { name: name.trim(), age_13_plus: true, agreed_terms_at: new Date().toISOString() } },
     });
     if (error) return error.message;
     if (!data.session || !data.user) {
@@ -19313,11 +19356,20 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
     trackEvent && trackEvent("note_created", { source: "explore_public" });
     addNotification(`"${it.title}" saved to your Notes.`);
   };
-  const report = async (it) => {
+  const [reporting, setReporting] = useState(null); // id of the item whose reason picker is open
+  const REPORT_REASONS = [
+    ["inappropriate", "Inappropriate or harmful"],
+    ["copyright", "Copied from a textbook, teacher or website"],
+    ["cheating", "Answer key or real test"],
+    ["personal", "Has someone's personal info"],
+    ["other", "Something else"],
+  ];
+  const report = async (it, reason) => {
+    setReporting(null);
     setReported(r => new Set(r).add(it.id));
     try {
-      await fetch("/api/publish", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ action: "report", id: it.id }) });
-      addNotification("Thanks — reported. It's hidden for everyone once a few students report it.");
+      await fetch("/api/publish", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ action: "report", id: it.id, reason }) });
+      addNotification("Thanks — reported. Our team gets an email about it, and it's hidden for everyone once a few students report it.");
     } catch { addNotification("Sorry, the report didn't go through. Try again in a moment."); }
   };
 
@@ -19397,7 +19449,19 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
             )}
             {!locked && body && !body.missing && !mine && !it.premade && (
               <div style={{ textAlign: "right", marginTop: 4 }}>
-                <button style={link} onClick={() => report(it)}>Report</button>
+                {reported.has(it.id) ? (
+                  <span style={{ ...link, cursor: "default" }}>Reported — thanks</span>
+                ) : reporting === it.id ? (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "flex-end", alignItems: "center" }}>
+                    <span style={{ fontSize: 12, color: T.textMuted, fontWeight: 600 }}>{"What's wrong?"}</span>
+                    {REPORT_REASONS.map(([k, label]) => (
+                      <button key={k} onClick={() => report(it, k)} style={{ fontSize: 12, fontWeight: 600, color: T.text, background: "transparent", border: `1px solid ${T.border}`, borderRadius: 20, padding: "4px 10px", cursor: "pointer" }}>{label}</button>
+                    ))}
+                    <button style={link} onClick={() => setReporting(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <button style={link} onClick={() => setReporting(it.id)}>Report</button>
+                )}
               </div>
             )}
           </div>

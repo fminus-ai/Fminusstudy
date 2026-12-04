@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function Privacy() {
   return (
-    <LegalPage title="fminus.study Privacy Policy" lastUpdated="November 14, 2026">
+    <LegalPage title="fminus.study Privacy Policy" lastUpdated="December 4, 2026">
       <h2>Overview</h2>
       <p>
         This Privacy Policy explains what information fminus.study (&ldquo;the App&rdquo;) collects
@@ -71,10 +71,12 @@ export default function Privacy() {
 
       <h2>Children&rsquo;s Privacy</h2>
       <p>
-        The App does not currently have an age restriction. If children under 13 use the App, note
-        that U.S. law (COPPA) places extra requirements on collecting their data, including
-        location and account information. Until an age gate or parental-consent process is added,
-        the App should not knowingly collect data from children under 13.
+        F-Minus is not for children under 13, and we don&rsquo;t knowingly collect personal
+        information from them. Sign-up asks for your birth year, and accounts can&rsquo;t be
+        created by anyone under 13 (we store only that you are 13 or older, not your birth
+        year). If we learn that a child under 13 has given us personal information, we will
+        delete it. Parents or guardians who believe this has happened can contact us using the
+        information below.
       </p>
 
       <h2>Your Rights and Choices</h2>

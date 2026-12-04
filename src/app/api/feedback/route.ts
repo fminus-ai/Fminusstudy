@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { sendTeamEmail, escHtml } from "@/lib/mail";
 
 // ---- Send Feedback -> one tidy report in the team inbox ---------------------------------------
 // POST (signed in) { text, context: { page, device, screen } } -> { ok }
@@ -15,10 +16,6 @@ const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const GEMINI_KEY = process.env.GEMINI_API_KEY;
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-const TO = process.env.FEEDBACK_TO || "fminusstudy@gmail.com";
-const RESEND_KEY = process.env.RESEND_API_KEY;
-const FROM = process.env.FEEDBACK_FROM || "F-Minus Feedback <onboarding@resend.dev>";
-const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://f-minus.onrender.com";
 
 const authClient = SB_URL && SB_ANON ? createClient(SB_URL, SB_ANON, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
 
@@ -73,7 +70,7 @@ One entry per distinct problem, most severe first. Use [] when there's nothing f
   }
 }
 
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+const esc = escHtml;
 
 function buildEmail(report: Report | null, text: string, who: { email: string; name: string }, ctx: Record<string, string>) {
   const issues = Array.isArray(report?.issues) ? report!.issues!.slice(0, 20) : [];
@@ -110,24 +107,6 @@ ${praise.length ? `<h3 style="margin:16px 0 8px">Liked</h3><ul style="padding-le
   return { subject, plain, html };
 }
 
-async function deliver(mail: { subject: string; plain: string; html: string }, replyTo: string) {
-  if (RESEND_KEY) {
-    const r = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: FROM, to: [TO], subject: mail.subject, text: mail.plain, html: mail.html, ...(replyTo ? { reply_to: replyTo } : {}) }),
-    });
-    return r.ok;
-  }
-  const r = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(TO)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json", Origin: SITE, Referer: `${SITE}/` },
-    body: JSON.stringify({ _subject: mail.subject, _template: "box", _captcha: "false", ...(replyTo ? { _replyto: replyTo } : {}), Report: mail.plain }),
-  });
-  const data = await r.json().catch(() => ({}));
-  return r.ok && String(data?.success) !== "false";
-}
-
 export async function POST(req: NextRequest) {
   const h = req.headers.get("authorization") || "";
   const token = h.toLowerCase().startsWith("bearer ") ? h.slice(7).trim() : "";
@@ -154,7 +133,7 @@ export async function POST(req: NextRequest) {
   const report = await summarize(text);
   const mail = buildEmail(report, text, who, ctx);
   try {
-    const ok = await deliver(mail, who.email);
+    const ok = await sendTeamEmail(mail, who.email);
     if (!ok) return NextResponse.json({ ok: false, reason: "Couldn't send it right now — try again in a minute." });
   } catch {
     return NextResponse.json({ ok: false, reason: "Couldn't send it right now — try again in a minute." });

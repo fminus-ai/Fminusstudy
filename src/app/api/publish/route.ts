@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { sendTeamEmail, escHtml } from "@/lib/mail";
 
 // ---- Publishing to Explore -------------------------------------------------------------------
 // Making a set or note Public sends it here. Every publish (and every later edit of something
@@ -28,6 +29,13 @@ const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const MIN_NOTE_WORDS = Number(process.env.PUBLIC_MIN_NOTE_WORDS) || 250;
 const MIN_SET_CARDS = Number(process.env.PUBLIC_MIN_SET_CARDS) || 8;
 const HIDE_AFTER_REPORTS = 3;
+const REPORT_REASONS: Record<string, string> = {
+  inappropriate: "Inappropriate or harmful",
+  copyright: "Copyright (copied from a textbook, teacher or website)",
+  cheating: "Cheating (answer key or real test)",
+  personal: "Personal info",
+  other: "Other",
+};
 const PER_UNLOCK = Number(process.env.EXPLORE_UPLOADS_PER_MONTH) || 4;
 const UNLOCK_DAYS = 30;
 const DUPLICATE_AT = 0.6; // share of the text fingerprint that matches something already public
@@ -199,12 +207,34 @@ export async function POST(req: NextRequest) {
 
   if (action === "report") {
     const id = String(body.id || "");
-    const { data: row } = await admin.from("public_items").select("id, owner, reporters").eq("id", id).maybeSingle();
+    const { data: row } = await admin.from("public_items").select("id, owner, reporters, kind, title").eq("id", id).maybeSingle();
     if (!row) return NextResponse.json({ ok: true });
     if (row.owner === userId) return fail("You can't report your own.");
     const reporters: string[] = row.reporters || [];
-    if (!reporters.includes(userId)) await admin.from("public_items").update({ reporters: [...reporters, userId] }).eq("id", id);
-    return NextResponse.json({ ok: true, hidden: reporters.length + 1 >= HIDE_AFTER_REPORTS });
+    const already = reporters.includes(userId);
+    if (!already) await admin.from("public_items").update({ reporters: [...reporters, userId] }).eq("id", id);
+    const count = already ? reporters.length : reporters.length + 1;
+    const hidden = count >= HIDE_AFTER_REPORTS;
+    // Every new report also lands in the team inbox, so copyright claims and anything harmful
+    // get a human look, not just the auto-hide after HIDE_AFTER_REPORTS reports.
+    if (!already) {
+      const reason = REPORT_REASONS[String(body.reason || "")] || "Other";
+      const details = String(body.details || "").trim().slice(0, 1000);
+      const title = String(row.title || "(untitled)").slice(0, 120);
+      const lines = [
+        `Reason: ${reason}`, details ? `Details: ${details}` : "",
+        `Item: ${row.kind || "item"} "${title}" (id ${row.id})`,
+        `Reports so far: ${count}${hidden ? " — now hidden from Explore automatically" : ` (hidden at ${HIDE_AFTER_REPORTS})`}`,
+        `Reported by: ${user.email || userId}`,
+        "To remove it for good, delete the row from public_items in Supabase.",
+      ].filter(Boolean);
+      await sendTeamEmail({
+        subject: `[F-Minus report] ${reason}: ${title}`.slice(0, 140),
+        plain: lines.join("\n"),
+        html: `<div style="font-family:system-ui,sans-serif;line-height:1.5">${lines.map((l) => `<p style="margin:0 0 6px">${escHtml(l)}</p>`).join("")}</div>`,
+      }, user.email || "").catch(() => false);
+    }
+    return NextResponse.json({ ok: true, hidden });
   }
 
   const kind = body.kind === "note" ? "note" : body.kind === "set" ? "set" : "";
