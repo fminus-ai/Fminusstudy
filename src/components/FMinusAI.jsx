@@ -16420,12 +16420,57 @@ function ConnectedFolderSettings({ panel, col, T }) {
   );
 }
 
+// When this focus session began (read by the "Leave focus mode?" screen to show the streak).
+let focusStartedAt = 0;
+// The "Leave focus mode?" screen. Staying is the big, obvious, already-selected choice; leaving
+// is a small link that only works after a short countdown, so leaving is always a decision and
+// never a reflex.
+function FocusLeavePrompt({ onStay, onLeave, col, T, isDark }) {
+  const [mins] = useState(() => (focusStartedAt ? Math.floor((Date.now() - focusStartedAt) / 60000) : 0));
+  const [wait, setWait] = useState(5);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait(w => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+  const nextGoal = mins < 25 ? 25 : (Math.floor(mins / 25) + 1) * 25;
+  const headline = mins < 1 ? "You just got started" : `${mins} minute${mins === 1 ? "" : "s"} of focus`;
+  const pitch = mins < 1
+    ? "The first few minutes are the hardest. Give it a little longer — it gets easier once you're in."
+    : mins < 25
+      ? `You're ${nextGoal - mins} minute${nextGoal - mins === 1 ? "" : "s"} away from a full 25-minute focus block. Finish it, then take a real break.`
+      : `That's a great run. Push to ${nextGoal} minutes and you'll have earned the break.`;
+  const pct = Math.min(100, Math.round((mins / nextGoal) * 100));
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="fm-focus-title" style={{
+      position: "fixed", inset: 0, zIndex: 2147483000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+      background: isDark ? "rgba(10,12,16,0.92)" : "rgba(245,246,248,0.94)", backdropFilter: "blur(14px)",
+    }}>
+      <div style={{ maxWidth: 420, width: "100%", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: "30px 26px 20px", boxShadow: "var(--sh-lg)", textAlign: "center" }}>
+        <div style={{ fontSize: 40, lineHeight: 1, marginBottom: 10 }} aria-hidden="true">🔥</div>
+        <h2 id="fm-focus-title" style={{ margin: "0 0 8px", fontSize: 22, fontWeight: 800, color: T.text }}>{headline}</h2>
+        <p style={{ margin: "0 0 16px", fontSize: 14.5, lineHeight: 1.55, color: T.textMuted }}>{pitch}</p>
+        <div style={{ height: 8, borderRadius: 4, background: isDark ? "#ffffff14" : "#e5e7eb", overflow: "hidden", marginBottom: 6 }}>
+          <div style={{ width: `${Math.max(4, pct)}%`, height: "100%", background: col.primary, borderRadius: 4 }} />
+        </div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 20 }}>{mins} / {nextGoal} min</div>
+        <button autoFocus onClick={onStay} style={{ width: "100%", padding: "15px 18px", borderRadius: 14, border: "none", cursor: "pointer", background: col.primary, color: "#fff", fontSize: 16, fontWeight: 800, fontFamily: "inherit", boxShadow: `0 10px 26px ${col.primary}55` }}>
+          Keep focusing
+        </button>
+        <button onClick={wait > 0 ? undefined : onLeave} disabled={wait > 0} style={{ marginTop: 12, background: "none", border: "none", padding: 6, cursor: wait > 0 ? "default" : "pointer", color: T.textMuted, fontSize: 12.5, fontWeight: 600, fontFamily: "inherit", opacity: wait > 0 ? 0.55 : 0.9 }}>
+          {wait > 0 ? `Leave focus mode (${wait})` : "Leave focus mode"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function FocusModeController({ active, setActive, trackEvent, col, T, isDark, floating = false }) {
   // "left": fullscreen dropped out from under us (hold Esc, F11, Safari Esc…).
   // "asking": the Exit pill was clicked and we're still fullscreen.
   const [prompt, setPrompt] = useState(null);
   const startedAt = useRef(0);
-  useEffect(() => { if (active) startedAt.current = Date.now(); }, [active]);
+  useEffect(() => { if (active) { startedAt.current = Date.now(); focusStartedAt = startedAt.current; } }, [active]);
   // The header's focus button, while focus mode is on, asks to leave through this.
   useEffect(() => {
     const ask = () => setPrompt(p => p || "asking");
@@ -16476,7 +16521,6 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark, fl
     trackEvent("focus_mode_exit", { minutes: Math.round((Date.now() - startedAt.current) / 60000) });
   };
 
-  const btn = { padding: "11px 18px", borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: "pointer", border: "none" };
   return createPortal(
     <>
       {/* Same top-right corner the Enter button sits in (the header is hidden in focus mode,
@@ -16504,24 +16548,7 @@ function FocusModeController({ active, setActive, trackEvent, col, T, isDark, fl
           <FullscreenExitIcon />
         </button>
       )}
-      {prompt && (
-        <div role="dialog" aria-modal="true" aria-labelledby="fm-focus-title" style={{
-          position: "fixed", inset: 0, zIndex: 2147483000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
-          background: isDark ? "rgba(10,12,16,0.92)" : "rgba(245,246,248,0.94)", backdropFilter: "blur(14px)",
-        }}>
-          <div style={{ maxWidth: 420, width: "100%", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16, padding: 26, boxShadow: "var(--sh-lg)", textAlign: "center" }}>
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: 12, color: col.primary }}><FullscreenExitIcon size={30} /></div>
-            <h2 id="fm-focus-title" style={{ margin: "0 0 8px", fontSize: 20, fontWeight: 800, color: T.text }}>Leave focus mode?</h2>
-            <p style={{ margin: "0 0 20px", fontSize: 14, lineHeight: 1.5, color: T.textMuted }}>
-              Other tabs and apps make it easy to lose your attention. Stay in focus mode to keep F-Minus the only thing on your screen.
-            </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <button autoFocus onClick={stay} style={{ ...btn, background: col.primary, color: "#fff" }}>Stay focused</button>
-              <button onClick={leave} style={{ ...btn, background: "transparent", color: T.textMuted, border: `1px solid ${T.border}` }}>Leave focus mode</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {prompt && <FocusLeavePrompt onStay={stay} onLeave={leave} col={col} T={T} isDark={isDark} />}
     </>,
     document.body
   );
