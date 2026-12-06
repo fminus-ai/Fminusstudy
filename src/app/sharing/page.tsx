@@ -68,9 +68,9 @@ export default function SharingPolicy() {
         <li>Your first name is shown next to what you share, along with your sharer pin.</li>
       </ul>
 
-      <h3>Unlocking Explore and pins</h3>
+      <h3>Explore and pins</h3>
       <ul>
-        <li>Explore is &ldquo;share to see&rdquo;: every <strong>4</strong> sets or notes you get approved unlock Explore for <strong>30 days</strong>, and more approvals add more time.</li>
+        <li>Everything in Explore is free for every student to open. You don&rsquo;t have to share anything to see what others shared.</li>
         <li>Your sharer pin grows with how much you&rsquo;ve shared: Bronze at 5, Silver at 10, Gold at 20, Platinum at 30, Ruby at 50, Emerald at 70, and Legend at 100.</li>
         <li>Only approved, original material counts. Trying to game the system, such as sharing copies, filler, or other people&rsquo;s work, can lead to items being removed and your sharing being restricted.</li>
       </ul>
