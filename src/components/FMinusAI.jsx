@@ -1643,32 +1643,32 @@ function makeTr(language) {
 // and background color still apply in minimal mode (dark backgrounds get the dark variant);
 // flip the toggle off and every page reverts to its normal look, nothing is lost or rewritten.
 const MINIMAL_T = {
-  bg: "#FFFFFF",
+  bg: "#F1F1EE",       // soft warm-grey page (sidebar matches) so white cards float above it
   surface:   "#FFFFFF",
-  surface2:  "#F7F7F5",
-  border:    "#DCDCD8", // visible hairline (Notion's #E9E9E7 vanished on bright screens)
-  text:      "#191919",
-  textMuted: "#787774",
-  header:    "#FBFBFA",
+  surface2:  "#F4F4F2",
+  border:    "#E6E6E3",
+  text:      "#1A1A1A",
+  textMuted: "#73726E",
+  header:    "#F1F1EE",
   inputBg:   "#FFFFFF",
-  inputColor:"#191919",
+  inputColor:"#1A1A1A",
 };
 // Minimal mode's monochrome "accent" (stands in for the theme color everywhere col.* is used)
 // and its two backgrounds.
 const MINIMAL_COL = { primary: "#191919", light: "#F1F1EF", deep: "#000000" };
 const MINIMAL_COL_DARK = { primary: "#6F6F6C", light: "#2F2F2F", deep: "#5A5A57" };
-const MINIMAL_BG = { hex: "#FFFFFF", dark: false, label: "White" };
-const MINIMAL_BG_DARK = { hex: "#191919", dark: true, label: "Dark" };
+const MINIMAL_BG = { hex: "#F1F1EE", dark: false, label: "White" };
+const MINIMAL_BG_DARK = { hex: "#0F0F0F", dark: true, label: "Dark" };
 const MINIMAL_T_DARK = {
-  bg: "#191919",
-  surface:   "#ffffff0a",
-  surface2:  "#ffffff10",
-  border:    "#ffffff2e",
-  text:      "#e6e6e4",
-  textMuted: "#9a9a97",
-  header:    "#ffffff08",
-  inputBg:   "#ffffff10",
-  inputColor:"#e6e6e4",
+  bg: "#0F0F0F",
+  surface:   "#1A1A1A",
+  surface2:  "#222222",
+  border:    "#2C2C2C",
+  text:      "#EDEDEC",
+  textMuted: "#9B9B98",
+  header:    "#0F0F0F",
+  inputBg:   "#1F1F1F",
+  inputColor:"#EDEDEC",
 };
 // ============================================================
 // SPACED REPETITION
@@ -4366,11 +4366,11 @@ export default function FMinusAI() {
   // Sidebar rows: resting fill (highlighted when it's the current page) and the slightly
   // darker fill they take on hover, so it's obvious which row the cursor is over.
   const navBg = (active) => active
-    ? (minimalMode ? (isDark ? "#ffffff1f" : "#EDEDED") : (isDark ? col.primary + "33" : col.light))
+    ? (minimalMode ? (isDark ? "#262626" : "#FFFFFF") : (isDark ? col.primary + "33" : col.light))
     : "transparent";
   const navHoverBg = (active) => active
-    ? (minimalMode ? (isDark ? "#ffffff2e" : "#E2E2E2") : (isDark ? col.primary + "4d" : col.primary + "33"))
-    : (minimalMode ? (isDark ? "#ffffff12" : "#F1F1EF") : (isDark ? "#ffffff14" : col.primary + "14"));
+    ? (minimalMode ? (isDark ? "#2B2B2B" : "#FFFFFF") : (isDark ? col.primary + "4d" : col.primary + "33"))
+    : (minimalMode ? (isDark ? "#1A1A1A" : "#E7E7E3") : (isDark ? "#ffffff14" : col.primary + "14"));
   const navHover = (active) => ({
     onMouseEnter: e => { e.currentTarget.style.background = navHoverBg(active); },
     onMouseLeave: e => { e.currentTarget.style.background = navBg(active); },
@@ -6760,12 +6760,17 @@ export default function FMinusAI() {
            work when there's a whole grid of them (Library, Explore...) on a slow device.
            Drop the transform/shadow and fall back to a plain brightness dim — works whether
            or not the element even has a border, unlike a border-color swap would. */
-        .card { transition: border-color .12s ease; }
-        /* Elevated cards (calendar, etc.) normally swap their border for a shadow — in
-           minimal mode they keep the hairline border so they never end up edgeless. */
-        .card-md { box-shadow: none !important; border-color: var(--hairline) !important; }
-        .lift:hover { transform: none; box-shadow: none !important; filter: brightness(0.97); }
-        .card.lift:hover { border-color: ${T.text}66 !important; }
+        /* Modern-minimal: white cards resting on a warm off-white page, a hairline border
+           plus a whisper of layered shadow, rounder corners, and a soft lift on hover. */
+        .card, .card-md { border-radius: 14px !important; border-color: var(--hairline) !important;
+          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff08, 0 1px 2px #0005" : "0 1px 2px rgba(0,0,0,0.04), 0 6px 20px -8px rgba(0,0,0,0.10)"} !important;
+          transition: transform .22s cubic-bezier(.22,.61,.36,1), box-shadow .22s ease, border-color .22s ease; }
+        .lift:hover { transform: translateY(-2px); filter: none;
+          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff0d, 0 10px 28px -10px #000c" : "0 2px 4px rgba(0,0,0,0.04), 0 14px 32px -12px rgba(0,0,0,0.16)"} !important; }
+        .card.lift:hover { border-color: ${isDark ? "#3A3A3A" : "#D6D6D2"} !important; }
+        input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, textarea:focus, select:focus {
+          outline: none; border-color: ${isDark ? "#4A4A48" : "#BDBDB8"} !important; box-shadow: 0 0 0 3px ${isDark ? "#ffffff14" : "rgba(0,0,0,0.06)"} !important; }
+        body { letter-spacing: -0.006em; -webkit-font-smoothing: antialiased; }
         /* Notion/Vercel-style type: semibold, never heavy. Pages set weights inline, so cap
            the heavy ones here instead of touching every page. */
         [style*="font-weight: 800"], [style*="font-weight: 900"] { font-weight: 650 !important; }
@@ -6884,9 +6889,10 @@ export default function FMinusAI() {
                   display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
                   minHeight: minimalMode ? 30 : 44, // WCAG minimum touch target (normal mode)
                   padding: minimalMode ? "6px 8px" : "8px 12px", justifyContent: "flex-start", // constant in both states — the icon never moves
-                  borderRadius: minimalMode ? 6 : 10, border: "none", cursor: "pointer",
-                  fontSize: minimalMode ? 13 : 14, fontWeight: page === item.id ? 600 : 400,
+                  borderRadius: minimalMode ? 8 : 10, border: "none", cursor: "pointer",
+                  fontSize: minimalMode ? 13 : 14, fontWeight: page === item.id ? (minimalMode ? 500 : 600) : 400,
                   background: navBg(page === item.id),
+                  boxShadow: minimalMode && page === item.id ? (isDark ? "inset 0 1px 0 #ffffff0d, 0 1px 2px #0006" : "0 1px 2px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04)") : "none",
                   color: minimalMode ? T.text : (page === item.id ? col.primary : T.textMuted),
                   transition: "background 0.15s, color 0.15s", marginBottom: minimalMode ? 1 : 4, whiteSpace: "nowrap", overflow: "hidden",
                 }}>
@@ -6915,8 +6921,9 @@ export default function FMinusAI() {
             display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
             minHeight: minimalMode ? 30 : 44,
             padding: minimalMode ? "6px 8px" : "8px 10px", justifyContent: "flex-start", // constant in both states — the icon never moves
-            borderRadius: minimalMode ? 6 : 8, border: "none", cursor: "pointer",
+            borderRadius: minimalMode ? 8 : 8, border: "none", cursor: "pointer",
             background: navBg(page === "settings"),
+            boxShadow: minimalMode && page === "settings" ? (isDark ? "inset 0 1px 0 #ffffff0d, 0 1px 2px #0006" : "0 1px 2px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04)") : "none",
             color: minimalMode ? T.text : (page === "settings" ? col.primary : T.textMuted),
             transition: "background 0.15s, color 0.15s", whiteSpace: "nowrap", overflow: "hidden",
           }}>
@@ -8415,9 +8422,13 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   const mobile = useContext(MobileModeContext);
   const styles = minimal ? {
     // Flat buttons invert on dark backgrounds so they stay visible.
-    primary: { background: dark ? "#e6e6e4" : "#191919", color: dark ? "#191919" : "#fff", border: "none", boxShadow: "none" },
-    secondary: { background: "transparent", color: dark ? "#e6e6e4" : "#191919", border: `1px solid ${dark ? "#ffffff2e" : "#DCDCD8"}` },
-    ghost: { background: "transparent", color: dark ? "#e6e6e4" : "#191919", border: `1px solid ${dark ? "#ffffff2e" : "#DCDCD8"}` },
+    // Soft-gradient primary with a hairline top highlight, raised white secondary — the
+    // quiet "premium" look of Linear/Vercel rather than flat boxes.
+    primary: dark
+      ? { background: "linear-gradient(180deg, #F4F4F3, #DCDCDA)", color: "#141414", border: "none", boxShadow: "inset 0 1px 0 #ffffffcc, 0 1px 2px #0008" }
+      : { background: "linear-gradient(180deg, #2E2E2E, #141414)", color: "#fff", border: "none", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14), 0 1px 2px rgba(0,0,0,0.2), 0 3px 8px -2px rgba(0,0,0,0.14)" },
+    secondary: { background: dark ? "#1F1F1F" : "#FFFFFF", color: dark ? "#EDEDEC" : "#1A1A1A", border: `1px solid ${dark ? "#2E2E2E" : "#E3E3E0"}`, boxShadow: dark ? "inset 0 1px 0 #ffffff08" : "0 1px 2px rgba(0,0,0,0.05)" },
+    ghost: { background: "transparent", color: dark ? "#EDEDEC" : "#1A1A1A", border: `1px solid ${dark ? "#2E2E2E" : "#E3E3E0"}` },
   } : {
     primary: { background: col.primary, color: "#fff", border: "none", boxShadow: "var(--sh-sm)" },
     secondary: { background: "transparent", color: col.primary, border: `1px solid ${col.primary}` },
@@ -8425,7 +8436,7 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   };
   // Phones: one line, a bit tighter, so a row of header buttons never stacks into tall boxes.
   const phone = mobile ? { minHeight: minimal ? 36 : 40, padding: minimal ? "7px 12px" : "9px 14px", fontSize: minimal ? 13 : 14, whiteSpace: "nowrap" } : null;
-  return <button style={{ minHeight: variant === "primary" ? (minimal ? 38 : 48) : (minimal ? 34 : 44), padding: minimal ? "8px 16px" : "12px 20px", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: minimal ? 13 : 15, fontWeight: minimal ? 500 : 600, ...styles[variant], ...phone, ...style, ...(mobile ? { whiteSpace: "nowrap" } : null) }} {...props}>{children}</button>;
+  return <button style={{ minHeight: variant === "primary" ? (minimal ? 38 : 48) : (minimal ? 34 : 44), padding: minimal ? "8px 16px" : "12px 20px", borderRadius: minimal ? 10 : 10, cursor: "pointer", fontSize: minimal ? 13 : 15, fontWeight: minimal ? 500 : 600, ...styles[variant], ...phone, ...style, ...(mobile ? { whiteSpace: "nowrap" } : null) }} {...props}>{children}</button>;
 }
 
 // A small round icon-only button for a row of secondary utility actions (Tutor/History/Print/
@@ -8598,7 +8609,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
     <div style={{ padding: 24, maxWidth: minimal ? 1100 : 820, margin: "0 auto" }}>
       {/* Hero */}
       {minimal ? (
-        <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 16 }}>
+        <div className="card" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 16 }}>
           <div>
             {launchTitle && <div style={{ fontSize: 13, fontWeight: 600, color: T.text, marginBottom: 6 }}>{launchTitle}{launchSub ? ` ${launchSub}` : ""}</div>}
             <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 4 }}>{inProgress ? "Continue where you left off" : "Nothing in progress"}</div>
@@ -8653,8 +8664,8 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
         {!minimal && <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>{tr("Activities")}</div>}
         <div data-tour="activities" style={{ display: "grid", gridTemplateColumns: minimal ? "repeat(4, minmax(0, 1fr))" : (mobile ? "repeat(4, minmax(0, 1fr))" : "repeat(auto-fill, minmax(140px, 1fr))"), gap: minimal ? 10 : (mobile ? 8 : 16) }}>
           {activities.map((a, i) => (
-            <button key={a.id} onClick={() => navigate(a.id)} className={minimal ? "" : "card lift rise"} style={minimal ? {
-              padding: 12, background: "transparent", borderRadius: 8, border: `1px solid ${T.border}`, cursor: "pointer",
+            <button key={a.id} onClick={() => navigate(a.id)} className={minimal ? "card lift" : "card lift rise"} style={minimal ? {
+              padding: 12, background: T.surface, borderRadius: 8, border: `1px solid ${T.border}`, cursor: "pointer",
               textAlign: "left",
             } : {
               padding: mobile ? "12px 6px" : "20px 12px", background: T.surface, borderRadius: mobile ? 12 : 16,
@@ -8681,7 +8692,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       {/* Quick 5 — one-tap adaptive burst (skip the standalone banner in Minimal mode when
           it's already the compact header's primary action, so it isn't offered twice) */}
       {!(minimal && !inProgress) && (
-      <button onClick={onQuick5} className="lift" style={minimal ? {
+      <button onClick={onQuick5} className={minimal ? "card lift" : "lift"} style={minimal ? {
         width: "100%", textAlign: "left", cursor: "pointer", border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px",
         color: T.text, background: T.surface, display: "flex", alignItems: "center", gap: 14, marginBottom: 32,
       } : {
@@ -8703,8 +8714,8 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       {/* Next test reminder — or your study sets if no test is coming up */}
       <div style={{ marginTop: inFocus ? 16 : 0, marginBottom: 8 }}>
         {nearest ? (
-          <div className={minimal ? "rise" : "card rise"} style={minimal ? {
-            border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, display: "flex", alignItems: "center", gap: 16,
+          <div className="card rise" style={minimal ? {
+            background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, display: "flex", alignItems: "center", gap: 16,
           } : { background: T.surface, borderRadius: 18, padding: 18, borderLeft: `5px solid ${nearest.color || col.primary}`, display: "flex", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
             <div style={{ width: 56, height: 56, borderRadius: minimal ? 8 : 15, flexShrink: 0, background: minimal ? T.surface2 : (nearest.color || col.primary) + "1f", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
               {nearest.days === 0 ? (
@@ -25697,7 +25708,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, s
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 12, marginBottom: 14 }}>
         {stats.map((s, i) => (
-          <div key={i} className={minimal ? "rise" : "card rise"} style={minimal ? { border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` } : { background: T.surface, borderRadius: 14, padding: 14, textAlign: "center", animationDelay: `${i * 40}ms` }}>
+          <div key={i} className="card rise" style={minimal ? { background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` } : { background: T.surface, borderRadius: 14, padding: 14, textAlign: "center", animationDelay: `${i * 40}ms` }}>
             <div className="stat-num" style={{ fontWeight: 700, fontSize: 20, color: minimal ? T.text : col.primary }}>{s.value}</div>
             <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{s.label}</div>
           </div>
