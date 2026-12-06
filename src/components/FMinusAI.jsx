@@ -19320,7 +19320,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
   // searchable feed of student-shared sets/notes, reached via the CTA at the bottom of the
   // premade view. Two distinct views rather than one merged feed — premade is meant to be
   // browsed, student sharing is meant to be searched for something specific.
-  const [browsingShared, setBrowsingShared] = useState(false);
+  const [studentStep, setStudentStep] = useState(0);
   // Collapsed by default — with every subject's full set list open at once, the premade
   // browse view was an enormous scroll. A folder's sets only render once it's opened.
   const [openFolders, setOpenFolders] = useState(() => new Set());
@@ -19340,7 +19340,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
     premade.forEach(it => { (groups[it.subject] ||= []).push(it); });
     return groups;
   }, [premade]);
-  const unlocked = !!access?.unlocked;
+  const unlocked = true; // Explore is open to everyone — nothing is behind a share-to-unlock gate
   const isMine = (it) => !it.premade && myId && it.owner === myId;
 
   // Smart search: every word you type has to match somewhere — title, subject, who shared it,
@@ -19363,7 +19363,6 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
   const myTotal = mySets + myNotes;
   const myPin = sharePinFor(myTotal);
   const myNext = nextSharePin(myTotal);
-  const pinFloor = myPin ? myPin.min : 0;
 
   const toggleKind = (k) => setKinds(prev => {
     const next = { ...prev, [k]: !prev[k] };
@@ -19418,7 +19417,6 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
   const greyChip = { ...chip, color: T.textMuted, background: isDark ? "#ffffff12" : "#f1f2f4" };
   const link = { background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600, padding: "4px 6px" };
   const per = access?.perUnlock || 4;
-  const untilText = access?.until ? new Date(access.until).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
   const shareButtons = (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
       <Btn col={col} onClick={() => navigate("library")} style={{ padding: "8px 14px" }}>Share a set</Btn>
@@ -19511,15 +19509,67 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
     );
   };
 
+  // Searching shows one mixed list (students' work and F-Minus's sets together); otherwise
+  // the page shows what students shared, then F-Minus's own sets by subject.
+  const searching = qWords.length > 0;
+  const premadeHits = kinds.set ? premade.filter(matches) : [];
+  const studentShown = shown.slice(0, showMoreLimit(studentStep, shown.length));
+  const sectionLabel = { fontSize: 12, fontWeight: 800, color: T.textMuted, margin: "20px 0 8px", display: "flex", alignItems: "center", gap: 8 };
+
   return (
     <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
-      {!browsingShared && <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>}
+      <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
+      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes from students and from F-Minus, free for everyone. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing rules</a></p>
 
-      {!browsingShared ? (
+      <div data-tour="explore" style={{ position: "relative", marginBottom: 10 }}>
+        <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
+        <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic or class, e.g. "Bio 101" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 14, outline: "none", fontFamily: "inherit" }} />
+      </div>
+      <div role="group" aria-label="Show" style={{ display: "flex", gap: 8, marginBottom: 4, flexWrap: "wrap", alignItems: "center" }}>
+        {[["set", "Sets"], ["note", "Notes"]].map(([k, label]) => (
+          <button key={k} type="button" aria-pressed={kinds[k]} onClick={() => toggleKind(k)} style={{ padding: "7px 14px", borderRadius: 20, border: `1px solid ${kinds[k] ? col.primary : T.border}`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, background: kinds[k] ? (isDark ? col.primary + "26" : col.light) : "transparent", color: kinds[k] ? col.primary : T.textMuted, display: "inline-flex", alignItems: "center", gap: 6 }}>
+            {kinds[k] && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5" /></svg>}
+            {label}
+          </button>
+        ))}
+        <div style={{ flex: 1 }} />
+        {shareButtons}
+      </div>
+
+      {searching ? (
         <>
-          <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 20 }}>Ready-made flashcard sets across every subject — free for anyone to study, no sharing required.</p>
+          <div style={sectionLabel}>Results</div>
+          {items === null ? (
+            <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {[...shown, ...premadeHits].map(renderRow)}
+              {!shown.length && !premadeHits.length && <EmptyState T={T} col={col} title="Nothing found" hint={`Nothing matches "${query}". Try a different search.`} />}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div style={sectionLabel}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="5.3" cy="5" r="2" /><path d="M1.3 13c0-2.2 1.8-4 4-4s4 1.8 4 4" /><circle cx="11.2" cy="5.6" r="1.6" /><path d="M10 9.3a3.4 3.4 0 0 1 4.7 3.2" /></svg>
+            Made by students
+          </div>
+          {items === null ? (
+            <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div>
+          ) : shown.length ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {studentShown.map(renderRow)}
+              <ShowMoreButton step={studentStep} setStep={setStudentStep} len={shown.length} T={T} col={col} />
+            </div>
+          ) : (
+            <div style={{ fontSize: 12.5, color: T.textMuted, padding: "10px 14px", border: `1px dashed ${T.border}`, borderRadius: 12 }}>Nothing shared by students yet. Be the first: share one of your sets or notes.</div>
+          )}
 
-          <div style={{ fontSize: 12, fontWeight: 800, color: T.textMuted, marginBottom: 8 }}>Flashcard Sets</div>
+          {kinds.set && (<>
+          <div style={sectionLabel}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+            F-Minus sets by subject
+          </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {Object.entries(premadeByFolder).map(([folder, sets], i) => {
               const accent = minimal ? T.textMuted : PREMADE_FOLDER_COLORS[i % PREMADE_FOLDER_COLORS.length];
@@ -19540,85 +19590,14 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
               );
             })}
           </div>
+          </>)}
 
-          {/* A wide, short, rounded "key" — shaped like a spacebar — leading into the
-              searchable feed of student-shared sets/notes, kept as its own view rather than
-              merged into the premade browse list above. */}
-          <button onClick={() => setBrowsingShared(true)} style={{
-            display: "flex", alignItems: "center", justifyContent: "center", gap: 10, width: "100%",
-            marginTop: 24, padding: "17px 20px", borderRadius: 10, border: `1px solid ${T.border}`,
-            background: T.surface, boxShadow: isDark ? "inset 0 -3px 0 rgba(0,0,0,0.35)" : "inset 0 -3px 0 rgba(0,0,0,0.07)",
-            cursor: "pointer", fontSize: 13.5, fontWeight: 700, color: T.text,
-          }}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={col.primary} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="5.3" cy="5" r="2" /><path d="M1.3 13c0-2.2 1.8-4 4-4s4 1.8 4 4" /><circle cx="11.3" cy="5.3" r="1.6" /><path d="M9.2 9.1c1.9.2 3.3 1.8 3.3 3.9" /></svg>
-            Explore sets made by other students
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke={col.primary} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3l5 5-5 5" /></svg>
-          </button>
-        </>
-      ) : (
-        <>
-          <button onClick={() => setBrowsingShared(false)} style={{ display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12.5, fontWeight: 600, padding: "4px 0", marginBottom: 12 }}>
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 3L5 8l5 5" /></svg>
-            Back to Explore
-          </button>
-          <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes shared by students. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing policy</a></p>
-
-          {/* Your sharing, in one card: the pin/progress toward the next one, then — a thin
-              divider down — the separate "share N to unlock" access gate. These used to be
-              two back-to-back bordered boxes both saying some version of "share more," which
-              read as redundant; one card now carries both without repeating the same count twice. */}
-          {items && (
-            <div style={{ padding: "14px 16px", marginBottom: 16, borderRadius: minimal ? 8 : 16, border: `1px solid ${T.border}`, background: T.surface }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                <SharerPin count={myTotal} size={44} goal />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 800, fontSize: 14, color: T.text }}>{myPin ? `${myPin.name} sharer` : "No pin yet"}</div>
-                  <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: T.textMuted, marginTop: 2 }}>
-                    <span><b style={{ color: T.text }}>{mySets}</b> {mySets === 1 ? "set" : "sets"} shared</span>
-                    <span><b style={{ color: T.text }}>{myNotes}</b> {myNotes === 1 ? "note" : "notes"} shared</span>
-                  </div>
-                  <div style={{ height: 6, borderRadius: 3, background: isDark ? "#ffffff14" : "#e9e6dc", overflow: "hidden", marginTop: 8 }}>
-                    <div style={{ width: `${myNext ? Math.max(4, ((myTotal - pinFloor) / (myNext.min - pinFloor)) * 100) : 100}%`, height: "100%", borderRadius: 3, background: myPin ? myPin.base : col.primary, transition: "width .5s ease" }} />
-                  </div>
-                  <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 5 }}>
-                    {myNext ? `${myNext.min - myTotal} more to reach ${myNext.name}` : "You've reached the top pin!"}
-                  </div>
-                </div>
+          {items && myTotal > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", marginTop: 20, borderRadius: minimal ? 8 : 14, border: `1px solid ${T.border}`, background: T.surface }}>
+              <SharerPin count={myTotal} size={34} goal />
+              <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: T.textMuted }}>
+                <b style={{ color: T.text }}>{myPin ? `${myPin.name} sharer` : "Sharer"}</b> · {mySets} {mySets === 1 ? "set" : "sets"}, {myNotes} {myNotes === 1 ? "note" : "notes"} shared{myNext ? ` · ${myNext.min - myTotal} more to reach ${myNext.name}` : ""}
               </div>
-              {access && !access.dev && (
-                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 14, paddingTop: 14, borderTop: `1px solid ${T.border}` }}>
-                  <div style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: T.text, lineHeight: 1.5 }}>
-                    {unlocked
-                      ? <><b>Unlocked until {untilText}.</b> Share {access.toNext} more to add another month.</>
-                      : <><b>Share {access.toNext} more {access.toNext === 1 ? "set or note" : "sets or notes"} to unlock this for a month.</b> Only your own work counts — no copies of textbooks, slides or anything already here.</>}
-                  </div>
-                  {!unlocked && shareButtons}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* What you're looking for — sets, notes, or both */}
-          <div role="group" aria-label="Show" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-            {[["set", "Sets"], ["note", "Notes"]].map(([k, label]) => (
-              <button key={k} type="button" aria-pressed={kinds[k]} onClick={() => toggleKind(k)} style={{ padding: "7px 14px", borderRadius: 20, border: `1px solid ${kinds[k] ? col.primary : T.border}`, cursor: "pointer", fontSize: 12.5, fontWeight: 700, background: kinds[k] ? col.primary : "transparent", color: kinds[k] ? "#fff" : T.textMuted, display: "flex", alignItems: "center", gap: 6 }}>
-                {kinds[k] && <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5" /></svg>}
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div data-tour="explore" style={{ position: "relative", marginBottom: 16 }}>
-            <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
-            <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic or class — e.g. "Bio 101" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, fontSize: 13, background: T.inputBg, color: T.inputColor, outline: "none" }} />
-          </div>
-
-          {items === null ? (
-            <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {shown.map(renderRow)}
-              {!shown.length && <EmptyState T={T} col={col} title="Nothing found" hint={query ? `Nothing matches "${query}" — try a different search.` : "Nothing here yet."} />}
             </div>
           )}
         </>

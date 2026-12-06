@@ -197,10 +197,7 @@ export async function POST(req: NextRequest) {
     const id = String(body.id || "");
     const { data: row } = await admin.from("public_items").select("owner, body, reporters").eq("id", id).maybeSingle();
     if (!row || (row.owner !== userId && (row.reporters || []).length >= HIDE_AFTER_REPORTS)) return NextResponse.json({ ok: false, missing: true });
-    if (row.owner !== userId) {
-      const access = await accessFor(user);
-      if (!access.unlocked) return NextResponse.json({ ok: false, locked: true, access });
-    }
+    // Explore is open to every signed-in student — no share-to-unlock gate.
     const b = (row.body || {}) as Record<string, unknown>;
     return NextResponse.json({ ok: true, body: { cards: b.cards, content: b.content } });
   }
