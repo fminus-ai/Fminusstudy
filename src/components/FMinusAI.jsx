@@ -6590,7 +6590,14 @@ export default function FMinusAI() {
         /* Accent face for stat numbers (XP, level, streak) — tabular figures line up
            cleanly as they change, and a monospace face for numbers reads more "considered." */
         .stat-num { font-family: ${minimalMode ? "'Inter', system-ui, sans-serif" : "'JetBrains Mono', ui-monospace, 'SF Mono', monospace"}; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-        .display-face { font-family: ${minimalMode ? "'Inter', system-ui, sans-serif; letter-spacing: -0.025em; font-weight: 600" : "'Space Grotesk', 'Inter', system-ui, sans-serif"}; }
+        .display-face { font-family: ${minimalMode ? "'Source Serif 4', 'Tiempos Headline', Georgia, serif; letter-spacing: -0.015em" : "'Space Grotesk', 'Inter', system-ui, sans-serif"}; }
+        ${minimalMode ? `
+        /* Claude-style type: a warm serif for page titles and the Tutor's replies, the clean
+           sans everywhere else (buttons, menus, labels). */
+        .display-face, .display-face[style] { font-weight: 500 !important; }
+        .fm-ai-text { font-family: 'Source Serif 4', Georgia, serif; font-size: 1.08em; line-height: 1.65; letter-spacing: 0; }
+        .fm-ai-text pre, .fm-ai-text code { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+        ` : ""}
         /* Physical motion: big, transform-driven slides — things arrive FROM somewhere and
            leave TOWARD somewhere, rather than just fading. Opacity is a light finishing
            touch, not the main effect. Backdrops are the one exception (a dimming veil has
@@ -18940,7 +18947,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                   // in rather than only once at the very end — the streaming message reads off
                   // deferredStreamText (see its declaration) instead of m.text directly so the
                   // expensive re-parse itself is what's throttled, not the visible reveal.
-                  <>{renderAiMessage(m.streaming ? deferredStreamText : m.text, T, col)}{m.streaming && <span className="caret" />}</>
+                  <div className="fm-ai-text">{renderAiMessage(m.streaming ? deferredStreamText : m.text, T, col)}{m.streaming && <span className="caret" />}</div>
                 )}
               </div>
             ) : editingIndex === i ? (
