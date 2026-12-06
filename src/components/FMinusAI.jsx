@@ -19340,7 +19340,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
     premade.forEach(it => { (groups[it.subject] ||= []).push(it); });
     return groups;
   }, [premade]);
-  const unlocked = true; // Explore is open to everyone — nothing is behind a share-to-unlock gate
+  const unlocked = !!access?.unlocked;
   const isMine = (it) => !it.premade && myId && it.owner === myId;
 
   // Smart search: every word you type has to match somewhere — title, subject, who shared it,
@@ -19363,6 +19363,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
   const myTotal = mySets + myNotes;
   const myPin = sharePinFor(myTotal);
   const myNext = nextSharePin(myTotal);
+  const untilText = access?.until ? new Date(access.until).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
 
   const toggleKind = (k) => setKinds(prev => {
     const next = { ...prev, [k]: !prev[k] };
@@ -19519,7 +19520,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
   return (
     <div style={{ padding: "32px 24px 24px", maxWidth: "max(720px, 67%)", margin: "0 auto" }}>
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
-      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes from students and from F-Minus, free for everyone. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing rules</a></p>
+      <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes from students and from F-Minus. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing rules</a></p>
 
       <div data-tour="explore" style={{ position: "relative", marginBottom: 10 }}>
         <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
@@ -19550,6 +19551,20 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
         </>
       ) : (
         <>
+          {/* Share to see: student work is listed for everyone, but opening it needs Explore
+              unlocked (every 4 approved shares = 30 days, checked by /api/publish). */}
+          {access && !access.dev && (
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 16, padding: "12px 14px", borderRadius: minimal ? 8 : 14, border: `1px solid ${T.border}`, background: T.surface }}>
+              <SharerPin count={myTotal} size={34} goal />
+              <div style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: T.text, lineHeight: 1.5 }}>
+                {access.problem
+                  ? "Explore can't check your access right now. Try again in a minute."
+                  : unlocked
+                    ? <><b>Student sets and notes unlocked until {untilText}.</b> Share {access.toNext} more to add another month.</>
+                    : <><b>Share {access.toNext} more {access.toNext === 1 ? "set or note" : "sets or notes"} to open everything students shared, for a month.</b> Only your own work counts. F-Minus sets are always free.</>}
+              </div>
+            </div>
+          )}
           <div style={sectionLabel}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="5.3" cy="5" r="2" /><path d="M1.3 13c0-2.2 1.8-4 4-4s4 1.8 4 4" /><circle cx="11.2" cy="5.6" r="1.6" /><path d="M10 9.3a3.4 3.4 0 0 1 4.7 3.2" /></svg>
             Made by students
