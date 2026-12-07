@@ -56,13 +56,14 @@ export default function RootLayout({
         {/* The app's inline styles reference the literal "Inter" family, so load it here.
             JetBrains Mono is the accent face for stat numbers (XP, streak, level).
             Space Grotesk is Minimal mode's display face for page titles and big stats —
+            Source Serif 4 is Minimal mode's Claude-style serif (page titles, Tutor replies) —
             one deliberate typeface pairing is what actually reads as "designed" rather
             than "default." Tabler Icons is Minimal mode's icon font (nav, tiles) — a real
             icon set instead of hand-drawn inline SVGs, per the reference mockup. */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap"
           rel="stylesheet"
         />
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css" />
