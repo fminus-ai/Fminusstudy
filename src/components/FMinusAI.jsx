@@ -1643,32 +1643,32 @@ function makeTr(language) {
 // and background color still apply in minimal mode (dark backgrounds get the dark variant);
 // flip the toggle off and every page reverts to its normal look, nothing is lost or rewritten.
 const MINIMAL_T = {
-  bg: "#F1F1EE",       // soft warm-grey page (sidebar matches) so white cards float above it
-  surface:   "#FFFFFF",
-  surface2:  "#F4F4F2",
-  border:    "#E6E6E3",
-  text:      "#1A1A1A",
-  textMuted: "#73726E",
-  header:    "#F1F1EE",
-  inputBg:   "#FFFFFF",
-  inputColor:"#1A1A1A",
+  bg: "#F6F1EA",       // warm cream page (sidebar matches) so the off-white cards float above it
+  surface:   "#FFFCF8",
+  surface2:  "#F4EDE4",
+  border:    "#EADFD3",
+  text:      "#2B211C",
+  textMuted: "#85766B",
+  header:    "#F6F1EA",
+  inputBg:   "#FFFCF8",
+  inputColor:"#2B211C",
 };
-// Minimal mode's monochrome "accent" (stands in for the theme color everywhere col.* is used)
+// Minimal mode's terracotta accent with a pastel peach tint (stands in for the theme color everywhere col.* is used)
 // and its two backgrounds.
-const MINIMAL_COL = { primary: "#191919", light: "#F1F1EF", deep: "#000000" };
-const MINIMAL_COL_DARK = { primary: "#6F6F6C", light: "#2F2F2F", deep: "#5A5A57" };
-const MINIMAL_BG = { hex: "#F1F1EE", dark: false, label: "White" };
-const MINIMAL_BG_DARK = { hex: "#0F0F0F", dark: true, label: "Dark" };
+const MINIMAL_COL = { primary: "#C4673F", light: "#F6E4D9", deep: "#A5522F" };
+const MINIMAL_COL_DARK = { primary: "#D98A64", light: "#3A2A22", deep: "#E8A27F" };
+const MINIMAL_BG = { hex: "#F6F1EA", dark: false, label: "Cream" };
+const MINIMAL_BG_DARK = { hex: "#1A1614", dark: true, label: "Dark" };
 const MINIMAL_T_DARK = {
-  bg: "#0F0F0F",
-  surface:   "#1A1A1A",
-  surface2:  "#222222",
-  border:    "#2C2C2C",
-  text:      "#EDEDEC",
-  textMuted: "#9B9B98",
-  header:    "#0F0F0F",
-  inputBg:   "#1F1F1F",
-  inputColor:"#EDEDEC",
+  bg: "#1A1614",
+  surface:   "#231E1B",
+  surface2:  "#2B2521",
+  border:    "#382F2A",
+  text:      "#F1E9E1",
+  textMuted: "#A8998D",
+  header:    "#1A1614",
+  inputBg:   "#28221E",
+  inputColor:"#F1E9E1",
 };
 // ============================================================
 // SPACED REPETITION
@@ -4366,11 +4366,11 @@ export default function FMinusAI() {
   // Sidebar rows: resting fill (highlighted when it's the current page) and the slightly
   // darker fill they take on hover, so it's obvious which row the cursor is over.
   const navBg = (active) => active
-    ? (minimalMode ? (isDark ? "#262626" : "#FFFFFF") : (isDark ? col.primary + "33" : col.light))
+    ? (minimalMode ? (isDark ? "#3A2A22" : "#F6E4D9") : (isDark ? col.primary + "33" : col.light))
     : "transparent";
   const navHoverBg = (active) => active
-    ? (minimalMode ? (isDark ? "#2B2B2B" : "#FFFFFF") : (isDark ? col.primary + "4d" : col.primary + "33"))
-    : (minimalMode ? (isDark ? "#1A1A1A" : "#E7E7E3") : (isDark ? "#ffffff14" : col.primary + "14"));
+    ? (minimalMode ? (isDark ? "#432F25" : "#F2DACB") : (isDark ? col.primary + "4d" : col.primary + "33"))
+    : (minimalMode ? (isDark ? "#26201C" : "#EFE6DB") : (isDark ? "#ffffff14" : col.primary + "14"));
   const navHover = (active) => ({
     onMouseEnter: e => { e.currentTarget.style.background = navHoverBg(active); },
     onMouseLeave: e => { e.currentTarget.style.background = navBg(active); },
@@ -6770,13 +6770,13 @@ export default function FMinusAI() {
         /* Modern-minimal: white cards resting on a warm off-white page, a hairline border
            plus a whisper of layered shadow, rounder corners, and a soft lift on hover. */
         .card, .card-md { border-radius: 14px !important; border-color: var(--hairline) !important;
-          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff08, 0 1px 2px #0005" : "0 1px 2px rgba(0,0,0,0.04), 0 6px 20px -8px rgba(0,0,0,0.10)"} !important;
+          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff08, 0 1px 2px #0005" : "0 1px 2px rgba(80,50,30,0.05), 0 6px 20px -8px rgba(80,50,30,0.12)"} !important;
           transition: transform .22s cubic-bezier(.22,.61,.36,1), box-shadow .22s ease, border-color .22s ease; }
         .lift:hover { transform: translateY(-2px); filter: none;
-          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff0d, 0 10px 28px -10px #000c" : "0 2px 4px rgba(0,0,0,0.04), 0 14px 32px -12px rgba(0,0,0,0.16)"} !important; }
-        .card.lift:hover { border-color: ${isDark ? "#3A3A3A" : "#D6D6D2"} !important; }
+          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff0d, 0 10px 28px -10px #000c" : "0 2px 4px rgba(80,50,30,0.05), 0 14px 32px -12px rgba(80,50,30,0.18)"} !important; }
+        .card.lift:hover { border-color: ${isDark ? "#4A3A31" : "#E2C9B8"} !important; }
         input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, textarea:focus, select:focus {
-          outline: none; border-color: ${isDark ? "#4A4A48" : "#BDBDB8"} !important; box-shadow: 0 0 0 3px ${isDark ? "#ffffff14" : "rgba(0,0,0,0.06)"} !important; }
+          outline: none; border-color: ${isDark ? "#B9714F" : "#D9A07F"} !important; box-shadow: 0 0 0 3px ${isDark ? "rgba(217,138,100,0.18)" : "rgba(196,103,63,0.14)"} !important; }
         body { letter-spacing: -0.006em; -webkit-font-smoothing: antialiased; }
         /* Notion/Vercel-style type: semibold, never heavy. Pages set weights inline, so cap
            the heavy ones here instead of touching every page. */
@@ -6870,7 +6870,7 @@ export default function FMinusAI() {
         }}>
         {/* Logo */}
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
-          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: minimalMode ? T.text : col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode ? (isDark ? "#191919" : "#fff") : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
+          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode && isDark ? "#1A1614" : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
         </div>
 
@@ -8432,10 +8432,10 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
     // Soft-gradient primary with a hairline top highlight, raised white secondary — the
     // quiet "premium" look of Linear/Vercel rather than flat boxes.
     primary: dark
-      ? { background: "linear-gradient(180deg, #F4F4F3, #DCDCDA)", color: "#141414", border: "none", boxShadow: "inset 0 1px 0 #ffffffcc, 0 1px 2px #0008" }
-      : { background: "linear-gradient(180deg, #2E2E2E, #141414)", color: "#fff", border: "none", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14), 0 1px 2px rgba(0,0,0,0.2), 0 3px 8px -2px rgba(0,0,0,0.14)" },
-    secondary: { background: dark ? "#1F1F1F" : "#FFFFFF", color: dark ? "#EDEDEC" : "#1A1A1A", border: `1px solid ${dark ? "#2E2E2E" : "#E3E3E0"}`, boxShadow: dark ? "inset 0 1px 0 #ffffff08" : "0 1px 2px rgba(0,0,0,0.05)" },
-    ghost: { background: "transparent", color: dark ? "#EDEDEC" : "#1A1A1A", border: `1px solid ${dark ? "#2E2E2E" : "#E3E3E0"}` },
+      ? { background: "linear-gradient(180deg, #E09673, #CC7650)", color: "#1A1614", border: "none", boxShadow: "inset 0 1px 0 #ffffff55, 0 1px 2px #0008" }
+      : { background: "linear-gradient(180deg, #C96E47, #B25A35)", color: "#fff", border: "none", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.2), 0 1px 2px rgba(120,50,20,0.2), 0 3px 8px -2px rgba(120,50,20,0.18)" },
+    secondary: { background: dark ? "#2B2521" : "#FFFCF8", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}`, boxShadow: dark ? "inset 0 1px 0 #ffffff08" : "0 1px 2px rgba(80,50,30,0.06)" },
+    ghost: { background: "transparent", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}` },
   } : {
     primary: { background: col.primary, color: "#fff", border: "none", boxShadow: "var(--sh-sm)" },
     secondary: { background: "transparent", color: col.primary, border: `1px solid ${col.primary}` },
@@ -26810,7 +26810,7 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
       <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Minimal Mode</div>
-          <button onClick={() => setMinimalMode(!minimalMode)} style={{ width: 48, height: 26, borderRadius: 13, background: minimalMode ? (isDark ? "#e6e6e4" : "#191919") : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
+          <button onClick={() => setMinimalMode(!minimalMode)} style={{ width: 48, height: 26, borderRadius: 13, background: minimalMode ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
             <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: minimalMode ? 25 : 3, transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
           </button>
         </div>
