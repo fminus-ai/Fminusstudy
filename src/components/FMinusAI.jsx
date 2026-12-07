@@ -1643,34 +1643,34 @@ function makeTr(language) {
 // and background color still apply in minimal mode (dark backgrounds get the dark variant);
 // flip the toggle off and every page reverts to its normal look, nothing is lost or rewritten.
 const MINIMAL_T = {
-  bg: "#F6F1EA",       // warm cream page (sidebar matches) so the off-white cards float above it
-  surface:   "#FFFCF8",
-  surface2:  "#F4EDE4",
-  border:    "#EADFD3",
-  text:      "#2B211C",
-  textMuted: "#85766B",
-  header:    "#F6F1EA",
-  inputBg:   "#FFFCF8",
-  inputColor:"#2B211C",
+  bg: "#F7F7F6",       // near-white neutral page (sidebar matches), white cards on top
+  surface:   "#FFFFFF",
+  surface2:  "#F2F2F0",
+  border:    "#E5E5E3",
+  text:      "#18181B",
+  textMuted: "#6E6E73",
+  header:    "#F7F7F6",
+  inputBg:   "#FFFFFF",
+  inputColor:"#18181B",
 };
-// Minimal mode's terracotta accent with a pastel peach tint (stands in for the theme color everywhere col.* is used)
+// Minimal mode's brick-terracotta accent with a pale pastel tint (stands in for the theme color everywhere col.* is used)
 // and its two backgrounds.
-const MINIMAL_COL = { primary: "#C4673F", light: "#F6E4D9", deep: "#A5522F" };
-const MINIMAL_COL_DARK = { primary: "#D98A64", light: "#3A2A22", deep: "#E8A27F" };
+const MINIMAL_COL = { primary: "#B4462F", light: "#FBEAE5", deep: "#8F3523" };
+const MINIMAL_COL_DARK = { primary: "#E2765F", light: "#3A231E", deep: "#F0937F" };
 // Minimal mode draws accents as flat fills — no gradients.
 const accentFill = (c, fade) => (c === MINIMAL_COL || c === MINIMAL_COL_DARK) ? c.primary : `linear-gradient(135deg, ${c.primary}, ${c.primary}${fade})`;
-const MINIMAL_BG = { hex: "#F6F1EA", dark: false, label: "Cream" };
-const MINIMAL_BG_DARK = { hex: "#1A1614", dark: true, label: "Dark" };
+const MINIMAL_BG = { hex: "#F7F7F6", dark: false, label: "White" };
+const MINIMAL_BG_DARK = { hex: "#121212", dark: true, label: "Dark" };
 const MINIMAL_T_DARK = {
-  bg: "#1A1614",
-  surface:   "#231E1B",
-  surface2:  "#2B2521",
-  border:    "#382F2A",
-  text:      "#F1E9E1",
-  textMuted: "#A8998D",
-  header:    "#1A1614",
-  inputBg:   "#28221E",
-  inputColor:"#F1E9E1",
+  bg: "#121212",
+  surface:   "#1B1B1B",
+  surface2:  "#232323",
+  border:    "#2C2C2C",
+  text:      "#EDEDED",
+  textMuted: "#9A9A9A",
+  header:    "#121212",
+  inputBg:   "#202020",
+  inputColor:"#EDEDED",
 };
 // ============================================================
 // SPACED REPETITION
@@ -4368,11 +4368,11 @@ export default function FMinusAI() {
   // Sidebar rows: resting fill (highlighted when it's the current page) and the slightly
   // darker fill they take on hover, so it's obvious which row the cursor is over.
   const navBg = (active) => active
-    ? (minimalMode ? (isDark ? "#3A2A22" : "#F6E4D9") : (isDark ? col.primary + "33" : col.light))
+    ? (minimalMode ? (isDark ? "#3A231E" : "#FBEAE5") : (isDark ? col.primary + "33" : col.light))
     : "transparent";
   const navHoverBg = (active) => active
-    ? (minimalMode ? (isDark ? "#432F25" : "#F2DACB") : (isDark ? col.primary + "4d" : col.primary + "33"))
-    : (minimalMode ? (isDark ? "#26201C" : "#EFE6DB") : (isDark ? "#ffffff14" : col.primary + "14"));
+    ? (minimalMode ? (isDark ? "#452A23" : "#F7DED6") : (isDark ? col.primary + "4d" : col.primary + "33"))
+    : (minimalMode ? (isDark ? "#222222" : "#EDEDEB") : (isDark ? "#ffffff14" : col.primary + "14"));
   const navHover = (active) => ({
     onMouseEnter: e => { e.currentTarget.style.background = navHoverBg(active); },
     onMouseLeave: e => { e.currentTarget.style.background = navBg(active); },
@@ -6592,12 +6592,11 @@ export default function FMinusAI() {
         /* Accent face for stat numbers (XP, level, streak) — tabular figures line up
            cleanly as they change, and a monospace face for numbers reads more "considered." */
         .stat-num { font-family: ${minimalMode ? "'Inter', system-ui, sans-serif" : "'JetBrains Mono', ui-monospace, 'SF Mono', monospace"}; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-        .display-face { font-family: ${minimalMode ? "'Source Serif 4', 'Tiempos Headline', Georgia, serif; letter-spacing: -0.015em" : "'Space Grotesk', 'Inter', system-ui, sans-serif"}; }
+        .display-face { font-family: ${minimalMode ? "'Inter', system-ui, sans-serif; letter-spacing: -0.025em" : "'Space Grotesk', 'Inter', system-ui, sans-serif"}; }
         ${minimalMode ? `
-        /* Claude-style type: a warm serif for page titles and the Tutor's replies, the clean
-           sans everywhere else (buttons, menus, labels). */
-        .display-face, .display-face[style] { font-weight: 500 !important; }
-        .fm-ai-text { font-family: 'Source Serif 4', Georgia, serif; font-size: 1.08em; line-height: 1.65; letter-spacing: 0; }
+        /* One clean sans throughout: tight semibold titles, roomy Tutor replies. */
+        .display-face, .display-face[style] { font-weight: 600 !important; }
+        .fm-ai-text { line-height: 1.65; }
         .fm-ai-text pre, .fm-ai-text code { font-family: 'JetBrains Mono', ui-monospace, monospace; }
         ` : ""}
         /* Physical motion: big, transform-driven slides — things arrive FROM somewhere and
@@ -6771,12 +6770,12 @@ export default function FMinusAI() {
            or not the element even has a border, unlike a border-color swap would. */
         /* Plain, hand-made look: flat cards with a 1px border, small corners, no glow or
            floating shadows, no hover lift — hover just darkens the border. */
-        .card, .card-md { border-radius: 8px !important; border: 1px solid ${isDark ? "#382F2A" : "#E3D8CB"} !important;
+        .card, .card-md { border-radius: 8px !important; border: 1px solid ${isDark ? "#2C2C2C" : "#E5E5E3"} !important;
           box-shadow: none !important; transition: border-color .15s ease; }
         .lift:hover { transform: none !important; filter: none; box-shadow: none !important; }
-        .card.lift:hover { border-color: ${isDark ? "#5A473C" : "#CDB9A6"} !important; }
+        .card.lift:hover { border-color: ${isDark ? "#444444" : "#C9C9C6"} !important; }
         input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, textarea:focus, select:focus {
-          outline: none; border-color: ${isDark ? "#D98A64" : "#B5603A"} !important; box-shadow: none !important; }
+          outline: none; border-color: ${isDark ? "#E2765F" : "#B4462F"} !important; box-shadow: none !important; }
         body { letter-spacing: -0.006em; -webkit-font-smoothing: antialiased; }
         /* Notion/Vercel-style type: semibold, never heavy. Pages set weights inline, so cap
            the heavy ones here instead of touching every page. */
@@ -6870,7 +6869,7 @@ export default function FMinusAI() {
         }}>
         {/* Logo */}
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
-          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode && isDark ? "#1A1614" : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
+          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode && isDark ? "#141414" : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
         </div>
 
@@ -8430,10 +8429,10 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   const styles = minimal ? {
     // Plain, flat buttons: one solid terracotta fill, no gradient/gloss/shadow.
     primary: dark
-      ? { background: "#D98A64", color: "#1A1614", border: "none", boxShadow: "none" }
-      : { background: "#B5603A", color: "#fff", border: "none", boxShadow: "none" },
-    secondary: { background: dark ? "#2B2521" : "#FFFCF8", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E0D3C5"}`, boxShadow: "none" },
-    ghost: { background: "transparent", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}` },
+      ? { background: "#E2765F", color: "#141414", border: "none", boxShadow: "none" }
+      : { background: "#B4462F", color: "#fff", border: "none", boxShadow: "none" },
+    secondary: { background: dark ? "#232323" : "#FFFFFF", color: dark ? "#EDEDED" : "#18181B", border: `1px solid ${dark ? "#333333" : "#DEDEDB"}`, boxShadow: "none" },
+    ghost: { background: "transparent", color: dark ? "#EDEDED" : "#18181B", border: `1px solid ${dark ? "#333333" : "#DEDEDB"}` },
   } : {
     primary: { background: col.primary, color: "#fff", border: "none", boxShadow: "var(--sh-sm)" },
     secondary: { background: "transparent", color: col.primary, border: `1px solid ${col.primary}` },
