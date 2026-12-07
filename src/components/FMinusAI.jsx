@@ -1653,10 +1653,10 @@ const MINIMAL_T = {
   inputBg:   "#FFFCF8",
   inputColor:"#2B211C",
 };
-// Minimal mode's terracotta accent with a pastel peach tint (stands in for the theme color everywhere col.* is used)
+// Minimal mode's accent: the F-Minus sage green with its pale tint (stands in for the theme color everywhere col.* is used)
 // and its two backgrounds.
-const MINIMAL_COL = { primary: "#C4673F", light: "#F6E4D9", deep: "#A5522F" };
-const MINIMAL_COL_DARK = { primary: "#D98A64", light: "#3A2A22", deep: "#E8A27F" };
+const MINIMAL_COL = { primary: "#9CAF88", light: "#E6EADF", deep: "#4A6741" };
+const MINIMAL_COL_DARK = { primary: "#9CAF88", light: "#2A3326", deep: "#B9C9A8" };
 // Minimal mode draws accents as flat fills — no gradients.
 const accentFill = (c, fade) => (c === MINIMAL_COL || c === MINIMAL_COL_DARK) ? c.primary : `linear-gradient(135deg, ${c.primary}, ${c.primary}${fade})`;
 const MINIMAL_BG = { hex: "#F6F1EA", dark: false, label: "Cream" };
@@ -4368,10 +4368,10 @@ export default function FMinusAI() {
   // Sidebar rows: resting fill (highlighted when it's the current page) and the slightly
   // darker fill they take on hover, so it's obvious which row the cursor is over.
   const navBg = (active) => active
-    ? (minimalMode ? (isDark ? "#3A2A22" : "#F6E4D9") : (isDark ? col.primary + "33" : col.light))
+    ? (minimalMode ? (isDark ? "#2A3326" : "#E6EADF") : (isDark ? col.primary + "33" : col.light))
     : "transparent";
   const navHoverBg = (active) => active
-    ? (minimalMode ? (isDark ? "#432F25" : "#F2DACB") : (isDark ? col.primary + "4d" : col.primary + "33"))
+    ? (minimalMode ? (isDark ? "#323D2D" : "#DCE3D2") : (isDark ? col.primary + "4d" : col.primary + "33"))
     : (minimalMode ? (isDark ? "#26201C" : "#EFE6DB") : (isDark ? "#ffffff14" : col.primary + "14"));
   const navHover = (active) => ({
     onMouseEnter: e => { e.currentTarget.style.background = navHoverBg(active); },
@@ -6776,7 +6776,7 @@ export default function FMinusAI() {
         .lift:hover { transform: none !important; filter: none; box-shadow: none !important; }
         .card.lift:hover { border-color: ${isDark ? "#5A473C" : "#CDB9A6"} !important; }
         input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, textarea:focus, select:focus {
-          outline: none; border-color: ${isDark ? "#D98A64" : "#B5603A"} !important; box-shadow: none !important; }
+          outline: none; border-color: ${isDark ? "#9CAF88" : "#7F9A6C"} !important; box-shadow: none !important; }
         body { letter-spacing: -0.006em; -webkit-font-smoothing: antialiased; }
         /* Notion/Vercel-style type: semibold, never heavy. Pages set weights inline, so cap
            the heavy ones here instead of touching every page. */
@@ -8430,8 +8430,8 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   const styles = minimal ? {
     // Plain, flat buttons: one solid terracotta fill, no gradient/gloss/shadow.
     primary: dark
-      ? { background: "#D98A64", color: "#1A1614", border: "none", boxShadow: "none" }
-      : { background: "#B5603A", color: "#fff", border: "none", boxShadow: "none" },
+      ? { background: "#9CAF88", color: "#141414", border: "none", boxShadow: "none" }
+      : { background: "#9CAF88", color: "#fff", border: "none", boxShadow: "none" },
     secondary: { background: dark ? "#2B2521" : "#FFFCF8", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E0D3C5"}`, boxShadow: "none" },
     ghost: { background: "transparent", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}` },
   } : {
