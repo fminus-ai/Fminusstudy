@@ -7046,11 +7046,8 @@ export default function FMinusAI() {
             {(((focusSupported || isTablet) && !isMobile) || isPhone) && <FocusModeButton exit={focusMode} onClick={focusMode ? () => window.dispatchEvent(new Event("fm-focus-exit")) : enterFocusMode} T={T} col={col} />}
             <NotificationBell notifications={notifications} setNotifications={setNotifications} col={col} isDark={isDark} T={T} />
             {(() => { const av = AVATARS.find(a => a.id === avatar) || AVATARS[0]; return (
-              <button onClick={() => navigate("settings")} title="Profile" style={minimalMode ? {
-                width: 24, height: 24, borderRadius: "50%", background: isDark ? "#ffffff14" : "#F7F7F5", border: "none", cursor: "pointer",
-                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 11, fontWeight: 600, color: T.text,
-              } : { width: 36, height: 36, borderRadius: "50%", background: "#fff", border: `2.5px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-sm)", overflow: "hidden", padding: 0 }}>
-                {minimalMode ? (userName || "?").slice(0, 1).toUpperCase() : <AvatarGlyph id={av.id} size={30} color="#15212e" />}
+              <button onClick={() => navigate("settings")} title="Profile" style={{ width: minimalMode ? 32 : 36, height: minimalMode ? 32 : 36, borderRadius: "50%", background: "#fff", border: `${minimalMode ? 2 : 2.5}px solid ${av.color}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "var(--sh-sm)", overflow: "hidden", padding: 0 }}>
+                <AvatarGlyph id={av.id} size={minimalMode ? 26 : 30} color="#15212e" />
               </button>
             ); })()}
           </div>
