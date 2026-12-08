@@ -1646,7 +1646,7 @@ const MINIMAL_T = {
   bg: "#F4EDE0",       // warm cream page (sidebar matches) so the off-white cards float above it
   surface:   "#FFFDF8",
   surface2:  "#F3ECDF",
-  border:    "#E8DECD",
+  border:    "#DDCFBA",   // visible warm hairline on cream (was #E8DECD — vanished on bright screens)
   text:      "#2B211C",
   textMuted: "#85766B",
   header:    "#F4EDE0",
@@ -1663,7 +1663,7 @@ const MINIMAL_T_DARK = {
   bg: "#1A1614",
   surface:   "#231E1B",
   surface2:  "#2B2521",
-  border:    "#382F2A",
+  border:    "#463A33",
   text:      "#F1E9E1",
   textMuted: "#A8998D",
   header:    "#1A1614",
@@ -6638,7 +6638,7 @@ export default function FMinusAI() {
       "--fm-header-h": headerHidden ? "0px" : (!isPhone && (isTablet || isMobile)) ? `${56 * IPAD_HEADER_ZOOM}px` : "56px",
       // Minimal mode: soft teal glows over the cream, like the sign-up page.
       background: minimalMode
-        ? `radial-gradient(900px 620px at 8% -8%, ${isDark ? "rgba(13,148,136,0.18)" : "rgba(13,148,136,0.18)"}, transparent 62%), radial-gradient(820px 640px at 102% 38%, ${isDark ? "rgba(15,118,110,0.15)" : "rgba(15,118,110,0.14)"}, transparent 60%), ${bgOpt.hex}`
+        ? `radial-gradient(1000px 700px at 6% -10%, ${isDark ? "rgba(20,184,166,0.22)" : "rgba(13,148,136,0.24)"}, transparent 62%), radial-gradient(900px 700px at 104% 34%, ${isDark ? "rgba(15,118,110,0.20)" : "rgba(15,118,110,0.18)"}, transparent 60%), radial-gradient(1100px 620px at 40% 118%, ${isDark ? "rgba(217,150,90,0.12)" : "rgba(244,178,110,0.26)"}, transparent 62%), radial-gradient(700px 500px at 55% 45%, ${isDark ? "rgba(255,240,220,0.025)" : "rgba(255,252,244,0.55)"}, transparent 70%), ${bgOpt.hex}`
         : bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? (isDark ? "0 1px 2px rgba(0,0,0,0.4)" : "0 1px 2px rgba(13,110,100,0.08)") : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
@@ -6838,11 +6838,11 @@ export default function FMinusAI() {
         /* Modern-minimal: white cards resting on a warm off-white page, a hairline border
            plus a whisper of layered shadow, rounder corners, and a soft lift on hover. */
         .card, .card-md { border-radius: 14px !important; border-color: var(--hairline) !important;
-          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff08, 0 1px 2px #0005, 0 8px 22px -10px rgba(20,184,166,0.22)" : "0 1px 2px rgba(13,110,100,0.07), 0 6px 20px -8px rgba(13,110,100,0.18)"} !important;
+          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff0d, 0 1px 2px #0006, 0 10px 26px -10px rgba(20,184,166,0.28)" : "inset 0 1px 0 #ffffffcc, 0 1px 2px rgba(13,110,100,0.09), 0 8px 24px -8px rgba(13,110,100,0.22)"} !important;
           transition: transform .22s cubic-bezier(.22,.61,.36,1), box-shadow .22s ease, border-color .22s ease; }
         .lift:hover { transform: translateY(-2px); filter: none;
           box-shadow: ${isDark ? "inset 0 1px 0 #ffffff0d, 0 10px 28px -10px #000c, 0 14px 34px -12px rgba(20,184,166,0.32)" : "0 2px 4px rgba(13,110,100,0.07), 0 14px 32px -12px rgba(13,110,100,0.26)"} !important; }
-        .card.lift:hover { border-color: ${isDark ? "#4A3A31" : "#DCCFB9"} !important; }
+        .card.lift:hover { border-color: ${isDark ? "#2F5F58" : "#A9D5CC"} !important; }
         input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, textarea:focus, select:focus {
           outline: none; border-color: ${isDark ? "#2BA89B" : "#5FBFB4"} !important; box-shadow: 0 0 0 3px ${isDark ? "rgba(20,184,166,0.18)" : "rgba(13,148,136,0.14)"} !important; }
         body { letter-spacing: -0.006em; -webkit-font-smoothing: antialiased; }
