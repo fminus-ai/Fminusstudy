@@ -2500,8 +2500,15 @@ function releaseMic() {
 const CAMERA_CONSTRAINTS = { video: { facingMode: "environment", width: { ideal: 2560 }, height: { ideal: 1440 } }, audio: false };
 const CAMERA_KEEP_MS = 5 * 60 * 1000;
 let sharedCam = null, sharedCamTimer = null, sharedCamPending = null;
-async function acquireCamera() {
+// `fresh` throws away the kept-alive stream and asks for a brand-new one. A cached stream can
+// still say "live" while sending no frames (laptop slept, another app like FaceTime/Zoom grabbed
+// the camera, or the track went muted) — reusing that was the "sometimes it's just a black
+// screen" bug, so a muted/stale stream is never reused.
+async function acquireCamera(fresh = false) {
   clearTimeout(sharedCamTimer); sharedCamTimer = null;
+  if (sharedCam && (fresh || sharedCam.getVideoTracks().some(t => t.muted || t.readyState !== "live"))) {
+    sharedCam.getTracks().forEach(t => t.stop()); sharedCam = null;
+  }
   if (!streamLive(sharedCam)) {
     if (!sharedCamPending) sharedCamPending = navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS).finally(() => { sharedCamPending = null; });
     sharedCam = await sharedCamPending;
@@ -20800,17 +20807,43 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
     let permStatus = null;
     setReady(false); setError("");
 
-    const attempt = async () => {
+    // Resolves true once the <video> is actually showing frames (not just "playing" a stream
+    // that never delivers any — which looks like a black box).
+    const waitForFrames = (video, ms) => new Promise(resolve => {
+      const start = Date.now();
+      const tick = () => {
+        if (cancelled) return resolve(false);
+        if (video.videoWidth > 0 && video.readyState >= 2) return resolve(true);
+        if (Date.now() - start > ms) return resolve(false);
+        setTimeout(tick, 100);
+      };
+      tick();
+    });
+
+    const attempt = async (fresh = retryTick > 0) => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
         // Without explicit resolution constraints, browsers often default to a fairly low-res
         // stream (sometimes as little as 640×480) even on a camera capable of much better —
         // "ideal" asks for the camera's actual high-resolution capability while still letting
         // it fall back gracefully on a device (or webcam) that can't do this well.
-        const stream = await acquireCamera();
+        const stream = await acquireCamera(fresh);
         if (cancelled) { releaseCamera(); return; }
         streamRef.current = stream;
-        if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
+        const video = videoRef.current;
+        if (video) {
+          if (video.srcObject !== stream) video.srcObject = stream;
+          await video.play().catch(() => {});
+          if (!(await waitForFrames(video, 3000))) {
+            if (cancelled) return;
+            streamRef.current = null; releaseCamera();
+            // A dead kept-alive stream: retry once with a brand-new camera stream.
+            if (!fresh) return attempt(true);
+            setError("The camera isn't sending a picture. Close any other app using the camera (FaceTime, Zoom, Photo Booth) and press Try Again.");
+            return;
+          }
+        }
+        if (cancelled) return;
         setReady(true); setError("");
       } catch (e) {
         if (cancelled) return;
@@ -20867,8 +20900,8 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
             {/* "cover" fills the frame edge-to-edge instead of letterboxing — the container's
                 fixed aspect ratio rarely matches the camera's own, and "contain" was leaving
                 bars of empty black space above and below the actual video. */}
-            <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover", display: ready ? "block" : "none" }} />
-            {!ready && <div style={{ padding: 40, textAlign: "center", color: "#fff", fontSize: 13 }}>Requesting camera access…</div>}
+            <video ref={videoRef} playsInline muted autoPlay style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", visibility: ready ? "visible" : "hidden" }} />
+            {!ready && <div style={{ position: "absolute", inset: 0, padding: 40, textAlign: "center", color: "#fff", fontSize: 13 }}>Starting camera…</div>}
           </div>
         )}
         <div style={{ marginTop: 14, display: "flex", justifyContent: "center", gap: 10 }}>
