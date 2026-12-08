@@ -4331,7 +4331,9 @@ export default function FMinusAI() {
   const pickedBg = (!bgSchedule.enabled && nightActive && !BG_OPTIONS[activeBgKey].dark) ? BG_OPTIONS.midnight : BG_OPTIONS[activeBgKey];
   // Minimal mode keeps only light vs dark from the background choice: plain white, or
   // Notion's near-black — tinted backgrounds (cream, mint, navy...) clash with its flat surfaces.
-  const bgOpt = minimalMode ? (pickedBg.dark ? MINIMAL_BG_DARK : MINIMAL_BG) : pickedBg;
+  // Minimal mode has only light and dark, and Night Mode (off / on / auto) alone decides which —
+  // the background color, theme and time-of-day schedules don't apply to it.
+  const bgOpt = minimalMode ? (nightActive ? MINIMAL_BG_DARK : MINIMAL_BG) : pickedBg;
   // The page behind the app wears the app's own background, so a scroll bounce (or any sliver
   // the app doesn't cover) shows the same color instead of a white strip.
   useEffect(() => {
@@ -26704,7 +26706,13 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
       {/* Color Theme + Background Color used to each get their own full card just for one row
           of swatches — merged into one, since they're both "pick a color, done" and don't need
           a whole card's worth of padding/border/shadow each to make that point. */}
-      <div className="card rise" style={panel}>
+      {minimalMode && (
+        <div className="card rise" style={panel}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Minimal Mode look</div>
+          <div style={{ fontSize: 12, color: T.textMuted }}>{"Minimal mode only has a light and a dark look. Use Night Mode below to pick: Off is light, On is dark, Auto goes dark at night. Color themes, backgrounds and time-of-day schedules come back when you turn minimal mode off."}</div>
+        </div>
+      )}
+      {!minimalMode && <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>Color Theme</div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {Object.entries(THEMES).map(([name, t]) => (
@@ -26721,7 +26729,7 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
           ))}
         </div>
         <div style={{ marginTop: 8, fontSize: 11, color: T.textMuted }}>Hover over a color to see its name. Dark backgrounds are marked with a dot.</div>
-      </div>
+      </div>}
 
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Color Palettes</div>
@@ -26751,7 +26759,7 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
         )}
       </div>
 
-      <div className="card rise" style={panel}>
+      {!minimalMode && <div className="card rise" style={panel}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Theme by Time of Day</div>
           <button onClick={() => { const next = !themeSchedule.enabled; setThemeSchedule(s => ({ ...s, enabled: next })); trackEvent("theme_schedule_toggled", { enabled: next }); }} style={{ width: 48, height: 26, borderRadius: 13, flexShrink: 0, background: themeSchedule.enabled ? col.primary : (isDark ? "#ffffff22" : "#cbd5e1"), border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
@@ -26798,7 +26806,7 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
             <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>Right now: <strong style={{ color: T.text }}>{timeSlotNow()}</strong> — showing the {timeSlotNow()} background.</div>
           </div>
         )}
-      </div>
+      </div>}
       </>}
 
       {tab === "thematics" && <>
