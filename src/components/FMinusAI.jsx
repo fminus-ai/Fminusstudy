@@ -8616,7 +8616,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
   ];
 
   return (
-    <div style={{ padding: 24, maxWidth: minimal ? 1100 : 820, margin: "0 auto" }}>
+    <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
       {/* Hero */}
       {minimal ? (
         <div className="card" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 16 }}>
@@ -8683,7 +8683,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
             }}>
               {minimal ? (
                 <>
-                  <TablerIcon id={a.tabler} size={18} color={T.textMuted} />
+                  <TablerIcon id={a.tabler} size={18} color={col.primary} />
                   <div style={{ fontSize: 13, color: T.text, marginTop: 8 }}>{a.minimalLabel}</div>
                 </>
               ) : (
