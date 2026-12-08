@@ -17486,7 +17486,11 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
     // a freshly attached file, that new attachment is almost always what it's actually about,
     // not whatever the conversation happened to be discussing before it. Told to the model
     // explicitly rather than left for it to infer from recency alone.
-    const latestDocNote = activeDocs.length ? `\n\nIMPORTANT: "${activeDocs[activeDocs.length - 1].name}" was JUST attached with this message. If the student's message is broad, vague, or generic ("explain this", "summarize it", "what is this", "quiz me on this") rather than clearly continuing the prior topic, treat it as being about this newly attached file — not about whatever this conversation was discussing before. Only fall back to the earlier topic if the message clearly, explicitly continues it instead (e.g. it names something from before, or the new file is obviously just supporting evidence for that same ongoing thread).` : "";
+    // Only a file that is actually new with THIS message gets the "just attached" note. Older
+    // pages stay attached (and are still sent), which used to make the model treat a new page as
+    // "more of the same" and keep doing an old instruction to it — translate page 1, then send
+    // page 2 with "do" and it translated page 2 instead of doing the problems.
+    const latestDocNote = newDocs.length ? `\n\nIMPORTANT: ${newDocs.map(d => `"${d.name}"`).join(", ")} ${newDocs.length > 1 ? "were" : "was"} JUST attached with this message${activeDocs.length > newDocs.length ? " (the other attachments are from earlier in the chat)" : ""}. Do what THIS message asks for the new file — an instruction the student gave for an earlier file or page (translate it, summarize it, check it, explain it, etc.) does NOT carry over to the new one unless this message says so ("same thing", "this one too", "translate this too"). A short command like "do", "do this", "solve", "answer these" or "do the problems" means actually complete the work on the page — answer/solve the questions the way the assignment asks — not repeat what you did to the last page. If the message is broad or vague ("explain this", "what is this"), it's about the new file, not whatever this conversation was discussing before.` : "";
     const systemPrompt = `You are ${tutorName}, the F-Minus AI study tutor — a brilliant, friendly academic tutor for students. You can:
 - Solve math problems step by step (algebra, geometry, calculus, statistics)
 - Identify themes, motifs, symbolism, and literary devices in texts
@@ -17588,6 +17592,8 @@ Works cited: when the student asks for a works cited page, bibliography, referen
 
 Always be encouraging, clear, and thorough. For math, show every step. For literature, explain the reasoning. Keep ordinary conversational replies focused and under 250 words. But when the student asks for something with multiple parts — every question in a file or worksheet, a whole problem set, several items in one ask — answer ALL of them completely, no matter how long that makes the reply. Never stop partway through and offer to do the rest "if they want," never do just the first few and summarize the remainder — finish the entire request in full, every single part, in this same reply.
 
+Follow the newest message: each message is its own request. An instruction the student gave earlier for one specific thing (translate this, make it shorter, check my answer) applies to that thing only — once they move on to something new, do what the new message asks and don't keep applying the old instruction. Only carry an earlier instruction forward if the student refers back to it ("same as before", "do that again") or explicitly said it should always apply ("from now on, answer in Chinese").
+
 Formatting rules (important):
 - Write any math expression as real LaTeX so it renders as properly typeset symbols instead of confusing plain-text approximations — wrap inline math in single dollar signs like $x^2 + 3$, and a standalone equation that deserves its own line in double dollar signs like $$\\frac{a}{b} = c$$. Use real LaTeX commands: \\frac{}{} for fractions, \\sqrt{}, ^{} for exponents, _{} for subscripts, \\times or \\cdot for multiplication (never a bare *), \\div, \\pi, \\theta and other greek letters by name, \\leq \\geq \\neq \\pm \\to, \\sum, \\int, and so on. Never use \\( \\) or \\[ \\] — only $ and $$. Never use a dollar sign for currency — write a dollar amount in words instead (e.g. "20 dollars"), since $ is reserved for math here.
 - Wrap every genuine mathematical expression this way, even a short one like a single variable or a simple sum — the point is that symbols always render as real typeset math, not that only "complicated" ones do.
@@ -17625,16 +17631,19 @@ Formatting rules (important):
       // block (not just the most recent one) so the tutor can actually see/hear all of them,
       // not only whichever was attached last — text-only docs are handled separately, embedded
       // straight into the system prompt above.
+      // Code backstop for the "carry-over" rule in latestDocNote: the reminder rides in the user
+      // turn itself (not shown in the chat), where the model weighs it far more than a system rule.
+      const rawForModel = newDocs.length ? `${raw}\n\n(This message is about the newly attached ${newDocs.length > 1 ? "files" : "file"}. Do only what this message asks — don't repeat an earlier instruction like translating unless I said to.)` : raw;
       const mediaDocs = activeDocs.filter(d => d.image || d.media);
       if (mediaDocs.length) {
         reply = await callAIUntilDone(
           systemPrompt,
-          [...mediaDocs.map(d => ({ type: d.image ? "image" : "media", source: { type: "base64", media_type: d.mediaType, data: d.image || d.media } })), { type: "text", text: raw }],
+          [...mediaDocs.flatMap(d => [{ type: "text", text: newDocs.includes(d) ? `[NEW — attached with this message: "${d.name}"]` : `[Attached earlier in the chat: "${d.name}"]` }, { type: d.image ? "image" : "media", source: { type: "base64", media_type: d.mediaType, data: d.image || d.media } }]), { type: "text", text: rawForModel }],
           REPLY_MAX_TOKENS,
           history
         );
       } else {
-        reply = await callAIUntilDone(systemPrompt, raw, REPLY_MAX_TOKENS, history);
+        reply = await callAIUntilDone(systemPrompt, rawForModel, REPLY_MAX_TOKENS, history);
       }
       // "Said it, didn't do it": every app action only happens through a tag in the reply, and
       // the model regularly writes "Removed it!" with no tag — so nothing happens. When the
