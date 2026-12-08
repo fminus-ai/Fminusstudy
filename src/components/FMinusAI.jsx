@@ -1653,10 +1653,10 @@ const MINIMAL_T = {
   inputBg:   "#FFFCF8",
   inputColor:"#2B211C",
 };
-// Minimal mode's accent: the F-Minus sage green with its pale tint (stands in for the theme color everywhere col.* is used)
+// Minimal mode's accent: the classic F-Minus green (the default teal) with a pale mint tint (stands in for the theme color everywhere col.* is used)
 // and its two backgrounds.
-const MINIMAL_COL = { primary: "#9CAF88", light: "#E6EADF", deep: "#4A6741" };
-const MINIMAL_COL_DARK = { primary: "#9CAF88", light: "#2A3326", deep: "#B9C9A8" };
+const MINIMAL_COL = { primary: "#0d9488", light: "#DDF3EE", deep: "#0f766e" };
+const MINIMAL_COL_DARK = { primary: "#0d9488", light: "#173A36", deep: "#5EEAD4" };
 // Minimal mode draws accents as flat fills — no gradients.
 const accentFill = (c, fade) => (c === MINIMAL_COL || c === MINIMAL_COL_DARK) ? c.primary : `linear-gradient(135deg, ${c.primary}, ${c.primary}${fade})`;
 const MINIMAL_BG = { hex: "#F6F1EA", dark: false, label: "Cream" };
@@ -4368,10 +4368,10 @@ export default function FMinusAI() {
   // Sidebar rows: resting fill (highlighted when it's the current page) and the slightly
   // darker fill they take on hover, so it's obvious which row the cursor is over.
   const navBg = (active) => active
-    ? (minimalMode ? (isDark ? "#2A3326" : "#E6EADF") : (isDark ? col.primary + "33" : col.light))
+    ? (minimalMode ? (isDark ? "#173A36" : "#DDF3EE") : (isDark ? col.primary + "33" : col.light))
     : "transparent";
   const navHoverBg = (active) => active
-    ? (minimalMode ? (isDark ? "#323D2D" : "#DCE3D2") : (isDark ? col.primary + "4d" : col.primary + "33"))
+    ? (minimalMode ? (isDark ? "#1D4540" : "#CDEDE6") : (isDark ? col.primary + "4d" : col.primary + "33"))
     : (minimalMode ? (isDark ? "#26201C" : "#EFE6DB") : (isDark ? "#ffffff14" : col.primary + "14"));
   const navHover = (active) => ({
     onMouseEnter: e => { e.currentTarget.style.background = navHoverBg(active); },
@@ -6776,7 +6776,7 @@ export default function FMinusAI() {
         .lift:hover { transform: none !important; filter: none; box-shadow: none !important; }
         .card.lift:hover { border-color: ${isDark ? "#5A473C" : "#CDB9A6"} !important; }
         input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, textarea:focus, select:focus {
-          outline: none; border-color: ${isDark ? "#9CAF88" : "#7F9A6C"} !important; box-shadow: none !important; }
+          outline: none; border-color: ${isDark ? "#14B8A6" : "#0d9488"} !important; box-shadow: none !important; }
         body { letter-spacing: -0.006em; -webkit-font-smoothing: antialiased; }
         /* Notion/Vercel-style type: semibold, never heavy. Pages set weights inline, so cap
            the heavy ones here instead of touching every page. */
@@ -6870,7 +6870,7 @@ export default function FMinusAI() {
         }}>
         {/* Logo */}
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
-          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: minimalMode && isDark ? "#1A1614" : "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
+          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
         </div>
 
@@ -8430,8 +8430,8 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   const styles = minimal ? {
     // Plain, flat buttons: one solid terracotta fill, no gradient/gloss/shadow.
     primary: dark
-      ? { background: "#9CAF88", color: "#141414", border: "none", boxShadow: "none" }
-      : { background: "#9CAF88", color: "#fff", border: "none", boxShadow: "none" },
+      ? { background: "#0d9488", color: "#fff", border: "none", boxShadow: "none" }
+      : { background: "#0d9488", color: "#fff", border: "none", boxShadow: "none" },
     secondary: { background: dark ? "#2B2521" : "#FFFCF8", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E0D3C5"}`, boxShadow: "none" },
     ghost: { background: "transparent", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}` },
   } : {
