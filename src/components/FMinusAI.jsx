@@ -8639,8 +8639,7 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 // HOME PAGE
 // ============================================================
 function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onReviewDue, onNewSet, onViewEvent }) {
-  // Home uses the normal-mode layout in minimal mode too (minimal mode only changes its colors).
-  const minimal = false;
+  const minimal = useContext(MinimalModeContext);
   const inFocus = useContext(FocusModeContext);
   const mobile = useContext(MobileModeContext);
   // Cards that have been studied before (have a dueDate) and are now due again — the genuine
