@@ -6502,7 +6502,7 @@ export default function FMinusAI() {
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
     calendar: <CalendarPage checklist={checklist} onAddToChecklist={(text) => setChecklist(prev => (prev || []).some(i => !i.done && i.text.trim().toLowerCase() === text.trim().toLowerCase()) ? prev : [...(prev || []), { id: "ck" + Date.now(), text, done: false, urgency: 0 }])} testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} lastActionText={lastTutorActionText} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={null} {...sharedProps} />,
-    explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} setNotes={setNotes} myId={account?.id || null} {...sharedProps} />,
+    explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} setNotes={setNotes} myId={account?.id || null} userName={userName} {...sharedProps} />,
     notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} xpNeeded={xpNeeded} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
@@ -19356,13 +19356,205 @@ function ShareCelebration({ data, onDone, T, isDark, col }) {
   );
 }
 
+// ── Explore → Forums: students ask questions and reply to each other. Everything goes through
+// /api/forums (sign-in, contact-info block, AI moderation, reports) — see that route.
+const FORUM_TOPICS = ["General", "Homework help", "Study tips", "Math", "Science", "English", "History", "Languages", "College & careers", "F-Minus feedback"];
+function forumAgo(iso) {
+  const t = Date.parse(iso); if (isNaN(t)) return "";
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d ago`;
+  return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+async function forumCall(payload) {
+  try {
+    const r = await fetch("/api/forums", { method: "POST", headers: await aiHeaders(), body: JSON.stringify(payload) });
+    return await r.json().catch(() => ({ ok: false, reason: "Something went wrong — try again." }));
+  } catch { return { ok: false, reason: "Couldn't reach F-Minus — check your connection." }; }
+}
+function ForumsPanel({ col, isDark, T, userName, addNotification, requestConfirm, trackEvent }) {
+  const minimal = useContext(MinimalModeContext);
+  const [topic, setTopic] = useState("All");
+  const [threads, setThreads] = useState(null); // null = loading
+  const [problem, setProblem] = useState("");
+  const [query, setQuery] = useState("");
+  const [composing, setComposing] = useState(false);
+  const [draft, setDraft] = useState({ title: "", body: "", topic: "Homework help" });
+  const [posting, setPosting] = useState(false);
+  const [postError, setPostError] = useState("");
+  const [openThread, setOpenThread] = useState(null); // { thread, replies } | { loading, id }
+  const [reply, setReply] = useState("");
+  const [replyError, setReplyError] = useState("");
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let on = true;
+    forumCall({ action: "list", topic: topic === "All" ? "" : topic }).then(j => {
+      if (!on) return;
+      if (j.ok) { setThreads(j.threads || []); setProblem(""); }
+      else { setThreads([]); setProblem(j.reason || "Couldn't load the forums."); }
+    });
+    return () => { on = false; };
+  }, [topic, reload]);
+
+  const open = async (id) => {
+    setOpenThread({ loading: true, id }); setReply(""); setReplyError("");
+    const j = await forumCall({ action: "thread", id });
+    if (j.ok) setOpenThread({ thread: j.thread, replies: j.replies || [] });
+    else { setOpenThread(null); addNotification("That post isn't available any more."); setReload(r => r + 1); }
+  };
+  const submitPost = async () => {
+    if (posting) return;
+    setPosting(true); setPostError("");
+    const j = await forumCall({ action: "post", ...draft, ownerName: userName });
+    setPosting(false);
+    if (!j.ok) { setPostError(j.reason || "Couldn't post that."); return; }
+    if (trackEvent) trackEvent("forum_post", { topic: draft.topic });
+    setComposing(false); setDraft({ title: "", body: "", topic: draft.topic });
+    setThreads(prev => [j.post, ...(prev || [])]);
+    open(j.post.id);
+  };
+  const submitReply = async () => {
+    if (posting || !openThread?.thread) return;
+    setPosting(true); setReplyError("");
+    const j = await forumCall({ action: "reply", parent: openThread.thread.id, body: reply, ownerName: userName });
+    setPosting(false);
+    if (!j.ok) { setReplyError(j.reason || "Couldn't post that."); return; }
+    if (trackEvent) trackEvent("forum_reply", {});
+    setReply("");
+    setOpenThread(o => o && o.thread ? { ...o, thread: { ...o.thread, reply_count: o.thread.reply_count + 1 }, replies: [...o.replies, j.post] } : o);
+    setThreads(prev => (prev || []).map(t => t.id === openThread.thread.id ? { ...t, reply_count: t.reply_count + 1, last_activity: new Date().toISOString() } : t));
+  };
+  const remove = (p) => {
+    const go = async () => {
+      const j = await forumCall({ action: "delete", id: p.id });
+      if (!j.ok) { addNotification(j.reason || "Couldn't delete it."); return; }
+      if (openThread?.thread?.id === p.id) { setOpenThread(null); setThreads(prev => (prev || []).filter(t => t.id !== p.id)); }
+      else setOpenThread(o => o && o.thread ? { ...o, thread: { ...o.thread, reply_count: Math.max(0, o.thread.reply_count - 1) }, replies: o.replies.filter(r => r.id !== p.id) } : o);
+    };
+    if (requestConfirm) requestConfirm({ title: "Delete this post?", message: "It'll be removed for everyone.", confirmLabel: "Delete", danger: true, onConfirm: go });
+    else go();
+  };
+  const report = async (p) => {
+    const j = await forumCall({ action: "report", id: p.id });
+    addNotification(j.ok ? "Thanks — reported. Our team gets an email, and it's hidden once a few students report it." : (j.reason || "The report didn't go through."));
+    if (j.ok && openThread?.thread?.id === p.id) { setOpenThread(null); setThreads(prev => (prev || []).filter(t => t.id !== p.id)); }
+    else if (j.ok) setOpenThread(o => o && o.thread ? { ...o, replies: o.replies.filter(r => r.id !== p.id) } : o);
+  };
+
+  const radius = minimal ? 12 : 14;
+  const card = { background: T.surface, border: `1px solid ${T.border}`, borderRadius: radius };
+  const chip = { fontSize: 10.5, fontWeight: 700, color: col.primary, background: isDark ? col.primary + "22" : col.light, borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap" };
+  const input = { width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13.5, outline: "none", fontFamily: "inherit" };
+  const link = { background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600, padding: "4px 6px" };
+  const qWords = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = (threads || []).filter(t => !qWords.length || qWords.every(w => `${t.title} ${t.body} ${t.topic} ${t.owner_name}`.toLowerCase().includes(w)));
+  const byline = (p) => (
+    <span style={{ fontSize: 11.5, color: T.textMuted }}>{p.mine ? "You" : (p.owner_name || "Student")} · {forumAgo(p.created_at)}</span>
+  );
+
+  if (openThread) {
+    const t = openThread.thread;
+    return (
+      <div>
+        <button onClick={() => { setOpenThread(null); setReload(r => r + 1); }} style={{ ...link, padding: "4px 0", marginBottom: 10, color: col.primary }}>← All posts</button>
+        {openThread.loading ? <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div> : (
+          <>
+            <div className="card" style={{ ...card, padding: "16px 18px" }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}><span style={chip}>{t.topic}</span>{byline(t)}</div>
+              <div style={{ fontWeight: 700, fontSize: 17, color: T.text, marginBottom: 8 }}>{t.title}</div>
+              <div style={{ fontSize: 13.5, color: T.text, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><MathText>{t.body}</MathText></div>
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+                {t.mine ? <button style={link} onClick={() => remove(t)}>Delete</button> : <button style={link} onClick={() => report(t)}>Report</button>}
+              </div>
+            </div>
+            <div style={{ fontSize: 12, fontWeight: 800, color: T.textMuted, margin: "18px 0 8px" }}>{t.reply_count} {t.reply_count === 1 ? "reply" : "replies"}</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {openThread.replies.map(r => (
+                <div key={r.id} style={{ ...card, padding: "12px 14px" }}>
+                  <div style={{ marginBottom: 4 }}>{byline(r)}</div>
+                  <div style={{ fontSize: 13.5, color: T.text, lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><MathText>{r.body}</MathText></div>
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    {r.mine ? <button style={link} onClick={() => remove(r)}>Delete</button> : <button style={link} onClick={() => report(r)}>Report</button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div style={{ ...card, padding: 12, marginTop: 12 }}>
+              <textarea value={reply} onChange={e => setReply(e.target.value)} placeholder="Write a reply…" rows={3} maxLength={4000} style={{ ...input, resize: "vertical" }} />
+              {replyError && <div style={{ fontSize: 12, color: "#dc2626", marginTop: 6 }}>{replyError}</div>}
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+                <Btn col={col} onClick={submitReply} disabled={posting || reply.trim().length < 2} style={{ padding: "8px 16px" }}>{posting ? "Checking…" : "Reply"}</Btn>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
+        <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search posts" style={{ ...input, flex: 1, minWidth: 180, borderRadius: 14, padding: "11px 14px" }} />
+        <Btn col={col} onClick={() => { setComposing(c => !c); setPostError(""); }} style={{ padding: "10px 16px" }}>{composing ? "Cancel" : "New post"}</Btn>
+      </div>
+      <Collapse open={composing}>
+        <div className="card" style={{ ...card, padding: 14, marginBottom: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+          <input value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} placeholder="Title — what's your question or topic?" maxLength={140} style={input} />
+          <textarea value={draft.body} onChange={e => setDraft(d => ({ ...d, body: e.target.value }))} placeholder="Add details…" rows={5} maxLength={4000} style={{ ...input, resize: "vertical" }} />
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <select value={draft.topic} onChange={e => setDraft(d => ({ ...d, topic: e.target.value }))} style={{ ...input, width: "auto", padding: "8px 10px" }}>
+              {FORUM_TOPICS.map(x => <option key={x} value={x}>{x}</option>)}
+            </select>
+            <div style={{ flex: 1, fontSize: 11.5, color: T.textMuted, minWidth: 160 }}>Be kind. No personal info. Posts are checked before they go up.</div>
+            <Btn col={col} onClick={submitPost} disabled={posting} style={{ padding: "8px 16px" }}>{posting ? "Checking…" : "Post"}</Btn>
+          </div>
+          {postError && <div style={{ fontSize: 12, color: "#dc2626" }}>{postError}</div>}
+        </div>
+      </Collapse>
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 6, marginBottom: 8 }}>
+        {["All", ...FORUM_TOPICS].map(x => (
+          <button key={x} onClick={() => setTopic(x)} aria-pressed={topic === x} style={{ padding: "6px 12px", borderRadius: 20, border: `1px solid ${topic === x ? col.primary : T.border}`, background: topic === x ? (isDark ? col.primary + "22" : col.light) : T.surface, color: topic === x ? col.primary : T.textMuted, fontSize: 12, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>{x}</button>
+        ))}
+      </div>
+      {threads === null ? (
+        <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div>
+      ) : problem ? (
+        <div style={{ fontSize: 12.5, color: T.textMuted, padding: "12px 14px", border: `1px dashed ${T.border}`, borderRadius: 12 }}>{problem}</div>
+      ) : shown.length ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {shown.map(t => (
+            <button key={t.id} className="card lift" onClick={() => open(t.id)} style={{ ...card, textAlign: "left", cursor: "pointer", padding: "12px 14px", display: "flex", gap: 12, alignItems: "center", fontFamily: "inherit" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title}</div>
+                <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.body}</div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}><span style={chip}>{t.topic}</span>{byline(t)}</div>
+              </div>
+              <div style={{ textAlign: "center", flexShrink: 0, minWidth: 44 }}>
+                <div style={{ fontWeight: 700, fontSize: 15, color: t.reply_count ? col.primary : T.textMuted }}>{t.reply_count}</div>
+                <div style={{ fontSize: 10.5, color: T.textMuted }}>{t.reply_count === 1 ? "reply" : "replies"}</div>
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div style={{ fontSize: 12.5, color: T.textMuted, padding: "12px 14px", border: `1px dashed ${T.border}`, borderRadius: 12 }}>{qWords.length ? "No posts match that search." : "No posts here yet. Start one — ask a question or share a study tip."}</div>
+      )}
+    </div>
+  );
+}
+
 // Explore: one list of everything shared — students' sets and notes plus F-Minus's own pre-made
 // sets — with Sets / Notes toggles at the top (either or both). Like Studocu it's "share to see":
 // anyone can browse titles, but opening one needs Explore unlocked — every 4 sets or notes you
 // get approved for Explore unlocks it for a month (checked by /api/publish, which is the only
 // place the material itself comes from).
-function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBadge, addNotification, addXP, trackEvent }) {
+function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBadge, addNotification, addXP, trackEvent, userName, requestConfirm }) {
   const minimal = useContext(MinimalModeContext);
+  const [exploreTab, setExploreTab] = useState("library"); // "library" | "forums"
   const [query, setQuery] = useState("");
   const [kinds, setKinds] = useState({ set: true, note: true });
   const [items, setItems] = useState(null); // null = loading
@@ -19597,6 +19789,14 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes from students and from F-Minus. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing rules</a></p>
 
+      <div role="tablist" aria-label="Explore sections" style={{ display: "flex", gap: 4, marginBottom: 16, borderBottom: `1px solid ${T.border}` }}>
+        {[["library", "Sets & notes"], ["forums", "Forums"]].map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={exploreTab === k} onClick={() => setExploreTab(k)} style={{ background: "none", border: "none", borderBottom: `2px solid ${exploreTab === k ? col.primary : "transparent"}`, marginBottom: -1, padding: "8px 14px", cursor: "pointer", fontSize: 13.5, fontWeight: 700, color: exploreTab === k ? col.primary : T.textMuted, fontFamily: "inherit" }}>{label}</button>
+        ))}
+      </div>
+      {exploreTab === "forums" ? (
+        <ForumsPanel col={col} isDark={isDark} T={T} userName={userName} addNotification={addNotification} requestConfirm={requestConfirm} trackEvent={trackEvent} />
+      ) : (<>
       <div data-tour="explore" style={{ position: "relative", marginBottom: 10 }}>
         <svg width="16" height="16" fill="none" stroke={T.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}><circle cx="7" cy="7" r="5" /><path d="M11 11l3 3" /></svg>
         <input value={query} onChange={e => setQuery(e.target.value)} placeholder='Search a topic or class, e.g. "Bio 101" or "Cold War"' style={{ width: "100%", padding: "12px 14px 12px 38px", borderRadius: 14, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 14, outline: "none", fontFamily: "inherit" }} />
@@ -19692,6 +19892,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
           )}
         </>
       )}
+      </>)}
     </div>
   );
 }
