@@ -6578,9 +6578,9 @@ export default function FMinusAI() {
         ? `radial-gradient(900px 620px at 8% -8%, ${isDark ? "rgba(13,148,136,0.18)" : "rgba(13,148,136,0.18)"}, transparent 62%), radial-gradient(820px 640px at 102% 38%, ${isDark ? "rgba(15,118,110,0.15)" : "rgba(15,118,110,0.14)"}, transparent 60%), ${bgOpt.hex}`
         : bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
-      "--sh-sm": minimalMode ? (isDark ? "none" : "0 1px 2px rgba(0,0,0,0.04)") : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
-      "--sh-md": minimalMode ? (isDark ? "0 4px 14px rgba(0,0,0,0.35)" : "0 4px 14px rgba(0,0,0,0.06)") : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
-      "--sh-lg": minimalMode ? (isDark ? "0 12px 32px rgba(0,0,0,0.5)" : "0 12px 32px rgba(0,0,0,0.12)") : (isDark ? "0 18px 44px rgba(0,0,0,0.55)" : "0 18px 44px rgba(15,23,42,0.16)"),
+      "--sh-sm": minimalMode ? (isDark ? "0 1px 2px rgba(0,0,0,0.4)" : "0 1px 2px rgba(13,110,100,0.08)") : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
+      "--sh-md": minimalMode ? (isDark ? "0 4px 14px rgba(0,0,0,0.35), 0 4px 18px -6px rgba(20,184,166,0.18)" : "0 4px 14px rgba(13,110,100,0.12)") : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
+      "--sh-lg": minimalMode ? (isDark ? "0 12px 32px rgba(0,0,0,0.5), 0 12px 36px -10px rgba(20,184,166,0.22)" : "0 12px 32px rgba(13,110,100,0.18)") : (isDark ? "0 18px 44px rgba(0,0,0,0.55)" : "0 18px 44px rgba(15,23,42,0.16)"),
       "--sh-lift": minimalMode ? "none" : (isDark ? "0 14px 30px rgba(0,0,0,0.55)" : "0 14px 30px rgba(15,23,42,0.14)"),
       "--hairline": T.border,
     }}>
@@ -6775,10 +6775,10 @@ export default function FMinusAI() {
         /* Modern-minimal: white cards resting on a warm off-white page, a hairline border
            plus a whisper of layered shadow, rounder corners, and a soft lift on hover. */
         .card, .card-md { border-radius: 14px !important; border-color: var(--hairline) !important;
-          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff08, 0 1px 2px #0005" : "0 1px 2px rgba(80,50,30,0.05), 0 6px 20px -8px rgba(80,50,30,0.12)"} !important;
+          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff08, 0 1px 2px #0005, 0 8px 22px -10px rgba(20,184,166,0.22)" : "0 1px 2px rgba(13,110,100,0.07), 0 6px 20px -8px rgba(13,110,100,0.18)"} !important;
           transition: transform .22s cubic-bezier(.22,.61,.36,1), box-shadow .22s ease, border-color .22s ease; }
         .lift:hover { transform: translateY(-2px); filter: none;
-          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff0d, 0 10px 28px -10px #000c" : "0 2px 4px rgba(80,50,30,0.05), 0 14px 32px -12px rgba(80,50,30,0.18)"} !important; }
+          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff0d, 0 10px 28px -10px #000c, 0 14px 34px -12px rgba(20,184,166,0.32)" : "0 2px 4px rgba(13,110,100,0.07), 0 14px 32px -12px rgba(13,110,100,0.26)"} !important; }
         .card.lift:hover { border-color: ${isDark ? "#4A3A31" : "#DCCFB9"} !important; }
         input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, textarea:focus, select:focus {
           outline: none; border-color: ${isDark ? "#2BA89B" : "#5FBFB4"} !important; box-shadow: 0 0 0 3px ${isDark ? "rgba(20,184,166,0.18)" : "rgba(13,148,136,0.14)"} !important; }
@@ -6869,7 +6869,8 @@ export default function FMinusAI() {
         } : {
           width: sidebarW, flexShrink: 0, flexGrow: 0, willChange: "width",
           transition: minimalMode ? "none" : "width 0.24s cubic-bezier(.4,0,.2,1)",
-          background: T.header, borderRight: `1px solid ${T.border}`,
+          // Minimal mode: see-through so the page's teal glow runs continuously under it.
+          background: minimalMode ? "transparent" : T.header, borderRight: `1px solid ${minimalMode ? (isDark ? "#ffffff0d" : "rgba(13,110,100,0.08)") : T.border}`,
           display: "flex", flexDirection: "column",
           overflow: "hidden", zIndex: 50,
         }}>
@@ -6904,7 +6905,7 @@ export default function FMinusAI() {
                   borderRadius: minimalMode ? 8 : 10, border: "none", cursor: "pointer",
                   fontSize: minimalMode ? 13 : 14, fontWeight: page === item.id ? (minimalMode ? 500 : 600) : 400,
                   background: navBg(page === item.id),
-                  boxShadow: minimalMode && page === item.id ? (isDark ? "inset 0 1px 0 #ffffff0d, 0 1px 2px #0006" : "0 1px 2px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04)") : "none",
+                  boxShadow: minimalMode && page === item.id ? (isDark ? "inset 0 1px 0 #ffffff0d, 0 1px 2px #0006" : "0 1px 2px rgba(13,110,100,0.12), 0 0 0 1px rgba(13,110,100,0.06)") : "none",
                   color: minimalMode ? T.text : (page === item.id ? col.primary : T.textMuted),
                   transition: "background 0.15s, color 0.15s", marginBottom: minimalMode ? 1 : 4, whiteSpace: "nowrap", overflow: "hidden",
                 }}>
@@ -6935,7 +6936,7 @@ export default function FMinusAI() {
             padding: minimalMode ? "6px 8px" : "8px 10px", justifyContent: "flex-start", // constant in both states — the icon never moves
             borderRadius: minimalMode ? 8 : 8, border: "none", cursor: "pointer",
             background: navBg(page === "settings"),
-            boxShadow: minimalMode && page === "settings" ? (isDark ? "inset 0 1px 0 #ffffff0d, 0 1px 2px #0006" : "0 1px 2px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04)") : "none",
+            boxShadow: minimalMode && page === "settings" ? (isDark ? "inset 0 1px 0 #ffffff0d, 0 1px 2px #0006" : "0 1px 2px rgba(13,110,100,0.12), 0 0 0 1px rgba(13,110,100,0.06)") : "none",
             color: minimalMode ? T.text : (page === "settings" ? col.primary : T.textMuted),
             transition: "background 0.15s, color 0.15s", whiteSpace: "nowrap", overflow: "hidden",
           }}>
@@ -6965,7 +6966,7 @@ export default function FMinusAI() {
           // it reads as quieter than the content under it rather than bigger.
           ...((!isPhone && (isTablet || isMobile)) ? { zoom: IPAD_HEADER_ZOOM } : {}),
           height: 56, display: "grid", gridTemplateColumns: (isMobile || isPhone) ? "1fr auto" : "1fr auto 1fr", alignItems: "center", padding: (isMobile || isPhone) ? "0 12px" : "0 20px", gap: 12,
-          background: T.header, borderBottom: `1px solid ${T.border}`,
+          background: minimalMode ? "transparent" : T.header, borderBottom: `1px solid ${minimalMode ? (isDark ? "#ffffff0d" : "rgba(13,110,100,0.08)") : T.border}`,
           flexShrink: 0, // (no backdrop blur: nothing scrolls under this bar, and the blur cost a GPU layer on every frame)
           // backdropFilter makes the header its own stacking layer, so without this the page
           // content painted after it covered the header's dropdowns (bell, phone checklist).
@@ -8436,7 +8437,7 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
     primary: dark
       ? { background: "linear-gradient(180deg, #19B3A4, #0d9488)", color: "#fff", border: "none", boxShadow: "inset 0 1px 0 #ffffff40, 0 1px 2px #0008" }
       : { background: "linear-gradient(180deg, #14A396, #0B7F74)", color: "#fff", border: "none", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.2), 0 1px 2px rgba(10,80,70,0.2), 0 3px 8px -2px rgba(10,80,70,0.18)" },
-    secondary: { background: dark ? "#2B2521" : "#FFFDF8", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}`, boxShadow: dark ? "inset 0 1px 0 #ffffff08" : "0 1px 2px rgba(80,50,30,0.06)" },
+    secondary: { background: dark ? "#2B2521" : "#FFFDF8", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}`, boxShadow: dark ? "inset 0 1px 0 #ffffff08" : "0 1px 2px rgba(13,110,100,0.10)" },
     ghost: { background: "transparent", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}` },
   } : {
     primary: { background: col.primary, color: "#fff", border: "none", boxShadow: "var(--sh-sm)" },
