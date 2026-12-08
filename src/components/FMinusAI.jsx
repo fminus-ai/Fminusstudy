@@ -8616,17 +8616,17 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
   ];
 
   return (
-    <div style={{ padding: 24, maxWidth: minimal ? 1100 : 820, margin: "0 auto" }}>
+    <div style={{ padding: minimal ? "28px 24px" : 24, maxWidth: minimal ? 880 : 820, margin: "0 auto" }}>
       {/* Hero */}
       {minimal ? (
-        <div className="card" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 16 }}>
+        <div className="card" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: mobile ? "20px 20px" : "28px 30px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 20 }}>
           <div>
-            {launchTitle && <div style={{ fontSize: 13, fontWeight: 600, color: T.text, marginBottom: 6 }}>{launchTitle}{launchSub ? ` ${launchSub}` : ""}</div>}
-            <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 4 }}>{inProgress ? "Continue where you left off" : "Nothing in progress"}</div>
-            <div className="display-face" style={{ fontSize: 17, fontWeight: 500, color: T.text }}>
+            {launchTitle && <div style={{ fontSize: 14, fontWeight: 600, color: T.text, marginBottom: 10 }}>{launchTitle}{launchSub ? ` ${launchSub}` : ""}</div>}
+            <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 6 }}>{inProgress ? "Continue where you left off" : "Nothing in progress"}</div>
+            <div className="display-face" style={{ fontSize: mobile ? 22 : 28, fontWeight: 500, color: T.text, lineHeight: 1.2 }}>
               {inProgress ? inProgress.title : "Ready to study?"}
             </div>
-            <div style={{ fontSize: 13, color: T.textMuted, marginTop: 2 }}>
+            <div style={{ fontSize: 14, color: T.textMuted, marginTop: 6 }}>
               {inProgress ? `${inProgress.cards.filter(c => (c.confidence || 0) > 0).length} of ${inProgress.cards.length} cards reviewed` : "A 5-question burst on what you're still learning."}
             </div>
           </div>
@@ -8657,7 +8657,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
 
       {/* Spaced-repetition nudge — only shows when real scheduled reviews have come due. */}
       {dueForReview > 0 && (
-        <button onClick={onReviewDue} className="lift" style={{ width: "100%", display: "flex", alignItems: "center", gap: 14, textAlign: "left", cursor: "pointer", background: isDark ? "#d9770618" : "#fffbeb", border: `1px solid ${isDark ? "#d9770655" : "#fde68a"}`, borderRadius: minimal ? 8 : 16, padding: minimal ? "12px 16px" : "16px 20px", marginBottom: minimal ? 16 : 24 }}>
+        <button onClick={onReviewDue} className="lift" style={{ width: "100%", display: "flex", alignItems: "center", gap: 14, textAlign: "left", cursor: "pointer", background: isDark ? "#d9770618" : "#fffbeb", border: `1px solid ${isDark ? "#d9770655" : "#fde68a"}`, borderRadius: minimal ? 8 : 16, padding: minimal ? "18px 22px" : "16px 20px", marginBottom: minimal ? 16 : 24 }}>
           <div style={{ flexShrink: 0, width: minimal ? 34 : 42, height: minimal ? 34 : 42, borderRadius: "50%", background: isDark ? "#d9770633" : "#fef3c7", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <svg width={minimal ? 17 : 20} height={minimal ? 17 : 20} viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9 9 0 0 0-6.4 2.6L3 8" /><path d="M3 4v4h4" /><path d="M12 8v4l3 2" /></svg>
           </div>
@@ -8670,21 +8670,21 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       )}
 
       {/* Activities */}
-      <div style={{ marginBottom: minimal ? 20 : 24 }}>
+      <div style={{ marginBottom: 24 }}>
         {!minimal && <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: T.text }}>{tr("Activities")}</div>}
-        <div data-tour="activities" style={{ display: "grid", gridTemplateColumns: minimal ? "repeat(4, minmax(0, 1fr))" : (mobile ? "repeat(4, minmax(0, 1fr))" : "repeat(auto-fill, minmax(140px, 1fr))"), gap: minimal ? 10 : (mobile ? 8 : 16) }}>
+        <div data-tour="activities" style={{ display: "grid", gridTemplateColumns: minimal ? "repeat(4, minmax(0, 1fr))" : (mobile ? "repeat(4, minmax(0, 1fr))" : "repeat(auto-fill, minmax(140px, 1fr))"), gap: minimal ? (mobile ? 8 : 16) : (mobile ? 8 : 16) }}>
           {activities.map((a, i) => (
             <button key={a.id} onClick={() => navigate(a.id)} className={minimal ? "card lift" : "card lift rise"} style={minimal ? {
-              padding: 12, background: T.surface, borderRadius: 8, border: `1px solid ${T.border}`, cursor: "pointer",
-              textAlign: "left",
+              padding: mobile ? "14px 10px" : "22px 20px", minHeight: mobile ? 84 : 132, background: T.surface, borderRadius: 8, border: `1px solid ${T.border}`, cursor: "pointer",
+              textAlign: "left", display: "flex", flexDirection: "column", justifyContent: "space-between",
             } : {
               padding: mobile ? "12px 6px" : "20px 12px", background: T.surface, borderRadius: mobile ? 12 : 16,
               textAlign: "center", animationDelay: `${i * 45}ms`,
             }}>
               {minimal ? (
                 <>
-                  <TablerIcon id={a.tabler} size={18} color={T.textMuted} />
-                  <div style={{ fontSize: 13, color: T.text, marginTop: 8 }}>{a.minimalLabel}</div>
+                  <TablerIcon id={a.tabler} size={mobile ? 20 : 26} color={col.primary} />
+                  <div style={{ fontSize: mobile ? 12 : 15, fontWeight: 600, color: T.text, marginTop: 10 }}>{a.minimalLabel}</div>
                 </>
               ) : (
                 <>
@@ -8703,8 +8703,8 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
           it's already the compact header's primary action, so it isn't offered twice) */}
       {!(minimal && !inProgress) && (
       <button onClick={onQuick5} className={minimal ? "card lift" : "lift"} style={minimal ? {
-        width: "100%", textAlign: "left", cursor: "pointer", border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px",
-        color: T.text, background: T.surface, display: "flex", alignItems: "center", gap: 14, marginBottom: 32,
+        width: "100%", textAlign: "left", cursor: "pointer", border: `1px solid ${T.border}`, borderRadius: 8, padding: mobile ? "18px 20px" : "24px 26px",
+        color: T.text, background: T.surface, display: "flex", alignItems: "center", gap: 16, marginBottom: 24,
       } : {
         width: "100%", textAlign: "left", cursor: "pointer", border: "none", borderRadius: 18, padding: "18px 22px",
         color: "#fff", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}cc)`, boxShadow: "var(--sh-md)",
@@ -8725,7 +8725,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       <div style={{ marginTop: inFocus ? 16 : 0, marginBottom: 8 }}>
         {nearest ? (
           <div className="card rise" style={minimal ? {
-            background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, display: "flex", alignItems: "center", gap: 16,
+            background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: mobile ? 18 : "24px 26px", display: "flex", alignItems: "center", gap: 18,
           } : { background: T.surface, borderRadius: 18, padding: 18, borderLeft: `5px solid ${nearest.color || col.primary}`, display: "flex", alignItems: "center", gap: 16, boxShadow: "var(--sh-md)" }}>
             <div style={{ width: 56, height: 56, borderRadius: minimal ? 8 : 15, flexShrink: 0, background: minimal ? T.surface2 : (nearest.color || col.primary) + "1f", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
               {nearest.days === 0 ? (
