@@ -3448,8 +3448,8 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Built by students, built to last</h2>
           <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 620, margin: "18px auto 0", textWrap: "balance" }}>
             {mobile
-              ? "Most study apps help you pass the next test. We want habits that stay with you for life. F-Minus is a nonprofit built entirely by students. We're a small team and we move very fast, so F-Minus can stay free for every student."
-              : "Most study apps are built to get you through the next test. We're building something different: study habits that stay with you long after the grade is in. F-Minus is a nonprofit built entirely by students, so every problem we solve is one we've lived ourselves. We're a small team and we move very fast. With no ads, F-Minus stays sustainable and free for every student, everywhere."}
+              ? "Most study apps help you pass the next test. We want habits that stay with you for life. Most study tools are made by adults guessing what students need. F-Minus is made by students who already know. An F-minus is the grade nobody wants, and we exist to make sure it never happens. We're a small team and we move very fast, and F-Minus stays free for every student."
+              : "Most study apps are built to get you through the next test. We're building something different: study habits that stay with you long after the grade is in. Most study tools are built by adults trying to guess what students need. F-Minus is a nonprofit built by students who already know, because every problem we solve is one we've lived ourselves. That's where the name comes from: an F-minus is the grade nobody wants, and F-Minus exists so it never happens to you. We're a small team and we move very fast. With no ads, F-Minus stays sustainable and free for every student, everywhere."}
           </p>
         </div>
 
