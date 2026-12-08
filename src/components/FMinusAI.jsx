@@ -1643,23 +1643,21 @@ function makeTr(language) {
 // and background color still apply in minimal mode (dark backgrounds get the dark variant);
 // flip the toggle off and every page reverts to its normal look, nothing is lost or rewritten.
 const MINIMAL_T = {
-  bg: "#F6F1EA",       // warm cream page (sidebar matches) so the off-white cards float above it
-  surface:   "#FFFCF8",
-  surface2:  "#F4EDE4",
-  border:    "#EADFD3",
+  bg: "#F4EDE0",       // warm cream page (sidebar matches) so the off-white cards float above it
+  surface:   "#FFFDF8",
+  surface2:  "#F3ECDF",
+  border:    "#E8DECD",
   text:      "#2B211C",
   textMuted: "#85766B",
-  header:    "#F6F1EA",
-  inputBg:   "#FFFCF8",
+  header:    "#F4EDE0",
+  inputBg:   "#FFFDF8",
   inputColor:"#2B211C",
 };
 // Minimal mode's accent: the classic F-Minus green (the default teal) with a pale mint tint (stands in for the theme color everywhere col.* is used)
 // and its two backgrounds.
 const MINIMAL_COL = { primary: "#0d9488", light: "#DDF3EE", deep: "#0f766e" };
 const MINIMAL_COL_DARK = { primary: "#0d9488", light: "#173A36", deep: "#5EEAD4" };
-// Minimal mode draws accents as flat fills — no gradients.
-const accentFill = (c, fade) => (c === MINIMAL_COL || c === MINIMAL_COL_DARK) ? c.primary : `linear-gradient(135deg, ${c.primary}, ${c.primary}${fade})`;
-const MINIMAL_BG = { hex: "#F6F1EA", dark: false, label: "Cream" };
+const MINIMAL_BG = { hex: "#F4EDE0", dark: false, label: "Cream" };
 const MINIMAL_BG_DARK = { hex: "#1A1614", dark: true, label: "Dark" };
 const MINIMAL_T_DARK = {
   bg: "#1A1614",
@@ -6577,9 +6575,9 @@ export default function FMinusAI() {
       "--fm-header-h": headerHidden ? "0px" : (!isPhone && (isTablet || isMobile)) ? `${56 * IPAD_HEADER_ZOOM}px` : "56px",
       background: bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
-      "--sh-sm": minimalMode ? "none" : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
-      "--sh-md": minimalMode ? "none" : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
-      "--sh-lg": minimalMode ? (isDark ? "0 8px 24px rgba(0,0,0,0.5)" : "0 8px 24px rgba(60,40,25,0.12)") : (isDark ? "0 18px 44px rgba(0,0,0,0.55)" : "0 18px 44px rgba(15,23,42,0.16)"),
+      "--sh-sm": minimalMode ? (isDark ? "none" : "0 1px 2px rgba(0,0,0,0.04)") : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
+      "--sh-md": minimalMode ? (isDark ? "0 4px 14px rgba(0,0,0,0.35)" : "0 4px 14px rgba(0,0,0,0.06)") : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
+      "--sh-lg": minimalMode ? (isDark ? "0 12px 32px rgba(0,0,0,0.5)" : "0 12px 32px rgba(0,0,0,0.12)") : (isDark ? "0 18px 44px rgba(0,0,0,0.55)" : "0 18px 44px rgba(15,23,42,0.16)"),
       "--sh-lift": minimalMode ? "none" : (isDark ? "0 14px 30px rgba(0,0,0,0.55)" : "0 14px 30px rgba(15,23,42,0.14)"),
       "--hairline": T.border,
     }}>
@@ -6771,14 +6769,16 @@ export default function FMinusAI() {
            work when there's a whole grid of them (Library, Explore...) on a slow device.
            Drop the transform/shadow and fall back to a plain brightness dim — works whether
            or not the element even has a border, unlike a border-color swap would. */
-        /* Plain, hand-made look: flat cards with a 1px border, small corners, no glow or
-           floating shadows, no hover lift — hover just darkens the border. */
-        .card, .card-md { border-radius: 8px !important; border: 1px solid ${isDark ? "#382F2A" : "#E3D8CB"} !important;
-          box-shadow: none !important; transition: border-color .15s ease; }
-        .lift:hover { transform: none !important; filter: none; box-shadow: none !important; }
-        .card.lift:hover { border-color: ${isDark ? "#5A473C" : "#CDB9A6"} !important; }
+        /* Modern-minimal: white cards resting on a warm off-white page, a hairline border
+           plus a whisper of layered shadow, rounder corners, and a soft lift on hover. */
+        .card, .card-md { border-radius: 14px !important; border-color: var(--hairline) !important;
+          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff08, 0 1px 2px #0005" : "0 1px 2px rgba(80,50,30,0.05), 0 6px 20px -8px rgba(80,50,30,0.12)"} !important;
+          transition: transform .22s cubic-bezier(.22,.61,.36,1), box-shadow .22s ease, border-color .22s ease; }
+        .lift:hover { transform: translateY(-2px); filter: none;
+          box-shadow: ${isDark ? "inset 0 1px 0 #ffffff0d, 0 10px 28px -10px #000c" : "0 2px 4px rgba(80,50,30,0.05), 0 14px 32px -12px rgba(80,50,30,0.18)"} !important; }
+        .card.lift:hover { border-color: ${isDark ? "#4A3A31" : "#DCCFB9"} !important; }
         input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, textarea:focus, select:focus {
-          outline: none; border-color: ${isDark ? "#14B8A6" : "#0d9488"} !important; box-shadow: none !important; }
+          outline: none; border-color: ${isDark ? "#2BA89B" : "#5FBFB4"} !important; box-shadow: 0 0 0 3px ${isDark ? "rgba(20,184,166,0.18)" : "rgba(13,148,136,0.14)"} !important; }
         body { letter-spacing: -0.006em; -webkit-font-smoothing: antialiased; }
         /* Notion/Vercel-style type: semibold, never heavy. Pages set weights inline, so cap
            the heavy ones here instead of touching every page. */
@@ -6898,10 +6898,10 @@ export default function FMinusAI() {
                   display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
                   minHeight: minimalMode ? 30 : 44, // WCAG minimum touch target (normal mode)
                   padding: minimalMode ? "6px 8px" : "8px 12px", justifyContent: "flex-start", // constant in both states — the icon never moves
-                  borderRadius: minimalMode ? 5 : 10, border: "none", cursor: "pointer",
+                  borderRadius: minimalMode ? 8 : 10, border: "none", cursor: "pointer",
                   fontSize: minimalMode ? 13 : 14, fontWeight: page === item.id ? (minimalMode ? 500 : 600) : 400,
                   background: navBg(page === item.id),
-                  boxShadow: "none",
+                  boxShadow: minimalMode && page === item.id ? (isDark ? "inset 0 1px 0 #ffffff0d, 0 1px 2px #0006" : "0 1px 2px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04)") : "none",
                   color: minimalMode ? T.text : (page === item.id ? col.primary : T.textMuted),
                   transition: "background 0.15s, color 0.15s", marginBottom: minimalMode ? 1 : 4, whiteSpace: "nowrap", overflow: "hidden",
                 }}>
@@ -6932,7 +6932,7 @@ export default function FMinusAI() {
             padding: minimalMode ? "6px 8px" : "8px 10px", justifyContent: "flex-start", // constant in both states — the icon never moves
             borderRadius: minimalMode ? 8 : 8, border: "none", cursor: "pointer",
             background: navBg(page === "settings"),
-            boxShadow: "none",
+            boxShadow: minimalMode && page === "settings" ? (isDark ? "inset 0 1px 0 #ffffff0d, 0 1px 2px #0006" : "0 1px 2px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04)") : "none",
             color: minimalMode ? T.text : (page === "settings" ? col.primary : T.textMuted),
             transition: "background 0.15s, color 0.15s", whiteSpace: "nowrap", overflow: "hidden",
           }}>
@@ -7265,8 +7265,8 @@ export default function FMinusAI() {
           is still reachable from the sidebar drawer. Kept on desktop. */}
       {tutorBubbleRendered && !isMobile && !phoneCal && (
         <button onClick={() => { if (soundOn) playSound("nav"); viewingBinFileId ? askTutorInPanel(viewingBinFileId) : setTutorOpen(true); }} title={viewingBinFileId ? "Ask the Tutor about this file" : "Tutor — quick access"} style={{
-          position: "fixed", bottom: 24, right: 24, height: minimalMode ? 44 : 60, padding: minimalMode ? "0 16px 0 12px" : "0 22px 0 18px", borderRadius: minimalMode ? 8 : 30,
-          background: accentFill(col, "aa"), color: readableTextOn(col.primary), border: "none",
+          position: "fixed", bottom: 24, right: 24, height: 60, padding: "0 22px 0 18px", borderRadius: 30,
+          background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, color: readableTextOn(col.primary), border: "none",
           cursor: "pointer", display: "flex", alignItems: "center", gap: 10,
           boxShadow: "var(--sh-lift)", zIndex: 310,
           animation: `${tutorBubbleClosing ? "bubbleOut" : "bubbleIn"} 0.18s cubic-bezier(.34,1.56,.64,1) both`,
@@ -8006,7 +8006,7 @@ function StreakModal({ open, streak, streakFreezes, col, isDark, T, onClose }) {
                 <div key={r.days} style={{ position: "relative", zIndex: 2, display: "flex", flexDirection: "column", alignItems: "center", width: 80, flexShrink: 0 }}>
                   <div style={{
                     width: 52, height: 52, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
-                    background: claimed ? accentFill(col, "aa") : (isDark ? "#ffffff14" : "#fff"),
+                    background: claimed ? `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)` : (isDark ? "#ffffff14" : "#fff"),
                     border: claimed ? "none" : `2px solid ${T.border}`,
                     boxShadow: claimed ? "var(--sh-md)" : "none", color: claimed ? "#fff" : T.textMuted,
                     fontWeight: 800, fontSize: 14, transition: "all 0.3s",
@@ -8430,11 +8430,13 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   const dark = useContext(DarkModeContext);
   const mobile = useContext(MobileModeContext);
   const styles = minimal ? {
-    // Plain, flat buttons: one solid terracotta fill, no gradient/gloss/shadow.
+    // Flat buttons invert on dark backgrounds so they stay visible.
+    // Soft-gradient primary with a hairline top highlight, raised white secondary — the
+    // quiet "premium" look of Linear/Vercel rather than flat boxes.
     primary: dark
-      ? { background: "#0d9488", color: "#fff", border: "none", boxShadow: "none" }
-      : { background: "#0d9488", color: "#fff", border: "none", boxShadow: "none" },
-    secondary: { background: dark ? "#2B2521" : "#FFFCF8", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E0D3C5"}`, boxShadow: "none" },
+      ? { background: "linear-gradient(180deg, #19B3A4, #0d9488)", color: "#fff", border: "none", boxShadow: "inset 0 1px 0 #ffffff40, 0 1px 2px #0008" }
+      : { background: "linear-gradient(180deg, #14A396, #0B7F74)", color: "#fff", border: "none", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.2), 0 1px 2px rgba(10,80,70,0.2), 0 3px 8px -2px rgba(10,80,70,0.18)" },
+    secondary: { background: dark ? "#2B2521" : "#FFFDF8", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}`, boxShadow: dark ? "inset 0 1px 0 #ffffff08" : "0 1px 2px rgba(80,50,30,0.06)" },
     ghost: { background: "transparent", color: dark ? "#F1E9E1" : "#2B211C", border: `1px solid ${dark ? "#3A312B" : "#E6DACD"}` },
   } : {
     primary: { background: col.primary, color: "#fff", border: "none", boxShadow: "var(--sh-sm)" },
@@ -8443,7 +8445,7 @@ function Btn({ col, variant = "primary", style = {}, children, ...props }) {
   };
   // Phones: one line, a bit tighter, so a row of header buttons never stacks into tall boxes.
   const phone = mobile ? { minHeight: minimal ? 36 : 40, padding: minimal ? "7px 12px" : "9px 14px", fontSize: minimal ? 13 : 14, whiteSpace: "nowrap" } : null;
-  return <button style={{ minHeight: variant === "primary" ? (minimal ? 38 : 48) : (minimal ? 34 : 44), padding: minimal ? "8px 16px" : "12px 20px", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: minimal ? 13 : 15, fontWeight: minimal ? 500 : 600, ...styles[variant], ...phone, ...style, ...(mobile ? { whiteSpace: "nowrap" } : null) }} {...props}>{children}</button>;
+  return <button style={{ minHeight: variant === "primary" ? (minimal ? 38 : 48) : (minimal ? 34 : 44), padding: minimal ? "8px 16px" : "12px 20px", borderRadius: minimal ? 10 : 10, cursor: "pointer", fontSize: minimal ? 13 : 15, fontWeight: minimal ? 500 : 600, ...styles[variant], ...phone, ...style, ...(mobile ? { whiteSpace: "nowrap" } : null) }} {...props}>{children}</button>;
 }
 
 // A small round icon-only button for a row of secondary utility actions (Tutor/History/Print/
@@ -18833,7 +18835,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         // composer stays docked at the bottom where your thumb is (suggestions just above it).
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
           <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: "24px 8px" }}>
-            <div style={{ width: 44, height: 44, borderRadius: "50%", background: accentFill(col, "88"), display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ width: 44, height: 44, borderRadius: "50%", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}88)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="21" height="21" viewBox="0 0 18 19" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
             </div>
             <div style={{ fontSize: 24, fontWeight: 700, color: T.text, textAlign: "center", lineHeight: 1.25 }}>What can I help you study?</div>
@@ -18844,7 +18846,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         </div>
       ) : isEmpty ? (
         <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px 20px", gap: 20 }}>
-          <div style={{ width: 56, height: 56, borderRadius: "50%", background: accentFill(col, "88"), display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ width: 56, height: 56, borderRadius: "50%", background: `linear-gradient(135deg, ${col.primary}, ${col.primary}88)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
             {/* viewBox centers the glyph — without it the raw path coordinates render flush
                 to one side of the box instead of centered within it. */}
             <svg width="26" height="26" viewBox="0 0 18 19" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><circle cx="9" cy="6" r="4"/><path d="M2 17c0-3.3 3.1-6 7-6s7 2.7 7 6"/><path d="M9 10v2M7 12h4"/></svg>
