@@ -3240,6 +3240,21 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>,
     },
     {
+      title: "Focus mode",
+      desc: "One click and F-Minus goes full screen: no tabs, no address bar, nothing else on screen. Leaving takes a 5-second pause, so it's a choice, not a reflex.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="12" r="2.5"/></svg>,
+    },
+    {
+      title: "Brain-dump checklist",
+      desc: "A notepad-style to-do list that's always one tap away. Dump everything on your mind, mark how urgent it is, sort it, and cross it off.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg>,
+    },
+    {
+      title: "Timers & a synced study folder",
+      desc: "Ask the tutor for a 25-minute timer. On a computer, link a folder so your files and your Resource Bin stay in sync both ways.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>,
+    },
+    {
       title: "Habits that stick",
       desc: "Streaks, XP, levels, and 50 badges make showing up every day feel good — and a clean minimal mode or your own theme makes it feel like your space.",
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M12 2c1.4 3.9 5 5.4 5 9.4a5 5 0 1 1-10 0c0-2.2 1-3.7 2.3-4.9.5 2.4 1.4 3.5 3.1 3.7C13.2 7.7 11.5 5.3 12 2z"/></svg>,
@@ -3257,7 +3272,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   // as a cited statistic.
   const research = [
     { stat: "4.3×", label: "more retained with active recall than passive re-reading", cite: "Roediger & Karpicke (2006), \"The Power of Testing Memory\"" },
-    { stat: "2 of 10", label: "study techniques earned the top \"high-utility\" rating — practice testing and spaced study, both built into F-Minus", cite: "Dunlosky et al. (2013), Psychological Science in the Public Interest" },
+    { stat: "Top 2", label: "Researchers rated 10 popular study techniques, and only practice testing and spaced practice earned the top \"high utility\" rating. F-Minus is built around both.", cite: "Dunlosky et al. (2013), Psychological Science in the Public Interest" },
     { stat: "1 place", label: "your tutor, flashcards, calendar, and notes together — instead of the four or five apps students juggle to study", cite: "Why we built F-Minus this way" },
   ];
 
@@ -3358,6 +3373,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
             <nav className="lp-navlinks" style={{ flex: 1, justifyContent: "center" }}>
               <button className="lp-navlink" onClick={() => goTo("mission")}>Mission</button>
               <button className="lp-navlink" onClick={() => goTo("features")}>Features</button>
+              <button className="lp-navlink" onClick={() => goTo("focus")}>Focus mode</button>
               <button className="lp-navlink" onClick={() => goTo("how")}>How it works</button>
               <button className="lp-navlink" onClick={() => goTo("smart")}>Smart Tutor</button>
               <button className="lp-navlink" onClick={() => goTo("team")}>Team</button>
@@ -3471,6 +3487,30 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* features */}
+        {/* focus mode spotlight */}
+        <div id="focus" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
+          <div className="lp-card" style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "1.2fr 1fr", gap: 28, alignItems: "center", padding: "clamp(24px, 4vw, 40px)" }}>
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Our own idea · Focus mode</div>
+              <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>A study app that helps you stay in it</h2>
+              <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, margin: "16px 0 0" }}>
+                Most distractions are one tab away. Focus mode turns F-Minus into the whole screen, with no tabs, no address bar, and no other apps, and everything still works inside it: your tutor, flashcards, notes, and calendar.
+              </p>
+              <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, margin: "12px 0 0" }}>
+                When you try to leave, F-Minus shows how long you&apos;ve focused and how close you are to a full 25-minute block. Staying is one tap. Leaving unlocks after a 5-second pause, just long enough to change your mind.
+              </p>
+            </div>
+            <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: "26px 22px", textAlign: "center", boxShadow: "var(--sh-md)" }}>
+              <div style={{ fontSize: 34, lineHeight: 1, marginBottom: 8 }} aria-hidden="true">🔥</div>
+              <div style={{ fontWeight: 800, fontSize: 19 }}>18 minutes of focus</div>
+              <div style={{ fontSize: 13, color: T.textMuted, margin: "6px 0 14px", lineHeight: 1.5 }}>You&apos;re 7 minutes away from a full 25-minute focus block.</div>
+              <div style={{ height: 8, borderRadius: 4, background: isDark ? "#ffffff14" : "#e5e7eb", overflow: "hidden" }}><div style={{ width: "72%", height: "100%", background: col.primary }} /></div>
+              <div style={{ marginTop: 16, padding: "12px", borderRadius: 12, background: col.primary, color: "#fff", fontWeight: 800, fontSize: 14.5 }}>Keep focusing</div>
+              <div style={{ marginTop: 10, fontSize: 12, color: T.textMuted }}>Leave focus mode (5)</div>
+            </div>
+          </div>
+        </div>
+
         <div id="features" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 40px", scrollMarginTop: 80 }}>
           <div style={{ textAlign: "center", marginBottom: 40 }}>
             <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>What's inside</div>
