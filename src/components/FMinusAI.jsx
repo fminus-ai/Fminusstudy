@@ -6573,7 +6573,10 @@ export default function FMinusAI() {
       "--fm-tabbar-h": showTabBar ? "calc(57px + env(safe-area-inset-bottom))" : "0px",
       "--fm-top-inset": isPhone ? "env(safe-area-inset-top)" : "0px",
       "--fm-header-h": headerHidden ? "0px" : (!isPhone && (isTablet || isMobile)) ? `${56 * IPAD_HEADER_ZOOM}px` : "56px",
-      background: bgOpt.hex, color: T.text,
+      // Minimal mode: soft teal glows over the cream, like the sign-up page.
+      background: minimalMode
+        ? `radial-gradient(900px 620px at 8% -8%, ${isDark ? "rgba(13,148,136,0.18)" : "rgba(13,148,136,0.18)"}, transparent 62%), radial-gradient(820px 640px at 102% 38%, ${isDark ? "rgba(15,118,110,0.15)" : "rgba(15,118,110,0.14)"}, transparent 60%), ${bgOpt.hex}`
+        : bgOpt.hex, color: T.text,
       fontFamily: "'Inter', system-ui, sans-serif", overflow: "hidden",
       "--sh-sm": minimalMode ? (isDark ? "none" : "0 1px 2px rgba(0,0,0,0.04)") : (isDark ? "0 1px 2px rgba(0,0,0,0.45)" : "0 1px 3px rgba(15,23,42,0.06)"),
       "--sh-md": minimalMode ? (isDark ? "0 4px 14px rgba(0,0,0,0.35)" : "0 4px 14px rgba(0,0,0,0.06)") : (isDark ? "0 6px 18px rgba(0,0,0,0.45)" : "0 6px 18px rgba(15,23,42,0.09)"),
@@ -6873,7 +6876,7 @@ export default function FMinusAI() {
         {/* Logo */}
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
           <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
-          {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
+          {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
         </div>
 
         {/* Nav */}
@@ -6906,7 +6909,7 @@ export default function FMinusAI() {
                   transition: "background 0.15s, color 0.15s", marginBottom: minimalMode ? 1 : 4, whiteSpace: "nowrap", overflow: "hidden",
                 }}>
                   <span style={{ width: minimalMode ? 16 : 20, display: "flex", justifyContent: "center", flexShrink: 0 }}>
-                    {minimalMode ? <TablerIcon id={item.id} size={16} color={page === item.id ? T.text : T.textMuted} /> : <NavIcon id={item.id} active={page === item.id} col={col} />}
+                    {minimalMode ? <TablerIcon id={item.id} size={16} color={page === item.id ? col.primary : T.textMuted} /> : <NavIcon id={item.id} active={page === item.id} col={col} />}
                   </span>
                   {sidebarExpanded && <span style={{ animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{tr(item.label)}</span>}
                 </button>
@@ -6937,7 +6940,7 @@ export default function FMinusAI() {
             transition: "background 0.15s, color 0.15s", whiteSpace: "nowrap", overflow: "hidden",
           }}>
             <span style={{ width: minimalMode ? 16 : 20, display: "flex", justifyContent: "center", flexShrink: 0 }}>
-              {minimalMode ? <TablerIcon id="settings" size={16} color={page === "settings" ? T.text : T.textMuted} /> : <SettingsIcon size={18} color={page === "settings" ? col.primary : T.textMuted} />}
+              {minimalMode ? <TablerIcon id="settings" size={16} color={page === "settings" ? col.primary : T.textMuted} /> : <SettingsIcon size={18} color={page === "settings" ? col.primary : T.textMuted} />}
             </span>
             {sidebarExpanded && <span style={{ fontSize: minimalMode ? 13 : 13, fontWeight: page === "settings" ? 600 : 400, animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{tr("Settings")}</span>}
           </button>
@@ -6995,7 +6998,7 @@ export default function FMinusAI() {
                   {c.id ? (
                     <button onClick={c.onClick || (() => navigate(c.id))} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, fontSize: 13, fontWeight: 500, color: T.textMuted }}>{tr(c.label)}</button>
                   ) : (
-                    <span style={{ fontSize: 16, fontWeight: 800, color: minimalMode ? T.text : col.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tr(c.label)}</span>
+                    <span style={{ fontSize: 16, fontWeight: 800, color: col.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tr(c.label)}</span>
                   )}
                 </span>
               );
@@ -8710,7 +8713,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
         display: "flex", alignItems: "center", gap: 14, marginBottom: 32,
       }}>
         <div style={{ width: 48, height: 48, borderRadius: minimal ? 8 : 14, background: minimal ? T.surface2 : "rgba(255,255,255,0.2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <svg width="26" height="26" fill="none" stroke={minimal ? T.text : "#fff"} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
+          <svg width="26" height="26" fill="none" stroke={minimal ? col.primary : "#fff"} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
         </div>
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Quick 5</div>
@@ -8730,7 +8733,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
               {nearest.days === 0 ? (
                 <div style={{ fontSize: 13, fontWeight: 800, color: "#ef4444" }}>Today</div>
               ) : (<>
-                <div className={minimal ? "display-face" : ""} style={{ fontSize: 22, fontWeight: 800, lineHeight: 1, color: nearest.days <= 1 ? "#ef4444" : nearest.days <= 3 ? "#f97316" : (minimal ? T.text : col.primary) }}>{nearest.days}</div>
+                <div className={minimal ? "display-face" : ""} style={{ fontSize: 22, fontWeight: 800, lineHeight: 1, color: nearest.days <= 1 ? "#ef4444" : nearest.days <= 3 ? "#f97316" : col.primary }}>{nearest.days}</div>
                 <div style={{ fontSize: 9, fontWeight: 700, color: T.textMuted, letterSpacing: "0.05em" }}>{nearest.days === 1 ? "DAY" : "DAYS"}</div>
               </>)}
             </div>
@@ -24794,7 +24797,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
                       rendered text, not raw {{bold}}-style markup everywhere. The note's own
                       "Edit" button, right there once it's open, is the deliberate way in to
                       actually change the text. */}
-                  <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: minimal ? (isDark ? "#e6e6e4" : "#191919") : col.primary, border: "none", color: minimal && isDark ? "#191919" : "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Review</button>
+                  <button onClick={() => openNote(n, false)} style={{ padding: "8px 16px", background: col.primary, border: "none", color: "#fff", borderRadius: minimal ? 6 : 10, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Review</button>
                   {/* Only THIS note's button locks while it's generating — every other note's
                       Generate Terms stays clickable, so several can run at once instead of one
                       generation freezing every other button in the list. */}
@@ -25712,7 +25715,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, s
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 12, marginBottom: 14 }}>
         {stats.map((s, i) => (
           <div key={i} className="card rise" style={minimal ? { background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: 16, textAlign: "center", animationDelay: `${i * 40}ms` } : { background: T.surface, borderRadius: 14, padding: 14, textAlign: "center", animationDelay: `${i * 40}ms` }}>
-            <div className="stat-num" style={{ fontWeight: 700, fontSize: 20, color: minimal ? T.text : col.primary }}>{s.value}</div>
+            <div className="stat-num" style={{ fontWeight: 700, fontSize: 20, color: col.primary }}>{s.value}</div>
             <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{s.label}</div>
           </div>
         ))}
@@ -26523,8 +26526,8 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
           <button key={t.id} onClick={() => setTab(t.id)} style={{
             padding: mobile ? "11px 4px" : "13px 26px", flexShrink: mobile ? 1 : 0, flex: mobile ? 1 : undefined, background: "transparent", border: "none", cursor: "pointer",
             fontSize: mobile ? 13.5 : 16, fontWeight: tab === t.id ? 700 : 500, whiteSpace: "nowrap",
-            color: tab === t.id ? (minimalMode ? T.text : col.primary) : T.textMuted,
-            borderBottom: `2.5px solid ${tab === t.id ? (minimalMode ? T.text : col.primary) : "transparent"}`,
+            color: tab === t.id ? col.primary : T.textMuted,
+            borderBottom: `2.5px solid ${tab === t.id ? col.primary : "transparent"}`,
             marginBottom: -1, transition: "color 0.15s, border-color 0.15s",
           }}>{t.label}</button>
         ))}
