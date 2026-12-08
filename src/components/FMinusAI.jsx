@@ -3200,34 +3200,49 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
 
   const features = [
     {
-      title: "AI tutor on call",
-      desc: "Stuck on something? Ask your built-in tutor. It explains concepts, checks your work, and turns any topic into practice.",
+      title: "An AI tutor that acts",
+      desc: "Ask it anything — it explains, checks your work, builds tests, quizzes you, adds events to your calendar, and opens any page for you. Talk to it by voice, too.",
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>,
     },
     {
-      title: "Never miss a test",
-      desc: "Add your tests and assignments to the calendar. F-Minus counts down the days and helps you plan your studying around them.",
-      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>,
-    },
-    {
-      title: "Flashcards, made fast",
-      desc: "Build your own study sets or grab ready-made ones from Explore. Flip, quiz, and drill until it sticks.",
+      title: "Flashcards, four ways",
+      desc: "Make sets yourself or from any file, photo, or note — then study with Flashcards, Tests, Match, and Learn. Print them double-sided, too.",
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>,
     },
     {
-      title: "Notes & resource bin",
-      desc: "Keep your notes and drop in files, links, and images so your whole study stash lives in one tidy place.",
+      title: "Spaced repetition built in",
+      desc: "Every card comes back right before you'd forget it. Review what's due, or do a Quick 5 on what you're still learning, in a couple of minutes a day.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M3 12a9 9 0 1 0 9-9 9 9 0 0 0-6.4 2.6L3 8"/><path d="M3 4v4h4M12 8v4l3 2"/></svg>,
+    },
+    {
+      title: "Calendar & to-do list",
+      desc: "Add tests and assignments, see the countdown, and turn any due date into a to-do — so studying happens before the night before.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>,
+    },
+    {
+      title: "Notes that study back",
+      desc: "Snap a photo of handwritten notes or drop in a PDF and it's transcribed word for word. Highlight, turn notes into terms, or listen to them as a podcast.",
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13h6M9 17h6"/></svg>,
     },
     {
-      title: "Make it a habit",
-      desc: "Earn XP, unlock badges, and build a daily streak that keeps you coming back — studying that actually feels rewarding.",
-      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M12 2c1.4 3.9 5 5.4 5 9.4a5 5 0 1 1-10 0c0-2.2 1-3.7 2.3-4.9.5 2.4 1.4 3.5 3.1 3.7C13.2 7.7 11.5 5.3 12 2z"/></svg>,
+      title: "Resource bin",
+      desc: "Every worksheet, slide deck, and link in one place. Mark them up, and send any file to the tutor to explain it.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>,
     },
     {
-      title: "Your call, your way",
-      desc: "Themes, dark mode, and a minimal layout let you set F-Minus up so studying feels like your space, not a chore.",
-      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 6.6 19l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3 12.6H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 5.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V1a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V6a1.6 1.6 0 0 0 1.5 1H23a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>,
+      title: "Explore — made by students",
+      desc: "Browse sets and notes shared by other students, plus F-Minus sets for every subject. Share your own and help the next class.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>,
+    },
+    {
+      title: "Private test scores",
+      desc: "Track your grades behind your own 6-digit PIN. The tutor never sees your scores — it just knows what you want to work on next.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>,
+    },
+    {
+      title: "Habits that stick",
+      desc: "Streaks, XP, levels, and 50 badges make showing up every day feel good — and a clean minimal mode or your own theme makes it feel like your space.",
+      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M12 2c1.4 3.9 5 5.4 5 9.4a5 5 0 1 1-10 0c0-2.2 1-3.7 2.3-4.9.5 2.4 1.4 3.5 3.1 3.7C13.2 7.7 11.5 5.3 12 2z"/></svg>,
     },
   ];
 
@@ -3367,21 +3382,22 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
             <span style={{ fontSize: 11, background: col.primary, color: "#fff", borderRadius: 999, padding: "2px 8px", letterSpacing: 0 }}>Free</span>
           </div>
           <h1 className="lp-in" style={{ fontSize: "clamp(38px, 7vw, 66px)", fontWeight: 800, lineHeight: 1.04, margin: 0, letterSpacing: "-0.03em", textWrap: "balance", animationDelay: ".05s" }}>
-            Everything you need to{" "}
-            <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>actually learn</span>
+            Study habits that{" "}
+            <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>last for life</span>
           </h1>
           <p className="lp-in" style={{ fontSize: "clamp(16px, 2.4vw, 20px)", color: T.textMuted, lineHeight: 1.55, maxWidth: 600, margin: "24px auto 0", textWrap: "balance", animationDelay: ".12s" }}>
             {mobile
-              ? "Your tutor, calendar, flashcards, and notes in one connected place — built around active recall, the study method shown to boost retention."
-              : "Your tutor, calendar, flashcards, and notes in one connected place — built around active recall, the retrieval-practice method research shows can boost retention up to 4.3× over passive re-reading."}
+              ? "Not just cramming to pass the next grade. An AI tutor, flashcards, spaced review, calendar, and notes in one free app, built by students to make learning stick."
+              : "Not just cramming to pass the next grade. An AI tutor, flashcards, spaced review, calendar, notes, and more in one free app, built by students around active recall, the method research shows can boost retention up to 4.3× over re-reading."}
           </p>
           <div className="lp-in" style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 36, animationDelay: ".19s" }}>
             <button onClick={onGetStarted} className="lp-cta" style={{ padding: "14px 28px", borderRadius: 13, fontSize: 15.5 }}>Get started — it's free</button>
             <button onClick={onSignIn} className="lp-ghost" style={{ padding: "14px 26px", borderRadius: 13, fontSize: 15.5 }}>I already have an account</button>
           </div>
           <div className="lp-in" style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 48, animationDelay: ".26s" }}>
-            <span className="lp-chip">{star} 6 study tools, one app</span>
+            <span className="lp-chip">{star} 100% student-built</span>
             <span className="lp-chip">{flame} Streaks &amp; XP</span>
+            <span className="lp-chip">Free, no ads</span>
             <span className="lp-chip">Syncs across devices</span>
           </div>
         </div>
@@ -3429,11 +3445,11 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         {/* mission */}
         <div id="mission" style={{ maxWidth: 780, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", textAlign: "center", scrollMarginTop: 80 }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Our mission</div>
-          <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Great studying shouldn't cost anything</h2>
+          <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Built by students, built to last</h2>
           <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 620, margin: "18px auto 0", textWrap: "balance" }}>
             {mobile
-              ? "F-Minus AI is a nonprofit built entirely by students, around the study problems we've lived ourselves. It's free, and it's staying that way — because effective, AI-enhanced studying should be within reach of every student, everywhere."
-              : "F-Minus AI is a nonprofit, built entirely by students — so every pain point we've designed around is one we've actually lived: the scattered notes, the tools that don't talk to each other, the studying that doesn't stick. It's free, and it's staying that way, because a better way to learn shouldn't be locked behind a paywall. Our goal is to put genuinely effective, AI-enhanced studying in reach of every student, everywhere — not just the ones who can pay for it."}
+              ? "Most study apps help you pass the next test. We want habits that stay with you for life. F-Minus is a nonprofit built entirely by students, so we build what students need and ship it fast, often the same day you ask. We run lean, so F-Minus can stay free for every student."
+              : "Most study apps are built to get you through the next test. We're building something different: study habits that stay with you long after the grade is in. F-Minus is a nonprofit built entirely by students, so every problem we solve is one we've lived ourselves, and there's no company process in the way. When students ask for something, we often ship it the same day. We run lean with no ads, which is how F-Minus can stay sustainable and free for every student, everywhere."}
           </p>
         </div>
 
@@ -3458,7 +3474,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         <div id="features" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 40px", scrollMarginTop: 80 }}>
           <div style={{ textAlign: "center", marginBottom: 40 }}>
             <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>What's inside</div>
-            <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Six tools that work together</h2>
+            <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Everything works together</h2>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: 18 }}>
             {features.map((f, i) => (
