@@ -8583,7 +8583,8 @@ function SearchableSelect({ col, isDark, T, value, onChange, options, placeholde
 // HOME PAGE
 // ============================================================
 function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQuick5, onReviewDue, onNewSet, onViewEvent }) {
-  const minimal = useContext(MinimalModeContext);
+  // Home uses the normal-mode layout in minimal mode too (minimal mode only changes its colors).
+  const minimal = false;
   const inFocus = useContext(FocusModeContext);
   const mobile = useContext(MobileModeContext);
   // Cards that have been studied before (have a dueDate) and are now due again — the genuine
@@ -18753,7 +18754,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
           Claude/ChatGPT use for chat history. On a phone a 260px column would swallow the
           screen, so there it collapses to the same slide-in overlay the panel uses. */}
       {!inPanel && !mobile && (
-        <div style={{ width: 260, flexShrink: 0, borderRight: `1px solid ${T.border}`, background: T.header, display: "flex", flexDirection: "column" }}>
+        <div style={{ width: 260, flexShrink: 0, borderRight: `1px solid ${minimal ? (isDark ? "#ffffff0d" : "rgba(13,110,100,0.08)") : T.border}`, background: minimal ? "transparent" : T.header, display: "flex", flexDirection: "column" }}>
           {renderChatList()}
         </div>
       )}
@@ -19082,7 +19083,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       {/* Input */}
       <div style={phoneUI
         ? { padding: "6px 0 10px", display: "flex", flexShrink: 0 }
-        : { padding: `10px ${chatSideR} 10px ${chatSideL}`, borderTop: `1px solid ${T.border}`, background: T.header, display: "flex", gap: 8, flexShrink: 0, alignItems: "flex-end" }}>
+        : { padding: `10px ${chatSideR} 10px ${chatSideL}`, borderTop: `1px solid ${minimal ? (isDark ? "#ffffff0d" : "rgba(13,110,100,0.08)") : T.border}`, background: minimal ? "transparent" : T.header, display: "flex", gap: 8, flexShrink: 0, alignItems: "flex-end" }}>
         {renderComposer()}
       </div>
       </>)}
