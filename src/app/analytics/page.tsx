@@ -22,6 +22,7 @@ type Stats = {
   setsCreated: number;
   notesCreated: number;
   flashcardsCreated: number;
+  feedback?: { at: string; name: string; email: string; page: string; text: string }[];
 };
 
 function fmtDuration(seconds: number) {
@@ -146,6 +147,17 @@ export default function AnalyticsDashboard() {
                   .sort((a, b) => b[1].sessionCount - a[1].sessionCount)
                   .map(([theme, v]) => [theme, `${fmtDuration(v.avgSeconds)} (${v.sessionCount} sessions)`])}
               />
+            </div>
+
+            <div style={{ background: "#181818", border: "1px solid #2a2a2a", borderRadius: 10, padding: "16px 20px", marginTop: 16 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "#9aa", marginBottom: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>Feedback ({(stats.feedback || []).length})</div>
+              {!(stats.feedback || []).length && <div style={{ color: "#666", fontSize: 14 }}>No feedback yet.</div>}
+              {(stats.feedback || []).map((f, i) => (
+                <div key={i} style={{ padding: "10px 0", borderTop: "1px solid #232323", fontSize: 14 }}>
+                  <div style={{ color: "#9aa", fontSize: 12, marginBottom: 4 }}>{new Date(f.at).toLocaleString()} · {f.name || "(no name)"} {f.email ? `<${f.email}>` : ""}{f.page ? ` · ${f.page}` : ""}</div>
+                  <div style={{ whiteSpace: "pre-wrap", color: "#e5e5e5" }}>{f.text}</div>
+                </div>
+              ))}
             </div>
 
             <div style={{ color: "#555", fontSize: 12, marginTop: 24 }}>

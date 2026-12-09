@@ -17,6 +17,7 @@ export async function sendTeamEmail(mail: { subject: string; plain: string; html
       headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from: FROM, to: [TO], subject: mail.subject, text: mail.plain, html: mail.html, ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
+    if (!r.ok) console.error("[mail] Resend failed", r.status, (await r.text().catch(() => "")).slice(0, 300));
     return r.ok;
   }
   const r = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(TO)}`, {
@@ -25,5 +26,9 @@ export async function sendTeamEmail(mail: { subject: string; plain: string; html
     body: JSON.stringify({ _subject: mail.subject, _template: "box", _captcha: "false", ...(replyTo ? { _replyto: replyTo } : {}), Report: mail.plain }),
   });
   const data = await r.json().catch(() => ({}));
-  return r.ok && String(data?.success) !== "false";
+  const ok = r.ok && String(data?.success) !== "false";
+  // FormSubmit's usual failure is "needs Activation": its first message emails the inbox an
+  // Activate link that has to be clicked once. The reason shows up in the server logs.
+  if (!ok) console.error("[mail] FormSubmit failed", r.status, JSON.stringify(data).slice(0, 300));
+  return ok;
 }

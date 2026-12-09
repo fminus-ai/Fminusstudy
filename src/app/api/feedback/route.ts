@@ -15,6 +15,8 @@ import { sendTeamEmail, escHtml } from "@/lib/mail";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const GEMINI_KEY = process.env.GEMINI_API_KEY;
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const admin = SB_URL && SERVICE_KEY ? createClient(SB_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
 const authClient = SB_URL && SB_ANON ? createClient(SB_URL, SB_ANON, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
@@ -132,11 +134,20 @@ export async function POST(req: NextRequest) {
 
   const report = await summarize(text);
   const mail = buildEmail(report, text, who, ctx);
-  try {
-    const ok = await sendTeamEmail(mail, who.email);
-    if (!ok) return NextResponse.json({ ok: false, reason: "Couldn't send it right now — try again in a minute." });
-  } catch {
-    return NextResponse.json({ ok: false, reason: "Couldn't send it right now — try again in a minute." });
+  // Every message is also saved in the database (events table, event_name "feedback"), so
+  // nothing is lost when email delivery isn't working — read it in Supabase → Table Editor →
+  // events, or on the analytics dashboard's "Feedback" list.
+  let saved = false;
+  if (admin) {
+    const { error: dbErr } = await admin.from("events").insert({
+      user_id: user.id, session_id: "feedback", event_name: "feedback",
+      metadata: { text, subject: mail.subject, summary: report?.summary || "", name: who.name, email: who.email, ...ctx },
+    });
+    saved = !dbErr;
+    if (dbErr) console.error("[feedback] save failed", dbErr.message);
   }
-  return NextResponse.json({ ok: true });
+  let emailed = false;
+  try { emailed = await sendTeamEmail(mail, who.email); } catch (e) { console.error("[feedback] email threw", e); }
+  if (!emailed && !saved) return NextResponse.json({ ok: false, reason: "Couldn't send it right now — try again in a minute." });
+  return NextResponse.json({ ok: true, emailed, saved });
 }

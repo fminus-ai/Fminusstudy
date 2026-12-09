@@ -3449,6 +3449,32 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           </div>
         </div>
 
+        {/* simple by design — why the app looks and works the way it does */}
+        <div id="simple" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
+          <div style={{ textAlign: "center", marginBottom: 30 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Simple by design</div>
+            <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Less to figure out. More time to study.</h2>
+            <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 640, margin: "16px auto 0", textWrap: "balance" }}>
+              Every extra button is one more thing between you and actually studying. So F-Minus keeps it simple: a clean design, one app for everything, and a clear next step every time you open it. Less time setting up means more time learning, and that&apos;s what makes studying actually work.
+            </p>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 18 }}>
+            {[
+              { t: "Simple design", d: "Calm, uncluttered screens with only what you need. Want even less? Turn on Minimal mode.", icon: <path d="M4 6h16M4 12h10M4 18h6" /> },
+              { t: "One simple app", d: "Tutor, flashcards, calendar, and notes all work together, so you're not juggling five apps and ten tabs.", icon: <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></> },
+              { t: "Simply productive", d: "Open it and you know what to do next: resume your set, review what's due, or run a Quick 5.", icon: <path d="M5 12.5l4.5 4.5L19 7.5" /> },
+            ].map((c, i) => (
+              <div key={i} className="lp-card">
+                <div style={{ width: 40, height: 40, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: col.primary + "1a", color: col.primary, marginBottom: 14 }}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{c.icon}</svg>
+                </div>
+                <div style={{ fontWeight: 800, fontSize: 16.5, marginBottom: 6 }}>{c.t}</div>
+                <div style={{ fontSize: 14.5, color: T.textMuted, lineHeight: 1.55 }}>{c.d}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* research strip — why it's built this way, not just what it does */}
         <div style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0" }}>
           <div style={{ textAlign: "center", marginBottom: 34 }}>

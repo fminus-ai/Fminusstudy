@@ -128,5 +128,10 @@ export async function GET(req: NextRequest) {
     setsCreated,
     notesCreated,
     flashcardsCreated,
+    // Send Feedback messages (saved by /api/feedback), newest first — the team's own inbox copy.
+    feedback: events.filter((e) => e.event_name === "feedback").slice(0, 100).map((e) => {
+      const m = (e.metadata || {}) as Record<string, unknown>;
+      return { at: e.created_at, name: String(m.name || ""), email: String(m.email || ""), page: String(m.page || ""), text: String(m.text || "") };
+    }),
   });
 }
