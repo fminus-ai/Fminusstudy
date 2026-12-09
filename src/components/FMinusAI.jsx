@@ -6909,6 +6909,8 @@ export default function FMinusAI() {
         .fc-zone:hover { background: #ffffff08 !important; }
         .fc-round:active, .fc-zone:active .fc-zone-ic { transform: scale(0.94); }
         .fc-rate { transition: transform .12s, filter .12s; }
+        @keyframes fmTourCard { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+        @keyframes fmTourPulse { 0%, 100% { outline: 0px solid transparent; } 50% { outline: 6px solid rgba(13,148,136,0.18); } }
         /* Upcoming-test heads-up card: a soft slide/fade in, and out on thumbs-up. */
         @keyframes fmRemindIn { from { opacity: 0; transform: translateY(var(--fm-rdy, -10px)) scale(0.98); } to { opacity: 1; transform: none; } }
         @keyframes fmRemindOut { to { opacity: 0; transform: translateY(var(--fm-rdy, -10px)) scale(0.97); } }
@@ -7018,7 +7020,7 @@ export default function FMinusAI() {
               <span className="stat-num" style={{ marginLeft: "auto" }}>Lvl {level}</span>
             </div>
           )}
-          <button onClick={() => navigate("settings")} title="Settings" {...navHover(page === "settings")} style={{
+          <button data-tour="settings" onClick={() => navigate("settings")} title="Settings" {...navHover(page === "settings")} style={{
             display: "flex", alignItems: "center", gap: minimalMode ? 8 : 10, width: "100%",
             minHeight: minimalMode ? 30 : 44,
             padding: minimalMode ? "6px 8px" : "8px 10px", justifyContent: "flex-start", // constant in both states — the icon never moves
@@ -7120,7 +7122,7 @@ export default function FMinusAI() {
             </>)}
 
             {minimalMode && (
-              <button onClick={() => setQuickSearchOpen(true)} title="Search (⌘K)" style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", borderRadius: 6, background: "transparent", border: `1px solid ${T.border}`, cursor: "pointer", color: T.textMuted, fontSize: 13, flexShrink: 0 }}>
+              <button data-tour="search" onClick={() => setQuickSearchOpen(true)} title="Search (⌘K)" style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", borderRadius: 6, background: "transparent", border: `1px solid ${T.border}`, cursor: "pointer", color: T.textMuted, fontSize: 13, flexShrink: 0 }}>
                 <TablerIcon id="search" size={14} color={T.textMuted} />
                 Search
               </button>
@@ -7353,7 +7355,7 @@ export default function FMinusAI() {
       {/* Hidden on phones — the floating pill eats scarce screen space there; the Tutor
           is still reachable from the sidebar drawer. Kept on desktop. */}
       {tutorBubbleRendered && !isMobile && !phoneCal && (
-        <button onClick={() => { if (soundOn) playSound("nav"); viewingBinFileId ? askTutorInPanel(viewingBinFileId) : setTutorOpen(true); }} title={viewingBinFileId ? "Ask the Tutor about this file" : "Tutor — quick access"} style={{
+        <button data-tour="askTutor" onClick={() => { if (soundOn) playSound("nav"); viewingBinFileId ? askTutorInPanel(viewingBinFileId) : setTutorOpen(true); }} title={viewingBinFileId ? "Ask the Tutor about this file" : "Tutor — quick access"} style={{
           position: "fixed", bottom: 24, right: 24, height: 60, padding: "0 22px 0 18px", borderRadius: 30,
           background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, color: readableTextOn(col.primary), border: "none",
           cursor: "pointer", display: "flex", alignItems: "center", gap: 10,
@@ -7807,7 +7809,7 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
     <div ref={ref} style={inline ? { position: "relative" } : { position: "fixed", top, right: 20, zIndex: 150 }}>
       {/* Opening the panel warms up the audio engine, so the first confetti sound doesn't
           pay its one-time startup cost in the middle of the burst. */}
-      <button onClick={() => { if (!open && soundOn) { try { getAudioCtx(); } catch {} } setOpen(!open); }} title="Checklist" className="lift" style={{
+      <button onClick={() => { if (!open && soundOn) { try { getAudioCtx(); } catch {} } setOpen(!open); }} title="Checklist" data-tour="checklist" className="lift" style={{
         width: BTN, height: BTN, borderRadius: "50%", border: `1px solid ${T.border}`, cursor: "pointer", position: "relative",
         background: open ? col.primary : T.surface, color: open ? "#fff" : col.primary,
         display: "flex", alignItems: "center", justifyContent: "center", boxShadow: inline ? "none" : "0 4px 14px rgba(0,0,0,0.12)",
@@ -8727,7 +8729,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
     <div style={{ padding: 24, maxWidth: 820, margin: "0 auto" }}>
       {/* Hero */}
       {minimal ? (
-        <div className="card" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 16 }}>
+        <div data-tour="home-hero" className="card" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 16 }}>
           <div>
             {launchTitle && <div style={{ fontSize: 13, fontWeight: 600, color: T.text, marginBottom: 6 }}>{launchTitle}{launchSub ? ` ${launchSub}` : ""}</div>}
             <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 4 }}>{inProgress ? "Continue where you left off" : "Nothing in progress"}</div>
@@ -8741,7 +8743,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
           {inProgress ? (
             <Btn col={col} onClick={() => navigate("library")} style={{ flexShrink: 0 }}>Resume</Btn>
           ) : (
-            <Btn col={col} onClick={onQuick5} style={{ flexShrink: 0 }}>Start Quick 5</Btn>
+            <Btn data-tour="quick5" col={col} onClick={onQuick5} style={{ flexShrink: 0 }}>Start Quick 5</Btn>
           )}
         </div>
       ) : (
@@ -8810,7 +8812,7 @@ function HomePage({ sets, testEvents, streak, col, isDark, T, navigate, tr, onQu
       {/* Quick 5 — one-tap adaptive burst (skip the standalone banner in Minimal mode when
           it's already the compact header's primary action, so it isn't offered twice) */}
       {!(minimal && !inProgress) && (
-      <button onClick={onQuick5} className={minimal ? "card lift" : "lift"} style={minimal ? {
+      <button data-tour="quick5" onClick={onQuick5} className={minimal ? "card lift" : "lift"} style={minimal ? {
         width: "100%", textAlign: "left", cursor: "pointer", border: `1px solid ${T.border}`, borderRadius: 8, padding: "16px 20px",
         color: T.text, background: T.surface, display: "flex", alignItems: "center", gap: 14, marginBottom: 32,
       } : {
@@ -16170,7 +16172,7 @@ function FullscreenExitIcon({ size = 17, color = "currentColor" }) {
 
 function FocusModeButton({ onClick, T, col, exit = false }) {
   return (
-    <button onClick={onClick} title={exit ? "Exit focus mode" : "Focus mode: fullscreen with nothing else on screen"} aria-label={exit ? "Exit focus mode" : "Enter focus mode"} style={{
+    <button data-tour="focus" onClick={onClick} title={exit ? "Exit focus mode" : "Focus mode: fullscreen with nothing else on screen"} aria-label={exit ? "Exit focus mode" : "Enter focus mode"} style={{
       width: 36, height: 36, borderRadius: "50%", flexShrink: 0, cursor: "pointer", padding: 0,
       border: `1px solid ${T.border}`, background: T.surface, color: col.primary,
       display: "flex", alignItems: "center", justifyContent: "center",
@@ -19824,7 +19826,7 @@ function ExplorePage({ setSets, setNotes, myId, col, isDark, T, navigate, earnBa
       <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, marginBottom: 4, color: T.text }}>Explore</div>
       <p style={{ fontSize: 13, color: T.textMuted, marginBottom: 16 }}>Flashcard sets and notes from students and from F-Minus. <a href="/sharing" target="_blank" rel="noopener noreferrer" style={{ color: col.primary, fontWeight: 600, textDecoration: "none" }}>Sharing rules</a></p>
 
-      <div role="tablist" aria-label="Explore sections" style={{ display: "flex", gap: 4, marginBottom: 16, borderBottom: `1px solid ${T.border}` }}>
+      <div data-tour="explore-tabs" role="tablist" aria-label="Explore sections" style={{ display: "flex", gap: 4, marginBottom: 16, borderBottom: `1px solid ${T.border}` }}>
         {[["library", "Sets & notes"], ["forums", "Forums"]].map(([k, label]) => (
           <button key={k} role="tab" aria-selected={exploreTab === k} onClick={() => setExploreTab(k)} style={{ background: "none", border: "none", borderBottom: `2px solid ${exploreTab === k ? col.primary : "transparent"}`, marginBottom: -1, padding: "8px 14px", cursor: "pointer", fontSize: 13.5, fontWeight: 700, color: exploreTab === k ? col.primary : T.textMuted, fontFamily: "inherit" }}>{label}</button>
         ))}
@@ -26465,40 +26467,65 @@ function BadgesPage({ earnedBadges, badgeEarnedDates, col, isDark, T }) {
 // carry action:"sampleEvent" to seed a demo calendar entry when it opens. Pages are trimmed
 // to the essentials — Home, Calendar, Tutor, Bin, Sets, Notes, Explore (no Badges/Progress).
 const TOUR_STEPS = [
-  { page: "home", target: "streak", title: "This is your streak",
-    body: "Study any day and your streak grows. Keep it alive for bonus XP, Streak Freezes to cover a missed day, and some of the rarest badges in the app." },
-  { page: "home", target: "activities", title: "Jump straight into anything",
-    body: "These shortcuts drop you straight into flashcards, the Tutor, your calendar, and the resource bin. Home is always one click from whatever you need." },
-  { page: "calendar", target: "calendar", action: "sampleEvent", title: "Never get surprised by a test",
-    body: "We've dropped a sample test on tomorrow so you can see it — open that day to edit or delete it. Add your real tests here and F-Minus counts down to each one and tells the Tutor what's coming." },
-  { page: "tutor", target: "tutor", title: "Ask Tutor anything",
-    body: "Type a question, paste a confusing paragraph, or attach a PDF or photo of a worksheet right here. Tutor explains it in plain language, builds you flashcards, and knows what's on your calendar." },
-  { page: "bin", target: "bin", title: "Your resource bin",
-    body: "Drag in PDFs, PowerPoint, Word docs, or a photo of your notes. F-Minus reads them, and you can turn any file straight into a study set or ask Tutor about it." },
-  { page: "library", target: "library", title: "Study any way you like",
-    body: "All your sets live here. Switch between Flashcards, Tests, Match, and Learn right here — the same set, four ways to drill it. Pick whichever helps it stick." },
-  { page: "notes", target: "notes", title: "Notes that do more",
-    body: "Hit + New Note to write your own, or drop a photo of paper notes here to transcribe them — then turn any note into flashcards in one click." },
-  { page: "explore", target: "explore", title: "Find ready-made sets",
-    body: "Search a topic here, or scroll the pre-made subject folders below to grab a set for your class — no need to build everything from scratch. That's the tour — go make something to study!" },
+  { page: "home", targets: ["streak", "home-hero", "activities"], title: "Welcome to your home base",
+    body: "Everything starts here. Study any day and your streak grows — keep it alive for bonus XP, levels, and Streak Freezes that cover a day you miss." },
+  { page: "home", targets: ["activities"], title: "One tap to anything",
+    body: "Shortcuts straight into flashcards, the Tutor, your calendar, and your resource bin." },
+  { page: "home", targets: ["quick5"], title: "Quick 5",
+    body: "Got two minutes? Quick 5 asks you five questions on whatever you're shakiest on, picked by spaced repetition — the study method researchers rate highest." },
+  { page: "home", targets: ["search"], title: "Find anything fast",
+    body: "Search every set, note, file and page from one box. Press ⌘K (Ctrl+K on Windows) from anywhere." },
+  { page: "calendar", targets: ["calendar"], action: "sampleEvent", title: "Never get surprised by a test",
+    body: "We added a sample test tomorrow so you can see it — open the day to edit or delete it. Add your real tests and F-Minus counts down, reminds you, and tells the Tutor what's coming." },
+  { page: "calendar", targets: ["checklist"], title: "Brain-dump checklist",
+    body: "Stressed about everything at once? Dump it all here so your head is clear to study. Calendar events can go straight onto it, and checking things off comes with a little celebration." },
+  { page: "tutor", targets: ["tutor"], title: "A tutor that actually does things",
+    body: "Ask anything, snap a photo of homework, attach a PDF, or just talk to it. It explains step by step — and it can add tests to your calendar, make flashcards, start a timer, or quiz you, all from chat." },
+  { page: "library", targets: ["askTutor"], title: "Your Tutor follows you",
+    body: "Stuck on any page? Tap Ask Tutor and it already knows what you're looking at — your note, your set, or the file you have open." },
+  { page: "library", targets: ["library"], title: "Four ways to study one set",
+    body: "Flashcards, Learn, Test, and Match — the same set, drilled four ways. Cards you miss come back sooner, and you can print any set too." },
+  { page: "notes", targets: ["notes"], title: "Notes that study back",
+    body: "Write your own, or drop in a photo or PDF of paper notes to transcribe them. Then turn any note into flashcards, a quiz, or a podcast you can listen to." },
+  { page: "bin", targets: ["bin"], title: "Your resource bin",
+    body: "Keep PDFs, slides, Word docs and photos for every class in one place. Turn any file into a study set, or ask the Tutor about it." },
+  { page: "explore", targets: ["explore-tabs", "explore"], title: "Explore & Forums",
+    body: "Grab sets and notes made by other students and by F-Minus, or jump into Forums to ask questions and help each other out." },
+  { page: "progress", targets: ["progress"], title: "See what you've got down",
+    body: "Track what you're still learning and what you've nailed. Your test scores live here too, locked behind your own PIN so they stay private." },
+  { page: "badges", targets: ["badges"], title: "50 badges to earn",
+    body: "Streaks, perfect quizzes, study sessions, sharing — there's a badge for it. Some are rare. A few are secret." },
+  { page: "home", targets: ["focus"], title: "Focus mode — our own idea",
+    body: "One tap makes F-Minus fill your whole screen with nothing else on it. Try to leave and it shows how long you've focused and how close you are to finishing a 25-minute block." },
+  { page: "home", targets: ["settings"], title: "Make it yours",
+    body: "Change your theme, turn on Minimal mode or Night mode, pick your avatar, and rename your Tutor — you can even wake it by saying its name." },
+  { page: "home", targets: [], final: true, title: "You're all set",
+    body: "That's F-Minus. Start with one thing: add your next test to the calendar, or make your first set. Small study sessions, every day — that's how it sticks." },
 ];
 
 function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
   const step = TOUR_STEPS[index];
-  const selector = `[data-tour="${step.target}"]`;
+  // A step can name several possible targets (the same idea looks different in Minimal mode
+  // or on a phone); the first one on screen wins.
+  const selector = (step.targets || []).map(t => `[data-tour="${t}"]`).join(", ");
   const [rect, setRect] = useState(null);
+  const [missing, setMissing] = useState(false);
 
-  // Re-measure on a slow interval instead of once: the target has to mount, images and
-  // fonts can reflow it, and the user can resize mid-step. Cheap enough at one rect per tick.
-  // We deliberately DON'T clear the old rect when the step changes — keeping the last known
-  // box lets the spotlight glide to the new target instead of flashing to screen-center.
+  // Re-measure on a slow interval: the target has to mount, fonts can reflow it, the user can
+  // resize mid-step. The old rect is kept briefly so the spotlight glides to the new target —
+  // but if the new step's target never shows up (e.g. hidden on this screen size), the card
+  // moves to the center instead of leaving the spotlight on the previous step's element.
   useEffect(() => {
-    let scrolled = false;
+    let scrolled = false, found = false;
+    const started = Date.now();
     const measure = () => {
-      const el = document.querySelector(selector);
-      if (!el) return; // keep the previous rect until the new target actually exists
-      const r = el.getBoundingClientRect();
-      if (!r.width && !r.height) return;
+      const el = selector ? document.querySelector(selector) : null;
+      const r = el && el.getBoundingClientRect();
+      if (!r || (!r.width && !r.height)) {
+        if (!found && Date.now() - started > (selector ? 900 : 0)) { setRect(null); setMissing(true); }
+        return;
+      }
+      found = true; setMissing(false);
       if (!scrolled && (r.top < 70 || r.bottom > window.innerHeight - 70)) {
         scrolled = true;
         el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -26511,60 +26538,93 @@ function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
     return () => { clearInterval(id); window.removeEventListener("resize", measure); };
   }, [selector]);
 
-  const PAD = 8;
-  const hole = rect && {
-    top: rect.top - PAD, left: rect.left - PAD,
-    width: rect.width + PAD * 2, height: rect.height + PAD * 2,
-  };
+  const last = index === TOUR_STEPS.length - 1;
+  // Arrow keys / Enter to move, Escape to leave.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "ArrowRight" || e.key === "Enter") { e.preventDefault(); if (last) onFinish(); else onNext(); }
+      else if (e.key === "ArrowLeft" && index > 0) { e.preventDefault(); onBack(); }
+      else if (e.key === "Escape") onFinish();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [index, last, onNext, onBack, onFinish]);
 
-  // Card sits under the highlight when there's room, above it otherwise, centered until we
-  // first find the anchor (only happens for a split second before the target mounts).
-  const CARD_W = 330, CARD_EST_H = 220, GAP = 14;
+  const centered = step.final || (!rect && missing) || !rect;
+  const PAD = 8;
+  const hole = !centered && rect && { top: rect.top - PAD, left: rect.left - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 };
+
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const CARD_W = Math.min(step.final ? 400 : 350, vw - 24), CARD_EST_H = step.final ? 300 : 250, GAP = 16;
   let cardStyle;
   if (hole) {
     const below = hole.top + hole.height + GAP;
-    const fitsBelow = below + CARD_EST_H < window.innerHeight - 12;
-    const top = fitsBelow ? below : Math.max(12, hole.top - GAP - CARD_EST_H);
-    const left = Math.min(Math.max(12, hole.left + hole.width / 2 - CARD_W / 2), window.innerWidth - CARD_W - 12);
-    cardStyle = { top, left };
+    const fitsBelow = below + CARD_EST_H < vh - 12;
+    const fitsAbove = hole.top - GAP - CARD_EST_H > 12;
+    // Tall targets (a whole calendar) leave no room above or below — sit beside them instead.
+    if (!fitsBelow && !fitsAbove && hole.left + hole.width + GAP + CARD_W < vw - 12) cardStyle = { top: Math.min(Math.max(12, hole.top), vh - CARD_EST_H - 12), left: hole.left + hole.width + GAP };
+    else if (!fitsBelow && !fitsAbove && hole.left - GAP - CARD_W > 12) cardStyle = { top: Math.min(Math.max(12, hole.top), vh - CARD_EST_H - 12), left: hole.left - GAP - CARD_W };
+    else {
+      const top = fitsBelow ? below : fitsAbove ? hole.top - GAP - CARD_EST_H : Math.max(12, vh - CARD_EST_H - 12);
+      const left = Math.min(Math.max(12, hole.left + hole.width / 2 - CARD_W / 2), vw - CARD_W - 12);
+      cardStyle = { top, left };
+    }
   } else {
-    cardStyle = { top: window.innerHeight / 2 - CARD_EST_H / 2, left: window.innerWidth / 2 - CARD_W / 2 };
+    cardStyle = { top: Math.max(12, vh / 2 - CARD_EST_H / 2), left: vw / 2 - CARD_W / 2 };
   }
 
-  const last = index === TOUR_STEPS.length - 1;
+  const muted = isDark ? "#94a3b8" : "#6B655C";
+  const total = TOUR_STEPS.length;
+  const ease = "cubic-bezier(.22,.61,.36,1)";
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 900 }}>
       {/* Full-screen blocker keeps the app underneath inert — the tour drives the pages itself. */}
-      <div style={{ position: "absolute", inset: 0, background: hole ? "transparent" : "rgba(0,0,0,0.6)" }} />
+      <div style={{ position: "absolute", inset: 0, background: hole ? "transparent" : "rgba(0,0,0,0.62)", transition: "background 0.3s ease" }} />
       {hole && (
         <div style={{
           position: "absolute", ...hole, borderRadius: 14, pointerEvents: "none",
-          boxShadow: `0 0 0 9999px rgba(0,0,0,0.62), 0 0 0 3px ${col.primary}`,
-          transition: "top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease",
+          boxShadow: `0 0 0 9999px rgba(0,0,0,0.62), 0 0 0 3px ${col.primary}, 0 0 28px 4px ${col.primary}88`,
+          transition: `top 0.35s ${ease}, left 0.35s ${ease}, width 0.35s ${ease}, height 0.35s ${ease}`,
+          animation: "fmTourPulse 2.2s ease-in-out infinite",
         }} />
       )}
-      <div style={{
+      <div key={index} style={{
         position: "absolute", ...cardStyle, width: CARD_W,
-        background: isDark ? "#1e2530" : "#fff", color: isDark ? "#e2e8f0" : "#333",
-        borderRadius: 14, padding: 20, boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
-        transition: "top 0.25s ease, left 0.25s ease",
+        background: isDark ? "#1e2530" : "#fff", color: isDark ? "#e2e8f0" : "#2B211C",
+        borderRadius: 16, padding: step.final ? "28px 24px 22px" : 20, boxShadow: "0 24px 60px rgba(0,0,0,0.35)",
+        textAlign: step.final ? "center" : "left",
+        animation: `fmTourCard 0.32s ${ease} both`,
       }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: col.primary, marginBottom: 6 }}>
-          Step {index + 1} of {TOUR_STEPS.length}
+        {/* Progress: one segment per step, filled up to this one. */}
+        <div style={{ display: "flex", gap: 3, marginBottom: 14 }} aria-hidden>
+          {TOUR_STEPS.map((_, i) => (
+            <div key={i} style={{ flex: 1, height: 4, borderRadius: 2, background: i <= index ? col.primary : (isDark ? "#ffffff1c" : "#0000000f"), transition: "background 0.3s ease" }} />
+          ))}
         </div>
-        <div style={{ fontWeight: 800, fontSize: 17, marginBottom: 8 }}>{step.title}</div>
-        <div style={{ fontSize: 13, lineHeight: 1.6, opacity: 0.85 }}>{step.body}</div>
+        {step.final ? (
+          <div style={{ width: 56, height: 56, borderRadius: 16, background: col.primary, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", margin: "4px auto 14px" }}>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+          </div>
+        ) : (
+          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: col.primary, marginBottom: 6 }}>
+            {index + 1} of {total}
+          </div>
+        )}
+        <div style={{ fontWeight: 800, fontSize: step.final ? 21 : 17, marginBottom: 8 }}>{step.title}</div>
+        <div style={{ fontSize: 13.5, lineHeight: 1.6, opacity: 0.85 }}>{step.body}</div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 18 }}>
-          <button onClick={onFinish} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 12, color: isDark ? "#94a3b8" : "#6B655C", padding: 0 }}>Skip tour</button>
-          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+          {!last && <button onClick={onFinish} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 12, color: muted, padding: 0 }}>Skip tour</button>}
+          <div style={{ marginLeft: last ? 0 : "auto", flex: last ? 1 : undefined, display: "flex", alignItems: "center", justifyContent: last ? "center" : undefined, gap: 8 }}>
             {index > 0 && (
               <button onClick={onBack} style={{ padding: "8px 14px", borderRadius: 9, border: `1px solid ${isDark ? "#ffffff2b" : "#e2e8f0"}`, background: "transparent", color: "inherit", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Back</button>
             )}
-            <button onClick={last ? onFinish : onNext} style={{ padding: "8px 18px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
-              {last ? "Finish" : "Next"}
+            <button onClick={last ? onFinish : onNext} style={{ padding: last ? "10px 22px" : "8px 18px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13.5, fontWeight: 700 }}>
+              {last ? "Start studying" : "Next"}
             </button>
           </div>
         </div>
+        {!last && <div style={{ fontSize: 10.5, color: muted, marginTop: 10, opacity: 0.8 }}>Tip: use ← → on your keyboard</div>}
       </div>
     </div>
   );
@@ -26584,7 +26644,7 @@ function TourIntro({ onYes, onNo, col, isDark }) {
         <div style={{ width: 56, height: 56, borderRadius: 14, background: col.primary, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30, fontWeight: 800, margin: "0 auto 14px" }}>F</div>
         <div style={{ fontWeight: 800, fontSize: 22, marginBottom: 10 }}>Welcome to F-Minus AI</div>
         <div style={{ fontSize: 14, lineHeight: 1.6, opacity: 0.85, marginBottom: 24 }}>
-          Would you like a quick tour to familiarize you with our options?
+          Take a 1-minute tour of everything F-Minus can do — the Tutor, flashcards, your calendar, Focus mode, Forums, and more.
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <button onClick={onYes} style={{ padding: "13px 18px", borderRadius: 12, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 15, fontWeight: 700 }}>
