@@ -15648,7 +15648,12 @@ function renderInlineMd(text, keyBase) {
   let last = 0, m, k = 0;
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) out.push(<MathText key={`${keyBase}-p${k}`}>{text.slice(last, m.index)}</MathText>);
-    if (m[1] !== undefined) out.push(<strong key={`${keyBase}-${k}`}><MathText>{m[1]}</MathText></strong>);
+    // A lone bolded Chinese/Japanese/Korean character in the middle of a sentence ("精心**把**自己")
+    // is almost always the model's bold landing on the wrong character (it can't reliably place
+    // ** between CJK characters), which reads as random bolding — show it as plain text instead.
+    const cjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+    if (m[1] !== undefined && m[1].length === 1 && cjk.test(m[1]) && cjk.test(text[m.index - 1] || "") && cjk.test(text[m.index + m[0].length] || "")) out.push(<MathText key={`${keyBase}-${k}`}>{m[1]}</MathText>);
+    else if (m[1] !== undefined) out.push(<strong key={`${keyBase}-${k}`}><MathText>{m[1]}</MathText></strong>);
     else if (m[2] !== undefined) out.push(<code key={`${keyBase}-${k}`} style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.9em", background: "rgba(127,127,127,0.15)", padding: "1px 5px", borderRadius: 5 }}>{m[2]}</code>);
     else if (m[3] !== undefined) out.push(<em key={`${keyBase}-${k}`}><MathText>{m[3]}</MathText></em>);
     last = m.index + m[0].length;
@@ -17626,6 +17631,7 @@ Formatting rules (important):
 - Write any math expression as real LaTeX so it renders as properly typeset symbols instead of confusing plain-text approximations — wrap inline math in single dollar signs like $x^2 + 3$, and a standalone equation that deserves its own line in double dollar signs like $$\\frac{a}{b} = c$$. Use real LaTeX commands: \\frac{}{} for fractions, \\sqrt{}, ^{} for exponents, _{} for subscripts, \\times or \\cdot for multiplication (never a bare *), \\div, \\pi, \\theta and other greek letters by name, \\leq \\geq \\neq \\pm \\to, \\sum, \\int, and so on. Never use \\( \\) or \\[ \\] — only $ and $$. Never use a dollar sign for currency — write a dollar amount in words instead (e.g. "20 dollars"), since $ is reserved for math here.
 - Wrap every genuine mathematical expression this way, even a short one like a single variable or a simple sum — the point is that symbols always render as real typeset math, not that only "complicated" ones do.
 - Keep an entire $...$ or $$...$$ expression on one single line — never start the $$ on one line and put the equation or the closing $$ on the next; the renderer reads math one line at a time and a split expression won't render.
+- Chinese, Japanese and Korean text: never bold single characters inside a sentence — your ** markers land on the wrong character there and it looks like random bolding. Bold only the things that matter: the final answers (e.g. in an answer list like "“小旗”前填 **的**"), a key term, or a short whole phrase. To show a filled-in blank inside a copied sentence, put the answer in 【】 brackets instead, e.g. 三角形【的】小旗. Copy the original sentence exactly, character for character — don't drop or change characters.
 - You may use light markdown for emphasis: **bold** for key terms or takeaways, *italics* for gentle emphasis, and \`backticks\` for code, variable names, or exact values. Use it purposefully, not on every line. Do NOT use markdown tables, images, or "#" headings (use a "Step 1:"-style label line for steps instead).
 - When you work through steps, label them on their own line like "Step 1:", "Step 2:", and so on.
 - Do NOT open every reply with a generic greeting like "Hey there!", "Hi!", or "Hey!" — that gets repetitive fast in an ongoing chat. Just get straight into the actual answer. A greeting is only fine in the very first message of a brand-new conversation.
