@@ -4889,6 +4889,14 @@ export default function FMinusAI() {
   const dismissTestReminder = (eventId) => {
     setDismissedTestReminders(prev => prev.includes(eventId) ? prev : [...prev, eventId]);
   };
+  // A one-time heads-up about the next test/deadline in the coming week — a floating card on
+  // every page (it used to be a full-width bar inside the Tutor only). Shown until thumbs-upped,
+  // then gone for good for that event (dismissedTestReminders).
+  const soonestTest = (testEvents || [])
+    .filter(e => e.date && !dismissedTestReminders.includes(e.id))
+    .map(e => ({ ...e, daysAway: daysUntil(e.date) }))
+    .filter(e => e.daysAway >= 0 && e.daysAway <= 7)
+    .sort((a, b) => a.daysAway - b.daysAway)[0];
   const trackStudySession = (setId) => {
     setStudiedSetIds(prev => prev.includes(setId) ? prev : [...prev, setId]);
   };
@@ -7359,6 +7367,26 @@ export default function FMinusAI() {
 
       {/* Toast */}
       <ToastStack notifications={toasts} isDark={isDark} col={col} />
+      {/* Upcoming-test heads-up — floating card on every page (see soonestTest). */}
+      {soonestTest && account && !focusMode && page !== "study" && (
+        <div role="status" style={isPhone
+          ? { position: "fixed", left: 12, right: 12, bottom: showTabBar ? 76 : 16, zIndex: 305 }
+          : { position: "fixed", top: 70, right: 80, width: 360, zIndex: 305 }}>
+          <div className="card" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 14px 14px 16px", background: T.surface, border: `1px solid ${col.primary}44`, borderRadius: 16, boxShadow: "var(--sh-lg)", animation: "bubbleIn 0.2s cubic-bezier(.34,1.56,.64,1) both" }}>
+            <div style={{ width: 44, height: 44, borderRadius: 12, background: isDark ? col.primary + "26" : col.light, color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5" /><path d="M3 9.5h18M8 2.5v4M16 2.5v4" /></svg>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: col.primary, textTransform: "uppercase", letterSpacing: "0.04em" }}>{soonestTest.daysAway === 0 ? "Today" : soonestTest.daysAway === 1 ? "Tomorrow" : `In ${soonestTest.daysAway} days`}{soonestTest.time ? ` · ${formatEventTime(soonestTest.time)}` : ""}</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>{soonestTest.title}</div>
+              <div style={{ fontSize: 12, color: T.textMuted, marginTop: 1 }}>Just a heads up.</div>
+            </div>
+            <button onClick={() => dismissTestReminder(soonestTest.id)} title="Got it, don't remind me again" aria-label="Got it, don't remind me again" style={{ width: 40, height: 40, borderRadius: 12, background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${col.primary}55`, cursor: "pointer", color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 10v12" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /></svg>
+            </button>
+          </div>
+        </div>
+      )}
       {celebration && <ShareCelebration data={celebration} onDone={endCelebration} T={T} isDark={isDark} col={col} />}
       {/* Background job pills — rendered outside the per-page conditional above, so they stay
           visible no matter which tab is active. The generation itself was never actually killed
@@ -16945,7 +16973,7 @@ function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
   );
 }
 
-function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, lastActionText, onFlipCard, binFiles, testEvents, dismissedTestReminders, onDismissTestReminder, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
+function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, lastActionText, onFlipCard, binFiles, testEvents, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -17142,13 +17170,6 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
   const canUseNativeCamera = useCanUseNativeCamera();
   const [showCamera, setShowCamera] = useState(false);
 
-  // A one-time heads-up instead of the AI re-nagging about the same upcoming test on every
-  // reply: shown once per test until thumbs-upped, then it's gone for good (dismissedTestReminders).
-  const soonestTest = testEvents
-    .filter(e => !dismissedTestReminders.includes(e.id))
-    .map(e => ({ ...e, daysAway: daysUntil(e.date) }))
-    .filter(e => e.daysAway >= 0 && e.daysAway <= 7)
-    .sort((a, b) => a.daysAway - b.daysAway)[0];
   const [quizzing, setQuizzing] = useState(false);
   const bottomRef = useRef();
   // Input box grows with what you type (like ChatGPT's) instead of scrolling internally,
@@ -18893,15 +18914,6 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
         </div>
       )}
 
-      {soonestTest && (
-        <div style={{ flexShrink: 0, margin: "10px 12px 0", padding: "10px 12px", borderRadius: 10, background: isDark ? col.primary + "1a" : col.light, border: `1px solid ${col.primary}33`, display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 16, flexShrink: 0 }}>📅</span>
-          <span style={{ fontSize: 12.5, color: T.text, flex: 1 }}>
-            <strong>{soonestTest.title}</strong> is {soonestTest.daysAway === 0 ? "today" : soonestTest.daysAway === 1 ? "tomorrow" : `in ${soonestTest.daysAway} days`}{soonestTest.time ? ` at ${formatEventTime(soonestTest.time)}` : ""} — just a heads up.
-          </span>
-          <button onClick={() => onDismissTestReminder(soonestTest.id)} title="Got it, don't remind me again" style={{ width: 26, height: 26, borderRadius: 7, background: "none", border: `1px solid ${col.primary}55`, cursor: "pointer", color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 13 }}>👍</button>
-        </div>
-      )}
 
       {isEmpty && phoneUI ? (
         // Phone, Claude-app style: the greeting sits in the middle of the screen and the
