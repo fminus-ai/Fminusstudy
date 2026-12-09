@@ -749,6 +749,7 @@ const playSound = (type) => {
 // one-shot callers (flashcard/quiz generation, explanations, ...) that only ever send a single
 // message and have no conversation to remember. The chat Tutor is the one caller that passes it,
 // so it can actually see what was said earlier instead of treating every turn as a fresh chat.
+const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = [], signal) {
   // postAI already retries a dead/timed-out proxy call and throws a real Error (with a real
   // message, when there is one) on anything that isn't — every caller here wraps this in
@@ -17438,15 +17439,20 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
     setStreaming(true);
     setMessages(prev => [...prev, { role: "ai", text: "", streaming: true }]);
     const tokens = full.split(/(\s+)/); // keep whitespace so spacing is preserved
-    let acc = "";
-    for (let k = 0; k < tokens.length; k++) {
-      // Stop hit mid-reveal: the full reply is already sitting in memory (the network call
-      // finished before this animation even started), so "stopping" it just means skipping
-      // straight to the end instead of continuing to type it out word by word.
+    // The whole reply is already here, so the type-out is just polish — capped at ~0.9s total
+    // no matter how long the reply is (it used to be ~30ms PER WORD, so a long answer took 10+
+    // seconds to finish appearing, which read as "the AI is slow"). Several words per frame.
+    const words = tokens.filter(t => t.trim()).length || 1;
+    const totalMs = Math.min(900, 12 * words);
+    const start = nowMs();
+    let k = 0, acc = "";
+    while (k < tokens.length) {
+      // Stop hit mid-reveal: skip straight to the end.
       if (stopRequestedRef.current) { stopRequestedRef.current = false; break; }
-      acc += tokens[k];
+      await new Promise(r => requestAnimationFrame(r));
+      const target = Math.ceil(tokens.length * Math.min(1, (nowMs() - start) / totalMs));
+      while (k < target) acc += tokens[k++];
       updateLast(acc, true);
-      if (tokens[k].trim()) await new Promise(r => setTimeout(r, 18 + Math.random() * 22));
     }
     updateLast(full, false);
     setStreaming(false);
@@ -26624,15 +26630,18 @@ function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
         if (!found && Date.now() - started > (selector ? 900 : 0)) { setRect(null); setMissing(true); }
         return;
       }
-      found = true; setMissing(false);
+      if (!found) setMissing(false);
+      found = true;
       if (!scrolled && (r.top < 70 || r.bottom > window.innerHeight - 70)) {
         scrolled = true;
         el.scrollIntoView({ block: "center", behavior: "smooth" });
       }
-      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+      // Only re-render when the target actually moved — setting a fresh object every tick
+      // re-rendered the whole overlay 8×/second for nothing.
+      setRect(prev => prev && Math.abs(prev.top - r.top) < 0.5 && Math.abs(prev.left - r.left) < 0.5 && Math.abs(prev.width - r.width) < 0.5 && Math.abs(prev.height - r.height) < 0.5 ? prev : { top: r.top, left: r.left, width: r.width, height: r.height });
     };
     measure();
-    const id = setInterval(measure, 120);
+    const id = setInterval(measure, 200);
     window.addEventListener("resize", measure);
     return () => { clearInterval(id); window.removeEventListener("resize", measure); };
   }, [selector]);
@@ -26685,7 +26694,6 @@ function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
           position: "absolute", ...hole, borderRadius: 14, pointerEvents: "none",
           boxShadow: `0 0 0 9999px rgba(0,0,0,0.62), 0 0 0 3px ${col.primary}, 0 0 28px 4px ${col.primary}88`,
           transition: `top 0.35s ${ease}, left 0.35s ${ease}, width 0.35s ${ease}, height 0.35s ${ease}`,
-          animation: "fmTourPulse 2.2s ease-in-out infinite",
         }} />
       )}
       <div key={index} style={{

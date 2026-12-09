@@ -542,7 +542,9 @@ export async function POST(req: NextRequest) {
     // exact-format action tags (<create_event>, <edit_event>, <navigate>, etc.), and a high
     // temperature was letting it occasionally narrate an action in prose without the tag that
     // actually performs it.
-    generationConfig: { maxOutputTokens: body?.max_tokens ?? 1000, temperature: 0.4 },
+    // Minimal thinking: replies start right away instead of the model reasoning first. If a
+    // model doesn't accept this setting, the request is retried once without it (below).
+    generationConfig: { maxOutputTokens: body?.max_tokens ?? 1000, temperature: 0.4, thinkingConfig: { thinkingLevel: "minimal" } },
   };
   if (body?.system) payload.systemInstruction = { parts: [{ text: String(body.system) }] };
 
@@ -570,7 +572,22 @@ export async function POST(req: NextRequest) {
     return upstreamFailure(e);
   }
 
-  const data = await resp.json();
+  let data = await resp.json();
+
+  if (!resp.ok && resp.status === 400 && /thinking/i.test(String(data?.error?.message || ""))) {
+    delete (payload.generationConfig as Record<string, unknown>).thinkingConfig;
+    try {
+      resp = await fetchWithRetry(
+        `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+        payload,
+        apiKey,
+        hasMedia ? IMAGE_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+      );
+    } catch (e) {
+      return upstreamFailure(e);
+    }
+    data = await resp.json();
+  }
 
   if (!resp.ok) {
     // Surface Gemini's own message (rate limits, bad key) rather than a bare status.
