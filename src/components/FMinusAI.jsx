@@ -3819,6 +3819,9 @@ export default function FMinusAI() {
   // Progress's "Test Scores" gradebook — subjects, each with its tests and what to work on:
   // [{ id, name, color, tests: [{ id, name, date, score, outOf, focus: [{ id, text, done }], notes }] }]
   const [testScores, setTestScores] = useState([]);
+  // True while Progress → Test Scores is unlocked with the PIN (and on screen). Only then does
+  // the Tutor get the actual scores — what you can see, it can see.
+  const [scoresVisible, setScoresVisible] = useState(false);
   // 6-digit PIN that locks Progress > Test Scores: { salt, hash } (SHA-256), or null = none yet.
   const [scoresPin, setScoresPin] = useState(null);
   // What the student calls their Tutor (Settings) — used in its replies, the Ask button, and
@@ -6415,7 +6418,7 @@ export default function FMinusAI() {
     setListenRequest({ noteId, mode, focus, download, nonce: Date.now() });
     if (page !== "notes") navigate("notes");
   };
-  const sharedProps = { onPublish: publishToExplore, publishing, onListenNote, checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, scoresPin, setScoresPin, accountEmail: account?.email || "", onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
+  const sharedProps = { scoresVisible, onScoresVisible: setScoresVisible, onPublish: publishToExplore, publishing, onListenNote, checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, scoresPin, setScoresPin, accountEmail: account?.email || "", onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -17075,7 +17078,7 @@ function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
   );
 }
 
-function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, lastActionText, onFlipCard, binFiles, testEvents, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, onLogLearning, startJob, finishJob }) {
+function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, lastActionText, onFlipCard, binFiles, testEvents, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, scoresVisible, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -17647,7 +17650,8 @@ Full app context — you can see everything the student has in F-Minus, not just
 - Files the student uploaded to their Resource Bin: ${binFiles.length ? binFiles.map(f => `"${f.name}"`).join(", ") : "none"}
 - Things to Learn (topics/skills the student is still working on — see the log_learning tag below): ${toLearnList.length ? toLearnList.join(", ") : "none yet"}
 - Learned (topics/skills already checked off): ${learnedList.length ? learnedList.join(", ") : "none yet"}
-- Topics the student wants to work on (from their own test review on the Progress page): ${describeTestScores(testScores)}. You never see their scores or grades, and you never talk about how they did — no "you're struggling", "you're weak at", "you did badly". If one of these topics fits, just offer it positively: "Let's work on ___."
+- Topics the student wants to work on (from their own test review on the Progress page): ${describeTestScores(testScores)}.
+${scoresVisible ? `- Test scores — the student has Progress → Test Scores UNLOCKED and on screen right now, so you can see exactly what they see. Answer questions about any score directly and accurately from this list (name, score, percent, date): ${describeScoreDetails(testScores)}. Read each entry literally, even joke or odd ones. Be encouraging, never harsh.` : `- Test scores are PIN-locked right now, so you can't see any score or grade. If the student asks about a score, say you can't see it while it's locked and that you will as soon as they unlock Test Scores on the Progress page — never guess a score from a title. Don't talk about how they did ("you're struggling", "you did badly"); if one of the topics above fits, just offer it positively: "Let's work on ___."`}
 
 You can see the names AND colors of the student's folders, plus their sets, notes, and Resource Bin files (listed above) — when they mention "my [folder] folder", "my green folder", a set or note by name, or ask what's in a folder or what color it is, you already know, so answer directly instead of saying you can't see it. You cannot see the inside contents of a Bin file or a set's individual flashcards beyond what's listed above, unless the student pastes the text, attaches it, or it's the set/note currently open with you. When the student mentions "my file", "my notes", "my PowerPoint", "my worksheet", or asks what they should study, refer to these by name, help them decide which to focus on, and remind them they can turn any file into flashcards, a quiz, or notes from the Resource Bin.
 
@@ -25607,8 +25611,14 @@ function PinField({ value, onChange, onDone, T, col, autoFocus, label }) {
     </div>
   );
 }
-function TestScoresGate({ pin, setPin, accountEmail, panel, col, isDark, T, children }) {
+function TestScoresGate({ pin, setPin, accountEmail, panel, col, isDark, T, children, onVisibleChange }) {
   const [unlocked, setUnlocked] = useState(false);
+  // Tell the app (→ the Tutor) whether the scores are open on screen right now; leaving the
+  // page or locking hides them from the Tutor again.
+  useEffect(() => {
+    if (onVisibleChange) onVisibleChange(unlocked);
+    return () => { if (onVisibleChange) onVisibleChange(false); };
+  }, [unlocked, onVisibleChange]);
   const [mode, setMode] = useState(null); // null = normal | "forgot" | "change"
   const [entry, setEntry] = useState("");
   const [first, setFirst] = useState(""); // creating: the first time it was typed
@@ -25697,6 +25707,17 @@ const subjectAvg = (subj) => {
   return ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) : null;
 };
 const scoreColor = (p) => p === null ? "#94a3b8" : p >= 90 ? "#16a34a" : p >= 80 ? "#65a30d" : p >= 70 ? "#ca8a04" : p >= 60 ? "#ea580c" : "#dc2626";
+function describeScoreDetails(subjects) {
+  if (!Array.isArray(subjects) || !subjects.length) return "none yet";
+  return subjects.map(s => {
+    const tests = (s.tests || []).map(t => {
+      const has = t.score !== null && t.score !== undefined && t.score !== "";
+      const pct = has && Number(t.outOf) > 0 ? ` (${Math.round((Number(t.score) / Number(t.outOf)) * 1000) / 10}%)` : "";
+      return `"${t.name || "test"}"${t.date ? ` on ${t.date}` : ""}: ${has ? `${t.score}${t.outOf ? `/${t.outOf}` : ""}${pct}` : "no score entered"}`;
+    });
+    return `${s.name}: ${tests.join(", ") || "no tests yet"}`;
+  }).join("; ");
+}
 function describeTestScores(subjects) {
   if (!Array.isArray(subjects)) return "none yet";
   const parts = subjects.map(s => {
@@ -25862,7 +25883,7 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
         </div>
         <input ref={importRef} type="file" accept="image/*,.pdf,.docx,.txt,.md" style={{ display: "none" }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; importTest(f); }} />
       </div>
-      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Keep track of your test scores and what to work on next. The Tutor never sees your scores, only what you want to work on.</div>
+      <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Keep track of your test scores and what to work on next. The Tutor can only see your scores while they&apos;re unlocked here. Lock them and it can&apos;t.</div>
       {!quick && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
           <button onClick={() => openQuick()} style={{ padding: "10px 16px", borderRadius: 10, border: "none", background: col.primary, color: "#fff", cursor: "pointer", fontSize: 13.5, fontWeight: 700 }}>+ Add a test score</button>
@@ -26023,7 +26044,7 @@ function TestScoresPanel({ subjects, setSubjects, sendToTutor, panel, col, isDar
   );
 }
 
-function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T, learningItems, setLearningItems, testScores, setTestScores, scoresPin, setScoresPin, accountEmail }) {
+function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, streak, lastActiveDate, earnedBadges, setActiveSet, setStudyMode, sendToTutor, navigate, col, isDark, T, learningItems, setLearningItems, testScores, setTestScores, scoresPin, setScoresPin, accountEmail, onScoresVisible }) {
   const minimal = useContext(MinimalModeContext);
   const [xpRange, setXpRange] = useState("month"); // "week" | "month" | "year" — how far back XPTrendChart plots
   const XP_RANGE_DAYS = { week: 7, month: 30, year: 365 };
@@ -26133,7 +26154,7 @@ function ProgressPage({ sets, xp, xpHistory, level, xpInLevel, xpNeeded = 100, s
         ))}
       </div>
 
-      <TestScoresGate pin={scoresPin} setPin={setScoresPin} accountEmail={accountEmail} panel={panel} col={col} isDark={isDark} T={T}>
+      <TestScoresGate onVisibleChange={onScoresVisible} pin={scoresPin} setPin={setScoresPin} accountEmail={accountEmail} panel={panel} col={col} isDark={isDark} T={T}>
         {(lock, changePin) => <TestScoresPanel subjects={testScores || []} setSubjects={setTestScores} sets={sets} sendToTutor={sendToTutor} panel={panel} col={col} isDark={isDark} T={T} onLock={lock} onChangePin={changePin} />}
       </TestScoresGate>
 
