@@ -6685,8 +6685,8 @@ export default function FMinusAI() {
            leave TOWARD somewhere, rather than just fading. Opacity is a light finishing
            touch, not the main effect. Backdrops are the one exception (a dimming veil has
            nowhere to "slide" from). */
-        @keyframes slideIn { from { opacity: 0; transform: translateX(60px); } to { opacity: 1; transform: translateX(0); } }
-        @keyframes slideOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(60px); } }
+        @keyframes slideIn { from { opacity: 0; transform: translate(16px, 4px) scale(0.97); } to { opacity: 1; transform: none; } }
+        @keyframes slideOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(12px) scale(0.98); } }
         @keyframes fadeIn { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
         @keyframes fadeOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-8px); } }
         @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
@@ -8145,7 +8145,7 @@ function ToastStack({ notifications, isDark, col }) {
   if (!rendered || !toast) return null;
   return (
     <div style={{ position: "fixed", bottom: 100, right: 24, zIndex: 9999, display: "flex", flexDirection: "column-reverse", gap: 8, maxWidth: 320, pointerEvents: "none" }}>
-      <div key={toast.id} style={{ background: isDark ? "#1e293b" : "#1e293b", color: "#fff", padding: "10px 16px", borderRadius: 10, fontSize: 13, fontWeight: 500, boxShadow: "0 4px 20px rgba(0,0,0,0.25)", animation: `${closing ? "slideOut" : "slideIn"} 0.25s ease both`, borderLeft: `3px solid ${col.primary}` }}>
+      <div key={toast.id} style={{ background: isDark ? "#1e293b" : "#1e293b", color: "#fff", padding: "10px 16px", borderRadius: 10, fontSize: 13, fontWeight: 500, boxShadow: "0 4px 20px rgba(0,0,0,0.25)", animation: closing ? "slideOut 0.22s ease-in both" : "slideIn 0.34s cubic-bezier(.22,.61,.36,1) both", borderLeft: `3px solid ${col.primary}` }}>
         {toast.msg}
       </div>
     </div>
