@@ -7391,7 +7391,10 @@ export default function FMinusAI() {
         <div role="status" style={isPhone
           ? { position: "fixed", left: 12, right: 12, bottom: showTabBar ? 76 : 16, zIndex: 305 }
           : { position: "fixed", top: 70, right: 80, width: 360, zIndex: 305 }}>
-          <div className="card" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 14px 14px 16px", background: T.surface, border: `1px solid ${col.primary}44`, borderRadius: 16, boxShadow: "var(--sh-lg)", animation: `${reminderLeaving === soonestTest.id ? "fmRemindOut 0.2s ease-in" : "fmRemindIn 0.32s cubic-bezier(.22,.61,.36,1)"} both`, "--fm-rdy": isPhone ? "10px" : "-10px" }}>
+          <div className="card lift" role="button" tabIndex={0} title="Open this day on the calendar"
+            onClick={() => { setCalendarFocusDate(soonestTest.date); navigate("calendar"); }}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCalendarFocusDate(soonestTest.date); navigate("calendar"); } }}
+            style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 14, padding: "14px 14px 14px 16px", background: T.surface, border: `1px solid ${col.primary}44`, borderRadius: 16, boxShadow: "var(--sh-lg)", animation: `${reminderLeaving === soonestTest.id ? "fmRemindOut 0.2s ease-in" : "fmRemindIn 0.32s cubic-bezier(.22,.61,.36,1)"} both`, "--fm-rdy": isPhone ? "10px" : "-10px" }}>
             <div style={{ width: 44, height: 44, borderRadius: 12, background: isDark ? col.primary + "26" : col.light, color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5" /><path d="M3 9.5h18M8 2.5v4M16 2.5v4" /></svg>
             </div>
@@ -7400,7 +7403,7 @@ export default function FMinusAI() {
               <div style={{ fontSize: 15, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>{soonestTest.title}</div>
               <div style={{ fontSize: 12, color: T.textMuted, marginTop: 1 }}>Just a heads up.</div>
             </div>
-            <button className="fm-thumb" onClick={() => thumbsUpReminder(soonestTest.id)} title="Got it, don't remind me again" aria-label="Got it, don't remind me again" style={{ width: 40, height: 40, borderRadius: 12, background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${col.primary}55`, cursor: "pointer", color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <button className="fm-thumb" onClick={(e) => { e.stopPropagation(); thumbsUpReminder(soonestTest.id); }} onKeyDown={(e) => e.stopPropagation()} title="Got it, don't remind me again" aria-label="Got it, don't remind me again" style={{ width: 40, height: 40, borderRadius: 12, background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${col.primary}55`, cursor: "pointer", color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 10v12" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /></svg>
             </button>
           </div>
