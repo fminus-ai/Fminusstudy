@@ -6024,7 +6024,10 @@ export default function FMinusAI() {
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { name: name.trim(), age_13_plus: true, agreed_terms_at: new Date().toISOString() } },
+      // The confirmation link brings you back to the site you signed up on (fminus.study), not
+      // the Supabase project's default Site URL. Needs that origin in Supabase → Authentication →
+      // URL Configuration → Redirect URLs, or Supabase ignores it and uses the Site URL.
+      options: { emailRedirectTo: typeof window !== "undefined" ? window.location.origin : undefined, data: { name: name.trim(), age_13_plus: true, agreed_terms_at: new Date().toISOString() } },
     });
     if (error) return error.message;
     if (!data.session || !data.user) {
