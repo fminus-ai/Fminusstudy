@@ -6518,7 +6518,7 @@ export default function FMinusAI() {
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
     bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
-    calendar: <CalendarPage checklist={checklist} onAddToChecklist={(text) => setChecklist(prev => (prev || []).some(i => !i.done && i.text.trim().toLowerCase() === text.trim().toLowerCase()) ? prev : [...(prev || []), { id: "ck" + Date.now(), text, done: false, urgency: 0 }])} testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
+    calendar: <CalendarPage checklist={checklist} onAddToChecklist={(text) => setChecklist(prev => (prev || []).some(i => !i.done && i.text.trim().toLowerCase() === text.trim().toLowerCase()) ? prev : [...(prev || []), { id: "ck" + Date.now(), text, done: false, urgency: 0 }])} testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} notes={notes} binFiles={binFiles} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
     tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} lastActionText={lastTutorActionText} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={null} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} setNotes={setNotes} myId={account?.id || null} userName={userName} {...sharedProps} />,
     notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
@@ -14468,7 +14468,50 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
   );
 }
 
-function CalendarPage({ checklist = [], onAddToChecklist, testEvents, setTestEvents, sets, col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, weekRequest, clearWeekRequest, startJob, finishJob, desktopZoomScale = 1 }) {
+// A generated study plan, laid out as day cards: "## Tue, Dec 10 · 30 min" headers become
+// small dated headings, "- " lines become tasks, and **bold** marks key terms. Older saved
+// plans (plain paragraphs) still render fine — anything else is just a paragraph.
+function StudyPlanView({ text, T, col, isDark }) {
+  const blocks = [];
+  let cur = null;
+  String(text || "").split("\n").forEach(raw => {
+    const line = raw.trim();
+    if (!line) return;
+    const h = line.match(/^#{1,4}\s*(.+)$/);
+    if (h) { cur = { title: h[1].replace(/\*\*/g, ""), items: [] }; blocks.push(cur); return; }
+    const b = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+    if (b && cur) { cur.items.push(b[1]); return; }
+    if (cur && cur.items.length) { cur.items.push(line); return; }
+    blocks.push({ para: line });
+  });
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {blocks.map((bl, i) => bl.para !== undefined ? (
+        <div key={i} style={{ fontSize: 13.5, lineHeight: 1.6, color: T.text, fontWeight: i === 0 ? 600 : 400 }}>{renderInlineMd(bl.para, `pp${i}`)}</div>
+      ) : (
+        <div key={i} style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 12, padding: "10px 14px" }}>
+          {(() => {
+            const [day, ...rest] = bl.title.split("·");
+            return (
+              <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: bl.items.length ? 6 : 0 }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: col.primary }}>{day.trim()}</span>
+                {rest.length > 0 && <span style={{ fontSize: 11.5, fontWeight: 600, color: T.textMuted }}>{rest.join("·").trim()}</span>}
+              </div>
+            );
+          })()}
+          {bl.items.map((it, k) => (
+            <div key={k} style={{ display: "flex", gap: 8, fontSize: 13, lineHeight: 1.55, color: T.text, padding: "3px 0" }}>
+              <span style={{ width: 6, height: 6, borderRadius: "50%", background: isDark ? col.primary : col.primary + "aa", flexShrink: 0, marginTop: 7 }} />
+              <span style={{ flex: 1, minWidth: 0 }}>{renderInlineMd(it, `pi${i}-${k}`)}</span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CalendarPage({ checklist = [], onAddToChecklist, testEvents, setTestEvents, sets, notes = [], binFiles = [], col, isDark, T, earnBadge, addNotification, addXP, trackEvent, requestConfirm, focusDate, clearFocusDate, weekRequest, clearWeekRequest, startJob, finishJob, desktopZoomScale = 1 }) {
   // Focus mode only: arrows sit beside the month name. Normal mode keeps them at the grid's edges.
   const inFocus = useContext(FocusModeContext);
   const minimal = useContext(MinimalModeContext);
@@ -14891,34 +14934,66 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
   const runPlan = async () => {
     const event = selectedEvent;
     setLoadingPlan(true);
-    const days = daysUntil(event.date);
+    const days = Math.max(0, daysUntil(event.date));
     try {
-      // Ground the plan in the student's own material for this subject — without this, the AI
-      // has nothing but a short title to go on, and every plan converges on the same generic
-      // "review your notes, take a practice quiz" filler no matter what the event actually is.
-      // But the description (when the student wrote one) is what they actually typed on
-      // purpose — it has to win over a guessed subject match, not get silently overridden by
-      // whatever study set happens to share a word with the title.
-      const t = event.title.toLowerCase();
-      const matchingSets = sets.filter(s => {
-        const subj = (s.subject || "").toLowerCase(), title = s.title.toLowerCase();
-        return (subj && (t.includes(subj) || subj.includes(t))) || t.includes(title) || title.includes(t);
-      });
-      const materialNote = matchingSets.length
-        ? `The student also has these existing study sets that share a word with the event title: ${matchingSets.map(s => `"${s.title}" (${s.cards.length} cards): ${s.cards.slice(0, 15).map(c => c.term).join(", ")}`).join(" | ")} — use their real terms ONLY if they actually match what the description above says the plan is about. If the description points somewhere else entirely, ignore these sets completely and follow the description instead.`
-        : `The student has no matching study set for this yet, so base the plan on the event's title/description only — don't invent specifics you don't have.`;
-      const details = [
-        event.description ? `The event's DESCRIPTION is: "${event.description}". This is what the student actually wrote on purpose — it is the definitive statement of what the plan is about, even if it has nothing to do with the event's title or any matched study set below. Never substitute a guessed "real" subject in its place.` : "",
-        planTime.amount.trim() ? `They have ${planTime.amount.trim()} available, TOTAL — this is a hard constraint, not a suggestion. Scale the entire plan to actually fit inside it: if that's only a few minutes, the whole plan is ONE tiny concrete task, not a multi-step schedule padded out to look bigger.` : "",
-        planTime.when.trim() ? `They'd prefer to study ${planTime.when.trim()} — schedule the plan's sessions around that.` : "",
-      ].filter(Boolean).join(" ");
-      const text = await callAI(
-        "You create study plans for students that are genuinely useful to actually DO, not filler. Every single task must be a concrete action with a clear way to tell when it's done — NEVER a bare, passive instruction like \"review your notes\", \"look over the material\", \"study X\", \"focus on Y\", \"go over Z\", or \"stay focused\" with nothing else attached; those are not tasks, they're the absence of one. Instead, name the actual retrieval technique AND the actual content together: e.g. \"Close your notes and write out the definitions of mitochondria, osmosis, and photosynthesis from memory, then check what you got wrong\" or \"Make flashcards for the 8 terms below and drill them until you get each one right twice in a row\" or \"Explain the causes of WWI out loud in under 2 minutes with no notes, then check what you left out.\" Favor active recall, self-quizzing, teaching it out loud, and writing from memory over rereading — those are the techniques that actually work, re-reading is the one to avoid recommending. Every task has to be built from the REAL terms/topics given below, never generic subject-level advice a template could produce for any student. Two plans for two different subjects, or two different amounts of time, should never come out looking like the same template with the title swapped. If the student wrote a description, that description is what the plan is actually about — full stop — even if it doesn't match the event's title or looks nothing like a normal school subject. Never quietly swap in a more \"sensible\" or guessed subject instead of what they actually described. Return plain text only, no markdown headers or bullets — just clean paragraphs or numbered steps.",
-        days <= 1
-          ? `Create a crunch-mode study plan for a student who has "${event.title}" tomorrow. ${details} ${materialNote} Match the number and length of tasks to the time actually available — do not default to a full day's worth of hourly tasks if they don't have a full day.`
-          : `Create a ${days}-day study plan for a student preparing for "${event.title}" in ${days} days. ${details} ${materialNote} Break it into daily tasks with time estimates that fit what they told you they have, naming real topics/terms from the material. Include advice on spaced repetition and what to do the night before.`
-      );
-      setPlan(text);
+      // Ground the plan in the student's own material. Matching is by meaningful words shared
+      // between the event (title + description) and each set/note/file — "Bio Unit 4 test"
+      // finds the "Cell Biology" set and the "bio ch 4 notes" note, not just exact substrings.
+      const STOP = new Set("the and for with test quiz exam final midterm unit chapter ch due assignment project homework hw class period review study notes note set a an of on in to my".split(" "));
+      const ALIAS = { bio: "biology", chem: "chemistry", calc: "calculus", geo: "geometry", alg: "algebra", hist: "history", apush: "history", lit: "literature", eng: "english", phys: "physics", span: "spanish", econ: "economics", gov: "government", psych: "psychology", stats: "statistics", cs: "computer", apcs: "computer", csp: "computer" };
+      const wordsOf = (x) => (String(x || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter(w => w.length > 1 && !STOP.has(w)).map(w => ALIAS[w] || w);
+      const want = new Set(wordsOf(`${event.title} ${event.description || ""}`));
+      const score = (x) => wordsOf(x).filter(w => want.has(w) || [...want].some(v => v.length >= 4 && (w.startsWith(v) || v.startsWith(w)))).length;
+      const topSets = sets.map(st => ({ st, n: score(`${st.title} ${st.subject || ""} ${st.folder || ""}`) })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.st);
+      const topNotes = (notes || []).map(nt => ({ nt, n: score(`${nt.title} ${nt.subject || ""} ${nt.folder || ""}`) })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.nt);
+      const topFiles = (binFiles || []).filter(f => score(f.name) > 0).slice(0, 5);
+      const plainNote = (c) => String(c || "").replace(/\{\{\/?\w+(?::[^}]*)?\}\}/g, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/data:[^\s)]+/g, "").replace(/\s+/g, " ").trim();
+      const material = [
+        ...topSets.map(st => {
+          const weak = st.cards.filter(c => (c.confidence || 0) < 3).map(c => c.term);
+          const strong = st.cards.filter(c => (c.confidence || 0) >= 3).map(c => c.term);
+          return `SET "${st.title}" (${st.cards.length} cards). Still weak on: ${weak.slice(0, 25).join("; ") || "none"}. Already solid: ${strong.slice(0, 15).join("; ") || "none yet"}.`;
+        }),
+        ...topNotes.map(nt => `NOTE "${nt.title}": ${plainNote(nt.content).slice(0, 1500)}`),
+        ...topFiles.map(f => `FILE in their Resource Bin: "${f.name}"`),
+      ].join("\n");
+      // Real dates from today to the event, plus anything else already on those days, so the
+      // plan says "Tue Dec 10" instead of "Day 1" and goes light on days that are already busy.
+      const dayRows = Array.from({ length: Math.min(days, 21) + 1 }, (_, k) => {
+        const d = new Date(); d.setDate(d.getDate() + k);
+        const ds = localDateStr(d);
+        const busy = testEvents.filter(e => e.id !== event.id && (e.date === ds || (e.endDate && e.date <= ds && e.endDate >= ds))).map(e => e.title);
+        return `${d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}${k === 0 ? " (today)" : ""}${ds === event.date ? " (EVENT DAY)" : ""}${busy.length ? ` — also has: ${busy.join(", ")}` : ""}`;
+      }).join("\n");
+      const now = new Date();
+      const brief = [
+        `EVENT: "${event.title}"${event.type ? ` (${event.type})` : ""} on ${new Date(event.date + "T00:00:00").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}${event.time ? ` at ${formatEventTime(event.time)}` : ""} — ${days === 0 ? "TODAY" : days === 1 ? "TOMORROW" : `in ${days} days`}.`,
+        event.description ? `WHAT IT COVERS (the student wrote this — it's the final word on what the plan is about): "${event.description}"` : "No description was given — work from the title.",
+        `TIME THEY HAVE (hard limit — the plan must fit inside it): ${planTime.amount.trim()}`,
+        planTime.when.trim() ? `WHEN THEY LIKE TO STUDY: ${planTime.when.trim()}` : "",
+        days === 0 ? `It's ${now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} right now.` : "",
+        `CALENDAR (only plan on these days):\n${dayRows}`,
+        material ? `THEIR OWN MATERIAL FOR THIS (use the real terms from it; skip anything that doesn't fit what the event covers):\n${material}` : "They have no matching sets, notes or files in F-Minus yet — so one early task should be making a set of the key terms (with the Tutor or from their class notes). Don't invent specific facts you aren't given.",
+      ].filter(Boolean).join("\n\n");
+      const system = `You write study plans that a student will actually follow. Make it specific, realistic, and short enough to read in 30 seconds.
+
+FORMAT (exactly this, plain text):
+- First line: one sentence saying what this plan gets them to by the event (the goal), not a greeting.
+- Then one block per study day, using the real dates from the calendar given. Each block starts with a header line like: ## Tue, Dec 10 · 30 min
+- Under each header, 1-3 tasks, each on its own line starting with "- ". Each task = a concrete action + the real content + how they know it's done. Example: "- Close your notes and write the 4 stages of mitosis from memory, then check and redo any you missed (10 min)".
+- If the event is 2+ days away, end with a "## Night before" block (2 short tasks, including sleep) and a "## Morning of" block (1-2 short tasks).
+- Bold (**like this**) only the key terms or topics, a few per day at most.
+
+RULES:
+- Fit the time they said. Each day's minutes must add up to what's in its header, and never exceed their limit. If they only have a few minutes, give ONE tiny task.
+- Use active recall: quizzing themselves, writing from memory, explaining out loud, practice problems, flashcards. Never "review your notes", "go over", "look over", "study X", or "reread".
+- Use spaced repetition: a topic learned early shows up again 1-3 days later as a quick self-quiz. Hardest/weakest material goes earliest. The last full day is a timed practice run under test conditions, not new material.
+- Start with what they're weakest on when weak cards are given.
+- Go lighter on days that already have another event.
+- When it fits naturally, point to F-Minus tools by name: the set's Learn or Test mode, Quick 5, asking the Tutor to quiz them, Focus mode for a no-distractions block. At most one tool mention per day.
+- Don't put study days after the event. Don't invent dates. No intro, no outro, no motivational filler.`;
+      const text = await callAIUntilDone(system, brief, 2000);
+      setPlan(String(text || "").trim());
     } catch { setPlan("Could not generate plan — check your connection."); }
     setLoadingPlan(false);
   };
@@ -15389,7 +15464,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
 
       {selectedEvent && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div style={{ background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 16, padding: 24, maxWidth: 500, width: "100%", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
+          <div style={{ background: isDark ? (minimal ? "#232323" : "#1c2433") : T.surface, borderRadius: 16, padding: 24, maxWidth: 560, width: "100%", maxHeight: "85vh", overflowY: "auto", border: `1px solid ${T.border}` }}>
             <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: T.text }}>Study Plan: {selectedEvent.title}</div>
             {!plan && !loadingPlan ? (
               <>
@@ -15405,7 +15480,7 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
               <>
                 {loadingPlan
                   ? <div style={{ textAlign: "center", padding: 32, color: T.textMuted }}>Generating your plan<Dots /></div>
-                  : <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.7, color: T.text, background: T.surface2, borderRadius: 10, padding: 16 }}>{plan}</div>
+                  : <StudyPlanView text={plan} T={T} col={col} isDark={isDark} />
                 }
                 {!loadingPlan && selectedEvent.plan === plan && (
                   <div style={{ fontSize: 11, color: T.textMuted, marginTop: 8 }}>✓ Saved to this event</div>
