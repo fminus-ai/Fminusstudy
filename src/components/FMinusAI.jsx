@@ -2200,9 +2200,24 @@ function DropGap({ id, isOver, col }) {
 function usePageFileDrop(onDrop) {
   const [active, setActive] = useState(false);
   const depth = useRef(0); // counts nested dragenter/leave so a child element's boundary doesn't flicker the overlay off
+  // The enter/leave count can get out of step (a child box that handles the drop itself and
+  // stops it, the overlay appearing under the pointer, a drag cancelled with Esc or dropped
+  // outside the window) — which left the "Drop files" screen stuck on. dragover fires every
+  // ~50ms for as long as a file is really over the page, so if it stops, the drag is over.
+  const idleTimer = useRef(null);
+  const keepAlive = () => {
+    clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(() => { depth.current = 0; setActive(false); }, 400);
+  };
+  useEffect(() => {
+    const reset = () => { clearTimeout(idleTimer.current); depth.current = 0; setActive(false); };
+    window.addEventListener("drop", reset, true);
+    window.addEventListener("dragend", reset, true);
+    return () => { window.removeEventListener("drop", reset, true); window.removeEventListener("dragend", reset, true); clearTimeout(idleTimer.current); };
+  }, []);
   const zoneProps = {
-    onDragEnter: (e) => { if (!e.dataTransfer.types.includes("Files")) return; e.preventDefault(); depth.current++; setActive(true); },
-    onDragOver: (e) => { if (!e.dataTransfer.types.includes("Files")) return; e.preventDefault(); },
+    onDragEnter: (e) => { if (!e.dataTransfer.types.includes("Files")) return; e.preventDefault(); depth.current++; setActive(true); keepAlive(); },
+    onDragOver: (e) => { if (!e.dataTransfer.types.includes("Files")) return; e.preventDefault(); keepAlive(); },
     onDragLeave: (e) => { e.preventDefault(); depth.current = Math.max(0, depth.current - 1); if (depth.current === 0) setActive(false); },
     onDrop: (e) => {
       e.preventDefault();
@@ -6676,7 +6691,9 @@ export default function FMinusAI() {
     : (PAGE_TITLES[page] || "Home");
   const tutorPanelOpen = tutorOpen && page !== "tutor";
   const { rendered: tutorPanelRendered, closing: tutorPanelClosing } = useExitAnimation(tutorPanelOpen, 420);
-  const tutorBubbleOpen = !tutorOpen && page !== "tutor";
+  // Hidden while a note is open: it sat right on top of the AI Writer's Send button. The note
+  // toolbar has its own "Ask Tutor about this note" button.
+  const tutorBubbleOpen = !tutorOpen && page !== "tutor" && !(page === "notes" && notesEditorOpen);
   const { rendered: tutorBubbleRendered, closing: tutorBubbleClosing } = useExitAnimation(tutorBubbleOpen, 150);
 
   const goToCreateSet = () => { setEditingSetId(null); navigate("createSet"); };
@@ -7559,7 +7576,7 @@ export default function FMinusAI() {
       {/* Toast */}
       <ToastStack notifications={toasts} isDark={isDark} col={col} />
       {/* Upcoming-test heads-up — floating card on every page (see soonestTest). */}
-      {soonestTest && account && !focusMode && page !== "study" && (
+      {soonestTest && account && !focusMode && page !== "study" && !(page === "notes" && notesEditorOpen) && (
         <div role="status" style={isPhone
           ? { position: "fixed", left: 12, right: 12, bottom: showTabBar ? 76 : 16, zIndex: 305 }
           : { position: "fixed", top: 70, right: 80, width: 360, zIndex: 305 }}>
@@ -24336,7 +24353,16 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     filesFromDataTransfer(dataTransfer).then(files => files.length && setPendingFiles(files));
   });
 
-  const WRITER_SYSTEM = "You are an expert writing assistant helping a student write essays, stories, articles, letters, or any long-form piece. You write clear, well-structured, natural-sounding prose suited to the piece's apparent level, purpose, and existing voice — never generic filler. When asked to rewrite, continue, or draft text, output ONLY the requested text: no preamble like \"Here's a rewrite:\", no explanation, no surrounding quotation marks, unless the student explicitly asked for commentary or feedback instead.";
+  const WRITER_SYSTEM = "You are an expert writing assistant helping a student write essays, stories, articles, letters, or any long-form piece. You write clear, well-structured, natural-sounding prose suited to the piece's apparent level, purpose, and existing voice — specific and concrete, never generic filler, clichés, or padding. Make it make sense: every sentence follows from the one before, sticks to the topic and the title, and never contradicts what's already in the draft. When asked to rewrite, continue, or draft text, output ONLY the requested text: no preamble like \"Here's a rewrite:\", no explanation, no surrounding quotation marks, unless the student explicitly asked for commentary or feedback instead.";
+  // The side chat writes straight into the document. It used to answer "write me an essay on X"
+  // with a plan/outline in the chat, and nothing reached the page until the student clicked a
+  // quick action — now any request to produce text comes back in a tag the app types into the note.
+  const WRITER_CHAT_RULES = `How to answer in this side chat:
+- If the student wants text written, drafted, added, continued, expanded, or finished (an essay, intro, conclusion, paragraph, story, letter, list, a section about something — anything meant to go IN the document), WRITE THE ACTUAL TEXT NOW, in full, wrapped like this: <write>the text</write>. It is typed straight into their document at the cursor. Before the tag you may add ONE short sentence (e.g. "Here's your intro."). Never answer a writing request with just a plan, an outline, questions, or "here's how you could do it" — unless they explicitly ask for a plan, outline, ideas, or brainstorm.
+- If they want the WHOLE document rewritten or changed (make it more formal, fix all the grammar, shorten my essay, reorganize it), return the complete new version wrapped like this: <replace_all>the full new document</replace_all>.
+- Only answer in plain chat (no tag) when they ask a question about their writing, want feedback, or want a plan/ideas.
+- Length: if they give a length (words, paragraphs, pages), match it. An "essay" with no length given is about 5 paragraphs. Separate paragraphs with a blank line. No markdown headings unless they ask; no "Title:" line.
+- Fit the existing draft: same topic, voice, tense, and level; don't repeat what's already written; continue from where it leaves off.`;
 
   // Reveals text into the note gradually, the way the Tutor's chat already types as it
   // "thinks" — never a silent wait followed by a sudden wall of text. Types it in right at
@@ -24346,9 +24372,18 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   const revealIntoNote = async (full) => {
     if (!restoreSavedRange()) return;
     const tokens = full.split(/(\s+)/); // keep whitespace so spacing is preserved
-    for (let k = 0; k < tokens.length; k++) {
-      document.execCommand("insertText", false, tokens[k]);
-      if (tokens[k].trim()) await new Promise(r => setTimeout(r, 14 + Math.random() * 18));
+    // Several words per frame, done in ~1.5s at most — a whole essay used to take 20+ seconds
+    // to finish typing itself out word by word.
+    const words = tokens.filter(t => t.trim()).length || 1;
+    const totalMs = Math.min(1500, 15 * words);
+    const start = nowMs();
+    let k = 0;
+    while (k < tokens.length) {
+      await new Promise(r => requestAnimationFrame(r));
+      const target = Math.ceil(tokens.length * Math.min(1, (nowMs() - start) / totalMs));
+      let chunk = "";
+      while (k < target) chunk += tokens[k++];
+      if (chunk) document.execCommand("insertText", false, chunk);
     }
     syncContentFromDom();
   };
@@ -24438,16 +24473,30 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     try {
       const history = writerMessages.map(m => ({ role: m.role, content: m.text }));
       const titleCtx = `The student is writing a note titled "${title || "Untitled"}".`;
-      const draftCtx = `Current draft so far (may be empty):\n"""${content.slice(0, 4000)}"""`;
+      const draftCtx = `Current draft so far (may be empty):\n"""${content.slice(0, 12000)}"""`;
       const prompt = sel && sel.text.trim()
         ? `${titleCtx}\n${draftCtx}\n\nThe student has this exact text highlighted in their note:\n"""${sel.text}"""\n\nTheir message: ${text}\n\nIf their message is an instruction to edit, rewrite, fix, or otherwise change the highlighted text, respond with ONLY the replacement text wrapped exactly like this: <selection_edit>the rewritten text here</selection_edit> — nothing before or after the tags. If their message is instead a question or a request for feedback/discussion about the highlighted text, just answer normally in plain text with no tags.`
-        : `${titleCtx}\n${draftCtx}\n\n${text}`;
-      const result = await callAI(WRITER_SYSTEM, prompt, 1500, history);
+        : `${titleCtx}\n${draftCtx}\n\n${WRITER_CHAT_RULES}\n\nThe student's message: ${text}`;
+      const result = sel && sel.text.trim() ? await callAI(WRITER_SYSTEM, prompt, 2000, history) : await callAIUntilDone(WRITER_SYSTEM, prompt, 4000, history);
       const editMatch = result.match(/<selection_edit>([\s\S]*?)<\/selection_edit>/);
+      const writeMatch = result.match(/<write>([\s\S]*?)(?:<\/write>|$)/);
+      const replaceMatch = result.match(/<replace_all>([\s\S]*?)(?:<\/replace_all>|$)/);
+      const lead = result.replace(/<(write|replace_all|selection_edit)>[\s\S]*$/, "").trim();
       if (editMatch && sel) {
         await revealIntoNote(editMatch[1].trim());
-        setWriterMessages(prev => [...prev, { role: "assistant", text: "Updated the highlighted text in your note." }]);
+        setWriterMessages(prev => [...prev, { role: "assistant", status: true, text: "Updated the highlighted text in your note." }]);
         setSelection(null);
+      } else if (replaceMatch && replaceMatch[1].trim()) {
+        const next = replaceMatch[1].trim();
+        setContent(next);
+        if (contentRef.current) loadContentIntoDom(next);
+        setWriterMessages(prev => [...prev, { role: "assistant", status: true, text: `${lead ? lead + " " : ""}Rewrote your document — press ⌘Z to undo.` }]);
+      } else if (writeMatch && writeMatch[1].trim()) {
+        const body = writeMatch[1].trim();
+        const before = textBeforeCaret();
+        const sep = !before.trim() ? "" : /\n\s*$/.test(before) ? "" : /\n/.test(body) || body.length > 200 ? "\n\n" : " ";
+        await revealIntoNote(sep + body);
+        setWriterMessages(prev => [...prev, { role: "assistant", status: true, text: `${lead || "Done"} — added ${body.split(/\s+/).length} words to your document.` }]);
       } else {
         await revealWriterReply(result.trim());
       }
@@ -24468,7 +24517,11 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         "You turn a student's short, rough instruction into a clear, specific, detailed prompt for a writing assistant — the kind of prompt that gets a much better result. Keep their original intent and any details they already gave; just make it more specific and complete (length, tone, structure, or key points to cover, whenever that would plausibly help). Return ONLY the rewritten prompt, nothing else.",
         draft, 300
       );
-      setWriterInput(result.trim());
+      const better = result.trim();
+      setEnhancing(false);
+      // Enhancing used to only rewrite the box and stop there — now it sends the better prompt
+      // right away, so it actually writes.
+      if (better) { sendWriterMessage(better); return; }
     } catch { addNotification("Couldn't enhance that prompt — try again."); }
     setEnhancing(false);
   };
@@ -24962,7 +25015,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         {writerMessages.map((m, i) => (
           <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", background: m.role === "user" ? col.primary : (isDark ? col.primary + "14" : T.surface2), color: m.role === "user" ? readableTextOn(col.primary) : T.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.5 }}>
             {m.role === "user" ? <span style={{ whiteSpace: "pre-wrap" }}>{m.text}</span> : <>{renderAiMessage(m.text, T, col)}{m.streaming && <span className="caret" />}</>}
-            {m.role === "assistant" && !m.streaming && m.text && (
+            {m.role === "assistant" && !m.streaming && !m.status && m.text && (
               <div style={{ marginTop: 6 }}>
                 <button type="button" onClick={() => insertWriterReply(m.text)} style={{ background: "none", border: "none", padding: 0, color: isDark ? "#fff" : col.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>Insert into note</button>
               </div>
@@ -24974,13 +25027,13 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       <textarea
         value={writerInput}
         onChange={e => setWriterInput(e.target.value)}
-        placeholder="Ask the AI Writer anything..."
+        placeholder='e.g. "write an intro about climate change" or "make my essay more formal"' 
         rows={2}
         onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendWriterMessage(); } }}
         style={{ width: "100%", boxSizing: "border-box", resize: "none", padding: 8, borderRadius: 8, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 12.5, marginBottom: 6, fontFamily: "inherit" }}
       />
       <div style={{ display: "flex", gap: 6 }}>
-        <button type="button" onClick={enhancePrompt} disabled={enhancing || !writerInput.trim()} title="Rewrite your instruction into a clearer, more detailed prompt first" style={{ flex: 1, padding: "7px 8px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: col.primary, fontSize: 11.5, fontWeight: 700, cursor: "pointer", opacity: enhancing || !writerInput.trim() ? 0.5 : 1 }}>{enhancing ? "Enhancing…" : "Enhance prompt"}</button>
+        <button type="button" onClick={enhancePrompt} disabled={enhancing || !writerInput.trim()} title="Turns your quick instruction into a detailed one, then writes it" style={{ flex: 1, padding: "7px 8px", borderRadius: 8, border: `1px solid ${T.border}`, background: "none", color: col.primary, fontSize: 11.5, fontWeight: 700, cursor: "pointer", opacity: enhancing || !writerInput.trim() ? 0.5 : 1 }}>{enhancing ? "Enhancing…" : "Enhance & write"}</button>
         <Btn col={col} onClick={() => sendWriterMessage()} disabled={writerBusy || !writerInput.trim()} style={{ padding: "7px 14px", fontSize: 12.5, minHeight: 0 }}>Send</Btn>
       </div>
     </div>
@@ -24997,7 +25050,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       {/* On desktop the bar runs all the way to the window's right edge (under the floating
           checklist/mic buttons), while everything inside it stays exactly where it was. */}
       {/* The divider under the toolbar is this bar's own bottom edge, so it runs the full width. */}
-      <div data-note-header="" style={{ position: "sticky", top: 0, zIndex: 20, background: isDark ? "#191919" : T.header, borderBottom: editing ? `1px solid ${T.border}` : "none", ...(!mobile && !tabletMode ? { marginRight: -CHECKLIST_GUTTER, paddingRight: CHECKLIST_GUTTER } : null) }}>
+      <div data-note-header="" style={{ position: "sticky", top: 0, zIndex: 20, background: minimal ? (isDark ? "rgba(26,22,20,0.72)" : "rgba(244,237,224,0.62)") : (isDark ? "#191919" : T.header), ...(minimal ? { backdropFilter: "blur(18px) saturate(1.2)", WebkitBackdropFilter: "blur(18px) saturate(1.2)" } : null), borderBottom: editing ? `1px solid ${T.border}` : "none", ...(!mobile && !tabletMode ? { marginRight: -CHECKLIST_GUTTER, paddingRight: CHECKLIST_GUTTER } : null) }}>
       {/* Google-Docs-style header: Back + title hug the left edge; every control (autosave,
           history, writing mode, save) is a compact cluster pinned to the top-right corner —
           instead of everything crammed into one narrow, centered column. */}
@@ -25065,7 +25118,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         <div style={{ padding: mobile ? "10px 16px 0" : "14px 28px 0" }}>
           {toolbar}
           {writingMode && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 8 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 10, paddingBottom: 12 }}>
               <button type="button" onClick={continueWriting} disabled={writerBusy} style={{ ...writingBtn, background: col.primary, color: "#fff", opacity: writerBusy ? 0.6 : 1 }}>Continue writing</button>
               <button type="button" onClick={writeSentence} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a sentence</button>
               <button type="button" onClick={writeParagraph} disabled={writerBusy} style={{ ...writingBtn, background: isDark ? col.primary + "1f" : T.surface2, color: col.primary, opacity: writerBusy ? 0.6 : 1 }}>Write a paragraph</button>
