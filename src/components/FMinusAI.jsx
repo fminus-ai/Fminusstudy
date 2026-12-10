@@ -15989,8 +15989,20 @@ const isTableRow = (l) => /^\s*\|.*\|\s*$/.test(l);
 const isTableSeparator = (l) => l.includes("-") && /^\s*\|?[\s:|-]+\|?\s*$/.test(l);
 const splitTableCells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 
+// Bold only what matters: when a reply bolds a big share of its text (whole sentences, every
+// label), none of it stands out — keep the bold only when it's used sparingly.
+function limitBold(text) {
+  const plainLen = text.replace(/\*\*/g, "").replace(/\s+/g, "").length || 1;
+  const boldLen = [...text.matchAll(/\*\*([^*\n]+?)\*\*/g)].reduce((n, m) => n + m[1].replace(/\s+/g, "").length, 0);
+  const runs = (text.match(/\*\*[^*\n]+?\*\*/g) || []).length;
+  if (boldLen / plainLen > 0.18 || runs > 8) {
+    // Too much: keep only short bolded terms (a few words), unbold the long ones.
+    return text.replace(/\*\*([^*\n]+?)\*\*/g, (m, inner) => (inner.trim().split(/\s+/).length <= 3 && inner.length <= 30 ? m : inner));
+  }
+  return text;
+}
 function TutorText({ text, color, headerColor }) {
-  const lines = cleanTutorRich(text).split("\n");
+  const lines = limitBold(cleanTutorRich(text)).split("\n");
   const out = [];
   let i = 0;
   while (i < lines.length) {
@@ -16005,6 +16017,13 @@ function TutorText({ text, color, headerColor }) {
       continue;
     }
     if (raw.trim() === "") { out.push(<div key={i} style={{ height: 12 }} />); i++; continue; }
+    // "Step 1: Multiply both sides by 3" — only "Step 1:" is a label; the instruction after it
+    // is normal text. Styling the whole line as a big bold heading made every reply look bold.
+    const stepLabel = raw.match(/^\s*\**\s*((?:step|part|phase)\s*\d+\s*[:.)])\s*\**\s*(\S[\s\S]*)$/i);
+    if (stepLabel) {
+      out.push(<div key={i} style={{ fontSize: 16, lineHeight: 1.7, color, margin: "10px 0 7px" }}><span style={{ fontWeight: 700, color: headerColor }}>{stepLabel[1]}</span> {renderInlineMd(stepLabel[2].replace(/^\*\*\s*/, ""), `t${i}`)}</div>);
+      i++; continue;
+    }
     if (isHeaderLine(raw)) {
       const clean = raw.replace(/^#{1,6}\s+/, "").replace(/\*\*|`/g, "").trim();
       out.push(<div key={i} style={{ fontSize: 17, fontWeight: 800, color: headerColor, margin: "14px 0 6px", lineHeight: 1.3 }}><MathText>{clean}</MathText></div>);
@@ -17982,7 +18001,7 @@ Formatting rules (important):
 - Wrap every genuine mathematical expression this way, even a short one like a single variable or a simple sum — the point is that symbols always render as real typeset math, not that only "complicated" ones do.
 - Keep an entire $...$ or $$...$$ expression on one single line — never start the $$ on one line and put the equation or the closing $$ on the next; the renderer reads math one line at a time and a split expression won't render.
 - Chinese, Japanese and Korean text: never bold single characters inside a sentence — your ** markers land on the wrong character there and it looks like random bolding. Bold only the things that matter: the final answers (e.g. in an answer list like "“小旗”前填 **的**"), a key term, or a short whole phrase. To show a filled-in blank inside a copied sentence, put the answer in 【】 brackets instead, e.g. 三角形【的】小旗. Copy the original sentence exactly, character for character — don't drop or change characters.
-- You may use light markdown for emphasis: **bold** for key terms or takeaways, *italics* for gentle emphasis, and \`backticks\` for code, variable names, or exact values. Use it purposefully, not on every line. Do NOT use markdown tables, images, or "#" headings (use a "Step 1:"-style label line for steps instead).
+- Bold sparingly: **bold** only the few things that matter most — the final answer, or 1-3 key terms. Never bold whole sentences, labels like "Step 1:", list items, or most of a line. You may use light markdown for emphasis: **bold** for key terms or takeaways, *italics* for gentle emphasis, and \`backticks\` for code, variable names, or exact values. Use it purposefully, not on every line. Do NOT use markdown tables, images, or "#" headings (use a "Step 1:"-style label line for steps instead).
 - When you work through steps, label them on their own line like "Step 1:", "Step 2:", and so on.
 - Do NOT open every reply with a generic greeting like "Hey there!", "Hi!", or "Hey!" — that gets repetitive fast in an ongoing chat. Just get straight into the actual answer. A greeting is only fine in the very first message of a brand-new conversation.
 - Do NOT use emoji anywhere in your responses (no 🎉, 😊, ✅, etc.) — plain text only. Any icons in the app's UI are handled by the app itself, not by you.`;
@@ -23077,9 +23096,12 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // block taller than a whole page just makes that one page taller instead.
   const [pageHeights, setPageHeights] = useState([1087]);
   useEffect(() => {
-    if (!PAGINATION_ENABLED || !editing || mobile) return; // mobile keeps one continuous page — see the render below
+    if (!PAGINATION_ENABLED || mobile) return; // mobile keeps one continuous page — see the render below
     const outerEl = pageOuterRef.current;
-    const contentEl = contentRef.current;
+    // Reading a note shows the same pages as writing it. In read mode the text is React's own
+    // render (NoteText), so blocks are only ever moved whole onto the next page there — never
+    // split mid-paragraph, which would mean cutting up DOM that React owns.
+    const contentEl = editing ? contentRef.current : noteSelectRef.current;
     if (!outerEl || !contentEl) return;
     // Google-Docs-style page breaks. Text flows to the bottom of a page and the very next LINE
     // continues at the top of the next page — a paragraph is split mid-way, not shoved whole
@@ -23189,6 +23211,12 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
             if (!unsplittable && !cut) break;
             if (!cut || cut.first) {
               if (atPageTop) { sheetH = bottom + PAGE_PADDING_V - sheetTop; break; } // taller than a whole page (a big image) — that page grows
+              nextSheet();
+              pushBlock(el);
+              continue;
+            }
+            if (!editing) {
+              if (atPageTop) { sheetH = bottom + PAGE_PADDING_V - sheetTop; break; }
               nextSheet();
               pushBlock(el);
               continue;
@@ -23305,7 +23333,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       contentEl.querySelectorAll("[data-pg-spacer]").forEach(sp => { const parent = sp.parentNode; sp.remove(); parent && parent.normalize(); });
       contentEl.querySelectorAll("[data-pg-break]").forEach(el => { el.style.marginTop = ""; el.removeAttribute("data-pg-break"); });
     };
-  }, [editing, mobile, pageZoom]);
+  }, [editing, mobile, pageZoom, activeNote ? (activeNote.id || "new") : null]); // eslint-disable-line react-hooks/exhaustive-deps
   const [writerMessages, setWriterMessages] = useState([]); // [{ role: "user"|"assistant", text, streaming? }]
   const [writerInput, setWriterInput] = useState("");
   const [writerBusy, setWriterBusy] = useState(false);
@@ -25151,9 +25179,9 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
           // itself to THIS box via inset:0) always has enough room for every page + the gaps
           // between them — the foreground content's own natural height alone wouldn't quite
           // cover that once gaps are added in.
-          minHeight: (PAGINATION_ENABLED && editing && !mobile) ? pageHeights.reduce((a, b) => a + b, 0) + (pageHeights.length - 1) * PAGE_GAP : undefined,
+          minHeight: (PAGINATION_ENABLED && !mobile) ? pageHeights.reduce((a, b) => a + b, 0) + (pageHeights.length - 1) * PAGE_GAP : undefined,
         }}>
-          {PAGINATION_ENABLED && editing && !mobile && (
+          {PAGINATION_ENABLED && !mobile && (
             // Stacked "sheet" backdrop — see PAGE_ASPECT's comment above. The one real
             // contentEditable (or, in read mode, NoteText) sits on top of this, transparent,
             // completely unaffected by it — same page breaks either way, so the note doesn't
@@ -25182,12 +25210,12 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
           )}
         <div style={{
           position: "relative", zIndex: 1, boxSizing: "border-box",
-          background: (PAGINATION_ENABLED && editing && !mobile) ? "transparent" : "#ffffff",
-          border: (PAGINATION_ENABLED && editing && !mobile) ? "none" : "1px solid #e9e9e7",
+          background: (PAGINATION_ENABLED && !mobile) ? "transparent" : "#ffffff",
+          border: (PAGINATION_ENABLED && !mobile) ? "none" : "1px solid #e9e9e7",
           borderRadius: 6,
-          boxShadow: (PAGINATION_ENABLED && editing && !mobile) ? "none" : (isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)"),
+          boxShadow: (PAGINATION_ENABLED && !mobile) ? "none" : (isDark ? "0 20px 50px rgba(0,0,0,0.5)" : "0 1px 3px rgba(15,23,42,0.06), 0 20px 45px rgba(15,23,42,0.10)"),
           padding: mobile ? "24px 20px" : "64px 72px",
-          minHeight: mobile ? "60vh" : (editing ? undefined : "calc(100vh - 210px)"),
+          minHeight: mobile ? "60vh" : undefined,
         }}>
       {editing ? (
         // Keys matter here: without them React matched the view's unkeyed fragment against
