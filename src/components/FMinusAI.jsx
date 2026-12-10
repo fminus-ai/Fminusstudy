@@ -2599,7 +2599,6 @@ function releaseMic() {
   if (!sharedMicUsers && sharedMic) sharedMic.getAudioTracks().forEach(t => { t.enabled = false; });
 }
 const CAMERA_CONSTRAINTS = { video: { facingMode: "environment", width: { ideal: 2560 }, height: { ideal: 1440 } }, audio: false };
-const CAMERA_KEEP_MS = 5 * 60 * 1000;
 let sharedCam = null, sharedCamTimer = null, sharedCamPending = null;
 // `fresh` throws away the kept-alive stream and asks for a brand-new one. A cached stream can
 // still say "live" while sending no frames (laptop slept, another app like FaceTime/Zoom grabbed
@@ -2618,11 +2617,14 @@ async function acquireCamera(fresh = false) {
   sharedCam.getVideoTracks().forEach(t => { t.enabled = true; });
   return sharedCam;
 }
+// Closing the camera really stops it (light off, device freed) instead of keeping a disabled
+// stream around — a disabled-then-re-enabled stream came back as a black picture on the
+// second photo, which only a page reload fixed.
 function releaseCamera() {
+  clearTimeout(sharedCamTimer); sharedCamTimer = null;
   if (!sharedCam) return;
-  sharedCam.getVideoTracks().forEach(t => { t.enabled = false; });
-  clearTimeout(sharedCamTimer);
-  sharedCamTimer = setTimeout(() => { sharedCam?.getTracks().forEach(t => t.stop()); sharedCam = null; sharedCamTimer = null; }, CAMERA_KEEP_MS);
+  sharedCam.getTracks().forEach(t => t.stop());
+  sharedCam = null;
 }
 async function ensureMicAccess() {
   if (typeof window !== "undefined" && window.isSecureContext === false) return "Voice features need a secure (https) connection.";
@@ -21321,20 +21323,35 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
     let permStatus = null;
     setReady(false); setError("");
 
+    // A real picture, not an all-black frame (what a stuck camera stream sends).
+    const probe = document.createElement("canvas"); probe.width = 16; probe.height = 16;
+    const looksBlack = (video) => {
+      try {
+        const g = probe.getContext("2d", { willReadFrequently: true });
+        g.drawImage(video, 0, 0, 16, 16);
+        const d = g.getImageData(0, 0, 16, 16).data;
+        let max = 0;
+        for (let i = 0; i < d.length; i += 4) max = Math.max(max, d[i], d[i + 1], d[i + 2]);
+        return max < 14;
+      } catch { return false; }
+    };
     // Resolves true once the <video> is actually showing frames (not just "playing" a stream
     // that never delivers any — which looks like a black box).
     const waitForFrames = (video, ms) => new Promise(resolve => {
       const start = Date.now();
       const tick = () => {
         if (cancelled) return resolve(false);
-        if (video.videoWidth > 0 && video.readyState >= 2) return resolve(true);
+        if (video.videoWidth > 0 && video.readyState >= 2 && !looksBlack(video)) return resolve(true);
         if (Date.now() - start > ms) return resolve(false);
         setTimeout(tick, 100);
       };
       tick();
     });
 
-    const attempt = async (fresh = retryTick > 0) => {
+    // Always a brand-new camera stream when the window opens — the same thing a page reload
+    // does. Reusing the kept-alive stream (tracks switched off, then back on) gave a black
+    // picture the second time on Safari/Chrome even though the stream claimed to be live.
+    const attempt = async (fresh = true, retry = 0) => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
         // Without explicit resolution constraints, browsers often default to a fairly low-res
@@ -21348,11 +21365,11 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
         if (video) {
           if (video.srcObject !== stream) video.srcObject = stream;
           await video.play().catch(() => {});
-          if (!(await waitForFrames(video, 3000))) {
+          if (!(await waitForFrames(video, 3500))) {
             if (cancelled) return;
             streamRef.current = null; releaseCamera();
-            // A dead kept-alive stream: retry once with a brand-new camera stream.
-            if (!fresh) return attempt(true);
+            // Still black: try once more with a brand-new stream before giving up.
+            if (retry < 1) return attempt(true, retry + 1);
             setError("The camera isn't sending a picture. Close any other app using the camera (FaceTime, Zoom, Photo Booth) and press Try Again.");
             return;
           }
