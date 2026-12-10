@@ -335,7 +335,11 @@ function normalizeEventTime(raw) {
 // request to change something in the app (see the <app_action> retry in TutorPage).
 // Asking for a note to be read aloud / turned into a podcast or audio file.
 const AUDIO_INTENT = /\b(podcast|read\b[^.?!]{0,40}\b(out loud|aloud|out|to me)|(say|speak) (it|this|that|my notes?)\b|audio( file| version)?|recording|record (it|this|that|my notes?)|listen to (it|this|that|my notes?|the notes?)|narrat(e|ion))\b/i;
-const APP_CHANGE_INTENT = /\b((add|put|insert|include|append|throw|stick)\b[^.?!]*\b(cards?|flashcards?|terms?|words?|vocab\w*|definitions?)\b[^.?!]*\b(to|into|in|onto)\b|(add|put|insert|include|append|throw|stick)\b[^.?!]*\b(to|into|onto)\b[^.?!]*\b(sets?|deck|flashcards?)\b|(split|separate|break)\b[^.?!]*\b(sets?|deck|apart|up|out)|(add|put|write|throw|stick)\b[^.?!]*\b(check ?list|to-?do( list)?|todo)|(cross|check|tick) (off|it off)|(remove|delete|take)\b[^.?!]*\b(from|off) (my |the )?(check ?list|to-?do)|rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder)\b/i;
+const APP_CHANGE_INTENT = /\b((add|put|insert|include|append|throw|stick)\b[^.?!]*\b(cards?|flashcards?|terms?|words?|vocab\w*|definitions?)\b[^.?!]*\b(to|into|in|onto)\b|(add|put|insert|include|append|throw|stick)\b[^.?!]*\b(to|into|onto)\b[^.?!]*\b(sets?|deck|flashcards?)\b|(split|separate|break)\b[^.?!]*\b(sets?|deck|apart|up|out)|(add|put|write|throw|stick)\b[^.?!]*\b(check ?list|to-?do( list)?|todo)|(cross|check|tick) (off|it off)|(remove|delete|take)\b[^.?!]*\b(from|off) (my |the )?(check ?list|to-?do)|rename|re-name|retitle|call (it|this|that)|name (it|this|that)|change (the |its )?(name|title)|move|put (it|this|that)\b[^.?!]*\b(in|into)\b|delete (the |this |that )?(file|card|folder)|remove (the |this |that )?(file|card)|add (a |this |that )?card|new folder|make (a )?folder|create (a )?folder|(merge|combine|join|consolidate)\b[^.?!]*\b(sets?|notes?|folders?|decks?|these|them|those|both|it|this|that|into|with|and))\b/i;
+// "yes" / "do it" / "go ahead" — a reply to the Tutor asking "want me to …?"
+const AFFIRM_ONLY = /^\s*(y(es|ea|eah|ep|up)?|sure|ok(ay)?|k|do it|go ahead|please( do)?|yes please|go for it|sounds good|correct|right|that one|both|all of (them|it))[\s.!]*$/i;
+// The Tutor asked permission instead of acting ("Do you want me to merge them?").
+const TUTOR_ASKS_PERMISSION = /\b(want me to|should i|shall i|would you like me to|do you want me|like me to|ok(ay)? if i|confirm)\b[^?]*\?\s*$/i;
 // Every tag that makes something actually happen in the app (see the Tutor's system prompt).
 const TUTOR_ACTION_TAG = /<(append_to_note|app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
 // The student wants something written into / changed in a note ("add the definition of osmosis",
@@ -5327,6 +5331,41 @@ export default function FMinusAI() {
     const tabFor = { file: "bin", set: "library", note: "notes" };
     for (const a of list) {
       const kind = a.kind, act = a.action;
+      if (act === "merge" || act === "combine") {
+        const names = (Array.isArray(a.targets) ? a.targets : [a.target, a.into, a.with, a.other]).filter(Boolean);
+        const newName = String(a.newName || "").trim();
+        if (kind === "set") {
+          const found = [...new Map(names.map(nm => find(sets, nm, x => x.title)).filter(Boolean).map(x => [x.id, x])).values()];
+          if (found.length < 2) { failed.push(`find two sets to merge (${names.map(x => `"${x}"`).join(", ")})`); continue; }
+          const [keep, ...rest] = found;
+          const seen = new Set(keep.cards.map(c => `${norm(c.term)}|${norm(c.def)}`));
+          const extra = rest.flatMap(x => x.cards).filter(c => { const k = `${norm(c.term)}|${norm(c.def)}`; if (seen.has(k)) return false; seen.add(k); return true; });
+          const restIds = new Set(rest.map(x => x.id));
+          setSets(prev => prev.filter(x => !restIds.has(x.id)).map(x => x.id === keep.id ? { ...x, title: newName || x.title, cards: [...x.cards, ...extra] } : x));
+          done.push(`merged ${found.map(x => `"${x.title}"`).join(" + ")} into "${newName || keep.title}" (${keep.cards.length + extra.length} cards)`);
+        } else if (kind === "note") {
+          const found = [...new Map(names.map(nm => find(notes, nm, x => x.title)).filter(Boolean).map(x => [x.id, x])).values()];
+          if (found.length < 2) { failed.push(`find two notes to merge (${names.map(x => `"${x}"`).join(", ")})`); continue; }
+          const [keep, ...rest] = found;
+          const joined = [keep.content || "", ...rest.map(x => `## ${x.title}\n\n${x.content || ""}`)].filter(t => t.trim()).join("\n\n");
+          const restIds = new Set(rest.map(x => x.id));
+          setNotes(prev => prev.filter(x => !restIds.has(x.id)).map(x => x.id === keep.id ? { ...x, title: newName || x.title, content: joined, updated: new Date().toLocaleDateString() } : x));
+          done.push(`merged ${found.map(x => `"${x.title}"`).join(" + ")} into one note, "${newName || keep.title}"`);
+        } else if (kind === "folder") {
+          const found = [...new Set(names.map(findFolder).filter(Boolean))];
+          if (found.length < 2) { failed.push(`find two folders to merge (${names.map(x => `"${x}"`).join(", ")})`); continue; }
+          const [keep, ...rest] = found;
+          const restSet = new Set(rest);
+          setSets(prev => prev.map(x => restSet.has((x.folder || "").trim()) ? { ...x, folder: keep } : x));
+          setNotes(prev => prev.map(x => restSet.has((x.folder || "").trim()) ? { ...x, folder: keep } : x));
+          setBinFiles(prev => prev.map(x => restSet.has((x.folder || "").trim()) ? { ...x, folder: keep } : x));
+          setFolders(prev => prev.filter(f => !restSet.has(f)));
+          setFolderOrder(prev => prev.filter(f => !restSet.has(f)));
+          if (newName) renameFolder(keep, newName);
+          done.push(`merged the ${found.map(x => `"${folderLeafName(x)}"`).join(" + ")} folders into "${newName || folderLeafName(keep)}"`);
+        } else failed.push(`merge ${kind ? kind + "s" : "those"} (I can merge sets, notes, or folders)`);
+        continue;
+      }
       if (act === "rename") {
         const newName = String(a.newName || "").trim();
         if (!newName) { failed.push(`rename "${a.target}" (no new name given)`); continue; }
@@ -6160,7 +6199,7 @@ export default function FMinusAI() {
       // The confirmation link brings you back to the site you signed up on (fminus.study), not
       // the Supabase project's default Site URL. Needs that origin in Supabase → Authentication →
       // URL Configuration → Redirect URLs, or Supabase ignores it and uses the Site URL.
-      options: { emailRedirectTo: typeof window !== "undefined" ? window.location.origin : undefined, data: { name: name.trim(), age_13_plus: true, agreed_terms_at: new Date().toISOString() } },
+      options: { emailRedirectTo: typeof window !== "undefined" ? window.location.origin + "/" : undefined, data: { name: name.trim(), age_13_plus: true, agreed_terms_at: new Date().toISOString() } },
     });
     if (error) return error.message;
     if (!data.session || !data.user) {
@@ -6191,7 +6230,7 @@ export default function FMinusAI() {
   // Forgot password: email a Supabase reset link to the account's address.
   const resetPassword = async (email) => {
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
+      redirectTo: typeof window !== "undefined" ? window.location.origin + "/" : undefined,
     });
     if (error) return error.message;
     return null;
@@ -12737,8 +12776,6 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   // On a touch device this opens the OS's own native camera app via the file input's capture
   // attribute; on desktop (no native camera app to hand off to) it falls back to the
   // getUserMedia webcam modal instead — see useCanUseNativeCamera's comment.
-  const cameraInputRef = useRef(null);
-  const canUseNativeCamera = useCanUseNativeCamera();
   const [showCamera, setShowCamera] = useState(false);
   const [working, setWorking] = useState([]);   // [{id, mode}] — every file currently being turned into cards/notes, so several can run at once instead of one generation locking out every other file's button
   // One AbortController per file currently generating, keyed by file id (several can run at
@@ -13512,7 +13549,7 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{mobile ? "Tap to upload files" : "Drop files (or a folder) here or click to upload"}</div>
           {!mobile && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3 }}>PDF, Word, PowerPoint, Excel, images, audio, video</div>}
         </div>
-        <div onClick={() => canUseNativeCamera ? cameraInputRef.current?.click() : setShowCamera(true)}
+        <div onClick={() => setShowCamera(true)}
           style={{ ...tile, flex: "1 1 160px", border: `2px solid ${T.border}`, background: T.surface, display: "flex", flexDirection: mobile ? "row" : "column", alignItems: "center", justifyContent: "center", gap: mobile ? 8 : 0 }}>
           <svg width={mobile ? 20 : 30} height={mobile ? 20 : 30} fill="none" stroke={col.primary} strokeWidth="1.6" strokeLinecap="round" style={{ marginBottom: mobile ? 0 : 6 }}><rect x="3" y="8" width="24" height="18" rx="3"/><circle cx="15" cy="17" r="5"/><path d="M11 8l1.5-3h5L18 8"/></svg>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>Snap a photo</div>
@@ -13536,8 +13573,7 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
             fileInput — see useFileOrFolderPress. */}
         <input ref={folderInput} type="file" webkitdirectory="" directory="" mozdirectory="" multiple style={{ display: "none" }} onChange={e => { addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
       </div>
-      <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) snap(f); }} />
-      <CameraCapture open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); snap(file); }} />
+      <CameraCapture multi open={showCamera} col={col} isDark={isDark} T={T} onClose={() => setShowCamera(false)} onCapture={(file) => { setShowCamera(false); snap(file); }} />
 
       {addingFolder && (
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
@@ -17868,7 +17904,7 @@ Editing a calendar event: when the student asks you to change, rename, reschedul
 
 Deleting a calendar event: when the student asks you to remove, delete, or cancel an event directly in chat, match it against the calendar events list above the same way (names match regardless of capitals — "oapc" is "OAPC"; "all … except X" means every one of them except X; a multi-day event counts as in every month it touches), then reply with ONE short confirming sentence and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <delete_event>{"id":"..."}</delete_event>; for more than one — "delete all my overdue events," "clear everything from last week," "remove the chem test and the essay" — a JSON ARRAY of that same object shape instead, one entry per event: <delete_event>[{"id":"..."},{"id":"..."}]</delete_event>. "Overdue"/"past" means anything on the calendar events list above with a date before today's date given earlier — go through that whole list yourself and match every one that qualifies, don't stop at the first. Do this immediately when it's clear which event(s) they mean — don't ask for confirmation first. IMPORTANT: saying in words that you deleted/removed it does NOT actually remove anything by itself — the deletion ONLY happens if this exact tag is present in your reply, so never claim you deleted an event unless you also emit the tag in that same reply.
 
-Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"add_cards","set":"set title","cards":[{"term":"...","def":"..."}]} (several cards at once — when they ask you to add cards/words/terms to an existing set, write the actual cards yourself, accurate and in the set's style); {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}; {"action":"split_set","set":"set title","into":NUMBER_OR_0,"how":"optional, e.g. 'by chapter'"} (breaks one set back into several separate sets — "into" is how many they asked for, 0 if they didn't say); {"action":"add_checklist","items":["item 1","item 2"],"urgency":0-3 (optional; 3 = urgent)}; {"action":"check_checklist","item":"the item's text"}; {"action":"uncheck_checklist","item":"..."}; {"action":"delete_checklist","item":"..."}. The CHECKLIST is the quick to-do list in the app's top-right corner — "add X to my checklist / to-do list / list", "remind me to X" with no date, "cross off X" all use these. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply.
+Changing things in the app: you CAN directly rename, move, and delete the student's Resource Bin files, sets, notes, and folders, create folders, and add/edit/delete individual cards in a set. Never say you can't, and never just explain how they could do it themselves. When they ask — including about whatever they're looking at right now ("rename this", "call this file Chapter 3", "put this in my Bio folder", "fix the typo on this card"), where "Currently on" above tells you what "this" is — reply with ONE short confirming sentence and end with this tag containing a JSON ARRAY of one or more actions (no markdown fences): <app_action>[{"action":"rename","kind":"file","target":"chapter3.pdf","newName":"Chapter 3 Notes"}]</app_action>. Action shapes: {"action":"rename","kind":"file"|"set"|"note"|"folder","target":"its current exact name","newName":"..."}; {"action":"delete","kind":"file"|"set"|"note","target":"..."}; {"action":"move","kind":"file"|"set"|"note","target":"...","folder":"folder name, or \"\" to take it out of its folder"}; {"action":"create_folder","kind":"file"|"set"|"note","name":"..."}; {"action":"add_card","set":"set title","term":"...","def":"..."}; {"action":"add_cards","set":"set title","cards":[{"term":"...","def":"..."}]} (several cards at once — when they ask you to add cards/words/terms to an existing set, write the actual cards yourself, accurate and in the set's style); {"action":"edit_card","set":"set title","card":"the card's current term","newTerm":"...","newDef":"..."} (only the fields that change); {"action":"delete_card","set":"set title","card":"the card's current term"}; {"action":"split_set","set":"set title","into":NUMBER_OR_0,"how":"optional, e.g. 'by chapter'"} (breaks one set back into several separate sets — "into" is how many they asked for, 0 if they didn't say); {"action":"merge","kind":"set"|"note"|"folder","targets":["first exact name","second exact name"],"newName":"optional new name for the combined one"} (MERGE/COMBINE: puts everything from all of them into ONE — every card, all the note text, or everything filed in the folders — then removes the now-empty extras. Merging is never just deleting one of them); {"action":"add_checklist","items":["item 1","item 2"],"urgency":0-3 (optional; 3 = urgent)}; {"action":"check_checklist","item":"the item's text"}; {"action":"uncheck_checklist","item":"..."}; {"action":"delete_checklist","item":"..."}. The CHECKLIST is the quick to-do list in the app's top-right corner — "add X to my checklist / to-do list / list", "remind me to X" with no date, "cross off X" all use these. Always use the real current names from the lists above. IMPORTANT: saying you renamed/moved/changed something does NOT do it — only this tag does, so never claim a change without the tag in the same reply. Never ask "do you want me to…?" or "should I…?" before one of these — the student already asked, so do it in THIS reply (Undo is always one tap away). Only ask if you genuinely can't tell which item they mean.
 
 If something is genuinely beyond what you can do, say so plainly and briefly like a person would — e.g. "Sorry, I can't do that one." — and, if it helps, one short line on what you CAN do instead. Never tell the student to "try rephrasing" or "say it again"; that's your problem to figure out, not theirs.
 
@@ -18364,17 +18400,24 @@ Formatting rules (important):
       }
       // Same safety net for "rename/move/delete this": the student clearly asked for a change in
       // the app but no usable <app_action> came back — one focused extraction call does it.
-      if (!appActions.length && !calendarHandled && APP_CHANGE_INTENT.test(raw) && !/\?\s*$/.test(reply.trim())) {
+      // "yes"/"do it" answering the Tutor's own "want me to …?" means: do the thing asked before.
+      const prevUser = [...history].reverse().find(m => m.role === "user");
+      const request = AFFIRM_ONLY.test(raw) && prevUser && typeof prevUser.content === "string" ? prevUser.content : raw;
+      const askedPermission = TUTOR_ASKS_PERMISSION.test(reply.trim());
+      const promisedOnly = TUTOR_CLAIMS_WILL.test(reply) || TUTOR_CLAIMS_DONE.test(reply);
+      if (!appActions.length && !calendarHandled && APP_CHANGE_INTENT.test(request) && (!/\?\s*$/.test(reply.trim()) || askedPermission || promisedOnly)) {
         setLoadingLabel("Still making that change…");
         try {
           const lists = `Resource Bin files: ${(binFiles || []).map(f => `"${f.name}"`).join(", ") || "none"}\nSets: ${sets.map(x => `"${x.title}"`).join(", ") || "none"}\nNotes: ${notes.map(n => `"${n.title}"`).join(", ") || "none"}\nFolders: ${(folders || []).map(f => `"${f}"`).join(", ") || "none"}\nChecklist: ${(checklist || []).map(i => `"${i.text}"`).join(", ") || "empty"}\nCurrently viewing: ${currentContext || "unknown"}`;
           const extracted = await callAI(
-            `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"add_cards","set":"...","cards":[{"term":"...","def":"..."}]} (write the real cards yourself when they ask to add cards/words/terms/vocab to an EXISTING set — match its language and style; if they want a brand-new set instead, don't use this), {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}, {"action":"split_set","set":"...","into":0}, {"action":"add_checklist","items":["..."]}, {"action":"check_checklist","item":"..."}, {"action":"delete_checklist","item":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
-            raw,
+            `You turn a student's request into app actions. Reply with ONLY a JSON array, no other text. Shapes: {"action":"rename","kind":"file|set|note|folder","target":"current exact name","newName":"..."}, {"action":"delete","kind":"file|set|note","target":"..."}, {"action":"move","kind":"file|set|note","target":"...","folder":"..."}, {"action":"create_folder","kind":"file|set|note","name":"..."}, {"action":"add_card","set":"...","term":"...","def":"..."}, {"action":"add_cards","set":"...","cards":[{"term":"...","def":"..."}]} (write the real cards yourself when they ask to add cards/words/terms/vocab to an EXISTING set — match its language and style; if they want a brand-new set instead, don't use this), {"action":"edit_card","set":"...","card":"current term","newTerm":"...","newDef":"..."}, {"action":"delete_card","set":"...","card":"..."}, {"action":"split_set","set":"...","into":0}, {"action":"merge","kind":"set|note|folder","targets":["...","..."],"newName":"optional"} (merge/combine = everything into one, extras removed — never just a delete), {"action":"add_checklist","items":["..."]}, {"action":"check_checklist","item":"..."}, {"action":"delete_checklist","item":"..."}. Use exact names from the lists. "this"/"it" means what they're currently viewing. If the request isn't clear enough to act on, reply [].\n\n${lists}`,
+            request,
             8000
           );
           const parsed = parseAiJson(extracted);
           appActions = (Array.isArray(parsed) ? parsed : [parsed]).filter(a => a && a.action);
+          // It asked permission instead of acting — now that it's done, don't leave the question up.
+          if (appActions.length && askedPermission) reply = "";
         } catch { /* leave as-is */ }
         setLoadingLabel(null);
       }
@@ -21309,7 +21352,50 @@ function useCanUseNativeCamera() {
 // ── Desktop/laptop fallback camera: requests the device's webcam directly (getUserMedia) since
 // there's no native camera app to hand off to there — see useCanUseNativeCamera above for when
 // this is actually used instead of the plain capture-attribute file input.
-function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
+// Several photos → one multi-page PDF (one photo per page), built by hand: a JPEG can go into a
+// PDF as-is (DCTDecode), so no library is needed. The Bin already reads image-only PDFs.
+async function jpegsToPdf(pages) {
+  const enc = new TextEncoder();
+  const chunks = []; const offsets = []; let pos = 0;
+  const push = (d) => { const b = typeof d === "string" ? enc.encode(d) : d; chunks.push(b); pos += b.length; };
+  push("%PDF-1.4\n");
+  const n = pages.length;
+  const kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ");
+  offsets[1] = pos; push("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+  offsets[2] = pos; push(`2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${n} >>\nendobj\n`);
+  for (let i = 0; i < n; i++) {
+    const { blob, w, h } = pages[i];
+    const pageId = 3 + i * 3, imgId = pageId + 1, contentId = pageId + 2;
+    const W = 612, H = Math.round((612 * h) / w);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const content = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    offsets[pageId] = pos; push(`${pageId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${imgId} 0 R >> >> /Contents ${contentId} 0 R >>\nendobj\n`);
+    offsets[imgId] = pos; push(`${imgId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`); push(bytes); push("\nendstream\nendobj\n");
+    offsets[contentId] = pos; push(`${contentId} 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`);
+  }
+  const total = 2 + n * 3;
+  const xrefAt = pos;
+  let xref = `xref\n0 ${total + 1}\n0000000000 65535 f \n`;
+  for (let id = 1; id <= total; id++) xref += `${String(offsets[id]).padStart(10, "0")} 00000 n \n`;
+  push(xref + `trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`);
+  return new Blob(chunks, { type: "application/pdf" });
+}
+
+function CameraCapture({ open, col, isDark, T, onCapture, onClose, multi = false }) {
+  // multi: keep shooting — each photo is a page — then "Done" saves them all as ONE PDF.
+  const [pages, setPages] = useState([]); // [{ blob, w, h, url }]
+  const [saving, setSaving] = useState(false);
+  const clearPages = () => setPages(prev => { prev.forEach(p => URL.revokeObjectURL(p.url)); return []; });
+  const close = () => { clearPages(); onClose(); };
+  const finish = async () => {
+    if (!pages.length || saving) return;
+    setSaving(true);
+    try {
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (pages.length === 1) onCapture(new File([pages[0].blob], `photo-${Date.now()}.jpg`, { type: "image/jpeg" }));
+      else onCapture(new File([await jpegsToPdf(pages)], `Photos ${stamp} (${pages.length} pages).pdf`, { type: "application/pdf" }));
+    } finally { setSaving(false); clearPages(); }
+  };
   const { rendered, closing } = useExitAnimation(open, 200);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -21409,25 +21495,28 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0);
+    // Pages for a multi-photo PDF are capped at 2000px wide so a 10-page file stays a sane size.
+    const scale = multi ? Math.min(1, 2000 / video.videoWidth) : 1;
+    canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob(blob => {
       if (!blob) return;
-      onCapture(new File([blob], `photo-${Date.now()}.jpg`, { type: "image/jpeg" }));
-    }, "image/jpeg", 0.92);
+      if (multi) setPages(prev => [...prev, { blob, w: canvas.width, h: canvas.height, url: URL.createObjectURL(blob) }]);
+      else onCapture(new File([blob], `photo-${Date.now()}.jpg`, { type: "image/jpeg" }));
+    }, "image/jpeg", multi ? 0.85 : 0.92);
   };
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, animation: `${closing ? "backdropOut" : "backdropIn"} 0.2s ease both` }}>
       <div style={{ width: "min(1040px, 96vw)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 18, boxShadow: "var(--sh-lg)", animation: `${closing ? "modalOut" : "modalIn"} 0.22s cubic-bezier(.22,.61,.36,1) both` }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>Take a photo</div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 0 }}>×</button>
+          <div style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{multi ? "Take photos" : "Take a photo"}{multi && <span style={{ fontWeight: 500, color: T.textMuted, fontSize: 12.5 }}> · take as many as you want, they&apos;re saved together as one file</span>}</div>
+          <button onClick={close} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 20, lineHeight: 1, padding: 0 }}>×</button>
         </div>
         {error ? (
           <div style={{ padding: "28px 16px", textAlign: "center", color: T.textMuted, fontSize: 13 }}>{error}</div>
         ) : (
-          <div style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", width: "100%", height: "min(74vh, 760px)" }}>
+          <div style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", width: "100%", height: multi ? "min(64vh, 680px)" : "min(74vh, 760px)" }}>
             {/* "cover" fills the frame edge-to-edge instead of letterboxing — the container's
                 fixed aspect ratio rarely matches the camera's own, and "contain" was leaving
                 bars of empty black space above and below the actual video. */}
@@ -21435,14 +21524,31 @@ function CameraCapture({ open, col, isDark, T, onCapture, onClose }) {
             {!ready && <div style={{ position: "absolute", inset: 0, padding: 40, textAlign: "center", color: "#fff", fontSize: 13 }}>Starting camera…</div>}
           </div>
         )}
-        <div style={{ marginTop: 14, display: "flex", justifyContent: "center", gap: 10 }}>
+        {multi && pages.length > 0 && (
+          <div style={{ display: "flex", gap: 8, overflowX: "auto", marginTop: 10, paddingBottom: 2 }}>
+            {pages.map((pg, i) => (
+              <div key={pg.url} style={{ position: "relative", flexShrink: 0 }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={pg.url} alt={`Page ${i + 1}`} style={{ height: 64, borderRadius: 8, border: `1px solid ${T.border}`, display: "block" }} />
+                <span style={{ position: "absolute", left: 4, bottom: 4, fontSize: 10, fontWeight: 700, color: "#fff", background: "rgba(0,0,0,0.6)", borderRadius: 6, padding: "1px 5px" }}>{i + 1}</span>
+                <button onClick={() => setPages(prev => { URL.revokeObjectURL(prev[i].url); return prev.filter((_, k) => k !== i); })} title="Remove this page" style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: "none", background: "#111", color: "#fff", fontSize: 12, lineHeight: "20px", cursor: "pointer", padding: 0 }}>×</button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div style={{ marginTop: 14, display: "flex", justifyContent: "center", alignItems: "center", gap: 14 }}>
           {error ? (
             <>
-              <Btn col={col} variant="secondary" onClick={onClose}>Close</Btn>
+              <Btn col={col} variant="secondary" onClick={close}>Close</Btn>
               <Btn col={col} onClick={() => setRetryTick(t => t + 1)}>Try Again</Btn>
             </>
           ) : (
-            <button onClick={snap} disabled={!ready} title="Capture" style={{ width: 60, height: 60, borderRadius: "50%", background: "#fff", border: `4px solid ${col.primary}`, cursor: ready ? "pointer" : "default", opacity: ready ? 1 : 0.5 }} />
+            <>
+              <button onClick={snap} disabled={!ready} title={multi ? "Take a page" : "Capture"} style={{ width: 60, height: 60, borderRadius: "50%", background: "#fff", border: `4px solid ${col.primary}`, cursor: ready ? "pointer" : "default", opacity: ready ? 1 : 0.5 }} />
+              {multi && pages.length > 0 && (
+                <Btn col={col} onClick={finish} disabled={saving} style={{ padding: "10px 18px" }}>{saving ? "Saving…" : pages.length === 1 ? "Done · save photo" : `Done · save ${pages.length} pages as one file`}</Btn>
+              )}
+            </>
           )}
         </div>
       </div>
