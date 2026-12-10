@@ -27169,6 +27169,54 @@ function TutorNameSettings({ tutorName, setTutorName, panel, T, addNotification 
   );
 }
 
+// Settings → Account → Delete account. Asks for the account password and a typed "DELETE"
+// before calling /api/account, which removes the login and everything tied to it for good.
+function DeleteAccountSection({ account, onDeleted, col, isDark, T, addNotification }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const red = "#dc2626";
+  const ready = password && confirm.trim().toUpperCase() === "DELETE" && !busy;
+  const run = async () => {
+    if (!ready) return;
+    setBusy(true); setErr("");
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: account.email, password });
+      if (error) { setErr("That password isn't right."); setBusy(false); return; }
+      const r = await fetch("/api/account", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ action: "delete" }) });
+      const j = await r.json().catch(() => ({}));
+      if (!j.ok) { setErr(j.reason || "Couldn't delete the account — try again."); setBusy(false); return; }
+      try { Object.keys(localStorage).filter(k => /^(fminus|fm-|sb-)/i.test(k)).forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ }
+      if (addNotification) addNotification("Your account was deleted.");
+      onDeleted();
+    } catch { setErr("Couldn't reach F-Minus — check your connection."); setBusy(false); }
+  };
+  const input = { width: "100%", padding: "9px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, outline: "none", fontFamily: "inherit", marginBottom: 8 };
+  return (
+    <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.border}` }}>
+      {!open ? (
+        <button onClick={() => setOpen(true)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: red, fontSize: 12.5, fontWeight: 700 }}>Delete account…</button>
+      ) : (
+        <div style={{ border: `1px solid ${red}55`, background: isDark ? "#dc262614" : "#fef2f2", borderRadius: 12, padding: 14 }}>
+          <div style={{ fontWeight: 700, fontSize: 13.5, color: red, marginBottom: 6 }}>Delete your account for good</div>
+          <div style={{ fontSize: 12.5, color: T.text, lineHeight: 1.55, marginBottom: 10 }}>
+            This permanently deletes your account and everything in it: sets, notes, files, calendar, progress, XP, badges, and anything you shared to Explore or posted in Forums. It can&apos;t be undone.
+          </div>
+          <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Your password" autoComplete="current-password" style={input} />
+          <input value={confirm} onChange={e => setConfirm(e.target.value)} placeholder='Type DELETE to confirm' style={input} />
+          {err && <div style={{ fontSize: 12, color: red, marginBottom: 8 }}>{err}</div>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <Btn col={col} variant="secondary" onClick={() => { setOpen(false); setPassword(""); setConfirm(""); setErr(""); }} style={{ flex: 1 }}>Cancel</Btn>
+            <button onClick={run} disabled={!ready} style={{ flex: 1, padding: "9px 14px", borderRadius: 10, border: "none", background: red, color: "#fff", fontWeight: 700, fontSize: 13, cursor: ready ? "pointer" : "not-allowed", opacity: ready ? 1 : 0.5 }}>{busy ? "Deleting…" : "Delete account"}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wakeWordOn, setWakeWordOn, theme, setTheme, bgKey, setBgKey, nightMode, setNightMode, themeSchedule, setThemeSchedule, bgSchedule, setBgSchedule, soundOn, setSoundOn, latexMath, setLatexMath, minimalMode, setMinimalMode, language, setLanguage, avatar, setAvatar, userName, setUserName, account, onSignOut, col, isDark, T, addNotification, earnBadge, earnedBadges, seasonalUnlocks, avatarUnlockDates, badgeEarnedDates, perks, birthday = "", setBirthday, tr, trackEvent, activePalette, openPaletteManager, claimedStreakMilestones, uiZoom, setUiZoom, isTablet, cookieConsent, setCookieConsent }) {
   const languages = ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "中文", "日本語", "한국어", "العربية", "हिन्दी", "Русский"];
   const panel = { background: T.surface, borderRadius: 16, padding: 26, marginBottom: 16 };
@@ -27240,6 +27288,7 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
             <button onClick={onSignOut} style={{ padding: "8px 16px", background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 700 }}>Sign out</button>
           </div>
           <div style={{ fontSize: 11, color: T.textMuted, marginTop: 10, lineHeight: 1.5 }}>Your sets, XP, badges, notes, and settings are saved to this account on this device. Signing out keeps your progress for next time.</div>
+          <DeleteAccountSection account={account} onDeleted={onSignOut} col={col} isDark={isDark} T={T} addNotification={addNotification} />
         </div>
       )}
 
