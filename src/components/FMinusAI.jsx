@@ -1630,6 +1630,106 @@ const TRANSLATIONS = {
   "Your Study Sets": { es: "Tus conjuntos", fr: "Vos jeux", de: "Deine Sets", pt: "Seus conjuntos", it: "I tuoi set", zh: "你的卡组", ja: "あなたのセット", ko: "내 세트", ar: "مجموعاتك", hi: "आपके सेट", ru: "Ваши наборы" },
   "View all":        { es: "Ver todo", fr: "Tout voir", de: "Alle ansehen", pt: "Ver tudo", it: "Vedi tutto", zh: "查看全部", ja: "すべて見る", ko: "모두 보기", ar: "عرض الكل", hi: "सभी देखें", ru: "Все" },
 };
+// ---- Whole-app translation -------------------------------------------------------------------
+// The hand-written TRANSLATIONS table above only covers the nav and a few headings, so most of
+// the app stayed English after switching languages. This translates EVERY piece of interface
+// text on screen (plus placeholders, tooltips and aria-labels) with the AI, once per string per
+// language, cached on this device — and re-translates whatever new text appears as you move
+// around. The student's own content is left alone: chat messages, notes, flashcards, anything
+// typed or editable, math, and code (see SKIP). Switching back to English restores the originals.
+const TR_SKIP = '[data-no-translate], .tutor-msg-row, [data-mline], .flip-face, .flip-card, .katex, [contenteditable="true"], textarea, input, select, option, code, pre, script, style, noscript, svg, iframe';
+const TR_LANG_NAMES = { es: "Spanish", fr: "French", de: "German", pt: "Portuguese", it: "Italian", zh: "Simplified Chinese", ja: "Japanese", ko: "Korean", ar: "Arabic", hi: "Hindi", ru: "Russian" };
+function useAutoTranslate(language, enabled) {
+  useEffect(() => {
+    const code = LANG_CODES[language] || "en";
+    if (!enabled || code === "en" || typeof document === "undefined") return;
+    const KEY = `fm-tr-${code}`;
+    let cache = {};
+    try { cache = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { cache = {}; }
+    const textOrig = new Map();   // text node -> original English
+    const textApplied = new Map(); // text node -> what we wrote
+    const attrOrig = new Map();   // element -> { attr: original }
+    const pending = new Set();
+    const failed = new Set();
+    let inFlight = false, timer = null, stopped = false;
+    const ATTRS = ["placeholder", "title", "aria-label"];
+    const worth = (t) => t.length > 1 && t.length < 400 && /[A-Za-z]{2}/.test(t) && !/^https?:\/\//.test(t);
+    const skip = (el) => !el || !!el.closest(TR_SKIP);
+    const apply = (node) => {
+      const orig = textOrig.get(node); const core = orig.trim();
+      const tr = cache[core];
+      if (!tr) { if (!failed.has(core)) pending.add(core); return; }
+      const out = orig.replace(core, tr);
+      if (node.nodeValue !== out) { textApplied.set(node, out); node.nodeValue = out; }
+    };
+    const applyAttrs = (el) => {
+      const o = attrOrig.get(el) || {};
+      ATTRS.forEach(a => {
+        const v = el.getAttribute(a);
+        if (!v) return;
+        if (o[a] === undefined || (v !== o[a] && v !== cache[o[a]])) o[a] = v; // new value from React
+        const core = o[a].trim();
+        if (!worth(core)) return;
+        if (cache[core]) { if (v !== cache[core]) el.setAttribute(a, cache[core]); }
+        else if (!failed.has(core)) pending.add(core);
+      });
+      attrOrig.set(el, o);
+    };
+    const scan = (root) => {
+      if (stopped || !root) return;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walker.nextNode())) {
+        const v = n.nodeValue || "";
+        if (textApplied.get(n) === v) continue; // ours, unchanged
+        const core = v.trim();
+        if (!worth(core) || skip(n.parentElement)) continue;
+        textOrig.set(n, v);
+        apply(n);
+      }
+      (root.querySelectorAll ? root.querySelectorAll("[placeholder],[title],[aria-label]") : []).forEach(el => { if (!skip(el.parentElement || el) || el.matches("input,textarea")) { if (!el.closest('[data-no-translate], .tutor-msg-row')) applyAttrs(el); } });
+      schedule();
+    };
+    const flush = async () => {
+      timer = null;
+      if (inFlight || !pending.size || stopped) return;
+      inFlight = true;
+      const batch = [...pending].slice(0, 60);
+      batch.forEach(t => pending.delete(t));
+      try {
+        const out = await callAI(
+          `You translate the interface text of a student study app called F-Minus into ${TR_LANG_NAMES[code] || code}. You get a JSON array of English UI strings (buttons, labels, headings, hints, short messages). Reply with ONLY a JSON array of the translations, same length, same order. Keep it natural and short like real app UI. Keep "F-Minus", "Quick 5", emoji, numbers, symbols, placeholders like {x}, and keyboard keys (⌘K) as they are. If a string is a name or shouldn't be translated, return it unchanged.`,
+          JSON.stringify(batch), 4000);
+        const m = String(out || "").match(/\[[\s\S]*\]/);
+        const arr = m ? JSON.parse(m[0]) : null;
+        if (Array.isArray(arr) && arr.length === batch.length) {
+          batch.forEach((t, i) => { const v = String(arr[i] ?? "").trim(); if (v) cache[t] = v; else failed.add(t); });
+          try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch { /* full — keep in memory */ }
+        } else batch.forEach(t => failed.add(t));
+      } catch { batch.forEach(t => failed.add(t)); }
+      inFlight = false;
+      if (!stopped) { scan(document.body); }
+    };
+    const schedule = () => { if (!timer && pending.size) timer = setTimeout(flush, 250); };
+    let scanQueued = false;
+    const obs = new MutationObserver((muts) => {
+      if (scanQueued) return;
+      // Ignore mutations that are only our own writes.
+      const real = muts.some(mu => mu.type !== "characterData" || textApplied.get(mu.target) !== mu.target.nodeValue);
+      if (!real) return;
+      scanQueued = true;
+      requestAnimationFrame(() => { scanQueued = false; scan(document.body); });
+    });
+    scan(document.body);
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    return () => {
+      stopped = true; obs.disconnect(); clearTimeout(timer);
+      textOrig.forEach((orig, node) => { if (node.isConnected && textApplied.get(node) === node.nodeValue) node.nodeValue = orig; });
+      attrOrig.forEach((o, el) => { if (el.isConnected) Object.entries(o).forEach(([a, v]) => el.setAttribute(a, v)); });
+    };
+  }, [language, enabled]);
+}
+
 function makeTr(language) {
   const code = LANG_CODES[language] || "en";
   return (s) => (code === "en" ? s : (TRANSLATIONS[s] && TRANSLATIONS[s][code]) || s);
@@ -5547,6 +5647,7 @@ export default function FMinusAI() {
   };
 
   const tr = makeTr(language);
+  useAutoTranslate(language, !!account);
 
   // Keep any still-untouched chat's greeting personalized as the name changes
   useEffect(() => {
@@ -6445,7 +6546,7 @@ export default function FMinusAI() {
     setListenRequest({ noteId, mode, focus, download, nonce: Date.now() });
     if (page !== "notes") navigate("notes");
   };
-  const sharedProps = { scoresVisible, onScoresVisible: setScoresVisible, onPublish: publishToExplore, publishing, onListenNote, checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, scoresPin, setScoresPin, accountEmail: account?.email || "", onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
+  const sharedProps = { appLanguage: language, scoresVisible, onScoresVisible: setScoresVisible, onPublish: publishToExplore, publishing, onListenNote, checklist, timer, onTimer: timerFromTutor, onAppActions: applyAppActionsFromTutor, micMuted, tutorName, wakeRequest, clearWakeRequest: () => setWakeRequest(null), onDictatingChange: setTutorDictating, col, isDark, T, navigate, addXP, earnBadge, addNotification, soundOn, tr, requestConfirm, trackEvent, colorPalettes, setColorPalettes, activePaletteId, setActivePaletteId, activePalette, openPaletteManager: () => setShowPaletteManager(true), folderTabs, importFolderToTab, folderOrder, onFolderDrop: handleFolderDrop, learningItems, setLearningItems, testScores, setTestScores, scoresPin, setScoresPin, accountEmail: account?.email || "", onLogLearning: logLearningFromTutor, startJob, finishJob, desktopZoomScale: contentZoom };
 
   // Quick 5: a fast burst built from the cards you're weakest on, across all your sets.
   const startQuick5 = () => {
@@ -7430,7 +7531,7 @@ export default function FMinusAI() {
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 11.5, fontWeight: 700, color: col.primary, textTransform: "uppercase", letterSpacing: "0.04em" }}>{soonestTest.daysAway === 0 ? "Today" : soonestTest.daysAway === 1 ? "Tomorrow" : `In ${soonestTest.daysAway} days`}{soonestTest.time ? ` · ${formatEventTime(soonestTest.time)}` : ""}</div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>{soonestTest.title}</div>
+              <div data-no-translate style={{ fontSize: 15, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>{soonestTest.title}</div>
               <div style={{ fontSize: 12, color: T.textMuted, marginTop: 1 }}>Just a heads up.</div>
             </div>
             <button className="fm-thumb" onClick={(e) => { e.stopPropagation(); thumbsUpReminder(soonestTest.id); }} onKeyDown={(e) => e.stopPropagation()} title="Got it, don't remind me again" aria-label="Got it, don't remind me again" style={{ width: 40, height: 40, borderRadius: 12, background: isDark ? col.primary + "1f" : col.light, border: `1px solid ${col.primary}55`, cursor: "pointer", color: col.primary, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -17105,7 +17206,67 @@ function TimerPopup({ timer, setTimer, top, right = 16, col, T, isDark }) {
   );
 }
 
-function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, lastActionText, onFlipCard, binFiles, testEvents, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, scoresVisible, onLogLearning, startJob, finishJob }) {
+// Generated pictures are shown as dot art: the image is sampled on a precise staggered grid and
+// redrawn as one colored dot per cell, sized by how dark that spot is (bigger dots in shadows,
+// smaller in highlights) — a clean pointillist look that still reads exactly like the picture.
+// "Original" flips back to the plain image; zoom works on either.
+function DotArtImage({ src, col, T, animate }) {
+  const [dots, setDots] = useState(null);
+  const [showOriginal, setShowOriginal] = useState(false);
+  useEffect(() => {
+    let off = false;
+    const img = new Image();
+    img.onload = () => {
+      if (off) return;
+      try {
+        const W = img.naturalWidth || 1024, H = img.naturalHeight || 1024;
+        const COLS = 150;
+        const cell = W / COLS;
+        const ROWS = Math.ceil(H / (cell * 0.866)); // hex packing: rows are √3/2 apart
+        const sample = document.createElement("canvas");
+        sample.width = COLS + 1; sample.height = ROWS + 1;
+        const sx = sample.getContext("2d", { willReadFrequently: true });
+        sx.imageSmoothingQuality = "high";
+        sx.drawImage(img, 0, 0, sample.width, sample.height); // each pixel = that cell's average color
+        const px = sx.getImageData(0, 0, sample.width, sample.height).data;
+        const out = document.createElement("canvas");
+        out.width = W; out.height = H;
+        const ctx = out.getContext("2d");
+        ctx.fillStyle = "#FBF8F2"; ctx.fillRect(0, 0, W, H);
+        for (let r = 0; r <= ROWS; r++) {
+          const y = r * cell * 0.866 + cell / 2;
+          const shift = r % 2 ? cell / 2 : 0;
+          for (let c = 0; c <= COLS; c++) {
+            const i = (r * sample.width + c) * 4;
+            const R = px[i], G = px[i + 1], B = px[i + 2];
+            const lum = (0.2126 * R + 0.7152 * G + 0.0722 * B) / 255;
+            const rad = (cell / 2) * (0.42 + 0.58 * Math.sqrt(1 - lum * 0.92));
+            ctx.beginPath();
+            ctx.arc(c * cell + shift + cell / 2, y, rad, 0, Math.PI * 2);
+            ctx.fillStyle = `rgb(${R},${G},${B})`;
+            ctx.fill();
+          }
+        }
+        setDots(out.toDataURL("image/png"));
+      } catch { setShowOriginal(true); }
+    };
+    img.src = src;
+    return () => { off = true; };
+  }, [src]);
+  const shown = showOriginal || !dots ? src : dots;
+  return (
+    <div style={{ position: "relative" }}>
+      <img data-zoomable="" title="Click to zoom" src={shown} alt="Generated image" style={{ cursor: "zoom-in", maxWidth: "100%", borderRadius: 10, display: "block", animation: animate ? "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" : undefined }} />
+      {dots && (
+        <button onClick={() => setShowOriginal(o => !o)} style={{ position: "absolute", top: 8, right: 8, padding: "4px 10px", borderRadius: 20, border: `1px solid ${T.border}`, background: "rgba(255,255,255,0.92)", color: col.primary, fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}>
+          {showOriginal ? "Dot art" : "Original"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, lastActionText, onFlipCard, binFiles, testEvents, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, scoresVisible, appLanguage, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -17665,7 +17826,8 @@ function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMu
 - Explain concepts clearly with analogies and examples
 
 Full app context — you can see everything the student has in F-Minus, not just what's on screen right now, so when they say "my X" or reference something by name, you already know what they mean:
-- Name: ${userName || "Student"}
+- Name: ${userName || "Student"}${appLanguage && appLanguage !== "English" ? `
+- App language: ${appLanguage} — the student switched F-Minus to this language, so reply in it by default. If they write to you in a different language, reply in the language they wrote in instead. Study content they're learning (e.g. vocab in another language) stays as it is.` : ""}
 - Today's date: ${todayWeekdayForChat}, ${localDateStr()} — use this to resolve relative dates like "today" or "tomorrow". For a bare weekday name with no date attached ("next Friday", "due Monday", "this Tuesday"), do NOT calculate the date yourself — look it up in this table of the next two weeks instead: ${upcomingWeekdaysForChat}. Match the exact weekday name to its date there (the nearest/soonest one, unless context is clearly about a past week).
 - Currently on: ${currentContext || "Home"}
 - Your own last action in the app: ${lastActionText || "nothing yet"}${lastActionText ? " — if they say \"it\", \"that\" or \"add it back\", this is what they mean." : ""}
@@ -19152,7 +19314,7 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
                     <span style={{ fontSize: 11.5, fontWeight: 700, color: T.textMuted }}>Generating image<Dots /></span>
                   </div>
                 ) : m.image ? (
-                  <img data-zoomable="" title="Click to zoom" src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="Generated image" style={{ cursor: "zoom-in", maxWidth: "100%", borderRadius: 10, display: "block", animation: minimal ? undefined : "imgPopIn 0.4s cubic-bezier(.22,.61,.36,1) both" }} />
+                  <DotArtImage src={`data:${m.image.mimeType};base64,${m.image.data}`} col={col} T={T} animate={!minimal} />
                 ) : m.realImage ? (
                   <div>
                     <a href={m.realImage.sourceUrl || m.realImage.url} target="_blank" rel="noopener noreferrer" onClick={e => e.preventDefault()}>
