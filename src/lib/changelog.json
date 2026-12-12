@@ -19,6 +19,11 @@
      "kind": "improved",
      "area": "Study Folder",
      "text": "Opera (which cancels every folder pick) and any browser that cancelled twice now get 'Import a folder' as the main option instead of a live-sync button that can't…"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Nothing above the Bin anymore — the study-folder banner is gone (the upload box already takes files and whole folders)"
     }
    ],
    "version": "1.5.20"
