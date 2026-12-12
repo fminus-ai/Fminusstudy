@@ -1,5 +1,6 @@
 "use client";
 
+import changelogLatest from "@/lib/changelog-latest.json";
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment, useDeferredValue, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
@@ -3795,6 +3796,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           <nav style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
             {[
               { label: "FAQ", href: "/faq" },
+              { label: "What's New", href: "/changelog" },
               { label: "Privacy", href: "/privacy" },
               { label: "Terms", href: "/terms" },
               { label: "Sharing Policy", href: "/sharing" },
@@ -8363,6 +8365,7 @@ function ToastStack({ notifications, isDark, col }) {
   );
 }
 
+const CHANGELOG_LATEST = changelogLatest?.version || "";
 const FEEDBACK_KINDS = [
   { id: "bug", label: "Something's broken", hint: "What happened, and what did you expect? Which page were you on?" },
   { id: "idea", label: "Idea", hint: "What would make F-Minus better for you?" },
@@ -8417,7 +8420,20 @@ function FeedbackPanel({ col, T, addNotification, userName }) {
         } }),
       });
       const d = await r.json().catch(() => ({}));
-      if (d?.ok) { addNotification("Feedback sent — thank you!"); setText(""); setShot(null); setSent(true); }
+      // The server couldn't email it (or save it): send the same report straight from the
+      // browser through FormSubmit to the team inbox, which works even when the server can't.
+      let browserSent = false;
+      if (!d?.emailed) {
+        try {
+          const fr = await fetch("https://formsubmit.co/ajax/fminusstudy@gmail.com", {
+            method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ _subject: d?.fallback?.subject || `[F-Minus ${kind}] ${msg.slice(0, 60)}`, _template: "box", _captcha: "false", Report: d?.fallback?.report || `${msg}\n\nFrom: ${userName || "(no name)"}` }),
+          });
+          const fd = await fr.json().catch(() => ({}));
+          browserSent = fr.ok && String(fd?.success) !== "false";
+        } catch { /* offline / blocked */ }
+      }
+      if (d?.ok || browserSent) { addNotification("Feedback sent — thank you!"); setText(""); setShot(null); setSent(true); }
       else setErr(d?.reason || "Couldn't send it right now — try again in a minute.");
     } catch { setErr("You're offline — try again when you're connected."); }
     setSending(false);
@@ -28023,6 +28039,9 @@ function SettingsPage({ sharedCount = 0, tutorName = "Tutor", setTutorName, wake
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: T.text }}>Send Feedback</div>
         <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Ideas, bugs, or praise — goes straight to the team.</div>
         <FeedbackPanel col={col} T={T} addNotification={addNotification} userName={userName} />
+        <a href="/changelog" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 14, fontSize: 12.5, fontWeight: 600, color: col.primary, textDecoration: "none" }}>
+          What&apos;s new in F-Minus · v{CHANGELOG_LATEST} →
+        </a>
       </div>
       )}
 

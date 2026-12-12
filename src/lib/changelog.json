@@ -1,0 +1,3581 @@
+{
+ "generated": "2026-12-12",
+ "versions": [
+  {
+   "date": "2026-12-11",
+   "title": "Study Folder update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Study Folder",
+     "text": "After a cancelled pick, the folder window opens plain (no remembered start folder, which Opera can abort on); the error now explains the real cause"
+    }
+   ],
+   "version": "1.5.20"
+  },
+  {
+   "date": "2026-12-11",
+   "title": "AI Writer, Notes update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "AI Writer",
+     "text": "AI Writer writes into the document: chat requests to write/draft/continue come back as real text typed at the cursor (no more plan-only replies)"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Reading a note shows the same pages (page sheets + PAGE N breaks) as editing it"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Tutor sees your annotations: highlights/underlines/boxes with their text, color (and your color labels), comments and stars, on the open note and on attached Bin files"
+    },
+    {
+     "kind": "fixed",
+     "area": "Send Feedback",
+     "text": "Pick a type (Something's broken / Idea / I like… / Other) with matching hints, attach or paste a screenshot (emailed with the report), Cmd/Ctrl+Enter to send"
+    },
+    {
+     "kind": "improved",
+     "area": "Study Folder",
+     "text": "If connecting a folder fails (or the browser can't, like Safari/Firefox/Brave), 'Import a folder' brings a whole folder into the Bin in any browser"
+    }
+   ],
+   "version": "1.5.19"
+  },
+  {
+   "date": "2026-12-10",
+   "title": "Accounts, Browser tab icon update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "Settings → Account: Delete account (password + type DELETE to confirm)"
+    },
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "Branded sign-up confirmation and password-reset email templates (teal F-Minus look, a welcome message from the team)"
+    },
+    {
+     "kind": "improved",
+     "area": "Browser tab icon",
+     "text": "The F-Minus logo (teal square, white F) instead of the default browser triangle; Apple home-screen icon and app manifest icons too"
+    },
+    {
+     "kind": "fixed",
+     "area": "Camera",
+     "text": "No more black screen on the 2nd photo — closing the camera now really stops it and every open starts a brand-new stream (what a reload did)"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "No more 'want me to…?' before an action"
+    }
+   ],
+   "version": "1.5.18"
+  },
+  {
+   "date": "2026-12-09",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Study plans, rebuilt: real dates (not Day 1/Day 2) and lighter days when another event is on them; grounded in the student's matching sets (weak vs solid cards)"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Tutor sees your test scores while they're unlocked on Progress (and answers about them accurately); when locked it says so instead of guessing from the title"
+    },
+    {
+     "kind": "fixed",
+     "area": "Faster",
+     "text": "Tutor replies appear in under a second (the type-out was ~30ms per word, 10+ s for long answers); Gemini asked for minimal thinking so replies start sooner"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "'Simple by design' section right under the preview (simple design, one simple app, simply productive)"
+    },
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "The whole app now translates"
+    }
+   ],
+   "version": "1.5.17"
+  },
+  {
+   "date": "2026-12-09",
+   "title": "Tests & Quizzes, Calendar update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "Soft slide/fade in, a short fade/slide out on thumbs-up, and a tiny press/hover on the thumbs-up button"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Event notification pop-ups: smoother — a short soft slide + fade + tiny scale in (was a 60px swipe), gentle fade out"
+    },
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "Email confirmation link redirects back to the site you signed up on (fminus.study) instead of the server's default Site URL"
+    },
+    {
+     "kind": "improved",
+     "area": "Tour",
+     "text": "Rebuilt to show off everything — 17 steps"
+    },
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "Click it to open that day on the calendar (thumbs-up still just dismisses)"
+    }
+   ],
+   "version": "1.5.16"
+  },
+  {
+   "date": "2026-12-08",
+   "title": "Camera, Design update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Camera",
+     "text": "Fix black screen — never reuse a kept-alive camera stream that's muted/stale, wait for real frames before showing the preview, auto-retry once with a fresh stream"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Richer ambient light (stronger teal glows plus a warm golden glow at the bottom and a soft center light), more visible card borders"
+    },
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "Forums tab — students post questions/discussions by topic and reply to each other; search + topic filters; delete your own, report others"
+    },
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "A floating card on every page (top-right, above the tab bar on phones) instead of a full-width bar inside the Tutor only; bigger title + when"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "No more random bold in Chinese/Japanese/Korean — a lone bolded CJK character mid-sentence (the model's ** landing on the wrong character) renders plain"
+    }
+   ],
+   "version": "1.5.15"
+  },
+  {
+   "date": "2026-12-07",
+   "title": "Home, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Just say we're a small team that moves very fast"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Made by students who know what students need (not adults guessing), and what the name means — the grade nobody wants, and F-Minus exists so it never happens"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Focus mode spotlight section (our own idea — full-screen F-Minus, leave screen with focus minutes, 25-min block progress and a 5-second pause) + nav link"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Revert to its own minimal layout (undo using the normal-mode Home layout); Tutor see-through panels kept"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Follow the newest message — an instruction for an earlier page (e.g. translate) no longer carries over to a newly attached page; new vs earlier attachments are labeled"
+    }
+   ],
+   "version": "1.5.14"
+  },
+  {
+   "date": "2026-12-07",
+   "title": "Home, Design update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "One continuous teal-glow background (sidebar and top bar are see-through with faint teal hairlines) and every shadow tinted the same teal — cards, hover lift, menu pill"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Narrower (880px, close to normal mode) and fuller — roomier hero with a bigger title, taller activity tiles with teal icons and bigger labels"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Back to the original compact sizes (undo the oversized cards), same 820px width as normal mode, teal tile icons"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Home uses the normal-mode layout (big launch/streak banner, Activities tiles, Quick 5 banner, next test) in teal on cream"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "New headline (study habits that last for life), copy about building habits beyond the next grade, 100% student-built / free / no ads, mission rewritten"
+    }
+   ],
+   "version": "1.5.13"
+  },
+  {
+   "date": "2026-12-07",
+   "title": "Design update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "The classic F-Minus teal green (#0d9488, same as the landing page) instead of sage"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Only light and dark, decided by Night Mode alone (off = cream light, on = dark, auto = dark at night); Color Theme"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Restore the layered reference design"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Teal everywhere it was still black"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "The top-right profile button shows your chosen character (was just your first initial), so changing it in Settings shows up"
+    }
+   ],
+   "version": "1.5.12"
+  },
+  {
+   "date": "2026-12-07",
+   "title": "Design, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "Bring back share-to-see and the Sharing Policy wording"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Warm terracotta + pastel palette — cream page with off-white cards, terracotta buttons/logo/toggle, soft peach selected menu item and focus rings, warm-tinted shadows"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Minimal mode, less AI-looking: flat solid buttons (no gradients/gloss/shadows), flat cards with a 1px border and 8px corners, no hover lift or glow, plain focus border"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Minimal mode, less Claude-like: neutral white/charcoal instead of cream, brick-red terracotta accent with a pale blush tint"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Back to the previous design (serif, cream page, flat look) with the F-Minus sage green as the accent instead of orange"
+    }
+   ],
+   "version": "1.5.11"
+  },
+  {
+   "date": "2026-12-05",
+   "title": "Design, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Darker hairline (#DCDCD8 / white 18% on dark) so card edges don't vanish on bright screens; elevated cards"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Minimal mode, modern-minimal: warm grey page + sidebar with white cards that float on a soft layered shadow, 14px corners, gentle lift on hover"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Minimal mode, Claude-style type: Source Serif 4 (closest free match to Claude's serif) for page titles and the Tutor's replies, clean sans kept for buttons/menus/labels"
+    },
+    {
+     "kind": "fixed",
+     "area": "Explore & Forums",
+     "text": "One page with search, student-made sets and notes up top, then F-Minus sets by subject; search covers both; no more share-4-to-unlock gate"
+    },
+    {
+     "kind": "improved",
+     "area": "Sharing policy",
+     "text": "Explore is free for everyone (removed the share-to-see rule)"
+    }
+   ],
+   "version": "1.5.10"
+  },
+  {
+   "date": "2026-12-04",
+   "title": "Tutor, Legal update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Legal",
+     "text": "13+ age check at sign-up (neutral birth-year screen, under-13 blocked on the device, only age_13_plus stored) + Terms/Privacy agreement checkbox"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Minimal mode, Notion/browser style: monochrome (black on white / soft grey on near-black) instead of the theme color leaking into buttons, pills"
+    },
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "Progress > Test Scores locked behind a 6-digit PIN: made on first visit (typed twice), only a salted SHA-256 saved to the profile"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Tutor never sees test scores: it only gets the topics left to work on (no scores, averages, test names or notes) and is told to offer them as \"Let's work on ___\""
+    },
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "One simple \"+ Add a test score\" form"
+    }
+   ],
+   "version": "1.5.9"
+  },
+  {
+   "date": "2026-12-04",
+   "title": "Explore & Forums, Cookie banner update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "Hide the Explore title in the student-shared sub-view (Back link already shows context)"
+    },
+    {
+     "kind": "improved",
+     "area": "Cookie banner",
+     "text": "Read the saved choice with useSyncExternalStore instead of setState in an effect (same no-flash behavior, lint error count back to 123)"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "IPad: top bar scaled to 84% (content runs at 90%) so the page text reads bigger than the bar, not smaller"
+    },
+    {
+     "kind": "fixed",
+     "area": "Focus Mode",
+     "text": "IPad focus mode no longer uses Safari's full screen (which always added a big ✕ over the menu and an off-color status-bar strip no site can hide): it hides the app's…"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Launch-day greeting — \"Happy launch day!\" on Dec 3 (anniversary in later years), \"Happy launch week!\" with a thank-you line Dec 3–10, 2026"
+    }
+   ],
+   "version": "1.5.8"
+  },
+  {
+   "date": "2026-12-03",
+   "title": "Explore & Forums, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Build genuinely detailed ones, and let students pop them out"
+    },
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "Split premade library and student-shared search into two views"
+    },
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "Collapse premade library into per-subject folders"
+    },
+    {
+     "kind": "improved",
+     "area": "Focus Mode",
+     "text": "Leave focus mode screen makes staying the easy choice: shows how long you've focused and a progress bar to the next 25-minute block, a big 'Keep focusing' button"
+    },
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "Merge the two redundant \"share more\" cards into one"
+    }
+   ],
+   "version": "1.5.7"
+  },
+  {
+   "date": "2026-12-03",
+   "title": "Focus Mode, Voice update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Focus Mode",
+     "text": "Focus mode rides on the browser's own full screen (⌃⌘F / F11): pressing it turns focus mode on and the corner button flips to Exit (and back)"
+    },
+    {
+     "kind": "improved",
+     "area": "Voice",
+     "text": "Listen + podcasts: a drag bar to jump anywhere (with time), and it remembers where you were — closing the player or leaving the page resumes at the same line"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Hovering an event gives it a soft padded highlight instead of the lifted card that ran into the text; each event has 'Add to to-do list'"
+    },
+    {
+     "kind": "improved",
+     "area": "Vercel-ready",
+     "text": "Version label reads browser's commit too, AI route allows up to 5 min (voice calls) on serverless hosts"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix cookie banner flashing on every load; move it to bottom-right"
+    }
+   ],
+   "version": "1.5.6"
+  },
+  {
+   "date": "2026-12-02",
+   "title": "Study Folder, Settings update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "Settings → Permissions shows a clear one-time 'Make Safari stop asking' card"
+    },
+    {
+     "kind": "fixed",
+     "area": "Study Folder",
+     "text": "Study folder + focus mode fixes: connecting asks for read access only (one window — the extra 'edit files' box was cancelling the whole pick, so the folder never saved)"
+    },
+    {
+     "kind": "fixed",
+     "area": "Study Folder",
+     "text": "Study folder setup is never silent: 'Waiting for the folder window…' while it's open, a green '✓ Connected' when it works"
+    },
+    {
+     "kind": "improved",
+     "area": "Study Folder",
+     "text": "Focus-mode uploads work in every browser (Safari too): upload buttons open F-Minus's own file box listing your Resource Bin files"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Cmd/Ctrl+P prints just the note (like the Print button) instead of the whole app screen; editing has the same top buttons as reading"
+    }
+   ],
+   "version": "1.5.5"
+  },
+  {
+   "date": "2026-12-02",
+   "title": "Study Folder, Calendar update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Dragging across days in the hours makes a multi-day event that keeps its times"
+    },
+    {
+     "kind": "fixed",
+     "area": "Podcasts",
+     "text": "If the natural voice takes more than 8s (or is busy, out for today, or broken) it switches straight to the device voice from the same line instead of stalling"
+    },
+    {
+     "kind": "improved",
+     "area": "Study Folder",
+     "text": "Connect a folder on your computer once (Settings → Permissions, or from any upload button in focus mode) and every upload button lists its files inside the app"
+    },
+    {
+     "kind": "improved",
+     "area": "Study Folder",
+     "text": "Study folder syncs with the Resource Bin: set it up in Settings → Permissions (3 steps: New Folder in Documents, Open, Allow); files put in the folder show up in the Bin"
+    }
+   ],
+   "version": "1.5.4"
+  },
+  {
+   "date": "2026-12-02",
+   "title": "Flashcards, Voice update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Three device classes, never mixed: phone, tablet (iPad), PC. A phone turned sideways was counting as an iPad (tablet layout, iPad zoom); now a phone is always phone"
+    },
+    {
+     "kind": "fixed",
+     "area": "Flashcards",
+     "text": "Uploading files works again (the picker was cleared before its files were read, so nothing came in)"
+    },
+    {
+     "kind": "improved",
+     "area": "Voice",
+     "text": "Waits longer before sending — 2.4s of quiet (was 1.4s), and 5s when it trails off unfinished (uh, um, and, the, because, a comma…)"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "'all events in November other than oapc' now deletes every November event (multi-day ones like a vacation included) and keeps the one named"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "List bullets and numbers are the same size as their text (a 48px item gets a 48px dot / number), in the editor and in read mode"
+    }
+   ],
+   "version": "1.5.3"
+  },
+  {
+   "date": "2026-12-01",
+   "title": "Phone, Phones update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Phone",
+     "text": "Drop low-value info — Resource Bin rows lose the file size/date line (names get two lines, actions move under them); Sets drops the one-line mode blurb"
+    },
+    {
+     "kind": "improved",
+     "area": "Phones",
+     "text": "Focus mode works on iPhone (no fullscreen API there) — hides the header and tab bar, with the floating exit button; header + sideways-drawer entry points on phones"
+    },
+    {
+     "kind": "improved",
+     "area": "Voice",
+     "text": "Phones keep the top bar in both orientations — a phone turned sideways was matching the iPad check (no header, floating menu button)"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "IPad gets the top bar back too — header on every device (desktop, iPad, phone either way)"
+    },
+    {
+     "kind": "improved",
+     "area": "Paste a list",
+     "text": "Never picky — the backup parser splits items on ·•;| or inline numbering, separates 'a: x, b: y' pairs, strips bullets, and takes any separator"
+    }
+   ],
+   "version": "1.5.2"
+  },
+  {
+   "date": "2026-12-01",
+   "title": "Flashcards, Phone update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Phone",
+     "text": "Draw edge to edge instead of leaving Safari tint bands above and below the app"
+    },
+    {
+     "kind": "new",
+     "area": "Flashcards",
+     "text": "Paste a list reads any format with AI (banana->yellow fruit, =, :, 'X is Y', term/definition on separate lines...), keeping the student's exact wording"
+    },
+    {
+     "kind": "improved",
+     "area": "Phone only",
+     "text": "Calendar is landscape (rotate prompt upright, shrunk to fit sideways), Tutor is Claude-app style; everything scoped so iPad and desktop are untouched"
+    },
+    {
+     "kind": "new",
+     "area": "Flashcards",
+     "text": "Smaller and less on screen — subject/folder/color behind a ⋯ by the title, each card's image/delete in its own ⋯ menu, tighter spacing"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix Generate with AI failing, and make Paste a list split one-line lists into separate cards"
+    }
+   ],
+   "version": "1.5.1"
+  },
+  {
+   "date": "2026-12-01",
+   "title": "Explore & Forums, Sharer pins update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "No counts on the Sets/Notes toggles; a 'your sharing' counter at the top (sets shared, notes shared, your pin, progress bar to the next pin)"
+    },
+    {
+     "kind": "improved",
+     "area": "Sharer pins",
+     "text": "Bronze 5, Silver 10, Gold 20, Platinum 30, Ruby 50, Emerald 70, Legend 100; before the first pin the Bronze pin shows greyed out as the goal"
+    },
+    {
+     "kind": "fixed",
+     "area": "Explore & Forums",
+     "text": "Explore Sharing Policy (/sharing) for sharers and viewers — originality, permanence, the check, share-to-see + pins, personal-study use, reporting, enforcement"
+    },
+    {
+     "kind": "improved",
+     "area": "Sharing",
+     "text": "If the title or subject is missing (blank, 'Untitled', 'Other'...), the AI writes one from the content instead of rejecting it"
+    },
+    {
+     "kind": "fixed",
+     "area": "Phone",
+     "text": "Fix the mobile layout — real 14px gutters, a bottom tab bar, no iOS zoom-on-focus, Create Set fits, flashcards fit the screen, compact note toolbar"
+    }
+   ],
+   "version": "1.5.0"
+  },
+  {
+   "date": "2026-11-22",
+   "title": "Fix, Tutor update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Fix",
+     "text": "Vacations/trips/birthdays were saved and shown as tests — event type follows its name (only test/quiz/exam/final are tests), new events no longer default to 'test'"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Sharing is permanent and frozen: shared sets/notes can't be made private, taken down, edited or renamed"
+    },
+    {
+     "kind": "fixed",
+     "area": "Fix",
+     "text": "Dropdown arrow sat off against the box's edge — drawn in line with the padding; flashcards remember where you stopped (card, order, marks) and pick up there next time"
+    },
+    {
+     "kind": "fixed",
+     "area": "Fix",
+     "text": "Saved podcasts kept failing ('The audio didn't finish') — the free natural-voice allowance ran out"
+    },
+    {
+     "kind": "improved",
+     "area": "Sharing",
+     "text": "A celebration (confetti + your pin popping in + thank-you) when a set/note goes public; Discord-style sharer pins that level up with how much you've shared"
+    }
+   ],
+   "version": "1.4.28"
+  },
+  {
+   "date": "2026-11-22",
+   "title": "Fix, Notes update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Fix",
+     "text": "Pictures in notes couldn't be deleted — Backspace/Delete on a picked picture, or Backspace at the start of the line after one, now removes it"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Type your own subject"
+    },
+    {
+     "kind": "improved",
+     "area": "Share menus",
+     "text": "Sets and notes look the same — just a typed subject + Public; removed the set 'copy share link' (no access outside the app)"
+    },
+    {
+     "kind": "fixed",
+     "area": "Fix",
+     "text": "Sidebar text could be highlighted/selected — the sidebar is no longer selectable"
+    },
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "One list (student + F-Minus sets/notes) with Sets/Notes toggles on top; share-to-see like Studocu — every 4 approved uploads unlocks Explore for 30 days"
+    }
+   ],
+   "version": "1.4.27"
+  },
+  {
+   "date": "2026-11-22",
+   "title": "Fix, Cofounders update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Fix",
+     "text": "Tutor 'add it back' after deleting brought back a different event — now restores exactly what it deleted (undo of the deletion)"
+    },
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "Jai's bio updated to the new wording"
+    },
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "\"Jai’s public speaking\""
+    },
+    {
+     "kind": "improved",
+     "area": "Footer",
+     "text": "Remove the GitHub link"
+    },
+    {
+     "kind": "fixed",
+     "area": "Fix",
+     "text": "Pasting a picture into an empty note left the 'Start writing' hint on top of it (and the picture wasn't saved) — pictures nested in a line are now read"
+    }
+   ],
+   "version": "1.4.26"
+  },
+  {
+   "date": "2026-11-22",
+   "title": "Cofounders, Fix update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "Jai's bio reordered — basics first, then public speaking + Capitol Debate award, then fminus"
+    },
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "Jai's bio follows William's format (basics, recognition, story, activities, mission)"
+    },
+    {
+     "kind": "fixed",
+     "area": "Cofounders",
+     "text": "Jai's story — built something his friends could use for free, fixed what he didn't like"
+    },
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "Both now residing in Bellevue, Washington"
+    },
+    {
+     "kind": "fixed",
+     "area": "Fix",
+     "text": "Content shifted left when a page became long enough to scroll — scrollbar space is always reserved again (strip beside an open note's header is painted to match it)"
+    }
+   ],
+   "version": "1.4.25"
+  },
+  {
+   "date": "2026-11-22",
+   "title": "Cofounders, Homepage Team section update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "William's bio; Team section links to the bios"
+    },
+    {
+     "kind": "improved",
+     "area": "Homepage Team section",
+     "text": "Replaced the summary paragraph with William's and Jai's bios (shared with the Cofounders page)"
+    },
+    {
+     "kind": "improved",
+     "area": "Homepage Team section",
+     "text": "Short 'Our dream for F-Minus' paragraph + 'Meet the co-founders' button to the bios page"
+    },
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "Fuller bio for Jai (third person, matches William's)"
+    },
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "Jai's bio — born in Paris, debate (2nd Speaker Award, Capitol Debate), sports"
+    }
+   ],
+   "version": "1.4.24"
+  },
+  {
+   "date": "2026-11-22",
+   "title": "Calendar, Send Feedback update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Day-name dividers line up exactly with the day-box lines"
+    },
+    {
+     "kind": "improved",
+     "area": "Send Feedback",
+     "text": "Send Feedback now emails fminusstudy@gmail.com: AI turns the message into one report (summary, each problem with area + severity, ideas, praise, original text, device)"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Profile pictures redrawn Notion-style: white face, clean ink lines, solid hair, dot eyes + small smile, shirt in a soft accent color; accessories in the same style"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Sized before the first paint so it appears all at once (same look, no snap from a default size)"
+    },
+    {
+     "kind": "improved",
+     "area": "Profile pictures",
+     "text": "Cute face-only redesign (no body/nose) with themed cosmetics"
+    }
+   ],
+   "version": "1.4.23"
+  },
+  {
+   "date": "2026-11-22",
+   "title": "Calendar, Image zoom update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Image zoom",
+     "text": "Wheel handler without a mutable ref"
+    },
+    {
+     "kind": "fixed",
+     "area": "Calendar",
+     "text": "Revert sizing to how it was (measured after paint, same as before) — fixes oversized boxes / misaligned lines"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Calendar requests (\"I have a bio test next Wednesday\") always go to the calendar, never into a note; only the note actually on screen counts as open"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Calendar month view fits the window again (boxes never taller than the screen allows) — whole month visible without scrolling, like Week"
+    },
+    {
+     "kind": "improved",
+     "area": "Profile pictures",
+     "text": "Simple solid faces (two dots and a smile, no outlines); unlock hint stays 4s after leaving a picture instead of flashing back to the general text"
+    }
+   ],
+   "version": "1.4.22"
+  },
+  {
+   "date": "2026-11-21",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Chat scrollbar at the window's right edge (chat stays in the same centered column)"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Make public from Edit Set (and the set/note Share menus): asks first and warns it's permanent; once public there's no switch back to private"
+    },
+    {
+     "kind": "improved",
+     "area": "Legal pages",
+     "text": "\"Back to site\" is a plain full-page link (works even right after a deploy) and returns you to where you were in the app"
+    },
+    {
+     "kind": "fixed",
+     "area": "Speed",
+     "text": "Calendar sized before first paint (no relayout), audio context warmed while idle (first sound click no longer stalls ~140ms), saves skip re-serializing unchanged data"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Pictures shrunk on insert (and big existing ones shrunk once in the background) so saving no longer fails; pictures capped to one page and resizable"
+    }
+   ],
+   "version": "1.4.21"
+  },
+  {
+   "date": "2026-11-21",
+   "title": "Explore & Forums, Flashcards update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "Explore back to its original opening (shared section moved below and only shown once loaded and non-empty — no loading jump)"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Birthday Star badge (set your birthday in Settings, open the app that day) + a birthday-cake profile picture it unlocks; profile pictures redrawn as simple cute faces"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Header bar runs to the right edge (buttons unchanged); remove Clear formatting (T) button; toolbar tools no longer make the page jump"
+    },
+    {
+     "kind": "improved",
+     "area": "Profile pictures",
+     "text": "\"First 100\" (first 100 accounts) and \"Developer\" (emails in DEVELOPER_EMAILS) — decided server-side by"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Centered vertically (slightly below center, more top space) when shorter than the window, so new and full accounts both look balanced"
+    }
+   ],
+   "version": "1.4.20"
+  },
+  {
+   "date": "2026-11-20",
+   "title": "Notes, Cofounders update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Polish Jai's cofounders bio with the spark, goal, and more interests"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "\"Hey <name>\" toggle only in Permissions (name stays in Account); Notes/Podcasts tabs keep the same header so nothing moves"
+    },
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "Jai's bio, as he wrote it"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Save to Podcasts is instant (audio made in the background, 2 parts at a time, reusing played parts; progress + Retry in Podcasts); phone layout: one-line compact buttons"
+    },
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "Generated sets/notes pick their folder at creation (AI picks your own matching folder, e.g. mitosis -> Biology) instead of From Bin; cookie banner asked once per account"
+    }
+   ],
+   "version": "1.4.19"
+  },
+  {
+   "date": "2026-11-20",
+   "title": "Checklist, Explore & Forums update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Checklist",
+     "text": "Crossing off then quickly un-crossing no longer re-crosses the item (cancel the pending delayed save)"
+    },
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "Real shared sets & notes — Public goes through"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add a real cookie/analytics consent banner, and fill in Jai's bio"
+    },
+    {
+     "kind": "fixed",
+     "area": "Send Feedback",
+     "text": "Tutor can move/edit/delete overdue (and any) calendar events incl. several at once; softer chat-scroll landing; AI files generated sets/notes into the matching folder"
+    },
+    {
+     "kind": "improved",
+     "area": "Badges & Streaks",
+     "text": "Profile pictures back to the line-art faces — no skin/face/clothing variation, only decorations (12 free, streak, badge and 7 holiday unlocks: study 15 min on the day)"
+    }
+   ],
+   "version": "1.4.18"
+  },
+  {
+   "date": "2026-11-19",
+   "title": "Podcasts, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Podcasts",
+     "text": "Natural Gemini voices for playback (device voice optional), say years/dates/abbreviations like a person, podcast scripts written for the ear, warmer voices"
+    },
+    {
+     "kind": "improved",
+     "area": "Podcasts",
+     "text": "No gaps between parts (smaller ramping chunks fetched 3 ahead in parallel); short TTS style prompt so the voice stops reading the instructions aloud"
+    },
+    {
+     "kind": "improved",
+     "area": "Podcasts",
+     "text": "Podcast scripts go straight to the point (no filler/small talk, filler stripped in code); never drop to the robot device voice mid-listen"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Notes > Podcasts: save a Listen recording (podcast or read-aloud) in the app — kept on the device + cloud Storage, play, transcript, download, rename, delete"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Listen transcript follows the spoken line (pauses 3s when you scroll it yourself); Highlight toggle to mark lines to remember, saved per note, also on saved podcasts"
+    }
+   ],
+   "version": "1.4.17"
+  },
+  {
+   "date": "2026-11-19",
+   "title": "Calendar, Tests & Quizzes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Drag across days (in the hours or the All day row) to make a multi-day event"
+    },
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "Plain gray/square/Times look for outside testers (NEXT_PUBLIC_TEST_SKIN=1 forces it; ?testskin=1/0 toggles locally)"
+    },
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "Disguise Mode toggle in Settings > Thematics: ugly raw-webpage look so onlookers can't copy the design"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Print flashcards — double-sided, mirrored answer sheets, cut lines, auto-fit text"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Listen — read a note aloud or turn it into an AI two-host podcast; download as .wav (Gemini TTS); Tutor can start it"
+    }
+   ],
+   "version": "1.4.16"
+  },
+  {
+   "date": "2026-11-19",
+   "title": "Focus Mode, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Focus Mode",
+     "text": "Exit lives in the header's own button slot instead of floating over the avatar"
+    },
+    {
+     "kind": "improved",
+     "area": "Focus Mode",
+     "text": "Scale pages up with the fullscreen window so spacing matches the normal window"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Fix editor text stranded over the note in view mode after editing"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Month arrows beside the month name instead of outside the grid; Home: more space above Next test card"
+    },
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "Calendar arrows-by-month-name and Home Next-test spacing apply only in focus mode"
+    }
+   ],
+   "version": "1.4.15"
+  },
+  {
+   "date": "2026-11-17",
+   "title": "Tutor, Never silently bundle update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Add/check off/remove checklist items; friendlier 'can't do that' replies"
+    },
+    {
+     "kind": "fixed",
+     "area": "Never silently bundle",
+     "text": "Multi-select asks separate vs combined; Tutor makes several sets separately and can split a set back apart"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Strip pasted images and formatting before sending, include every page, use the open note in the Tutor"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Light white card with dark text in light mode (dark navy kept for dark mode)"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Stop launching a random test when 'test' is just mentioned"
+    }
+   ],
+   "version": "1.4.14"
+  },
+  {
+   "date": "2026-11-17",
+   "title": "Notes, Flashcards update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Add upload icon so it's just under the Notes box's height"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Smaller, crisp CSS-drawn checkbox sized to the text"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Proper quote-mark icon; crisp Clear formatting icon with a clearer tooltip"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "'add X' while looking at a note always lands in that note"
+    },
+    {
+     "kind": "improved",
+     "area": "Focus Mode",
+     "text": "Give Focus mode a real fullscreen icon, and keep exit in the same spot"
+    }
+   ],
+   "version": "1.4.13"
+  },
+  {
+   "date": "2026-11-16",
+   "title": "Notes, Calendar update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Google-Docs-style pages, working toolbar, clickable note cards"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Safari Resource Bin drops, one note per upload (no size splitting), safer page breaks"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Drag an event off the calendar to delete it (month and week views)"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Word-style lists, indent, paste formatting, toolbar order, instant new pages"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "File drop box above search that generates a set; Notes: search bar under the upload box"
+    }
+   ],
+   "version": "1.4.12"
+  },
+  {
+   "date": "2026-11-16",
+   "title": "Tutor, Tests & Quizzes update",
+   "changes": [
+    {
+     "kind": "new",
+     "area": "Tutor",
+     "text": "Add Focus mode (real fullscreen, asks before leaving) and remove tutor/set limits"
+    },
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "Redesign the pre-test settings screen's question count and type picker"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Fix + New Note doing nothing: keep the page-zoom wrapper mounted when the note editor opens"
+    },
+    {
+     "kind": "improved",
+     "area": "Checklist header",
+     "text": "Put Sort by urgency / Clear crossed out on their own line so they stop overlapping the count"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Stop saying it did something without doing it, and never add duplicate events"
+    }
+   ],
+   "version": "1.4.11"
+  },
+  {
+   "date": "2026-11-15",
+   "title": "Tutor, Settings update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Trim the \"Hey Tutor\" wake-word description in Settings"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Let the Tutor delete multiple calendar events at once (e.g. overdue ones)"
+    },
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "Keep one mic (and camera) stream open per page so Safari stops re-asking"
+    },
+    {
+     "kind": "improved",
+     "area": "Privacy Policy",
+     "text": "Replace with the new fminus.study policy (Nov 14, 2026)"
+    },
+    {
+     "kind": "new",
+     "area": "Home",
+     "text": "Add Cofounders page (blank bios for William Hu & Jai Rajwat) linked from the landing nav"
+    }
+   ],
+   "version": "1.4.10"
+  },
+  {
+   "date": "2026-11-14",
+   "title": "Flashcards, Home update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "\"Only N not known\" button next to Start to study just the cards you don't know yet"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Copyright William Hu & Jai Rajwat in footer"
+    },
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "Let letter keys (A/B/C/D...) pick a multiple-choice answer in Test mode"
+    },
+    {
+     "kind": "new",
+     "area": "Settings",
+     "text": "Add a Settings > Page Zoom control, like a browser's own page zoom"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Scope Page Zoom to page content only — sidebar and header stay put"
+    }
+   ],
+   "version": "1.4.9"
+  },
+  {
+   "date": "2026-11-13",
+   "title": "Calendar, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "File new sets/notes into the matching topic folder, and open that folder once"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Scroll to the top whenever you switch tabs"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Event reminder countdown + Notifications permission; stop re-asking for the mic"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Square day boxes on desktop"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Click anywhere on a side, 1:1 drag, real throw animation"
+    }
+   ],
+   "version": "1.4.8"
+  },
+  {
+   "date": "2026-11-11",
+   "title": "Flashcards, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Name sets, tests and notes after their content, not junk filenames"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Bigger cards + fullscreen swipe mode"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Phones get the same page size bump as desktop"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Cleaner card design, read-aloud audio, Chinese glyphs; undo phone zoom"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Quizlet-style navy fullscreen, real throw-off on click/swipe, colored cards and buttons"
+    }
+   ],
+   "version": "1.4.7"
+  },
+  {
+   "date": "2026-11-11",
+   "title": "Resource Bin, Calendar update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Calendar",
+     "text": "Fix events showing as \"today\" the night before"
+    },
+    {
+     "kind": "fixed",
+     "area": "Badges & Streaks",
+     "text": "Fix it closing when approached from below/SE/SW"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Flashcards for any language: script on front, pronunciation + meaning + example on back"
+    },
+    {
+     "kind": "fixed",
+     "area": "Resource Bin",
+     "text": "Stop page shrinking behind it; fix broken images"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Store Resource Bin files in the server Storage instead of the 2.5MB account blob"
+    }
+   ],
+   "version": "1.4.6"
+  },
+  {
+   "date": "2026-11-09",
+   "title": "Week view, Progress update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Week view",
+     "text": "Import reads times; drag all-day events into the hours and back"
+    },
+    {
+     "kind": "improved",
+     "area": "Progress",
+     "text": "Test Scores gradebook; lists show 3, then 6, then all"
+    },
+    {
+     "kind": "improved",
+     "area": "Voice",
+     "text": "Dictation works in Opera (and Brave/Arc/Firefox) by recording + AI transcription"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Event reminders with notifications + tutor countdown timers to events"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Shrink big screenshots before saving to the Bin; keep flashcard backs short"
+    }
+   ],
+   "version": "1.4.5"
+  },
+  {
+   "date": "2026-11-08",
+   "title": "Voice, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Voice",
+     "text": "Timer in screen corner + top-bar timer button; faster wake word; longer dictation pause"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Tutor draws diagrams itself as SVG; Pollinations only for colorful artwork"
+    },
+    {
+     "kind": "improved",
+     "area": "Voice",
+     "text": "Smooth accelerate-then-slow chat scroll; wake word stops ducking music, hears name better"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Month/Week switch with Teams-style week view; Tutor can set event times"
+    },
+    {
+     "kind": "improved",
+     "area": "Week view",
+     "text": "Live event preview while creating/editing, Delete button, aligned columns"
+    }
+   ],
+   "version": "1.4.4"
+  },
+  {
+   "date": "2026-11-03",
+   "title": "Tutor, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Give Sets a title row like Bin/Notes; nudge calendar month down"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix junk \"(ATP)\"/\"(Energy)\" card tags, bare-term T/F cards, and \"+\" titles"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Let the Tutor rename/move/delete files, sets, notes, folders and edit cards"
+    },
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "Sync across tabs/devices without overwriting; stop mic prompts at login"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Tutor timer, urgent/draggable checklist, scroll + dictation fixes"
+    }
+   ],
+   "version": "1.4.3"
+  },
+  {
+   "date": "2026-11-02",
+   "title": "Calendar, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Bigger calendar with side arrows; keep the checklist button clear of content"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Name your Tutor, \"Hey <name>\" wake word, and dictation fixes"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Keep exact notation in tests/flashcards; give context-less terms context"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tests & Quizzes",
+     "text": "Fix dictation/wake-word mic conflict; add Settings → Permissions with a voice test"
+    },
+    {
+     "kind": "new",
+     "area": "Voice",
+     "text": "Add a mic mute button and auto-send dictation after a pause"
+    }
+   ],
+   "version": "1.4.2"
+  },
+  {
+   "date": "2026-11-02",
+   "title": "Tutor, Checklist update",
+   "changes": [
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add a quick checklist dropdown to the header"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Make Tutor calendar events reliable on the first ask"
+    },
+    {
+     "kind": "improved",
+     "area": "Checklist",
+     "text": "Floating round button below the top bar, bigger panel, confetti"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Smoother, bigger checklist confetti with a pop sound"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Make checklist items unselectable by the browser"
+    }
+   ],
+   "version": "1.4.1"
+  },
+  {
+   "date": "2026-11-02",
+   "title": "Notes, Flashcards update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Scope the overscroll-behavior:none fix to touch devices only"
+    },
+    {
+     "kind": "new",
+     "area": "Notes",
+     "text": "Add Google-Docs-style tabs to Notes — separate pages within one note"
+    },
+    {
+     "kind": "fixed",
+     "area": "Flashcards",
+     "text": "Fix the real cause of incomplete flashcards: extracted file text was capped at 12,000 chars"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix Tutor not adding to Things to Learn, and Bin files dying after reload"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Real page breaks in Notes, draggable tabs, calendar fit, consistent page sizing"
+    }
+   ],
+   "version": "1.4.0"
+  },
+  {
+   "date": "2026-10-29",
+   "title": "Flashcards, Notes update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Flashcards",
+     "text": "Stop the tap-highlight box sticking over flashcard buttons"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Typeset Leibniz derivative notation (d/dx) as a real stacked fraction"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Stop the rubber-band overscroll bounce flashing blank white on iPad"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Zoom the whole app shell out 10% on iPad to cut down on scrolling"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Calendar reminders/delete-all, generation reliability, Notes fixes, desktop sizing"
+    }
+   ],
+   "version": "1.3.9"
+  },
+  {
+   "date": "2026-10-09",
+   "title": "Badges & Streaks, Tutor update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Badges & Streaks",
+     "text": "Fix badge card text overflowing its box"
+    },
+    {
+     "kind": "improved",
+     "area": "Badges & Streaks",
+     "text": "Make every badge card in a row the same height"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix notifications popover not closing on iPad"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix the Tutor composer landing behind the keyboard on iPad"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Collapse the sidebar and header into an on-demand drawer on iPad"
+    }
+   ],
+   "version": "1.3.8"
+  },
+  {
+   "date": "2026-10-09",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Strip {{bold}}-style tokens from note headings — NoteText never did, at all"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Let the eraser remove a highlight it only partially overlaps, not just fully contains"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix the Tutor silently dropping every \"ask about this\" after the first one while the panel stays open"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Keep a full slide on screen in presentation mode; roomier spacing in the Bin's fullscreen viewer"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Make the Notes version history modal a solid box in dark mode"
+    }
+   ],
+   "version": "1.3.7"
+  },
+  {
+   "date": "2026-10-06",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Disable the broken page-break pagination; harden panel drag/resize; fix stale \"open it in Notes\" message"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Actually fix the panel drag: the Chat History row was covering the whole drag strip, not just its own button"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Stop silently discarding a note edit when the closing </updated_note> tag never arrives"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Fix short-text highlighting; stop the model from answering \"explain more\" in chat instead of the note"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix LaTeX in note headings/table headers; stop \"Ask Tutor\" from navigating away from the note"
+    }
+   ],
+   "version": "1.3.6"
+  },
+  {
+   "date": "2026-10-04",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Extend the paginated page-break look to read mode, not just editing"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Redesign Notes' annotate bar to match the Bin's own text annotator; round UI corners; add line spacing"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix pagination orphaning headings alone at page bottom; make the open note live-sync with Tutor edits"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Stop auto-popup after highlighting; add an Eraser tool; full-width annotate bar; center the note header"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Convert stray markdown **bold** to real {{bold}} tokens before saving note content"
+    }
+   ],
+   "version": "1.3.5"
+  },
+  {
+   "date": "2026-10-03",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Remove the persistent Annotate toolbar card from Notes read mode"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Clean up the Notes page-break transition; fix toasts rendering behind it"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Stop pasted content from carrying a source page's own styling into notes"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Snap page breaks to block boundaries; add zoom to read mode too"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Space out the note editor's formatting toolbar; tell the Tutor which note is open"
+    }
+   ],
+   "version": "1.3.4"
+  },
+  {
+   "date": "2026-10-03",
+   "title": "Notes, Badges & Streaks update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Shrink the Notes Exit button to match the icon row it sits next to"
+    },
+    {
+     "kind": "improved",
+     "area": "Badges & Streaks",
+     "text": "Top-align badge card content so headers line up regardless of description length"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Make the Notes editor header sticky"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Visual page breaks in the Notes editor instead of one infinite page"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Make the Notes sticky header solid in dark mode; shrink Save to match Exit"
+    }
+   ],
+   "version": "1.3.3"
+  },
+  {
+   "date": "2026-10-03",
+   "title": "Badges & Streaks, Accounts update",
+   "changes": [
+    {
+     "kind": "new",
+     "area": "Badges & Streaks",
+     "text": "Add a private Easter egg phrase that unlocks every badge + tops up XP"
+    },
+    {
+     "kind": "fixed",
+     "area": "Accounts",
+     "text": "Fix the Easter egg's email check being case-sensitive"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix the Easter egg phrase never actually matching, and open it to everyone"
+    },
+    {
+     "kind": "improved",
+     "area": "Badges & Streaks",
+     "text": "Remove the Easter egg badge/XP-unlock phrase"
+    },
+    {
+     "kind": "fixed",
+     "area": "Badges & Streaks",
+     "text": "Give Dual Mastery and Perfect Storm real badge icons; fix Polymath's"
+    }
+   ],
+   "version": "1.3.2"
+  },
+  {
+   "date": "2026-10-02",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Make the note \"paper\" a real solid white page, and quiet native selection chrome while editing"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Let the Tutor edit a note it's just open on screen, not only one explicitly attached"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Give the annotate toolbar/popups a real frosted-glass look instead of a theme tint"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Make editing an already-open note win over creating a brand-new one"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Make note-edit routing deterministic, and fix unreadable text on colored bubbles"
+    }
+   ],
+   "version": "1.3.1"
+  },
+  {
+   "date": "2026-10-02",
+   "title": "Tutor, Flashcards update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Make the Tutor more aggressive about inferring calendar events from informal schedules"
+    },
+    {
+     "kind": "fixed",
+     "area": "Flashcards",
+     "text": "Fix Learn mode silently narrowing to just weak cards; speed up grading"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix the Tutor composer's placeholder text clipping in the empty-state layout"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Combine \"+ Folder\" and \"Import Folder\" into one Folder dropdown button"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Let calendar events be dragged from one day to another, and sharpen date inference"
+    }
+   ],
+   "version": "1.3.0"
+  },
+  {
+   "date": "2026-09-30",
+   "title": "Tutor, Calendar update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix the Tutor actually being unable to read files correctly, stop attachments from silently duplicating into the Resource Bin, make attached images clickable"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Let the Tutor take a pasted screenshot, not just a picked file"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Sort the Calendar's All Events list newest-date-first instead of oldest-first"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Stop the browser's own selection UI from showing during annotate, and redesign the annotate toolbar"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix the image-generation loading box jumping size the instant the real image lands"
+    }
+   ],
+   "version": "1.2.11"
+  },
+  {
+   "date": "2026-09-27",
+   "title": "Notes, Badges & Streaks update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Badges & Streaks",
+     "text": "Clean up Settings > Account Details: reorder cards, drop XP, reformat time zone"
+    },
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "Declutter Settings > Thematics further: drop explainer paragraphs, merge time-of-day cards"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Exit next to Save, always-full page, bigger toolbar, font presets, zoom"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Give the Tutor real, computed graphing (Desmos-style) instead of routing \"graph\" requests to AI image generation"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Generate notes/sets from a saved link's real page content, not just its URL"
+    }
+   ],
+   "version": "1.2.10"
+  },
+  {
+   "date": "2026-09-27",
+   "title": "Tutor, Settings update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix the XP chart's real remaining distortion, let the Tutor and flashcard results screen quiz just your weak cards, smooth out the Tutor sidebar"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix the Tutor picking an unrelated existing set instead of creating a new one, and give it several capabilities it had lost/never had: writing its own notes"
+    },
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "Declutter Settings > Thematics — merge single-purpose cards into shared ones"
+    },
+    {
+     "kind": "new",
+     "area": "Resource Bin",
+     "text": "Add links to the Resource Bin alongside files"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Redesign the note editor around a full-width, paper-styled page"
+    }
+   ],
+   "version": "1.2.9"
+  },
+  {
+   "date": "2026-09-24",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Rebuild the Notes editor as a real rich-text editor, fix annotations, add save history"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Redo the Notes toolbar in Google Docs' own layout/icons, add font family and real point sizes, and an autosave on/off switch"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Keep the Tutor's reply and Calendar's file import visibly working across tab switches, fix the Tutor panel's dead close button, and improve event creation"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Let students study just their weak flashcards, pick how to study them, see a saner XP chart, get limited-edition streak avatars, and schedule backgrounds by time of day"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Let folders be dragged into each other as subfolders, let folders/sets/files/notes be drag-reordered, and make the sync Retry button actually show it's working"
+    }
+   ],
+   "version": "1.2.8"
+  },
+  {
+   "date": "2026-09-23",
+   "title": "Tutor, Notes update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Fix cloud save perpetually stuck; add a real annotating toolbar to Notes"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix Chat History button in the sidebar Tutor; redo its edge controls"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Expand Progress with a topic-based Things to Learn list, let the Tutor log to it and act on anything in the app, keep AI generation visible across tab switches"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix Tutor attachments disappearing after editing a message, and the XP Over Time chart's mouse/tooltip tracking"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Retry dead AI proxy calls; paste images into notes"
+    }
+   ],
+   "version": "1.2.7"
+  },
+  {
+   "date": "2026-09-14",
+   "title": "Notes, Resource Bin update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Select folders in select mode -- checkbox or box-drag, same as any item"
+    },
+    {
+     "kind": "fixed",
+     "area": "Resource Bin",
+     "text": "Fix Resource Bin generation actually dying when you switch tabs"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Notes list button opens View again, not Edit"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Show all highlight colors right in the selection toolbar"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix hints silently doing nothing on a failed request"
+    }
+   ],
+   "version": "1.2.6"
+  },
+  {
+   "date": "2026-09-14",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Bin rename by clicking the title, Notes drop-zone redesign, saveable color palettes"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Multi-file tutor attachments, direct Bin uploads from chat, background set generation"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Notes open to view (not edit) by default; concurrent generation everywhere"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Fix unreadable text-note bubbles on the Bin's image/PDF annotator"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Stop auto-mirroring folders across tabs; add explicit Import Folder"
+    }
+   ],
+   "version": "1.2.5"
+  },
+  {
+   "date": "2026-09-13",
+   "title": "Tutor, Calendar update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Tutor attach menu, folder uploads, camera fix, more premade sets, wider pages"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Redesign calendar grid, merge folder/file insert, confirm on chat delete"
+    },
+    {
+     "kind": "fixed",
+     "area": "Calendar",
+     "text": "Fix sidebar reflow jiggle, bulletproof calendar borders, retune page widths"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Collapse file/folder pickers into one button everywhere (no second control)"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Rename files from the Bin viewer; format tutor replies while streaming"
+    }
+   ],
+   "version": "1.2.4"
+  },
+  {
+   "date": "2026-09-04",
+   "title": "Tests & Quizzes, Calendar update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Tests & Quizzes",
+     "text": "Stop the attached-file chip from lingering after send; camera opens the native app; drop cited-quiz"
+    },
+    {
+     "kind": "fixed",
+     "area": "Calendar",
+     "text": "Fix schedule-import silently destroying real events (Calendar inferring bug)"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Auto-retry Gemini's transient 503/429 errors instead of failing immediately"
+    },
+    {
+     "kind": "fixed",
+     "area": "Camera",
+     "text": "Restore webcam fallback for desktop — native capture broke camera there"
+    },
+    {
+     "kind": "new",
+     "area": "Tutor",
+     "text": "Support multiple calendar events per tutor reply; stop dumping full source text into descriptions"
+    }
+   ],
+   "version": "1.2.3"
+  },
+  {
+   "date": "2026-09-03",
+   "title": "Resource Bin, Redo chat message layout update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Make schedule import explicitly prefer an item's own due date"
+    },
+    {
+     "kind": "fixed",
+     "area": "Resource Bin",
+     "text": "Stop auto-generating on upload; make the camera bigger and higher-res"
+    },
+    {
+     "kind": "improved",
+     "area": "Redo chat message layout",
+     "text": "Attachment below the bubble, real image thumbnails"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Rename notes, clean note titles, Socratic hints, uncapped decks, card images"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix wrong dates for bare weekday names (\"due Friday\", no date number)"
+    }
+   ],
+   "version": "1.2.2"
+  },
+  {
+   "date": "2026-09-03",
+   "title": "Schedule import, Calendar update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Show attached files on the sent message; add Time Zone info; keep chat topic continuity"
+    },
+    {
+     "kind": "improved",
+     "area": "Schedule import",
+     "text": "Resolve dates relative to another item, and update on re-import"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix schedule-import reconciliation matching against its own new entries"
+    },
+    {
+     "kind": "fixed",
+     "area": "Calendar",
+     "text": "Fix reconciliation still collapsing two new same-titled events onto one prior slot"
+    },
+    {
+     "kind": "fixed",
+     "area": "Resource Bin",
+     "text": "Fix sideways/rotated photo uploads across the app"
+    }
+   ],
+   "version": "1.2.1"
+  },
+  {
+   "date": "2026-09-01",
+   "title": "Calendar, Tutor update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Let Tutor edit/delete calendar events; fix title overflow and timezone date bug"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Strengthen edit/delete event prompt reliability"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Lower AI temperature to make action tags more reliable"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Allow whole-page file drops; redesign chat bubbles like a real messaging app"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "One calendar event per subject when importing a schedule, not several"
+    }
+   ],
+   "version": "1.2.0"
+  },
+  {
+   "date": "2026-08-31",
+   "title": "Camera, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Remove the separate \"choose a whole folder\" button on Bin, Sets, Notes"
+    },
+    {
+     "kind": "improved",
+     "area": "Camera",
+     "text": "Make blocked camera/mic permission easier to recover from"
+    },
+    {
+     "kind": "fixed",
+     "area": "Fix the real bug",
+     "text": "Permissions-Policy was blocking camera outright"
+    },
+    {
+     "kind": "fixed",
+     "area": "Resource Bin",
+     "text": "Fix Bin's broken camera button; redesign day view; improve image quality"
+    },
+    {
+     "kind": "new",
+     "area": "Camera",
+     "text": "Add real interactive widgets and real (non-generated) photo search"
+    }
+   ],
+   "version": "1.1.19"
+  },
+  {
+   "date": "2026-08-30",
+   "title": "Fix scroll-jump restore, Tutor update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix scroll-to-top glitch while typing; make Write a sentence/paragraph strict"
+    },
+    {
+     "kind": "fixed",
+     "area": "Fix scroll-jump restore",
+     "text": "Use instant scroll, not smooth"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Make the Tutor finish big multi-part asks instead of truncating"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Render real LaTeX everywhere math appears, not just Unicode symbols"
+    },
+    {
+     "kind": "new",
+     "area": "Calendar",
+     "text": "Add Insert File to the Calendar: reads a syllabus/itinerary/photo and files real events onto the right days"
+    }
+   ],
+   "version": "1.1.18"
+  },
+  {
+   "date": "2026-08-25",
+   "title": "AI Writer, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Fold folder upload into the file upload control on Bin, Sets, and Notes"
+    },
+    {
+     "kind": "new",
+     "area": "AI Writer",
+     "text": "An AI Writer sidebar plus selection actions"
+    },
+    {
+     "kind": "fixed",
+     "area": "AI Writer",
+     "text": "Fix Writing Mode selection actions to snap to whole-word boundaries"
+    },
+    {
+     "kind": "improved",
+     "area": "AI Writer",
+     "text": "No preset edit buttons, live streaming, no emojis"
+    },
+    {
+     "kind": "fixed",
+     "area": "Fix regression",
+     "text": "Snap highlighted text to word boundaries again"
+    }
+   ],
+   "version": "1.1.17"
+  },
+  {
+   "date": "2026-08-24",
+   "title": "Notes, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Bring Notes up to parity with Bin/Sets: per-note delete, new-item-at-top everywhere"
+    },
+    {
+     "kind": "new",
+     "area": "Notes",
+     "text": "Add Print and Download buttons to Notes"
+    },
+    {
+     "kind": "new",
+     "area": "Notes",
+     "text": "Add \"Select All\" everywhere, and let Notes generate from multiple selected notes at once"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Let the Tutor edit a note by name, not just one that's explicitly open"
+    },
+    {
+     "kind": "new",
+     "area": "Calendar",
+     "text": "Add aggregate usage analytics: event tracking, reporting API, dashboard"
+    }
+   ],
+   "version": "1.1.16"
+  },
+  {
+   "date": "2026-08-24",
+   "title": "Home, Camera update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Use a real app screenshot for the landing-page product preview"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Span the landing nav full width so logo pins left and CTAs pin right"
+    },
+    {
+     "kind": "improved",
+     "area": "Camera",
+     "text": "Downscale photos before sending to the AI — a real phone photo was taking 60+ seconds per call"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Give vision requests the same longer timeout image generation already gets"
+    },
+    {
+     "kind": "new",
+     "area": "Resource Bin",
+     "text": "New uploads land at the top of the Bin; add \"don't ask again\" to delete confirms"
+    }
+   ],
+   "version": "1.1.15"
+  },
+  {
+   "date": "2026-08-24",
+   "title": "Home, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Move FAQ to its own page, tighten mobile header"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add Ava as a co-founder in the FAQ \"Who built F-Minus?\" answer"
+    },
+    {
+     "kind": "new",
+     "area": "Home",
+     "text": "Add breathing room between hero CTAs and the feature chips on the landing page"
+    },
+    {
+     "kind": "new",
+     "area": "Home",
+     "text": "Add Ava to the landing page Team section to match the FAQ"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Note Ava (15) in the Team section so the founder ages read accurately"
+    }
+   ],
+   "version": "1.1.14"
+  },
+  {
+   "date": "2026-08-23",
+   "title": "Mobile, Resource Bin update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Mobile",
+     "text": "Collapse Tutor chat-list column into a slide-in overlay"
+    },
+    {
+     "kind": "improved",
+     "area": "Mobile",
+     "text": "Condense Resource Bin, make Notes fully scrollable"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Give audio files a real player in the Bin viewer instead of \"no preview\""
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Read scanned/image-only PDFs via vision instead of silently giving up"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix extractPdfText returning a non-empty string for a fully blank PDF"
+    }
+   ],
+   "version": "1.1.13"
+  },
+  {
+   "date": "2026-08-23",
+   "title": "Mobile, Resource Bin update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Mobile",
+     "text": "Declutter homescreen — drop streak/badge chrome, shrink activity tiles"
+    },
+    {
+     "kind": "improved",
+     "area": "Mobile",
+     "text": "Hide the floating Ask Tutor pill (kept on desktop)"
+    },
+    {
+     "kind": "fixed",
+     "area": "Resource Bin",
+     "text": "Fix Resource Bin's Generate menu rendering off-screen on narrow viewports"
+    },
+    {
+     "kind": "improved",
+     "area": "Mobile",
+     "text": "Drop Quick controls pills, shorten Tutor input placeholder"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Give tablets their own layout mode instead of falling into desktop's hover rail"
+    }
+   ],
+   "version": "1.1.12"
+  },
+  {
+   "date": "2026-08-23",
+   "title": "Mobile, Settings update",
+   "changes": [
+    {
+     "kind": "new",
+     "area": "Settings",
+     "text": "Add LaTeX math rendering with stacked fractions + Settings toggle; deepen legal page teal"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Remove the separate live-preview pane from the editor"
+    },
+    {
+     "kind": "improved",
+     "area": "OG social image",
+     "text": "Cream background with teal branding"
+    },
+    {
+     "kind": "improved",
+     "area": "Mobile",
+     "text": "Usable layout — drawer sidebar, slim header, tighter gutters"
+    },
+    {
+     "kind": "improved",
+     "area": "Mobile",
+     "text": "Make the Tutor quick-access panel full-screen, not a cramped floating card"
+    }
+   ],
+   "version": "1.1.11"
+  },
+  {
+   "date": "2026-08-23",
+   "title": "UI trap audit, Declutter update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Remove redundant \"Remove from folder\" buttons; fix Generate to cover a whole selection"
+    },
+    {
+     "kind": "fixed",
+     "area": "UI trap audit",
+     "text": "Fix Mystic Symbol and Meaningless Choice instances"
+    },
+    {
+     "kind": "improved",
+     "area": "Declutter",
+     "text": "Remove duplicate Tutor panel close button and contradictory Reload app button"
+    },
+    {
+     "kind": "improved",
+     "area": "Legal pages",
+     "text": "Teal brand theme + live contact email"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add animated loading ellipsis to pending-state labels"
+    }
+   ],
+   "version": "1.1.10"
+  },
+  {
+   "date": "2026-08-20",
+   "title": "Resource Bin, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Let the AI analyze uploaded audio and video (lecture recordings)"
+    },
+    {
+     "kind": "new",
+     "area": "Notes",
+     "text": "Add whole folders to the Bin, Sets, and Notes, not just individual files"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Double-click a file to preview it, click outside to close"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "\"Ask AI about this\" now sees what you boxed, not just where"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add confirmation before every permanent delete (Accidental Activation trap)"
+    }
+   ],
+   "version": "1.1.9"
+  },
+  {
+   "date": "2026-08-20",
+   "title": "Resource Bin, Calendar update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Accept and preview video uploads"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Simplify upload subtitle copy"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Opaque modal panels in dark mode"
+    },
+    {
+     "kind": "fixed",
+     "area": "Resource Bin",
+     "text": "Fix Resource Bin files disappearing after reload"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Let dragging a file/set/note anywhere outside a folder pull it out"
+    }
+   ],
+   "version": "1.1.8"
+  },
+  {
+   "date": "2026-08-17",
+   "title": "Resource Bin, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Folders never collapse (nothing goes missing); coherent Select UI across all three pages"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Move items out of a folder, and centralize uploads into the Resource Bin"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Fix click-to-select actually swallowing clicks, across Bin, Sets, and Notes"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add Privacy Policy, Terms, and a real footer with contact links"
+    },
+    {
+     "kind": "improved",
+     "area": "OG image",
+     "text": "Use brand teal instead of indigo"
+    }
+   ],
+   "version": "1.1.7"
+  },
+  {
+   "date": "2026-08-17",
+   "title": "Resource Bin, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Align + Folder position, add multi-select with circular checkmarks; Tutor: drag from anywhere on the frame"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Drag files onto folders, plus a Select button to gate multi-select"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Make the whole expanded folder box a drop target, not just its title bar"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Click-anywhere select, box (marquee) select, group-drag, drop-to-attach on Tutor"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Bring Select mode to Sets (Library) and Notes, matching the Bin"
+    }
+   ],
+   "version": "1.1.6"
+  },
+  {
+   "date": "2026-08-16",
+   "title": "Tutor, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Switch image generation to Pollinations (no signup, no key, no cost)"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Stop the model from fabricating \"rate limit\" excuses on image requests"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Replace the image-gen loading blob with a filling F-mark bubble"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Resource Bin folders, plus auto-opening the right folder after AI creates a note or set"
+    },
+    {
+     "kind": "improved",
+     "area": "Resource Bin",
+     "text": "Review generated notes before saving, same as sets"
+    }
+   ],
+   "version": "1.1.5"
+  },
+  {
+   "date": "2026-08-16",
+   "title": "Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Let the floating panel be dragged anywhere and resized"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "General image generation + a ChatGPT-style generating animation"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Edit a sent message and resend, plus fix silent image-gen failures"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Switch image generation from Gemini to SiliconFlow's FLUX.1-schnell"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Switch image generation to Together AI (SiliconFlow signup was blocked)"
+    }
+   ],
+   "version": "1.1.4"
+  },
+  {
+   "date": "2026-08-15",
+   "title": "Home, Badges & Streaks update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Badges & Streaks",
+     "text": "Add Early Bird (common) for studying before 6 AM"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Add real co-founder bio, replacing \"Bios coming soon\" placeholder"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Wire Donate CTA to live GoFundMe campaign"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Replace vague stat citations with verifiable ones"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add social share cards + SEO metadata"
+    }
+   ],
+   "version": "1.1.3"
+  },
+  {
+   "date": "2026-08-14",
+   "title": "Tutor, Flashcards update",
+   "changes": [
+    {
+     "kind": "new",
+     "area": "Flashcards",
+     "text": "Add SAT Vocabulary premade set (50 words) to Explore"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Replace SAT Vocabulary set with SAT Vocabulary #1 (20 words from SAT List 1)"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Roomier response spacing, note formatting edits, key-point extraction, and printable graded worksheets"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Document-style AI replies with asymmetric chat layout"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Give AI replies a very subtle container (faint tint + hairline border)"
+    }
+   ],
+   "version": "1.1.2"
+  },
+  {
+   "date": "2026-08-04",
+   "title": "Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Sanitize tutor SVG output and add baseline security headers"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Require a signed-in the server user for"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add profiles RLS inspect+enforce SQL"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Notes live preview, tutor tables, and dark-mode annotator popovers"
+    }
+   ],
+   "version": "1.1.1"
+  },
+  {
+   "date": "2026-08-03",
+   "title": "Tutor, Badges & Streaks update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix badge flip glitch, XP farming, flashcard-spam crash, badge dropdown stacking, and tutor memory"
+    },
+    {
+     "kind": "fixed",
+     "area": "Badges & Streaks",
+     "text": "Portal the rarest-badge dropdown to fix it still rendering behind content"
+    },
+    {
+     "kind": "fixed",
+     "area": "Send Feedback",
+     "text": "Flashcard mark feedback popup, anti-glitch flip guards, tutor card-flip action, and edit-popup stacking fix"
+    },
+    {
+     "kind": "new",
+     "area": "Calendar",
+     "text": "Support multi-day calendar events and group \"All Events\" by day"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Theme + keyboard-drive the ⌘K palette, add home due-review nudge"
+    }
+   ],
+   "version": "1.1.0"
+  },
+  {
+   "date": "2026-07-30",
+   "title": "Flashcards, Progress update",
+   "changes": [
+    {
+     "kind": "new",
+     "area": "Flashcards",
+     "text": "Add \"Reset progress\" to a set's menu"
+    },
+    {
+     "kind": "fixed",
+     "area": "Progress",
+     "text": "Add study-mode keyboard shortcuts, Match summary, and progress fixes"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Move study-mode shortcut hints into a top \"Quick controls\" popover"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Flashcard \"Next\" now counts as Got it, fixing last-card wraparound"
+    },
+    {
+     "kind": "fixed",
+     "area": "Flashcards",
+     "text": "Fix ArrowRight flashcard shortcut with the same Next-button bug"
+    }
+   ],
+   "version": "1.0.20"
+  },
+  {
+   "date": "2026-07-28",
+   "title": "Data safety, Notes update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Add a page-scoped error boundary so one broken page can't take down the app"
+    },
+    {
+     "kind": "improved",
+     "area": "Data safety",
+     "text": "LocalStorage mirror + sync-failure indicator"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix perf regression from data-safety + AI hardening"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Fix set/note cards mistaking button clicks for drag attempts"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Paste/CSV card import + tolerant AI JSON parsing"
+    }
+   ],
+   "version": "1.0.19"
+  },
+  {
+   "date": "2026-07-28",
+   "title": "Notes, Design update",
+   "changes": [
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add app error boundary + harden"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Fix silent dictation failures + add a real formatting toolbar to Notes"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Make minimal mode a real low-power mode, not just a flatter palette"
+    },
+    {
+     "kind": "new",
+     "area": "Progress",
+     "text": "Add a real spaced-repetition scheduler + progress dashboard charts"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Flashcard skip counts as Got it + per-side card images"
+    }
+   ],
+   "version": "1.0.18"
+  },
+  {
+   "date": "2026-07-27",
+   "title": "Calendar, Notes update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Stop text selection when dragging set/note cards"
+    },
+    {
+     "kind": "new",
+     "area": "Tutor",
+     "text": "Add dictation (speech-to-text) to the Tutor's message box"
+    },
+    {
+     "kind": "new",
+     "area": "Badges & Streaks",
+     "text": "Add 12 new badges (not mythical) — mythical is now the rarest tier"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Study plans can now actually be saved onto their event"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Make study plan tasks actually actionable, not vague filler"
+    }
+   ],
+   "version": "1.0.17"
+  },
+  {
+   "date": "2026-07-26",
+   "title": "Tutor, Accounts update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "\"check your email to confirm\" shows in green, not red"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Make folder drag-and-drop more reliable, and drag files onto Tutor to attach"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Generate a real image instead of a hand-drawn SVG"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Shrink and lighten the Tutor's \"drop to attach\" overlay"
+    },
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "Tap a missed term to drill it, or do all the hard ones"
+    }
+   ],
+   "version": "1.0.16"
+  },
+  {
+   "date": "2026-07-25",
+   "title": "Home, Calendar update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Rebuild drag-and-drop on pointer events — native HTML5 DnD never worked on touch"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Ground it in the actual research behind F-Minus"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Mission statement, donate section, and a Team tab"
+    },
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Show off the Tutor's smart actions before signup"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix Learn crash, single-choice tests, notes study return, and tutor markdown"
+    }
+   ],
+   "version": "1.0.15"
+  },
+  {
+   "date": "2026-07-24",
+   "title": "Notes, Tour update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Tour",
+     "text": "Teleport, fewer pages, reword welcome, fix marquee warning"
+    },
+    {
+     "kind": "new",
+     "area": "Notes",
+     "text": "Add the Sets step back to the tour, before Notes"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Fix Tutor ignoring the new question count on \"change my test to N\""
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Drag-and-drop sets and notes into folders; notes get folders too"
+    },
+    {
+     "kind": "new",
+     "area": "Accounts",
+     "text": "Add a marketing landing page before sign-in"
+    }
+   ],
+   "version": "1.0.14"
+  },
+  {
+   "date": "2026-07-24",
+   "title": "Tests & Quizzes, Flashcards update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Deleting a folder now deletes the sets inside it too"
+    },
+    {
+     "kind": "improved",
+     "area": "Tests & Quizzes",
+     "text": "Self-destructing test accounts: wipe saved data on sign-out and tab close"
+    },
+    {
+     "kind": "improved",
+     "area": "Tour",
+     "text": "Welcome gate, click-to-navigate, better targets"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "\"make me a test\" now actually builds a real Test, not chat text"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tests & Quizzes",
+     "text": "Settings screen before starting, fix stale question count"
+    }
+   ],
+   "version": "1.0.13"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Learn tab, Flashcards update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Learn tab",
+     "text": "Ask for reasoning after answering, before grading"
+    },
+    {
+     "kind": "improved",
+     "area": "Learn tab",
+     "text": "Grade the answer first, only ask why on a wrong/close verdict"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add a second-pass AI fact-check to every source-grounded generation"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Quizlet-style results screens for Flashcards, Test, and Learn"
+    },
+    {
+     "kind": "new",
+     "area": "Flashcards",
+     "text": "Add sharing for flashcard sets: share links + public in Explore"
+    }
+   ],
+   "version": "1.0.12"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Flashcards, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Add optional \"why did you answer that\" for sharper feedback"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Tutor sees the exact flashcard/question on screen, not just the page name"
+    },
+    {
+     "kind": "new",
+     "area": "Tutor",
+     "text": "Add first-run guided tour and rename F-Minus Tutor to Tutor"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Remove \"Ask Tutor about this\" — redundant now"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Move \"why did you answer that\" to after grading, not before"
+    }
+   ],
+   "version": "1.0.11"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Flashcards, Fix PDF text extraction update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Explain WHY a file can't be read for formats we never actually parse"
+    },
+    {
+     "kind": "new",
+     "area": "Flashcards",
+     "text": "Unreadable file lands you in manual mode, not a dead end"
+    },
+    {
+     "kind": "fixed",
+     "area": "Fix PDF text extraction",
+     "text": "Stop depending on a third-party CDN"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Don't let flipping select the term/definition text"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Ask the Tutor about the current flashcard/question without retyping it"
+    }
+   ],
+   "version": "1.0.10"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Tutor, Flashcards update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Slow the Tutor's suggestion marquee to a calmer crawl"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix PPTX text extraction dropping most of a real presentation's content"
+    },
+    {
+     "kind": "new",
+     "area": "Flashcards",
+     "text": "\"Clear everything\" button to discard a draft (incl. after AI-generating)"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Zero-tolerance anti-hallucination rule across every source-grounded generation prompt"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Stop generating decks from just the filename when a file can't be read"
+    }
+   ],
+   "version": "1.0.9"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Tutor, Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Say what it actually did instead of \"I'm not sure how to answer\""
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Undo the last action it took"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Highlight text and attach a comment, separate from editing"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Show attached files before you send a message, not just after"
+    },
+    {
+     "kind": "improved",
+     "area": "Generate-with-AI",
+     "text": "Fall back to the filename when a file can't be read"
+    }
+   ],
+   "version": "1.0.8"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Tutor, Sidebar update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Can navigate pages and create calendar events, not just folders"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Make page navigation actually reliable, not just prompted"
+    },
+    {
+     "kind": "improved",
+     "area": "Sidebar",
+     "text": "Darken nav rows on hover so the cursor target is obvious"
+    },
+    {
+     "kind": "fixed",
+     "area": "Flashcards",
+     "text": "Fix AI deck generation silently failing on server errors"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Actually get into a study session, and stop guessing the wrong page"
+    }
+   ],
+   "version": "1.0.7"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Tutor, Calendar update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Give the AI full app context, not just what's on screen"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Thread folder colors into its context too"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Can actually open a folder when asked, not just describe it"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Ground them in the actual subject, not a generic template"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "The description always wins over a guessed subject"
+    }
+   ],
+   "version": "1.0.6"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Badges & Streaks, Tutor update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Drop the \"Hey there!\" opener and strip emoji from AI text"
+    },
+    {
+     "kind": "improved",
+     "area": "Library search",
+     "text": "Filter folders by color"
+    },
+    {
+     "kind": "new",
+     "area": "Flashcards",
+     "text": "Title/subject/folder/color available while generating with AI"
+    },
+    {
+     "kind": "improved",
+     "area": "Badges & Streaks",
+     "text": "Add 8 new ones, raise thresholds across the board, wire up 10 dead ones"
+    },
+    {
+     "kind": "fixed",
+     "area": "Badges & Streaks",
+     "text": "Fix off-center badge icons (Unstoppable, Shuffler)"
+    }
+   ],
+   "version": "1.0.5"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Generate-with-AI, Flashcards update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Generate-with-AI",
+     "text": "Build a deck from an uploaded file instead of typing a topic"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Allow a custom name when \"Other\" is picked"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Replace repeated test nagging with a one-time dismissible heads-up"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Require how much time you have, don't just assume you're free all day"
+    }
+   ],
+   "version": "1.0.4"
+  },
+  {
+   "date": "2026-07-23",
+   "title": "Settings, Badges & Streaks update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "Split into tabs (Account Details, Language, Thematics, Personal Preferences, Feedback)"
+    },
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "Settings tabs wrap instead of scroll; minimal mode now respects theme accent and background color"
+    },
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "Two bigger tabs — Account Details (account, language, feedback) and Thematics (theme, background, preferences)"
+    },
+    {
+     "kind": "improved",
+     "area": "Badges & Streaks",
+     "text": "Wire up Polymath mythical badge — full mastery across 2+ subjects at once"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Create, rename, and delete as their own entity"
+    }
+   ],
+   "version": "1.0.3"
+  },
+  {
+   "date": "2026-07-22",
+   "title": "Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Exact-text box-select for AI, unselectable badge text, stricter source-only generation, Sets folders, timed study plans, Notes view/terms buttons"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Move note sharing behind a Share button; drop in-note Study-as panel"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Restore marquee fix and notes edit-mode clobbered by stale-copy commit"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Declutter the note view header and note cards"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Restore Edit, drop Make Flashcards"
+    }
+   ],
+   "version": "1.0.2"
+  },
+  {
+   "date": "2026-07-21",
+   "title": "Flashcards, Tutor update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Flashcards",
+     "text": "Rework file annotation tools, fix real bugs, and rename Library to Sets"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Switch the AI tutor from Anthropic to Gemini's free tier"
+    },
+    {
+     "kind": "fixed",
+     "area": "Flashcards",
+     "text": "Fix flashcard lag and animate the deck-complete screen"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Smooth the suggestion marquee and open notes in edit mode with Share"
+    },
+    {
+     "kind": "new",
+     "area": "Tutor",
+     "text": "Add calendar day-detail view, event descriptions, more holidays, delayed tutor thinking indicator"
+    }
+   ],
+   "version": "1.0.1"
+  },
+  {
+   "date": "2026-07-20",
+   "title": "Notes, Calendar update",
+   "changes": [
+    {
+     "kind": "new",
+     "area": "Notes",
+     "text": "Add JetBrains Mono font, rename support for chats/notes/files, revert calendar to flush grid"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Expand calendar event types and add a custom \"other\" type"
+    },
+    {
+     "kind": "improved",
+     "area": "Badges & Streaks",
+     "text": "Wire auth/storage to the server; badge widget + UI tweaks"
+    },
+    {
+     "kind": "new",
+     "area": "Flashcards",
+     "text": "Add Bin annotations, Minimal Mode redesign, and set-editing/AI-generation"
+    }
+   ],
+   "version": "1.0.0"
+  }
+ ]
+}

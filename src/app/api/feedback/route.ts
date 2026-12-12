@@ -148,17 +148,24 @@ export async function POST(req: NextRequest) {
   // Every message is also saved in the database (events table, event_name "feedback"), so
   // nothing is lost when email delivery isn't working — read it in Supabase → Table Editor →
   // events, or on the analytics dashboard's "Feedback" list.
+  // Saved with the server key when it's set; otherwise as the student themselves (the events
+  // table lets a signed-in user insert rows tagged with their own id), so saving never depends
+  // on the service key being configured.
   let saved = false;
-  if (admin) {
-    const { error: dbErr } = await admin.from("events").insert({
-      user_id: user.id, session_id: "feedback", event_name: "feedback",
-      metadata: { text, subject: mail.subject, summary: report?.summary || "", name: who.name, email: who.email, ...ctx },
-    });
+  const row = {
+    user_id: user.id, session_id: "feedback", event_name: "feedback",
+    metadata: { text, subject: mail.subject, summary: report?.summary || "", name: who.name, email: who.email, ...ctx },
+  };
+  const asUser = SB_URL && SB_ANON ? createClient(SB_URL, SB_ANON, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } } }) : null;
+  for (const db of [admin, asUser]) {
+    if (!db || saved) continue;
+    const { error: dbErr } = await db.from("events").insert(row);
     saved = !dbErr;
     if (dbErr) console.error("[feedback] save failed", dbErr.message);
   }
   let emailed = false;
   try { emailed = await sendTeamEmail(mail, who.email); } catch (e) { console.error("[feedback] email threw", e); }
-  if (!emailed && !saved) return NextResponse.json({ ok: false, reason: "Couldn't send it right now — try again in a minute." });
-  return NextResponse.json({ ok: true, emailed, saved });
+  // Neither worked: hand the finished report back so the app can email it from the browser.
+  if (!emailed && !saved) return NextResponse.json({ ok: false, fallback: { subject: mail.subject, report: mail.plain }, reason: "Couldn't send it right now — try again in a minute." });
+  return NextResponse.json({ ok: true, emailed, saved, ...(emailed ? {} : { fallback: { subject: mail.subject, report: mail.plain } }) });
 }
