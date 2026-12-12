@@ -6,7 +6,7 @@ import { execSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
 const raw = execSync('git log --no-merges --reverse --format="%h%x1f%ad%x1f%s" --date=short', { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-const SKIP = /^(initial commit|merge\b|revert\b|wip\b|lint|eslint|typo|readme|add greeting to readme|revise readme|update readme|bump\b|chore\b|test(s)?:|tmp\b)/i;
+const SKIP = /^(initial commit|merge\b|revert\b|wip\b|lint|eslint|typo|readme|add greeting to readme|revise readme|update readme|bump\b|chore\b|test(s)?:|tmp\b|update what's new)/i;
 const SKIP_ANY = /\b(readme|package-lock|\.gitignore|refactor|scaffold|dependency|dependencies|eslint|typescript types?|next\.config|tsconfig)\b/i;
 
 const AREAS = [
