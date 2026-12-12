@@ -8836,7 +8836,7 @@ function avatarSvg(id, acc, ink) {
     birthday: { hair: "fringe", eyes: "happy", mouth: "open", over: `<path d="M17.4 15.4L24 1.8l6.6 13.6z" fill="${acc}" ${st(1.7)}/><circle cx="21.4" cy="10.4" r="1" fill="#fde047"/><circle cx="25.6" cy="7.4" r="1" fill="#fff"/><circle cx="26.4" cy="12.4" r="1" fill="#38bdf8"/><circle cx="24" cy="2" r="2.1" fill="#fde047" ${st(1.3)}/><path d="M36.6 40l4.4-6.2M40.4 41.4l1.6-7.2M33 38.4l5.6-5" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>` },
     // ── special ──
     early100: { hair: "tuft", eyes: "star", mouth: "open", over: `<path d="M15.6 41.4l3.6 6.2M32.4 41.4l-3.6 6.2" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="42" r="5.4" fill="#facc15" ${st(1.5)}/><text x="24" y="44" text-anchor="middle" font-size="5" font-weight="800" font-family="system-ui,sans-serif" fill="${ink}">100</text>` },
-    dev: { hair: "side", eyes: "none", mouth: "cat", over: `<g fill="#fff" ${st(1.6)}><rect x="14.6" y="24.4" width="8.6" height="6.4" rx="2"/><rect x="24.8" y="24.4" width="8.6" height="6.4" rx="2"/></g><path d="M23.2 27.2h1.6" ${st(1.5)}/>${eye(18.9, 27.6)}${eye(29.1, 27.6)}<path d="M36.8 7.4l-3.6 3.4 3.6 3.4M41.2 7.4l3.6 3.4-3.6 3.4" fill="none" stroke="${acc}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` },
+    dev: { whole: "dev" },
     // ── holidays ──
     newyear: { hair: "fringe", eyes: "dot", mouth: "open", over: `<g fill="#fde047" ${st(1.5)}><path d="M11 24.6h11.6v1.8c0 2.4-1.9 4.2-4.2 4.2h-3.2c-2.4 0-4.2-1.8-4.2-4.2zM25.4 24.6H37v1.8c0 2.4-1.8 4.2-4.2 4.2h-3.2c-2.3 0-4.2-1.8-4.2-4.2z"/></g><path d="M22.6 25.6h2.8" ${st(1.6)}/>${[0, 60, 120, 180, 240, 300].map(r => `<path d="M10 4.4v2.6" transform="rotate(${r} 10 9.6)" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>`).join("")}${[0, 60, 120, 180, 240, 300].map(r => `<path d="M38 2.6v2.2" transform="rotate(${r} 38 7)" stroke="#f472b6" stroke-width="1.5" stroke-linecap="round"/>`).join("")}` , blush: true },
     valentine: { hair: "long", eyes: "heart", over: `<path d="M10.8 21.4c2.8-4.6 7.6-7.2 13.2-7.2s10.4 2.6 13.2 7.2" fill="none" stroke="#f472b6" stroke-width="2.4" stroke-linecap="round"/>${[[16, 11.4], [32, 11.4]].map(([x, y]) => `<path d="M${x} ${y + 3}s-4-2.4-4-5a2 2 0 0 1 4-.6 2 2 0 0 1 4 .6c0 2.6-4 5-4 5z" fill="#e11d48" ${st(1.4)}/>`).join("")}` },
@@ -8871,6 +8871,22 @@ function avatarSvg(id, acc, ink) {
       + `<path d="M24 15v21.6M17 16.4c-2.6 5.2-2.6 14.4 0 19.2M31 16.4c2.6 5.2 2.6 14.4 0 19.2" fill="none" stroke="#c2410c" stroke-width="1.2" stroke-linecap="round" opacity=".6"/>`
       + `<path d="M17.4 24.2l3.6 2.8h-3.6zM30.6 24.2L27 27h3.6z" fill="${ink}"/><path d="M19 30.4l2 1.4 1.4-1.2 1.6 1.4 1.6-1.4 1.4 1.2 2-1.4c-.6 2.6-2.6 4-5 4s-4.4-1.4-5-4z" fill="${ink}"/>`
       + `<g fill="#fb7185" opacity=".45"><ellipse cx="14.8" cy="29" rx="2" ry="1.2"/><ellipse cx="33.2" cy="29" rx="2" ry="1.2"/></g>`;
+  }
+  if (d.whole === "dev") {
+    // Developer: a hooded coder with a glowing code visor and a floating </> tag.
+    return `<path d="M6.6 48.4c0-8.4 7.6-13.6 17.4-13.6s17.4 5.2 17.4 13.6z" fill="#065f46" ${st(1.8)}/>`
+ + `<path d="M24 9.4c-9.8 0-16.8 7.4-16.8 17 0 5.4 2.4 9.8 5.6 12.4h22.4c3.2-2.6 5.6-7 5.6-12.4 0-9.6-7-17-16.8-17z" fill="${acc}" ${st(1.8)}/>`
+ + `<path d="M15.4 34.6q8.6 6.4 17.2 0" fill="none" stroke="#065f46" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>`
+ + `<circle cx="24" cy="27" r="11.6" fill="#fff" ${st(2)}/>`
+ + `<path d="M12.5 25.2c.6-6 5.4-9.8 11.5-9.8s10.9 3.8 11.5 9.8c-3.2-2.4-7.2-3.6-11.2-3.8-2.4 1.8-5.4 2.8-8.4 3-1.4.1-2.6.4-3.4.8z" fill="${ink}"/>`
+ + `<rect x="13.2" y="24.8" width="21.6" height="6.4" rx="3.2" fill="#0b1220" ${st(1.4)}/>`
+ + `<path d="M16.2 27h3.6M21.2 27h2.4M16.2 29h2.2M19.8 29h4.6" stroke="#34d399" stroke-width="1" stroke-linecap="round"/>`
+ + `<circle cx="30.6" cy="28" r="1.5" fill="#34d399"/><circle cx="30.6" cy="28" r="2.6" fill="#34d399" opacity=".25"/>`
+ + `<path d="M21.6 34q2.6 1.8 5 -.6" fill="none" ${st(1.6)}/>`
+ + `<path d="M20.4 39.2v4.2M27.6 39.2v4.2" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/><circle cx="20.4" cy="43.8" r="1" fill="#fff"/><circle cx="27.6" cy="43.8" r="1" fill="#fff"/>`
+ + `<rect x="32.4" y="2.4" width="14.4" height="9.4" rx="2.8" fill="#0b1220" ${st(1.4)}/>`
+ + `<path d="M36.8 5.2l-1.9 1.9 1.9 1.9M42.4 5.2l1.9 1.9-1.9 1.9M40.4 4.8l-1.6 4.6" fill="none" stroke="#34d399" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`
+ + `<path d="M6.2 8.6v3.8M4.3 10.5h3.8M3.4 18.6v2M2.4 19.6h2" stroke="#34d399" stroke-width="1.5" stroke-linecap="round"/>`;
   }
   if (d.whole === "surfer") {
     // a little dude riding a flashcard on a wave
