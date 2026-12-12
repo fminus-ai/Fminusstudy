@@ -14,6 +14,11 @@
      "kind": "fixed",
      "area": "Send Feedback",
      "text": "Send Feedback works even when the server can't email or save: feedback is saved as the student (no server key needed)"
+    },
+    {
+     "kind": "improved",
+     "area": "Study Folder",
+     "text": "Opera (which cancels every folder pick) and any browser that cancelled twice now get 'Import a folder' as the main option instead of a live-sync button that can't…"
     }
    ],
    "version": "1.5.20"
