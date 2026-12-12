@@ -19,6 +19,11 @@
      "kind": "improved",
      "area": "Notes",
      "text": "Every note shows its title at the top of the first page like a real document — editable right there while editing"
+    },
+    {
+     "kind": "fixed",
+     "area": "Notes",
+     "text": "Generate notes from big files: no more giving up on longer PDFs — the AI gets as long as the job needs (up to ~4.5 minutes instead of 30 seconds)"
     }
    ],
    "version": "1.5.21"
