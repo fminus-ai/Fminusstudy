@@ -16606,7 +16606,17 @@ async function cfLoad() {
 // skipped the folder still works for uploads + adding its files to the Bin.
 async function cfConnect() {
   markFilePicker();
-  const h = await window.showDirectoryPicker({ id: "fminus-study", mode: "read", startIn: "documents" });
+  // After a cancelled try, open the plain window (no remembered id / start folder) — some
+  // Chromium browsers (Opera) abort when the remembered start folder is one they protect.
+  let plain = false;
+  try { plain = localStorage.getItem("fminus-folder-plain") === "1"; } catch { /* ignore */ }
+  let h;
+  try {
+    h = await window.showDirectoryPicker(plain ? { mode: "read" } : { id: "fminus-study", mode: "read", startIn: "documents" });
+  } catch (e) {
+    if (e?.name === "AbortError") { try { localStorage.setItem("fminus-folder-plain", "1"); } catch { /* ignore */ } }
+    throw e;
+  }
   cfState.handle = h; cfState.loaded = true;
   cfNotify();
   await fileDbPut(CONNECTED_FOLDER_KEY, h);
@@ -16617,7 +16627,7 @@ async function cfConnect() {
 // What to tell the student when connecting didn't work — never silent.
 function cfConnectProblem(e) {
   const name = e?.name || "Error";
-  if (name === "AbortError") return `No folder got connected — your browser cancelled it right after you picked it (${name}). In Opera GX this is usually Opera's own "Easy Files" feature getting in the way: Opera menu → Settings → search "Easy Files" → turn it off, then try again. Also check the icon at the left of the address bar → Site settings → "File editing" → Allow. (Chrome and Edge work without this.) Either way, focus-mode uploads already work without a folder: they show your Resource Bin files.`;
+  if (name === "AbortError") return `No folder got connected (${name}). This happens when you pick a folder the browser protects — Documents, Desktop, Downloads or your home folder itself — or press Cancel. Opera just cancels without saying why. Fix: in the folder window, open Documents, click "New Folder", name it F-Minus, select THAT folder and click Select. If it still won't connect, use "Import a folder instead" below.`;
   if (name === "NotAllowedError" || name === "SecurityError") return `Your browser blocked folder access (${name}). Click the icon at the left of the address bar → Site settings → set "File editing" to Allow, then try again.`;
   return `That folder couldn't be connected (${name}${e?.message ? ": " + e.message : ""}). Try a folder inside Documents (not Documents, Desktop or Downloads itself).`;
 }
