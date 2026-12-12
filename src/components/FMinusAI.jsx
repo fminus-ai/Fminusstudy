@@ -3168,14 +3168,14 @@ function validatePassword(pw, name, email) {
   return null;
 }
 
-function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassword, initialMode, onBack }) {
+function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassword, initialMode, initialNotice, onBack }) {
   const [mode, setMode] = useState(initialMode === "signin" ? "signin" : "signup");   // "signup" | "signin" | "forgot"
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [err, setErr] = useState("");
-  const [notice, setNotice] = useState(""); // good news (e.g. "check your email") — shown in green, not red
+  const [notice, setNotice] = useState(initialNotice || ""); // good news (e.g. "check your email") — shown in green, not red
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false); // reset link emailed
   // Neutral age screen (COPPA): ask the birth year without hinting at the cut-off, and if it
@@ -4540,6 +4540,23 @@ export default function FMinusAI() {
   // CTA flips this to reveal the AuthScreen (in signup or signin mode).
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState("signup"); // which mode AuthScreen opens in
+  // An email link that was already used or ran out (Supabase sends you back with #error=…):
+  // open Sign in with a plain explanation instead of dropping you on the homepage.
+  const [authNotice, setAuthNotice] = useState("");
+  useEffect(() => {
+    const h = window.location.hash || "";
+    if (!/error_code=|error=access_denied/.test(h)) return;
+    const expired = /otp_expired|expired|invalid/i.test(decodeURIComponent(h));
+    try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch { /* ignore */ }
+    const t = setTimeout(() => {
+      setAuthMode("signin");
+      setAuthNotice(expired
+        ? "That email link was already used or has expired — if you already clicked it once, your email is confirmed. Just sign in below."
+        : "That sign-in link didn't work. Sign in below, or use Forgot password to get a new link.");
+      setShowAuth(true);
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
 
   // Cookie/analytics consent — undefined ("haven't checked yet") vs null ("checked — genuinely
   // undecided") is deliberate: reading localStorage straight into useState's initializer ran on
@@ -6872,7 +6889,7 @@ export default function FMinusAI() {
         {sharedStyle}
         {!bootLoaded
           ? <div style={{ color: T.textMuted, fontSize: 14 }}>Loading your account<Dots /></div>
-          : <AuthScreen col={col} isDark={isDark} T={T} onSignUp={signUp} onSignIn={signInExisting} onGoogle={signInWithGoogle} onResetPassword={resetPassword} initialMode={authMode} onBack={() => setShowAuth(false)} />}
+          : <AuthScreen col={col} isDark={isDark} T={T} onSignUp={signUp} onSignIn={signInExisting} onGoogle={signInWithGoogle} onResetPassword={resetPassword} initialMode={authMode} initialNotice={authNotice} onBack={() => { setShowAuth(false); setAuthNotice(""); }} />}
       </div>
     );
   }
