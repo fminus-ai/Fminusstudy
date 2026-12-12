@@ -20949,8 +20949,8 @@ function noteContentToPrintHtml(text, latexOn = true) {
     // above it (this generator doesn't build a true nested list) but visually indented and
     // marked with a plain dash, so a printed/downloaded copy still reads as two depths, not
     // one undifferentiated list.
-    else if ((m = line.match(/^ {2}-\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += `<li style="list-style:none;margin-left:18px"><span style="opacity:.75">− ${noteInlineToHtml_(m[1])}</span></li>`; }
-    else if ((m = line.match(/^[•\-*]\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += `<li>${noteInlineToHtml_(m[1])}</li>`; }
+    else if ((m = line.match(/^(?: {2,}|\t+)[-•*]\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += `<li class="sub" style="list-style:circle;margin-left:20px">${noteInlineToHtml_(m[1])}</li>`; }
+    else if ((m = line.match(/^[•\-*]\s+(.*)$/))) { if (listTag !== "ul") { closeList(); html += "<ul>"; listTag = "ul"; } html += lineIndent ? `<li class="sub" style="list-style:circle;margin-left:${20 * lineIndent}px">${noteInlineToHtml_(m[1])}</li>` : `<li>${noteInlineToHtml_(m[1])}</li>`; }
     else { closeList(); html += `<p${alignAttr}>${noteInlineToHtml_(line)}</p>`; }
   }
   closeList();
@@ -25054,20 +25054,39 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // a destination, so a dedicated PDF-export path would just be this same output a second way.
   const printNote = () => {
     const esc = (s) => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    // Looks like a plain Google Doc / Word page: Arial 11pt, 1-inch margins, just the title and
+    // the notes. "@page { margin: 0 }" turns off the browser's own header/footer (date, time,
+    // about:blank, page numbers); the repeating table header/footer gives every page its margin.
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title || "Note")}</title>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/katex.min.css">
       <style>
-      *{box-sizing:border-box}body{font-family:Georgia,'Times New Roman',serif;color:#111;margin:48px;line-height:1.6}
-      h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:18px 0 6px}h3{font-size:15px;margin:16px 0 6px}
-      p{margin:6px 0}ul,ol{padding-left:24px;margin:6px 0}li{margin:4px 0}
-      blockquote{border-left:3px solid #999;padding-left:12px;margin:8px 0;font-style:italic;color:#333}
-      .callout{background:#f3f4f6;border-radius:8px;padding:10px 12px;margin:8px 0}
-      hr{border:none;border-top:1px solid #999;margin:16px 0}
-      .meta{font-size:12px;color:#555;border-bottom:2px solid #111;padding-bottom:8px;margin:6px 0 16px}
-      @media print{body{margin:24px}}</style></head><body>
-      <h1>${esc(title || "Untitled")}</h1>
-      ${activeNote?.updated ? `<div class="meta">Last updated: ${esc(activeNote.updated)}</div>` : ""}
-      ${noteContentToPrintHtml(content, latexMode)}</body></html>`;
+      @page{size:auto;margin:0}
+      *{box-sizing:border-box}
+      html,body{margin:0;padding:0;background:#fff}
+      body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#000;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      table.page{width:100%;border-collapse:collapse}
+      table.page td{padding:0 1in}
+      .gap{height:0.9in}
+      h1.title{font-size:26pt;font-weight:400;margin:0 0 6pt;line-height:1.15}
+      h1{font-size:20pt;font-weight:400;margin:20pt 0 6pt;line-height:1.2}
+      h2{font-size:16pt;font-weight:400;margin:18pt 0 6pt;line-height:1.25}
+      h3{font-size:13.5pt;font-weight:400;color:#434343;margin:14pt 0 4pt}
+      h1,h2,h3{break-after:avoid;page-break-after:avoid}
+      p{margin:0 0 6pt}
+      ul,ol{padding-left:22pt;margin:0 0 6pt}li{margin:2pt 0;break-inside:avoid}
+      li.sub{list-style:circle;margin-left:20pt}
+      blockquote{border-left:3px solid #ccc;padding-left:12pt;margin:6pt 0;color:#444}
+      .callout{background:#f1f3f4;border-radius:6px;padding:8pt 10pt;margin:6pt 0}
+      table:not(.page){border-collapse:collapse;margin:6pt 0}table:not(.page) td,table:not(.page) th{border:1px solid #bbb;padding:4pt 6pt}
+      hr{border:none;border-top:1px solid #bbb;margin:12pt 0}
+      img{max-width:100%}
+      </style></head><body>
+      <table class="page"><thead><tr><td><div class="gap"></div></td></tr></thead>
+      <tfoot><tr><td><div class="gap"></div></td></tr></tfoot>
+      <tbody><tr><td>
+      <h1 class="title">${esc(title || "Untitled")}</h1>
+      ${noteContentToPrintHtml(content, latexMode)}
+      </td></tr></tbody></table></body></html>`;
     const w = window.open("", "_blank");
     if (!w) { addNotification("Please allow pop-ups to print this note."); return; }
     w.document.write(html); w.document.close(); w.focus();
