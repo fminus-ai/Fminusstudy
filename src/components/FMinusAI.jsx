@@ -2773,6 +2773,9 @@ async function startRecordedDictation({ emit, fail, onAudioEnded }) {
   const stream = await acquireMic();
   const AC = window.AudioContext || window.webkitAudioContext;
   const ctx = new AC();
+  // Opera (and Chrome after a page sits idle) can create the audio graph "suspended" — then no
+  // sound ever reaches the processor and dictation silently hears nothing.
+  if (ctx.state === "suspended") { try { await ctx.resume(); } catch { /* keep going */ } }
   const src = ctx.createMediaStreamSource(stream);
   const proc = ctx.createScriptProcessor(4096, 1, 1);
   const mute = ctx.createGain(); mute.gain.value = 0; // the processor only runs while connected to an output
@@ -2781,6 +2784,9 @@ async function startRecordedDictation({ emit, fail, onAudioEnded }) {
   const PAUSE_MS = 650, MAX_SEG_MS = 15000, MIN_VOICE_MS = 180, PREROLL = 4;
   let chunks = [], voicedMs = 0, silentMs = 0, segMs = 0, floor = 0.01, speaking = false;
   let inflight = 0, cancelled = false, audioStopped = false, failedOnce = false;
+  // Nothing heard at all: a mic sending pure silence (macOS blocks the browser itself, or the
+  // wrong input is selected) used to just sit there red. Say so after a few seconds.
+  let totalMs = 0, everVoiced = false, peak = 0, warnedQuiet = false;
   const results = []; // per phrase, in order: undefined = still transcribing, "" = nothing said
   const send = () => {
     if (cancelled) return;
@@ -2816,7 +2822,14 @@ async function startRecordedDictation({ emit, fail, onAudioEnded }) {
     const ms = (copy.length / rate) * 1000;
     // Background-noise level: falls fast, rises slowly, so speech doesn't become "the floor".
     floor = rms < floor ? floor * 0.8 + rms * 0.2 : floor * 0.995 + rms * 0.005;
-    const voiced = rms > Math.max(0.012, floor * 2.5);
+    const voiced = rms > Math.max(0.008, floor * 2.5);
+    totalMs += ms; peak = Math.max(peak, rms); if (voiced) everVoiced = true;
+    if (!warnedQuiet && !everVoiced && totalMs > 6000) {
+      warnedQuiet = true;
+      fail(peak === 0
+        ? `Your microphone is sending silence. On a Mac: System Settings → Privacy & Security → Microphone → turn on ${detectBrowser().name}, then restart it. Otherwise check the right microphone is selected.`
+        : "Not hearing you yet — speak a bit louder or closer, or check the right microphone is selected in your computer's sound settings.");
+    }
     chunks.push(copy); segMs += ms;
     if (voiced) {
       voicedMs += ms; silentMs = 0;
@@ -2916,6 +2929,7 @@ function useDictation(onResult, onError) {
       if (sessionRef.current === sess) sessionRef.current = null;
       speechCoord.dictating = false; setListening(false);
       if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) fail("No microphone found — check that one is connected.");
+      else if (e && /system/i.test(String(e.message || ""))) fail(`Your computer is blocking ${detectBrowser().name} from using the microphone. On a Mac: System Settings → Privacy & Security → Microphone → turn on ${detectBrowser().name}, then quit and reopen it.`);
       else { fail(blockedMsg()); watchForMicGrant(); }
     }
   };
@@ -13110,6 +13124,22 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     });
     return newFiles;
   };
+  // A folder picked with the browser's "upload folder" window: everything in it comes in, and
+  // each subfolder becomes a Bin folder (hidden/system files and anything over 60MB skipped).
+  const importPickedFolder = (list) => {
+    const keep = list.filter(f => !String(f.webkitRelativePath || f.name).split("/").some(seg => seg.startsWith(".")) && f.size <= BIN_SYNC_MAX_BYTES && f.size > 0);
+    if (!keep.length) { addNotification("That folder had no files to bring in."); return; }
+    const folderOf = (f) => { const parts = String(f.webkitRelativePath || "").split("/"); return parts.length > 2 ? parts[1] : ""; };
+    [...new Set(keep.map(folderOf).filter(Boolean))].forEach(name => createFolder && createFolder(name, { silent: true, tab: "bin" }));
+    const stamp = new Date().toLocaleDateString();
+    const rows = keep.map(f => ({ id: "f" + Date.now() + Math.random().toString(36).slice(2, 8), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: folderOf(f), added: stamp }));
+    setBinFiles(prev => [...rows, ...prev]);
+    addNotification(`${rows.length} file${rows.length === 1 ? "" : "s"} from your folder ${rows.length === 1 ? "is" : "are"} now in your Resource Bin.`);
+    addXP(5);
+    rows.forEach(r => prepareBinFile(r.file).then(({ dataUrl, ...shrunk }) => {
+      setBinFiles(prev => prev.map(x => x.id === r.id ? { ...x, ...shrunk, dataUrl } : x));
+    }).catch(() => {}));
+  };
   // Dropping anywhere on the Bin page uploads, same as the dedicated drop box below — no need
   // to land the file precisely inside that small box.
   const { active: pageDropActive, zoneProps: pageDropZoneProps } = usePageFileDrop((dataTransfer) => {
@@ -13625,7 +13655,7 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
           </div>
         </div>
       )}
-      <StudyFolderResume col={col} T={T} />
+      <StudyFolderResume col={col} T={T} onImportFolder={importPickedFolder} />
       {/* Title + "+ Folder" share one header row, same position as Notes' and Library's. */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Resource Bin</div>
@@ -16754,8 +16784,14 @@ function BinFolderSync({ accountId, binFiles, setBinFiles, createFolder, addNoti
 
 // Shown on the Resource Bin when the browser needs one click to let the sync touch the folder
 // again (browsers ask once per visit unless "Allow on every visit" was chosen).
-function StudyFolderResume({ col, T }) {
+function StudyFolderResume({ col, T, onImportFolder }) {
   const handle = useConnectedFolder();
+  // Fallback that works in EVERY browser (Safari, Firefox, Brave, Opera too): the browser's
+  // "upload a folder" window. It copies everything in the folder into the Bin once — no live
+  // sync, but it never fails the way the live folder connection can.
+  const importRef = useRef(null);
+  const importInput = <input ref={importRef} type="file" multiple webkitdirectory="" directory="" style={{ display: "none" }} onChange={e => { const fl = Array.from(e.target.files || []); e.target.value = ""; if (fl.length && onImportFolder) onImportFolder(fl); }} />;
+  const importBtn = (style) => onImportFolder ? <button onClick={() => { markFilePicker(); importRef.current?.click(); }} style={style}>Import a folder instead</button> : null;
   const [access, setAccess] = useState("full");
   // Asking right here in the Bin (the browser shows its own folder window), instead of only in
   // a setting buried under Settings → Permissions that students couldn't find.
@@ -16776,8 +16812,10 @@ function StudyFolderResume({ col, T }) {
     if (!connectedFolderSupported()) {
       return (
         <div style={box}>
-          <span style={{ flex: 1, minWidth: 200 }}>📁 Want a folder on your computer that syncs with your Bin? This browser doesn&apos;t allow websites to use folders (Safari, Firefox and Brave block it). Open F-Minus in <b>Chrome</b> or <b>Edge</b> and you&apos;ll get the option right here.</span>
-          <button onClick={dismiss} style={quiet}>Got it</button>
+          {importInput}
+          <span style={{ flex: 1, minWidth: 200 }}>📁 <b>Bring in a folder from your computer?</b> This browser can&apos;t keep a folder synced (only Chrome and Edge can), but you can import a whole folder into your Bin in one go.</span>
+          {onImportFolder && <button onClick={() => { markFilePicker(); importRef.current?.click(); }} style={primary}>Import a folder</button>}
+          <button onClick={dismiss} style={quiet}>No thanks</button>
         </div>
       );
     }
@@ -16790,6 +16828,7 @@ function StudyFolderResume({ col, T }) {
         </div>
         {busy && <div style={{ fontSize: 12, color: T.textMuted }}>Your browser opened a folder window — pick (or make) a folder like <b>F-Minus</b> in Documents, click <b>Select</b>, then click <b>Allow</b> / <b>Edit files</b> if it asks.</div>}
         {err && <div style={{ fontSize: 12, color: "#dc2626" }}>{err}</div>}
+        {err && <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>{importInput}{importBtn(primary)}<span style={{ fontSize: 12, color: T.textMuted }}>Copies everything in a folder into your Bin — works in every browser.</span></div>}
       </div>
     );
   }
@@ -27356,7 +27395,41 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
   const [test, setTest] = useState({ state: "idle", text: "" }); // idle | listening | heard | error
   const testRecRef = useRef(null);
   useEffect(() => () => { try { testRecRef.current?.abort(); } catch {} speechCoord.dictating = false; }, []);
+  const recTestRef = useRef(null);
+  useEffect(() => () => { try { recTestRef.current?.cancel(); } catch {} }, []);
+  const runRecordedTest = async () => {
+    let heard = "", failed = false;
+    const wrapUp = (sess) => {
+      if (recTestRef.current !== sess) return;
+      recTestRef.current = null;
+      sess.finish();
+      if (failed) return;
+      if (!heard) setTest({ state: "working", text: "Turning it into text…" });
+      setTimeout(() => { if (!heard && !failed) setTest({ state: "error", text: "Didn't work: it didn't catch any words — try again a little louder." }); }, 12000);
+    };
+    if (recTestRef.current) { wrapUp(recTestRef.current); return; }
+    setTest({ state: "listening", text: "" });
+    try {
+      const sess = await startRecordedDictation({
+        emit: (fin) => {
+          const t = String(fin || "").trim();
+          if (!t || failed) return;
+          heard = t;
+          setTest({ state: recTestRef.current ? "listening" : "heard", text: t });
+        },
+        fail: (m) => { failed = true; setTest({ state: "error", text: `Didn't work: ${m}` }); },
+        onAudioEnded: () => {},
+      });
+      recTestRef.current = sess;
+      // Stops by itself after ~6s and turns what it heard into text.
+      setTimeout(() => wrapUp(sess), 6000);
+    } catch (e) {
+      recTestRef.current = null;
+      setTest({ state: "error", text: /system/i.test(String(e?.message || "")) ? `Didn't work: your computer is blocking ${browser.name} from the microphone (Mac: System Settings → Privacy & Security → Microphone → turn on ${browser.name}).` : `Didn't work: the microphone is blocked. ${browserPermissionHelp("microphone")}` });
+    }
+  };
   const runTest = () => {
+    if (recordedDictationSupported()) { runRecordedTest(); return; }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { setTest({ state: "error", text: `${browser.name} doesn't have speech recognition. Try Chrome, Edge, or Safari.` }); return; }
     if (testRecRef.current) { try { testRecRef.current.stop(); } catch {} return; }
@@ -27455,6 +27528,7 @@ function PermissionsSettings({ tutorName, wakeWordOn, setWakeWordOn, panel, col,
           {test.state === "idle" && "Click, then say something."}
           {test.state === "listening" && (test.text ? `“${test.text}”` : "Say something…")}
           {test.state === "heard" && `It works — heard: “${test.text}”`}
+          {test.state === "working" && test.text}
           {test.state === "error" && test.text}
         </div>
       </div>
