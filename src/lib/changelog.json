@@ -3,6 +3,18 @@
  "versions": [
   {
    "date": "2026-12-11",
+   "title": "Accounts update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "An email link that was already used or expired opens Sign in with a clear explanation"
+    }
+   ],
+   "version": "1.5.21"
+  },
+  {
+   "date": "2026-12-11",
    "title": "Study Folder, Send Feedback update",
    "changes": [
     {
