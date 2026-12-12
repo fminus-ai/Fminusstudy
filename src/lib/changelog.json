@@ -24,6 +24,11 @@
      "kind": "improved",
      "area": "Resource Bin",
      "text": "Nothing above the Bin anymore — the study-folder banner is gone (the upload box already takes files and whole folders)"
+    },
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "Continue with Google on the sign-in and sign-up screens (sign-up still asks birth year + Terms first)"
     }
    ],
    "version": "1.5.20"
