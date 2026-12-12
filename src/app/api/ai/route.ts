@@ -560,13 +560,18 @@ export async function POST(req: NextRequest) {
     Array.isArray(m?.content) && m.content.some((b) => b.type === "image" || b.type === "media")
   );
 
+  // Big jobs (notes from a long PDF, a whole document rewrite) legitimately take minutes: the
+  // time allowed grows with how much the request may write, up to just under this route's own
+  // 300s limit. A short Tutor reply keeps the quick timeout so a stuck call still fails fast.
+  const outTokens = Number(body?.max_tokens) || 1000;
+  const callTimeout = Math.min(280000, Math.max(hasMedia ? IMAGE_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS, 20000 + outTokens * 8 + (hasMedia ? 30000 : 0)));
   let resp: Response;
   try {
     resp = await fetchWithRetry(
       `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
       payload,
       apiKey,
-      hasMedia ? IMAGE_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+      callTimeout
     );
   } catch (e) {
     return upstreamFailure(e);
@@ -581,7 +586,7 @@ export async function POST(req: NextRequest) {
         `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
         payload,
         apiKey,
-        hasMedia ? IMAGE_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+        callTimeout
       );
     } catch (e) {
       return upstreamFailure(e);

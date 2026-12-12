@@ -13417,6 +13417,17 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
       parsed = parsed
         .map(n => ({ title: String(n?.title || "").trim() || fallbackTitle, content: String(n?.content || "").trim() }))
         .filter(n => n.content);
+      // The JSON wrapper sometimes breaks on a long note (a stray quote or a cut-off). Don't give
+      // up: ask again for the notes as plain text, which can't break that way, and keep going
+      // until it's finished however long it is.
+      if (!parsed.length) {
+        const plain = await callAIUntilDone(
+          guide.replace(/Return ONLY a JSON array[\s\S]*$/, "Return ONLY the notes text itself (first line = the overview), no JSON, no markdown fences."),
+          [...blocks, { type: "text", text: "Read everything above and write the study notes, following the structure rules exactly." }],
+          16000, [], signal,
+        );
+        if (String(plain || "").trim()) parsed = [{ title: fallbackTitle, content: String(plain).trim() }];
+      }
       if (!parsed.length) throw new Error("empty");
       // One upload = one note, always. If the AI still came back in pieces (it does when a long
       // note runs past one reply and the rest arrives as a "second note"), stitch them together.
