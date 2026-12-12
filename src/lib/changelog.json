@@ -24,6 +24,11 @@
      "kind": "fixed",
      "area": "Notes",
      "text": "Generate notes from big files: no more giving up on longer PDFs — the AI gets as long as the job needs (up to ~4.5 minutes instead of 30 seconds)"
+    },
+    {
+     "kind": "improved",
+     "area": "Profile pictures",
+     "text": "A new Developer picture — a hooded coder with a glowing code visor and a floating </> tag"
     }
    ],
    "version": "1.5.21"
