@@ -16604,7 +16604,16 @@ const CONNECTED_FOLDER_KEY = "__connected_folder__";
 // and focus mode treats that as "picking a file", not "leaving".
 let lastFilePickerAt = 0;
 const markFilePicker = () => { lastFilePickerAt = Date.now(); };
-const connectedFolderSupported = () => typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
+// Live folder sync only where it actually works. Opera exposes the folder API but cancels every
+// pick (AbortError) even for an ordinary folder, so it's treated like Safari/Firefox/Brave and
+// gets the one-time "Import a folder" instead. Any browser where a pick was cancelled by the
+// browser twice is remembered the same way.
+const connectedFolderSupported = () => {
+  if (typeof window === "undefined" || typeof window.showDirectoryPicker !== "function") return false;
+  if (/OPR\//.test(navigator.userAgent || "") || navigator.brave) return false;
+  try { if (Number(localStorage.getItem("fminus-folder-aborts") || 0) >= 2) return false; } catch { /* ignore */ }
+  return true;
+};
 const cfState = { handle: null, loaded: false, listeners: new Set() };
 function cfNotify() { cfState.listeners.forEach(fn => fn()); }
 async function cfLoad() {
@@ -16630,7 +16639,7 @@ async function cfConnect() {
   try {
     h = await window.showDirectoryPicker(plain ? { mode: "read" } : { id: "fminus-study", mode: "read", startIn: "documents" });
   } catch (e) {
-    if (e?.name === "AbortError") { try { localStorage.setItem("fminus-folder-plain", "1"); } catch { /* ignore */ } }
+    if (e?.name === "AbortError") { try { localStorage.setItem("fminus-folder-plain", "1"); localStorage.setItem("fminus-folder-aborts", String(Number(localStorage.getItem("fminus-folder-aborts") || 0) + 1)); } catch { /* ignore */ } }
     throw e;
   }
   cfState.handle = h; cfState.loaded = true;
@@ -16839,7 +16848,7 @@ function StudyFolderResume({ col, T, onImportFolder }) {
       return (
         <div style={box}>
           {importInput}
-          <span style={{ flex: 1, minWidth: 200 }}>📁 <b>Bring in a folder from your computer?</b> This browser can&apos;t keep a folder synced (only Chrome and Edge can), but you can import a whole folder into your Bin in one go.</span>
+          <span style={{ flex: 1, minWidth: 200 }}>📁 <b>Bring in a folder from your computer?</b> {detectBrowser().name === "Opera" ? "Opera" : "This browser"} can&apos;t keep a folder synced (only Chrome and Edge can), but you can import a whole folder into your Bin in one go — subfolders included.</span>
           {onImportFolder && <button onClick={() => { markFilePicker(); importRef.current?.click(); }} style={primary}>Import a folder</button>}
           <button onClick={dismiss} style={quiet}>No thanks</button>
         </div>
