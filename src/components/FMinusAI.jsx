@@ -13140,22 +13140,6 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
     });
     return newFiles;
   };
-  // A folder picked with the browser's "upload folder" window: everything in it comes in, and
-  // each subfolder becomes a Bin folder (hidden/system files and anything over 60MB skipped).
-  const importPickedFolder = (list) => {
-    const keep = list.filter(f => !String(f.webkitRelativePath || f.name).split("/").some(seg => seg.startsWith(".")) && f.size <= BIN_SYNC_MAX_BYTES && f.size > 0);
-    if (!keep.length) { addNotification("That folder had no files to bring in."); return; }
-    const folderOf = (f) => { const parts = String(f.webkitRelativePath || "").split("/"); return parts.length > 2 ? parts[1] : ""; };
-    [...new Set(keep.map(folderOf).filter(Boolean))].forEach(name => createFolder && createFolder(name, { silent: true, tab: "bin" }));
-    const stamp = new Date().toLocaleDateString();
-    const rows = keep.map(f => ({ id: "f" + Date.now() + Math.random().toString(36).slice(2, 8), name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f), file: f, dataUrl: null, annotation: "", marks: [], folder: folderOf(f), added: stamp }));
-    setBinFiles(prev => [...rows, ...prev]);
-    addNotification(`${rows.length} file${rows.length === 1 ? "" : "s"} from your folder ${rows.length === 1 ? "is" : "are"} now in your Resource Bin.`);
-    addXP(5);
-    rows.forEach(r => prepareBinFile(r.file).then(({ dataUrl, ...shrunk }) => {
-      setBinFiles(prev => prev.map(x => x.id === r.id ? { ...x, ...shrunk, dataUrl } : x));
-    }).catch(() => {}));
-  };
   // Dropping anywhere on the Bin page uploads, same as the dedicated drop box below — no need
   // to land the file precisely inside that small box.
   const { active: pageDropActive, zoneProps: pageDropZoneProps } = usePageFileDrop((dataTransfer) => {
@@ -13671,7 +13655,6 @@ Return ONLY a JSON array holding that one note, no markdown fences, no extra tex
           </div>
         </div>
       )}
-      <StudyFolderResume col={col} T={T} onImportFolder={importPickedFolder} />
       {/* Title + "+ Folder" share one header row, same position as Notes' and Library's. */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
         <div className={minimal ? "display-face" : ""} style={{ fontWeight: 700, fontSize: minimal ? 28 : 20, color: T.text }}>Resource Bin</div>
@@ -16817,67 +16800,6 @@ function BinFolderSync({ accountId, binFiles, setBinFiles, createFolder, addNoti
   return null;
 }
 
-// Shown on the Resource Bin when the browser needs one click to let the sync touch the folder
-// again (browsers ask once per visit unless "Allow on every visit" was chosen).
-function StudyFolderResume({ col, T, onImportFolder }) {
-  const handle = useConnectedFolder();
-  // Fallback that works in EVERY browser (Safari, Firefox, Brave, Opera too): the browser's
-  // "upload a folder" window. It copies everything in the folder into the Bin once — no live
-  // sync, but it never fails the way the live folder connection can.
-  const importRef = useRef(null);
-  const importInput = <input ref={importRef} type="file" multiple webkitdirectory="" directory="" style={{ display: "none" }} onChange={e => { const fl = Array.from(e.target.files || []); e.target.value = ""; if (fl.length && onImportFolder) onImportFolder(fl); }} />;
-  const importBtn = (style) => onImportFolder ? <button onClick={() => { markFilePicker(); importRef.current?.click(); }} style={style}>Import a folder instead</button> : null;
-  const [access, setAccess] = useState("full");
-  // Asking right here in the Bin (the browser shows its own folder window), instead of only in
-  // a setting buried under Settings → Permissions that students couldn't find.
-  const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem("fminus-folder-ask") === "no"; } catch { return false; } });
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    if (!handle) return;
-    cfAccess(handle).then(a => { if (alive) setAccess(a); });
-    return () => { alive = false; };
-  }, [handle]);
-  const dismiss = () => { setDismissed(true); try { localStorage.setItem("fminus-folder-ask", "no"); } catch { /* ignore */ } };
-  const box = { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px", marginBottom: 14, borderRadius: 12, border: `1px solid ${T.border}`, background: col.primary + "14", fontSize: 13, color: T.text };
-  const primary = { padding: "7px 14px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" };
-  const quiet = { padding: "7px 10px", borderRadius: 9, border: "none", background: "none", color: T.textMuted, fontWeight: 600, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" };
-  if (!handle && (cfState.loaded || !connectedFolderSupported()) && !dismissed) {
-    if (!connectedFolderSupported()) {
-      return (
-        <div style={box}>
-          {importInput}
-          <span style={{ flex: 1, minWidth: 200 }}>📁 <b>Bring in a folder from your computer?</b> {detectBrowser().name === "Opera" ? "Opera" : "This browser"} can&apos;t keep a folder synced (only Chrome and Edge can), but you can import a whole folder into your Bin in one go — subfolders included.</span>
-          {onImportFolder && <button onClick={() => { markFilePicker(); importRef.current?.click(); }} style={primary}>Import a folder</button>}
-          <button onClick={dismiss} style={quiet}>No thanks</button>
-        </div>
-      );
-    }
-    return (
-      <div style={{ ...box, flexDirection: "column", alignItems: "stretch" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <span style={{ flex: 1, minWidth: 200 }}>📁 <b>Sync a folder on your computer?</b> Anything you save in it shows up here, and files you add here get copied into it.</span>
-          <button disabled={busy} onClick={async () => { setErr(""); setBusy(true); try { const h = await cfConnect(); setAccess(await cfAccess(h)); } catch (e) { setErr(cfConnectProblem(e)); } setBusy(false); }} style={{ ...primary, opacity: busy ? 0.6 : 1 }}>{busy ? "Pick a folder…" : "Yes, pick a folder"}</button>
-          <button onClick={dismiss} style={quiet}>No thanks</button>
-        </div>
-        {busy && <div style={{ fontSize: 12, color: T.textMuted }}>Your browser opened a folder window — pick (or make) a folder like <b>F-Minus</b> in Documents, click <b>Select</b>, then click <b>Allow</b> / <b>Edit files</b> if it asks.</div>}
-        {err && <div style={{ fontSize: 12, color: "#dc2626" }}>{err}</div>}
-        {err && <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>{importInput}{importBtn(primary)}<span style={{ fontSize: 12, color: T.textMuted }}>Copies everything in a folder into your Bin — works in every browser.</span></div>}
-      </div>
-    );
-  }
-  if (!handle || access === "full") return null;
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px", marginBottom: 14, borderRadius: 12, border: `1px solid ${T.border}`, background: col.primary + "14", fontSize: 13, color: T.text }}>
-      <span style={{ flex: 1, minWidth: 200 }}>{access === "read"
-        ? <>📁 Files in <b>{handle.name}</b> come into the Bin. To also copy Bin files into that folder, allow F-Minus to save there.</>
-        : <>📁 Your study folder <b>{handle.name}</b> is paused — one click lets it sync with the Bin again.</>}</span>
-      <button onClick={async () => setAccess(await cfAsk(handle))} style={{ padding: "7px 14px", borderRadius: 9, border: "none", background: col.primary, color: "#fff", fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>{access === "read" ? "Allow saving" : "Resume syncing"}</button>
-    </div>
-  );
-}
-
 // Hands picked files to the upload button's own <input>, exactly as if the file window chose them.
 function cfDeliverFiles(input, files) {
   try {
@@ -17125,7 +17047,7 @@ function ConnectedFolderSettings({ panel, col, T }) {
     return (
       <div className="card rise" style={panel}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6, color: T.text }}>Study folder on this computer</div>
-        <div style={{ fontSize: 12.5, color: T.textMuted, lineHeight: 1.55 }}>Safari doesn&apos;t let any website connect to a folder on your computer (that&apos;s Apple&apos;s rule, not a setting). You don&apos;t need it for focus mode though: in focus mode, upload buttons show your <b>Resource Bin</b> files right inside F-Minus, so nothing pulls you out of full screen. To get files into the Bin, drag them onto the page or use the Bin&apos;s <b>Folder</b> button. For a folder that syncs by itself, use Chrome or Edge.</div>
+        <div style={{ fontSize: 12.5, color: T.textMuted, lineHeight: 1.55 }}>{detectBrowser().name === "Unknown" || detectBrowser().name === "this browser" ? "This browser" : detectBrowser().name} can&apos;t keep a folder on your computer synced with F-Minus (only Chrome and Edge can). You don&apos;t need it for focus mode though: in focus mode, upload buttons show your <b>Resource Bin</b> files right inside F-Minus, so nothing pulls you out of full screen. To get files or whole folders into the Bin, drop them on the Bin&apos;s upload box. For a folder that syncs by itself, use Chrome or Edge.</div>
       </div>
     );
   }
