@@ -8349,10 +8349,46 @@ function ToastStack({ notifications, isDark, col }) {
   );
 }
 
+const FEEDBACK_KINDS = [
+  { id: "bug", label: "Something's broken", hint: "What happened, and what did you expect? Which page were you on?" },
+  { id: "idea", label: "Idea", hint: "What would make F-Minus better for you?" },
+  { id: "praise", label: "I like…", hint: "What's working well? (It helps us know what not to break.)" },
+  { id: "other", label: "Other", hint: "Anything at all — list as many things as you want, they all go in one report." },
+];
+
+// Shrinks a picked/pasted image to a JPEG (max 1600px wide) so it fits in an email.
+function shrinkImageForFeedback(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.8));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+    img.src = url;
+  });
+}
+
 function FeedbackPanel({ col, T, addNotification, userName }) {
   const [text, setText] = useState("");
+  const [kind, setKind] = useState("bug");
+  const [shot, setShot] = useState(null); // JPEG data URL
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState("");
+  const [sent, setSent] = useState(false);
+  const fileRef = useRef(null);
+  const addImage = async (file) => {
+    if (!file || !/^image\//.test(file.type)) return;
+    const d = await shrinkImageForFeedback(file);
+    if (d) setShot(d); else setErr("Couldn't read that image.");
+  };
   const send = async () => {
     const msg = text.trim();
     if (!msg || sending) return;
@@ -8360,24 +8396,70 @@ function FeedbackPanel({ col, T, addNotification, userName }) {
     try {
       const r = await fetch("/api/feedback", {
         method: "POST", headers: await aiHeaders(),
-        body: JSON.stringify({ text: msg, name: userName || "", context: {
+        body: JSON.stringify({ text: msg, kind, screenshot: shot || "", name: userName || "", context: {
           page: "Settings",
           device: typeof navigator !== "undefined" ? navigator.userAgent : "",
           screen: typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : "",
         } }),
       });
       const d = await r.json().catch(() => ({}));
-      if (d?.ok) { addNotification("Feedback sent — thank you!"); setText(""); }
+      if (d?.ok) { addNotification("Feedback sent — thank you!"); setText(""); setShot(null); setSent(true); }
       else setErr(d?.reason || "Couldn't send it right now — try again in a minute.");
     } catch { setErr("You're offline — try again when you're connected."); }
     setSending(false);
   };
   const can = !!text.trim() && !sending;
+  const k = FEEDBACK_KINDS.find(x => x.id === kind) || FEEDBACK_KINDS[0];
+  if (sent) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 14px", borderRadius: 12, background: `${col.primary}12`, border: `1px solid ${col.primary}40` }}>
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke={col.primary} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><circle cx="12" cy="12" r="10" /><path d="M8 12.5l2.7 2.7L16 9.8" /></svg>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13.5, fontWeight: 700, color: T.text }}>Thanks — we read every message.</div>
+          <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>If we need more details, we&apos;ll reply to your account email.</div>
+        </div>
+        <button onClick={() => setSent(false)} style={{ padding: "7px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontSize: 12.5, fontWeight: 600, flexShrink: 0 }}>Send more</button>
+      </div>
+    );
+  }
   return (
     <div>
-      <textarea value={text} onChange={e => { setText(e.target.value); if (err) setErr(""); }} placeholder="Ideas, bugs, or praise... list as many problems as you want, they all go in one report." style={{ width: "100%", height: 100, padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 13, resize: "vertical", background: T.inputBg, color: T.inputColor }} />
+      <div role="radiogroup" aria-label="Feedback type" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+        {FEEDBACK_KINDS.map(x => {
+          const on = x.id === kind;
+          return (
+            <button key={x.id} role="radio" aria-checked={on} onClick={() => setKind(x.id)} style={{ padding: "6px 12px", borderRadius: 999, border: `1px solid ${on ? col.primary : T.border}`, background: on ? `${col.primary}14` : "transparent", color: on ? col.primary : T.text, cursor: "pointer", fontSize: 12.5, fontWeight: on ? 700 : 500 }}>{x.label}</button>
+          );
+        })}
+      </div>
+      <textarea
+        value={text}
+        onChange={e => { setText(e.target.value); if (err) setErr(""); }}
+        onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }}
+        onPaste={e => { const f = Array.from(e.clipboardData?.files || []).find(f => /^image\//.test(f.type)); if (f) { e.preventDefault(); addImage(f); } }}
+        placeholder={k.hint}
+        style={{ width: "100%", height: 110, padding: 10, borderRadius: 10, border: `1px solid ${T.border}`, fontSize: 13, resize: "vertical", background: T.inputBg, color: T.inputColor }}
+      />
+      {shot && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={shot} alt="Screenshot to send" style={{ width: 72, height: 48, objectFit: "cover", borderRadius: 6, border: `1px solid ${T.border}` }} />
+          <span style={{ fontSize: 12, color: T.textMuted }}>Screenshot attached</span>
+          <button onClick={() => setShot(null)} style={{ border: "none", background: "transparent", color: T.textMuted, cursor: "pointer", fontSize: 12, textDecoration: "underline" }}>Remove</button>
+        </div>
+      )}
       {err && <div style={{ marginTop: 6, fontSize: 12, color: "#dc2626" }}>{err}</div>}
-      <button onClick={send} disabled={!can} style={{ marginTop: 8, padding: "8px 16px", background: can ? col.primary : T.border, color: "#fff", border: "none", borderRadius: 10, cursor: can ? "pointer" : "default", fontSize: 13, fontWeight: 600 }}>{sending ? "Sending…" : "Send"}</button>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, flexWrap: "wrap" }}>
+        <button onClick={send} disabled={!can} style={{ padding: "8px 16px", background: can ? col.primary : T.border, color: "#fff", border: "none", borderRadius: 10, cursor: can ? "pointer" : "default", fontSize: 13, fontWeight: 600 }}>{sending ? "Sending…" : "Send"}</button>
+        {!shot && (
+          <button onClick={() => fileRef.current?.click()} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.text, cursor: "pointer", fontSize: 12.5, fontWeight: 600 }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>
+            Add screenshot
+          </button>
+        )}
+        <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { addImage(e.target.files?.[0]); e.target.value = ""; }} />
+        <span style={{ fontSize: 11.5, color: T.textMuted }}>You can also paste a screenshot · ⌘/Ctrl+Enter to send</span>
+      </div>
     </div>
   );
 }

@@ -132,8 +132,19 @@ export async function POST(req: NextRequest) {
   const meta = (user.user_metadata || {}) as Record<string, unknown>;
   const who = { email: user.email || "", name: String(body?.name || meta.full_name || meta.name || "").slice(0, 60) };
 
+  const KINDS: Record<string, string> = { bug: "Bug", idea: "Idea", praise: "Praise", other: "Other" };
+  const kind = KINDS[String(body?.kind || "")] || "";
+  if (kind) ctx.type = kind;
+  // Optional screenshot: a JPEG data URL the app already shrank (≤ ~2.5MB). Attached to the
+  // email when Resend is set up; not stored in the database (too big).
+  const shotM = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(String(body?.screenshot || ""));
+  const shot = shotM && shotM[2].length < 3_500_000 ? { filename: `screenshot.${shotM[1] === "png" ? "png" : "jpg"}`, content: shotM[2] } : null;
+  if (shot) ctx.screenshot = "attached";
+
   const report = await summarize(text);
-  const mail = buildEmail(report, text, who, ctx);
+  const mail: ReturnType<typeof buildEmail> & { attachments?: { filename: string; content: string }[] } = buildEmail(report, text, who, ctx);
+  if (kind) mail.subject = mail.subject.replace("[F-Minus feedback]", `[F-Minus ${kind.toLowerCase()}]`);
+  if (shot) mail.attachments = [shot];
   // Every message is also saved in the database (events table, event_name "feedback"), so
   // nothing is lost when email delivery isn't working — read it in Supabase → Table Editor →
   // events, or on the analytics dashboard's "Feedback" list.

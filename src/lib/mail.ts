@@ -10,12 +10,12 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://f-minus.onrender.com";
 
 export const escHtml = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 
-export async function sendTeamEmail(mail: { subject: string; plain: string; html: string }, replyTo = "") {
+export async function sendTeamEmail(mail: { subject: string; plain: string; html: string; attachments?: { filename: string; content: string }[] }, replyTo = "") {
   if (RESEND_KEY) {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: FROM, to: [TO], subject: mail.subject, text: mail.plain, html: mail.html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      body: JSON.stringify({ from: FROM, to: [TO], subject: mail.subject, text: mail.plain, html: mail.html, ...(mail.attachments?.length ? { attachments: mail.attachments } : {}), ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     if (!r.ok) console.error("[mail] Resend failed", r.status, (await r.text().catch(() => "")).slice(0, 300));
     return r.ok;
