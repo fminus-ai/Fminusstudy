@@ -3,12 +3,17 @@
  "versions": [
   {
    "date": "2026-12-11",
-   "title": "Study Folder update",
+   "title": "Study Folder, Send Feedback update",
    "changes": [
     {
      "kind": "fixed",
      "area": "Study Folder",
      "text": "After a cancelled pick, the folder window opens plain (no remembered start folder, which Opera can abort on); the error now explains the real cause"
+    },
+    {
+     "kind": "fixed",
+     "area": "Send Feedback",
+     "text": "Send Feedback works even when the server can't email or save: feedback is saved as the student (no server key needed)"
     }
    ],
    "version": "1.5.20"
