@@ -2,13 +2,18 @@
  "generated": "2026-12-12",
  "versions": [
   {
-   "date": "2026-12-11",
-   "title": "Accounts update",
+   "date": "2026-12-12",
+   "title": "Accounts, Notes update",
    "changes": [
     {
      "kind": "improved",
      "area": "Accounts",
      "text": "An email link that was already used or expired opens Sign in with a clear explanation"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "The Ask Tutor button is back while reading a note — it only steps aside while you're editing (where it covered the writing panel)"
     }
    ],
    "version": "1.5.21"
