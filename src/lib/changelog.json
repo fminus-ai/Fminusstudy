@@ -3,7 +3,7 @@
  "versions": [
   {
    "date": "2026-12-12",
-   "title": "Accounts, Notes update",
+   "title": "Notes, Accounts update",
    "changes": [
     {
      "kind": "improved",
@@ -14,6 +14,11 @@
      "kind": "improved",
      "area": "Notes",
      "text": "The Ask Tutor button is back while reading a note — it only steps aside while you're editing (where it covered the writing panel)"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Every note shows its title at the top of the first page like a real document — editable right there while editing"
     }
    ],
    "version": "1.5.21"
