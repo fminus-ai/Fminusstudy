@@ -3,6 +3,18 @@
  "versions": [
   {
    "date": "2026-12-12",
+   "title": "Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Printing / Save as PDF looks like a clean Google Doc — Arial, 1-inch margins on every page, just the title and the notes"
+    }
+   ],
+   "version": "1.5.22"
+  },
+  {
+   "date": "2026-12-12",
    "title": "Notes, Accounts update",
    "changes": [
     {
