@@ -25400,6 +25400,13 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
           padding: mobile ? "24px 20px" : "64px 72px",
           minHeight: mobile ? "60vh" : undefined,
         }}>
+      {/* The note's title, printed at the top of the first page like a real document. Editable
+          right here while editing (same title as the header box); plain text while reading. */}
+      {editing ? (
+        <input data-note-title="" value={title} onChange={e => setTitle(e.target.value)} placeholder="Untitled" aria-label="Note title" style={{ display: "block", width: "100%", padding: 0, margin: "0 0 18px", fontSize: mobile ? 24 : 30, fontWeight: 800, letterSpacing: "-0.01em", lineHeight: 1.25, border: "none", outline: "none", background: "transparent", color: "#191919", fontFamily: "inherit" }} />
+      ) : (
+        <h1 data-note-title="" style={{ margin: "0 0 18px", fontSize: mobile ? 24 : 30, fontWeight: 800, letterSpacing: "-0.01em", lineHeight: 1.25, color: title.trim() ? "#191919" : "#9b9a97", overflowWrap: "anywhere" }}>{title.trim() || "Untitled"}</h1>
+      )}
       {editing ? (
         // Keys matter here: without them React matched the view's unkeyed fragment against
         // this wrapper and REUSED the editor's DOM for the Annotate bar, leaving the
