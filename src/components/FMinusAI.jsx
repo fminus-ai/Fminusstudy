@@ -15354,19 +15354,51 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
       const wordsOf = (x) => (String(x || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter(w => w.length > 1 && !STOP.has(w)).map(w => ALIAS[w] || w);
       const want = new Set(wordsOf(`${event.title} ${event.description || ""}`));
       const score = (x) => wordsOf(x).filter(w => want.has(w) || [...want].some(v => v.length >= 4 && (w.startsWith(v) || v.startsWith(w)))).length;
-      const topSets = sets.map(st => ({ st, n: score(`${st.title} ${st.subject || ""} ${st.folder || ""}`) })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.st);
-      const topNotes = (notes || []).map(nt => ({ nt, n: score(`${nt.title} ${nt.subject || ""} ${nt.folder || ""}`) })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.nt);
-      const topFiles = (binFiles || []).filter(f => score(f.name) > 0).slice(0, 5);
-      const plainNote = (c) => String(c || "").replace(/\{\{\/?\w+(?::[^}]*)?\}\}/g, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/data:[^\s)]+/g, "").replace(/\s+/g, " ").trim();
+      const allSets = sets || [], allNotes = notes || [], allFiles = (binFiles || []).filter(f => f && f.name);
+      const kwSets = allSets.map(st => ({ st, n: score(`${st.title} ${st.subject || ""} ${st.folder || ""}`) })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).map(x => x.st);
+      const kwNotes = allNotes.map(nt => ({ nt, n: score(`${nt.title} ${nt.subject || ""} ${nt.folder || ""}`) })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).map(x => x.nt);
+      const kwFiles = allFiles.filter(f => score(`${f.name} ${f.folder || ""}`) > 0);
+      // Keyword matching alone missed most of a student's stuff (a "Unit 3 test" event never
+      // matched the "Photosynthesis" set that IS unit 3), so the plan came out generic. Let the AI
+      // pick what's relevant from everything they have — sets, notes and Resource Bin files —
+      // and add those to the keyword matches.
+      const picked = { set: new Set(), note: new Set(), file: new Set() };
+      const catalog = [
+        ...allSets.slice(0, 150).map((st, k) => `S${k}: set "${st.title}"${st.folder ? ` (folder ${st.folder})` : ""} — ${st.cards.slice(0, 6).map(c => c.term).join("; ")}`),
+        ...allNotes.slice(0, 150).map((nt, k) => `N${k}: note "${nt.title || "Untitled"}"${nt.folder ? ` (folder ${nt.folder})` : ""} — ${plainNote(nt.content).slice(0, 140)}`),
+        ...allFiles.slice(0, 150).map((f, k) => `F${k}: Resource Bin file "${f.name}"${f.folder ? ` (folder ${f.folder})` : ""}`),
+      ];
+      if (catalog.length) {
+        try {
+          const pickOut = await callAI(
+            "A student has a test/assignment coming up. From the list of their study sets (S), notes (N) and Resource Bin files (F), pick every item that is about what the event covers (same subject AND topic/unit). Reply with ONLY a JSON array of the ids, e.g. [\"S2\",\"N0\",\"F5\"]. [] if nothing fits. Don't pick items from a different subject.",
+            `EVENT: "${event.title}"${event.description ? ` — covers: ${event.description}` : ""}\n\n${catalog.join("\n")}`, 600);
+          const m = String(pickOut || "").match(/\[[\s\S]*?\]/);
+          (m ? JSON.parse(m[0]) : []).forEach(id => {
+            const mm = /^([SNF])(\d+)$/.exec(String(id).trim());
+            if (mm) picked[{ S: "set", N: "note", F: "file" }[mm[1]]].add(Number(mm[2]));
+          });
+        } catch { /* keyword matches still work */ }
+      }
+      const uniq = (arr) => [...new Map(arr.filter(Boolean).map(x => [x.id || x.name, x])).values()];
+      const topSets = uniq([...kwSets, ...[...picked.set].map(k => allSets[k])]).slice(0, 5);
+      const topNotes = uniq([...kwNotes, ...[...picked.note].map(k => allNotes[k])]).slice(0, 5);
+      const topFiles = uniq([...kwFiles, ...[...picked.file].map(k => allFiles[k])]).slice(0, 5);
+      // Read what's actually inside the matched files so the plan can name real topics.
+      const fileTexts = await Promise.all(topFiles.map(async f => {
+        try { return f.file ? (await extractFileText(f.file)).replace(/\s+/g, " ").trim().slice(0, 5000) : ""; } catch { return ""; }
+      }));
       const material = [
         ...topSets.map(st => {
-          const weak = st.cards.filter(c => (c.confidence || 0) < 3).map(c => c.term);
-          const strong = st.cards.filter(c => (c.confidence || 0) >= 3).map(c => c.term);
-          return `SET "${st.title}" (${st.cards.length} cards). Still weak on: ${weak.slice(0, 25).join("; ") || "none"}. Already solid: ${strong.slice(0, 15).join("; ") || "none yet"}.`;
+          const cards = st.cards.slice(0, 60).map(c => `${(c.confidence || 0) < 3 ? "[weak] " : ""}${c.term} = ${String(c.def || "").replace(/\s+/g, " ").slice(0, 160)}`);
+          return `SET "${st.title}" (${st.cards.length} cards, ${st.cards.filter(c => (c.confidence || 0) < 3).length} still weak):\n${cards.join("\n")}`;
         }),
-        ...topNotes.map(nt => `NOTE "${nt.title}": ${plainNote(nt.content).slice(0, 1500)}`),
-        ...topFiles.map(f => `FILE in their Resource Bin: "${f.name}"`),
-      ].join("\n");
+        ...topNotes.map(nt => `NOTE "${nt.title || "Untitled"}":\n${plainNote(nt.content).slice(0, 4000)}`),
+        ...topFiles.map((f, k) => `RESOURCE BIN FILE "${f.name}":${fileTexts[k] ? `\n${fileTexts[k]}` : " (couldn't read its contents — refer to it by name)"}`),
+      ].join("\n\n");
+      const usedLine = [
+        ...topSets.map(st => `set "${st.title}"`), ...topNotes.map(nt => `note "${nt.title || "Untitled"}"`), ...topFiles.map(f => `file "${f.name}"`),
+      ];
       // Real dates from today to the event, plus anything else already on those days, so the
       // plan says "Tue Dec 10" instead of "Day 1" and goes light on days that are already busy.
       const dayRows = Array.from({ length: Math.min(days, 21) + 1 }, (_, k) => {
@@ -15383,27 +15415,31 @@ TIMES: also add "time" and "endTime" to each object — the start and end clock 
         planTime.when.trim() ? `WHEN THEY LIKE TO STUDY: ${planTime.when.trim()}` : "",
         days === 0 ? `It's ${now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} right now.` : "",
         `CALENDAR (only plan on these days):\n${dayRows}`,
-        material ? `THEIR OWN MATERIAL FOR THIS (use the real terms from it; skip anything that doesn't fit what the event covers):\n${material}` : "They have no matching sets, notes or files in F-Minus yet — so one early task should be making a set of the key terms (with the Tutor or from their class notes). Don't invent specific facts you aren't given.",
+        material ? `THEIR OWN MATERIAL FOR THIS — their F-Minus sets, notes and Resource Bin files. Build the plan out of THIS: name the exact items and the real topics/terms inside them:\n${material}` : "They have no matching sets, notes or files in F-Minus yet — so one early task should be making a set of the key terms (with the Tutor or from their class notes). You may still name the standard topics this kind of test covers and say briefly what each one means.",
       ].filter(Boolean).join("\n\n");
-      const system = `You write study plans that a student will actually follow. Make it specific, realistic, and short enough to read in 30 seconds.
+      const system = `You write study plans that a student will actually follow. The #1 rule: be SPECIFIC. A vague plan ("review chapter 3", "study the key concepts", "practice problems") is a failure. Every task must say exactly WHAT to study, WHERE it is in their F-Minus, and WHAT it means.
 
 FORMAT (exactly this, plain text):
 - First line: one sentence saying what this plan gets them to by the event (the goal), not a greeting.
 - Then one block per study day, using the real dates from the calendar given. Each block starts with a header line like: ## Tue, Dec 10 · 30 min
-- Under each header, 1-3 tasks, each on its own line starting with "- ". Each task = a concrete action + the real content + how they know it's done. Example: "- Close your notes and write the 4 stages of mitosis from memory, then check and redo any you missed (10 min)".
+- Under each header, 2-4 tasks, each on its own line starting with "- ".
+- Each task has three parts:
+  1. WHERE: the exact item by its real name in quotes and where it lives — e.g. Open your set "Cell Biology" in Learn mode / Read your note "Ch 4 Notes" / Open "Unit3_slides.pdf" in your Resource Bin.
+  2. WHAT: the specific topics/terms from inside that item, bolded, each followed by a short plain explanation of what it means in parentheses or after a dash — e.g. **mitosis** (one cell splits into two identical cells), **meiosis** (makes 4 sex cells with half the DNA). Take the explanations from their material; keep each one under 15 words.
+  3. HOW + DONE: the active-recall action and how they know they're finished, with minutes — e.g. "cover the definitions and say each one out loud until you get all 8 right (12 min)".
 - If the event is 2+ days away, end with a "## Night before" block (2 short tasks, including sleep) and a "## Morning of" block (1-2 short tasks).
-- Bold (**like this**) only the key terms or topics, a few per day at most.
 
 RULES:
-- Fit the time they said. Each day's minutes must add up to what's in its header, and never exceed their limit. If they only have a few minutes, give ONE tiny task.
-- Use active recall: quizzing themselves, writing from memory, explaining out loud, practice problems, flashcards. Never "review your notes", "go over", "look over", "study X", or "reread".
-- Use spaced repetition: a topic learned early shows up again 1-3 days later as a quick self-quiz. Hardest/weakest material goes earliest. The last full day is a timed practice run under test conditions, not new material.
-- Start with what they're weakest on when weak cards are given.
+- Cover ALL the material given across the days — every topic in their sets, notes and files that the event covers should appear somewhere in the plan, grouped sensibly. Weak cards ([weak]) go first and come back again later.
+- Fit the time they said. Each day's minutes must add up to what's in its header, and never exceed their limit. If they only have a few minutes, give ONE tiny task (still specific).
+- Use active recall: quizzing themselves, writing from memory, explaining out loud, practice problems, flashcards. Never "review your notes", "go over", "look over", "study X", or "reread" with nothing specific.
+- Use spaced repetition: a topic learned early shows up again 1-3 days later as a quick self-quiz. The last full day is a timed practice run under test conditions (e.g. the set's Test mode), not new material.
 - Go lighter on days that already have another event.
-- When it fits naturally, point to F-Minus tools by name: the set's Learn or Test mode, Quick 5, asking the Tutor to quiz them, Focus mode for a no-distractions block. At most one tool mention per day.
-- Don't put study days after the event. Don't invent dates. No intro, no outro, no motivational filler.`;
-      const text = await callAIUntilDone(system, brief, 2000);
-      setPlan(String(text || "").trim());
+- Point to F-Minus tools by name when they fit: a set's Learn / Test / Match mode, Quick 5, asking the Tutor to quiz them on a named topic, making a set from a named note or file, Focus mode.
+- Only use the item names exactly as given — never invent a set, note or file that isn't listed. Don't put study days after the event. Don't invent dates. No intro, no outro, no motivational filler.`;
+      const text = await callAIUntilDone(system, brief, 6000);
+      const body = String(text || "").trim();
+      setPlan(body && usedLine.length ? `Built from your ${usedLine.join(", ")}.\n\n${body}` : body);
     } catch { setPlan("Could not generate plan — check your connection."); }
     setLoadingPlan(false);
   };
