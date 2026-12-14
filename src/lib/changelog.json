@@ -1,14 +1,19 @@
 {
- "generated": "2026-12-12",
+ "generated": "2026-12-14",
  "versions": [
   {
-   "date": "2026-12-12",
-   "title": "Notes update",
+   "date": "2026-12-14",
+   "title": "Notes, Settings update",
    "changes": [
     {
      "kind": "improved",
      "area": "Notes",
      "text": "Printing / Save as PDF looks like a clean Google Doc — Arial, 1-inch margins on every page, just the title and the notes"
+    },
+    {
+     "kind": "improved",
+     "area": "Settings",
+     "text": "Switching languages now translates the whole app — text that used to stay English"
     }
    ],
    "version": "1.5.22"
