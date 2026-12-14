@@ -24,6 +24,11 @@
      "kind": "improved",
      "area": "Calendar",
      "text": "Much more specific — every task names the exact set, note or Resource Bin file to open, the real topics inside it with a short explanation of what each one means"
+    },
+    {
+     "kind": "improved",
+     "area": "Site",
+     "text": "Every old f-minus.onrender.com link (pages, email links) now goes straight to www.fminus.study; Feedback: if it can't be delivered automatically"
     }
    ],
    "version": "1.5.22"
