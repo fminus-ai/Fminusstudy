@@ -1650,7 +1650,7 @@ const TRANSLATIONS = {
 // language, cached on this device — and re-translates whatever new text appears as you move
 // around. The student's own content is left alone: chat messages, notes, flashcards, anything
 // typed or editable, math, and code (see SKIP). Switching back to English restores the originals.
-const TR_SKIP = '[data-no-translate], .tutor-msg-row, [data-mline], .flip-face, .flip-card, .katex, [contenteditable="true"], textarea, input, select, option, code, pre, script, style, noscript, svg, iframe';
+const TR_SKIP = '[data-no-translate], .tutor-msg-row, [data-mline], .flip-face, .flip-card, .katex, [contenteditable="true"], textarea, input, code, pre, script, style, noscript, svg, iframe';
 const TR_LANG_NAMES = { es: "Spanish", fr: "French", de: "German", pt: "Portuguese", it: "Italian", zh: "Simplified Chinese", ja: "Japanese", ko: "Korean", ar: "Arabic", hi: "Hindi", ru: "Russian" };
 function useAutoTranslate(language, enabled) {
   useEffect(() => {
@@ -1663,15 +1663,17 @@ function useAutoTranslate(language, enabled) {
     const textApplied = new Map(); // text node -> what we wrote
     const attrOrig = new Map();   // element -> { attr: original }
     const pending = new Set();
-    const failed = new Set();
-    let inFlight = false, timer = null, stopped = false;
+    const failed = new Set();   // gave up on these (after a few tries) for this session
+    const tries = new Map();    // string -> failed attempts so far
+    const sending = new Set();  // being translated right now (don't queue twice)
+    let inFlight = 0, timer = null, stopped = false;
     const ATTRS = ["placeholder", "title", "aria-label"];
     const worth = (t) => t.length > 1 && t.length < 400 && /[A-Za-z]{2}/.test(t) && !/^https?:\/\//.test(t);
     const skip = (el) => !el || !!el.closest(TR_SKIP);
     const apply = (node) => {
       const orig = textOrig.get(node); const core = orig.trim();
       const tr = cache[core];
-      if (!tr) { if (!failed.has(core)) pending.add(core); return; }
+      if (!tr) { if (!failed.has(core) && !sending.has(core)) pending.add(core); return; }
       const out = orig.replace(core, tr);
       if (node.nodeValue !== out) { textApplied.set(node, out); node.nodeValue = out; }
     };
@@ -1684,7 +1686,7 @@ function useAutoTranslate(language, enabled) {
         const core = o[a].trim();
         if (!worth(core)) return;
         if (cache[core]) { if (v !== cache[core]) el.setAttribute(a, cache[core]); }
-        else if (!failed.has(core)) pending.add(core);
+        else if (!failed.has(core) && !sending.has(core)) pending.add(core);
       });
       attrOrig.set(el, o);
     };
@@ -1703,25 +1705,46 @@ function useAutoTranslate(language, enabled) {
       (root.querySelectorAll ? root.querySelectorAll("[placeholder],[title],[aria-label]") : []).forEach(el => { if (!skip(el.parentElement || el) || el.matches("input,textarea")) { if (!el.closest('[data-no-translate], .tutor-msg-row')) applyAttrs(el); } });
       schedule();
     };
-    const flush = async () => {
-      timer = null;
-      if (inFlight || !pending.size || stopped) return;
-      inFlight = true;
-      const batch = [...pending].slice(0, 60);
-      batch.forEach(t => pending.delete(t));
+    // Strings that didn't come back get retried (smaller batches) instead of staying English for
+    // the rest of the session — a long batch in Chinese/Hindi/Arabic used to run out of room, the
+    // reply came back cut off, and that whole batch of 60 was silently given up on.
+    const giveBack = (list) => {
+      list.forEach(t => { const n = (tries.get(t) || 0) + 1; tries.set(t, n); if (n >= 4) failed.add(t); else pending.add(t); });
+    };
+    const translateBatch = async (batch) => {
       try {
         const out = await callAI(
-          `You translate the interface text of a student study app called F-Minus into ${TR_LANG_NAMES[code] || code}. You get a JSON array of English UI strings (buttons, labels, headings, hints, short messages). Reply with ONLY a JSON array of the translations, same length, same order. Keep it natural and short like real app UI. Keep "F-Minus", "Quick 5", emoji, numbers, symbols, placeholders like {x}, and keyboard keys (⌘K) as they are. If a string is a name or shouldn't be translated, return it unchanged.`,
-          JSON.stringify(batch), 4000);
+          `You translate the interface text of a student study app called F-Minus into ${TR_LANG_NAMES[code] || code}. You get a JSON array of English UI strings (buttons, labels, headings, hints, short messages, menu options). Reply with ONLY a JSON array of the translations, same length, same order. Keep it natural and short like real app UI. Keep "F-Minus", "Quick 5", emoji, numbers, symbols, placeholders like {x}, and keyboard keys (⌘K) as they are. If a string is a name or shouldn't be translated, return it unchanged.`,
+          JSON.stringify(batch), Math.min(12000, 1500 + batch.reduce((a, t) => a + t.length, 0) * 4));
         const m = String(out || "").match(/\[[\s\S]*\]/);
-        const arr = m ? JSON.parse(m[0]) : null;
+        let arr = null;
+        try { arr = m ? JSON.parse(m[0]) : null; } catch { arr = null; }
         if (Array.isArray(arr) && arr.length === batch.length) {
-          batch.forEach((t, i) => { const v = String(arr[i] ?? "").trim(); if (v) cache[t] = v; else failed.add(t); });
+          const bad = [];
+          batch.forEach((t, i) => { const v = String(arr[i] ?? "").trim(); if (v) cache[t] = v; else bad.push(t); });
           try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch { /* full — keep in memory */ }
-        } else batch.forEach(t => failed.add(t));
-      } catch { batch.forEach(t => failed.add(t)); }
-      inFlight = false;
-      if (!stopped) { scan(document.body); }
+          if (bad.length) giveBack(bad);
+        } else if (batch.length > 1) {
+          // Mismatched or cut-off reply: split it and try each half on its own.
+          const half = Math.ceil(batch.length / 2);
+          await Promise.all([translateBatch(batch.slice(0, half)), translateBatch(batch.slice(half))]);
+        } else giveBack(batch);
+      } catch { giveBack(batch); }
+    };
+    const flush = async () => {
+      timer = null;
+      if (stopped) return;
+      // Up to 3 batches at once so a full page switches language in seconds, not one batch at a time.
+      while (inFlight < 3 && pending.size && !stopped) {
+        const batch = [...pending].slice(0, 30);
+        batch.forEach(t => { pending.delete(t); sending.add(t); });
+        inFlight++;
+        translateBatch(batch).finally(() => {
+          inFlight--;
+          batch.forEach(t => sending.delete(t));
+          if (!stopped) { scan(document.body); if (pending.size) timer = timer || setTimeout(flush, tries.size ? 1500 : 250); }
+        });
+      }
     };
     const schedule = () => { if (!timer && pending.size) timer = setTimeout(flush, 250); };
     let scanQueued = false;
