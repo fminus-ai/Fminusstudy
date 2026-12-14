@@ -3,12 +3,17 @@
  "versions": [
   {
    "date": "2026-12-14",
-   "title": "Accounts update",
+   "title": "Accounts, Send Feedback update",
    "changes": [
     {
      "kind": "improved",
      "area": "Accounts",
      "text": "The show-password eye is always there now (one tap shows or hides both password boxes)"
+    },
+    {
+     "kind": "fixed",
+     "area": "Send Feedback",
+     "text": "No longer gets stuck on Sending — it finishes within about half a minute every time, and if it can't be delivered you get the Send with Gmail button"
     }
    ],
    "version": "1.5.23"
