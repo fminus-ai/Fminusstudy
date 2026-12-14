@@ -14,6 +14,11 @@
      "kind": "improved",
      "area": "Settings",
      "text": "Switching languages now translates the whole app — text that used to stay English"
+    },
+    {
+     "kind": "improved",
+     "area": "Send Feedback",
+     "text": "When it can't be delivered automatically, a button opens your email app with the message already written to the F-Minus team, so feedback always gets through"
     }
    ],
    "version": "1.5.22"
