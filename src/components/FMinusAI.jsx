@@ -3192,6 +3192,7 @@ function validatePassword(pw, name, email) {
 }
 
 function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassword, initialMode, initialNotice, onBack }) {
+  const [showPw, setShowPw] = useState(false);
   const [mode, setMode] = useState(initialMode === "signin" ? "signin" : "signup");   // "signup" | "signin" | "forgot"
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -3323,11 +3324,11 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
       <Input T={T} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
 
       <label style={label}>Password</label>
-      <Input T={T} type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder={isSignup ? "At least 8 characters, with a number" : "Your password"} onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: isSignup ? 14 : 6 }} />
+      <PasswordInput T={T} shown={showPw} onToggle={() => setShowPw(v => !v)} autoComplete={isSignup ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} placeholder={isSignup ? "At least 8 characters, with a number" : "Your password"} onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: isSignup ? 14 : 6 }} />
 
       {isSignup && (<>
         <label style={label}>Confirm password</label>
-        <Input T={T} type="password" value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Re-enter your password" onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
+        <PasswordInput T={T} shown={showPw} onToggle={() => setShowPw(v => !v)} autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Re-enter your password" onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
         <label style={label} htmlFor="fm-birth-year">Year you were born</label>
         <select id="fm-birth-year" value={birthYear} onChange={e => setBirthYear(e.target.value)} style={{ width: "100%", marginTop: 5, marginBottom: 12, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.surface, color: birthYear ? T.text : T.textMuted, fontSize: 14, fontFamily: "inherit" }}>
           <option value="">Choose a year</option>
@@ -8947,6 +8948,25 @@ function AvatarGlyph({ id, size = 22, color = "#15212e" }) {
 }
 
 // ── Input / Select helpers ──
+// Password box with our own always-there show/hide eye. The eye students saw before was the
+// browser's built-in one (Edge), which only appears while typing a fresh value and vanishes
+// once the box loses focus or was autofilled — so it came and went. That one is hidden here.
+function PasswordInput({ T, style = {}, shown, onToggle, ...props }) {
+  const { marginTop, marginBottom, ...rest } = style;
+  return (
+    <div style={{ position: "relative", width: "100%", marginTop, marginBottom }}>
+      <style>{`.fm-pw::-ms-reveal,.fm-pw::-ms-clear{display:none}`}</style>
+      <input className="fm-pw" type={shown ? "text" : "password"} autoCapitalize="off" autoCorrect="off" spellCheck={false}
+        style={{ padding: "10px 40px 10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, boxSizing: "border-box", ...rest, width: "100%" }} {...props} />
+      <button type="button" onClick={onToggle} aria-label={shown ? "Hide password" : "Show password"} title={shown ? "Hide password" : "Show password"}
+        style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", border: "none", background: "transparent", color: T.textMuted, cursor: "pointer", borderRadius: 8, padding: 0 }}>
+        {shown
+          ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+          : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>}
+      </button>
+    </div>
+  );
+}
 function Input({ T, style = {}, ...props }) {
   return <input style={{ padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.inputBg, color: T.inputColor, fontSize: 13, ...style }} {...props} />;
 }
