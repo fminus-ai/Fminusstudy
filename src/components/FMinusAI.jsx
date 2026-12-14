@@ -8490,22 +8490,29 @@ function FeedbackPanel({ col, T, addNotification, userName }) {
     if (!msg || sending) return;
     setSending(true); setErr(""); setMailto(null);
     try {
-      const r = await fetch("/api/feedback", {
-        method: "POST", headers: await aiHeaders(),
+      // Never hang on "Sending…": give the server 25s, the browser fallback 10s, then offer Gmail.
+      const withTimeout = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
+      // getSession can stall refreshing a stale sign-in — don't wait on it forever either.
+      const headers = await Promise.race([aiHeaders(), new Promise(res => setTimeout(() => res({ "Content-Type": "application/json" }), 6000))]);
+      let r = null, d = {};
+      try {
+      r = await fetch("/api/feedback", {
+        method: "POST", headers, signal: withTimeout(25000),
         body: JSON.stringify({ text: msg, kind, screenshot: shot || "", name: userName || "", context: {
           page: "Settings",
           device: typeof navigator !== "undefined" ? navigator.userAgent : "",
           screen: typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : "",
         } }),
       });
-      const d = await r.json().catch(() => ({}));
+      d = await r.json().catch(() => ({}));
+      } catch { /* timed out / network — fall through to the other ways of sending */ }
       // The server couldn't email it (or save it): send the same report straight from the
       // browser through FormSubmit to the team inbox, which works even when the server can't.
       let browserSent = false;
       if (!d?.emailed) {
         try {
           const fr = await fetch("https://formsubmit.co/ajax/fminusstudy@gmail.com", {
-            method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+            method: "POST", signal: withTimeout(10000), headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify({ _subject: d?.fallback?.subject || `[F-Minus ${kind}] ${msg.slice(0, 60)}`, _template: "box", _captcha: "false", Report: d?.fallback?.report || `${msg}\n\nFrom: ${userName || "(no name)"}` }),
           });
           const fd = await fr.json().catch(() => ({}));
@@ -8522,7 +8529,7 @@ function FeedbackPanel({ col, T, addNotification, userName }) {
           gmail: `https://mail.google.com/mail/?view=cm&fs=1&to=fminusstudy@gmail.com&su=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyTxt.slice(0, 1800))}`,
           mail: `mailto:fminusstudy@gmail.com?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyTxt.slice(0, 1800))}`,
         });
-        setErr(r.status === 401 ? "Your sign-in expired — sign out and back in, or email it to us instead:" : "Our feedback inbox isn't reachable right now — send it from your email instead:");
+        setErr(r?.status === 401 ? "Your sign-in expired — sign out and back in, or email it to us instead:" : "Our feedback inbox isn't reachable right now — send it from your email instead:");
       }
     } catch { setErr("You're offline — try again when you're connected."); }
     setSending(false);

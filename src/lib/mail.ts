@@ -15,6 +15,7 @@ export async function sendTeamEmail(mail: { subject: string; plain: string; html
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(8000),
       body: JSON.stringify({ from: FROM, to: [TO], subject: mail.subject, text: mail.plain, html: mail.html, ...(mail.attachments?.length ? { attachments: mail.attachments } : {}), ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     if (!r.ok) console.error("[mail] Resend failed", r.status, (await r.text().catch(() => "")).slice(0, 300));
@@ -23,6 +24,7 @@ export async function sendTeamEmail(mail: { subject: string; plain: string; html
   const r = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(TO)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json", Origin: SITE, Referer: `${SITE}/` },
+    signal: AbortSignal.timeout(8000),
     body: JSON.stringify({ _subject: mail.subject, _template: "box", _captcha: "false", ...(replyTo ? { _replyto: replyTo } : {}), Report: mail.plain }),
   });
   const data = await r.json().catch(() => ({}));

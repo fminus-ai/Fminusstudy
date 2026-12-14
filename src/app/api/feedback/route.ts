@@ -12,6 +12,11 @@ import { sendTeamEmail, escHtml } from "@/lib/mail";
 // FormSubmit (no key needed — the very first message makes FormSubmit email the inbox an
 // "Activate" link that has to be clicked once; until then messages aren't delivered).
 
+export const maxDuration = 30;
+
+// Resolve to `fallback` if `p` takes longer than `ms` — no step may leave the student stuck on "Sending…".
+const within = <T,>(p: Promise<T>, ms: number, fallback: T) => Promise.race([p, new Promise<T>((res) => setTimeout(() => res(fallback), ms))]);
+
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const GEMINI_KEY = process.env.GEMINI_API_KEY;
@@ -48,7 +53,7 @@ Reply with ONLY this JSON:
  "praise": ["anything they liked, one line each"]}
 One entry per distinct problem, most severe first. Use [] when there's nothing for a list. Don't invent problems that aren't in the feedback.`;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 30000);
+  const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
     const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
       method: "POST",
@@ -159,12 +164,12 @@ export async function POST(req: NextRequest) {
   const asUser = SB_URL && SB_ANON ? createClient(SB_URL, SB_ANON, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } } }) : null;
   for (const db of [admin, asUser]) {
     if (!db || saved) continue;
-    const { error: dbErr } = await db.from("events").insert(row);
+    const { error: dbErr } = await within(Promise.resolve(db.from("events").insert(row)).then((x) => ({ error: x.error as { message: string } | null })), 6000, { error: { message: "timed out" } });
     saved = !dbErr;
     if (dbErr) console.error("[feedback] save failed", dbErr.message);
   }
   let emailed = false;
-  try { emailed = await sendTeamEmail(mail, who.email); } catch (e) { console.error("[feedback] email threw", e); }
+  try { emailed = await within(sendTeamEmail(mail, who.email), 8000, false); } catch (e) { console.error("[feedback] email threw", e); }
   // Neither worked: hand the finished report back so the app can email it from the browser.
   if (!emailed && !saved) return NextResponse.json({ ok: false, fallback: { subject: mail.subject, report: mail.plain }, reason: "Couldn't send it right now — try again in a minute." });
   return NextResponse.json({ ok: true, emailed, saved, ...(emailed ? {} : { fallback: { subject: mail.subject, report: mail.plain } }) });
