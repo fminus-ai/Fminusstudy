@@ -7428,7 +7428,8 @@ export default function FMinusAI() {
         </header>
         )}
         {!isMobile && !isTablet && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} top={(isTablet ? 14 : 56 + 12 + noteHeaderPush) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
-        {!isMobile && !isTablet && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={56 + 12 + noteHeaderPush} soundOn={soundOn} />}
+        {/* Hidden while writing a note: it floated on top of the AI Writer panel. */}
+        {!isMobile && !isTablet && !(page === "notes" && notesEditing) && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={56 + 12 + noteHeaderPush} soundOn={soundOn} />}
 
 
         <TimerPopup timer={timer} setTimer={setTimer} top={12} right={16} col={col} T={T} isDark={isDark} />
