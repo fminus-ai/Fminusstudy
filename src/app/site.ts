@@ -3,7 +3,7 @@
 // either set NEXT_PUBLIC_SITE_URL in the environment or update the fallback
 // below — everything else derives from this one value.
 export const SITE_URL = (
-  process.env.NEXT_PUBLIC_SITE_URL || "https://f-minus.onrender.com"
+  process.env.NEXT_PUBLIC_SITE_URL || "https://www.fminus.study"
 ).replace(/\/$/, "");
 
 // Public contact address, shown in the footer and legal pages. This is the live

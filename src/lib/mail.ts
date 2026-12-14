@@ -6,7 +6,7 @@
 const TO = process.env.FEEDBACK_TO || "fminusstudy@gmail.com";
 const RESEND_KEY = process.env.RESEND_API_KEY;
 const FROM = process.env.FEEDBACK_FROM || "F-Minus Feedback <onboarding@resend.dev>";
-const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://f-minus.onrender.com";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://www.fminus.study";
 
 export const escHtml = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 

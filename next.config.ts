@@ -29,6 +29,16 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_BUILD_COMMIT: (process.env.RENDER_GIT_COMMIT || process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7),
   },
+  // The old Render copy (f-minus.onrender.com) forwards every visit — any page, any link from an
+  // old email, query string and #hash included — to the real site, so nobody lands on Render.
+  async redirects() {
+    return [{
+      source: "/:path*",
+      has: [{ type: "host", value: "f-minus.onrender.com" }],
+      destination: "https://www.fminus.study/:path*",
+      permanent: true,
+    }];
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

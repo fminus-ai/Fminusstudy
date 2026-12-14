@@ -8477,7 +8477,7 @@ function FeedbackPanel({ col, T, addNotification, userName }) {
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState("");
   const [sent, setSent] = useState(false);
-  const [mailto, setMailto] = useState(""); // last resort: open the student's own email app
+  const [mailto, setMailto] = useState(null); // last resort: open the student's own email app
   const fileRef = useRef(null);
   const addImage = async (file) => {
     if (!file || !/^image\//.test(file.type)) return;
@@ -8487,7 +8487,7 @@ function FeedbackPanel({ col, T, addNotification, userName }) {
   const send = async () => {
     const msg = text.trim();
     if (!msg || sending) return;
-    setSending(true); setErr(""); setMailto("");
+    setSending(true); setErr(""); setMailto(null);
     try {
       const r = await fetch("/api/feedback", {
         method: "POST", headers: await aiHeaders(),
@@ -8517,7 +8517,10 @@ function FeedbackPanel({ col, T, addNotification, userName }) {
         // student's own email app, already filled in, so the message still reaches the team.
         const subj = d?.fallback?.subject || `[F-Minus ${kind}] ${msg.slice(0, 60)}`;
         const bodyTxt = `${msg}\n\n— ${userName || "F-Minus student"}${shot ? "\n(I'll attach my screenshot to this email.)" : ""}`;
-        setMailto(`mailto:fminusstudy@gmail.com?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyTxt.slice(0, 1800))}`);
+        setMailto({
+          gmail: `https://mail.google.com/mail/?view=cm&fs=1&to=fminusstudy@gmail.com&su=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyTxt.slice(0, 1800))}`,
+          mail: `mailto:fminusstudy@gmail.com?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyTxt.slice(0, 1800))}`,
+        });
         setErr(r.status === 401 ? "Your sign-in expired — sign out and back in, or email it to us instead:" : "Our feedback inbox isn't reachable right now — send it from your email instead:");
       }
     } catch { setErr("You're offline — try again when you're connected."); }
@@ -8564,7 +8567,12 @@ function FeedbackPanel({ col, T, addNotification, userName }) {
         </div>
       )}
       {err && <div style={{ marginTop: 6, fontSize: 12, color: "#dc2626" }}>{err}</div>}
-      {mailto && <a href={mailto} onClick={() => setTimeout(() => { setMailto(""); setErr(""); }, 400)} style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 8, padding: "8px 14px", borderRadius: 10, background: col.primary, color: "#fff", fontSize: 13, fontWeight: 700, textDecoration: "none" }}>Email it to fminusstudy@gmail.com →</a>}
+      {mailto && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+          <a href={mailto.gmail} target="_blank" rel="noopener noreferrer" onClick={() => setTimeout(() => { setMailto(null); setErr(""); setText(""); setShot(null); setSent(true); }, 400)} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, background: col.primary, color: "#fff", fontSize: 13, fontWeight: 700, textDecoration: "none" }}>Send with Gmail →</a>
+          <a href={mailto.mail} onClick={() => setTimeout(() => { setMailto(null); setErr(""); setText(""); setShot(null); setSent(true); }, 400)} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, border: `1px solid ${T.border}`, color: T.text, fontSize: 13, fontWeight: 700, textDecoration: "none" }}>Other email app</a>
+        </div>
+      )}
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, flexWrap: "wrap" }}>
         <button onClick={send} disabled={!can} style={{ padding: "8px 16px", background: can ? col.primary : T.border, color: "#fff", border: "none", borderRadius: 10, cursor: can ? "pointer" : "default", fontSize: 13, fontWeight: 600 }}>{sending ? "Sending…" : "Send"}</button>
         {!shot && (
