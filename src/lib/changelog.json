@@ -3,6 +3,18 @@
  "versions": [
   {
    "date": "2026-12-14",
+   "title": "Accounts update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "The show-password eye is always there now (one tap shows or hides both password boxes)"
+    }
+   ],
+   "version": "1.5.23"
+  },
+  {
+   "date": "2026-12-14",
    "title": "Notes, Settings update",
    "changes": [
     {
