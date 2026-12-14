@@ -19,6 +19,11 @@
      "kind": "improved",
      "area": "Send Feedback",
      "text": "When it can't be delivered automatically, a button opens your email app with the message already written to the F-Minus team, so feedback always gets through"
+    },
+    {
+     "kind": "improved",
+     "area": "Calendar",
+     "text": "Much more specific — every task names the exact set, note or Resource Bin file to open, the real topics inside it with a short explanation of what each one means"
     }
    ],
    "version": "1.5.22"
