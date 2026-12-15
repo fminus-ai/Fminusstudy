@@ -5195,14 +5195,14 @@ export default function FMinusAI() {
         const endTime = time && e.endTime > time ? e.endTime : "";
         return { ...e, endDate, time, endTime };
       });
-    if (!valid.length) return null;
+    if (!valid.length) return deferNavigate ? { go: null, created: [], already: false } : null;
     // Never add something that's already there: an event with the same title on the same day
     // (e.g. the Tutor emitting the same event again on a second try) is skipped, not doubled.
     const sameEvent = (a, b) => a.date === b.date && a.title.trim().toLowerCase() === String(b.title || "").trim().toLowerCase();
     const fresh = valid.filter((e, i) => !testEvents.some(x => sameEvent(e, x)) && valid.findIndex(y => sameEvent(e, y)) === i);
     if (!fresh.length) {
       addNotification(valid.length === 1 ? `${valid[0].title} is already on your calendar.` : "Those events are already on your calendar.");
-      return null;
+      return deferNavigate ? { go: null, created: [], already: true } : null;
     }
     valid.splice(0, valid.length, ...fresh);
     const stamp = Date.now();
@@ -5218,7 +5218,7 @@ export default function FMinusAI() {
     if (timed) setCalendarWeekRequest(timed.date);
     if (timed) { try { if (window.Notification && Notification.permission === "default") Promise.resolve(Notification.requestPermission()).catch(() => {}); } catch {} }
     const goToCalendar = () => { navigate("calendar"); setTutorOpen(true); };
-    if (deferNavigate) return goToCalendar;
+    if (deferNavigate) return { go: goToCalendar, created, already: false };
     goToCalendar();
   };
   // Only merges the fields the tutor actually included (matched against the id given in its own
@@ -18387,15 +18387,18 @@ Formatting rules (important):
       }
       if (reply && !stopRequestedRef.current && !TUTOR_ACTION_TAG.test(reply) && !/\?\s*$/.test(reply.trim()) && ((TUTOR_COMMAND.test(raw) && TUTOR_APP_NOUN.test(raw)) || TUTOR_CLAIMS_DONE.test(reply) || TUTOR_CLAIMS_WILL.test(reply))) {
         setLoadingLabel("Making sure it's actually done…");
-        try {
+        // Up to 4 more tries (5 in all): it said it would do something but didn't — ask again
+        // until the reply really carries the action.
+        for (let attempt = 1; attempt <= 4 && !TUTOR_ACTION_TAG.test(reply) && !stopRequestedRef.current; attempt++) try {
           const retry = await callAIUntilDone(
             systemPrompt,
             "SYSTEM CHECK (not from the student): your last reply had NO action tag, so nothing actually happened in the app — saying it in words does nothing. If the student's request needs an action in the app (calendar, sets, notes, files, folders, settings, timer, tests, navigation, anything), reply again now: one short confirming sentence, ending with the exact tag(s) your instructions give for it. If it genuinely needs no app action (just a question or explanation), reply with exactly NO_ACTION.",
             REPLY_MAX_TOKENS,
             [...history, { role: "user", content: raw }, { role: "assistant", content: reply }]
           );
+          if (retry && /^\s*NO_ACTION\s*$/.test(retry)) break; // nothing to do in the app — keep the answer
           if (retry && TUTOR_ACTION_TAG.test(retry)) reply = retry;
-        } catch { /* keep the original reply */ }
+        } catch { /* keep the original reply; try again */ }
         setLoadingLabel(null);
       }
       // Stop was hit while this was still in flight — the request already finished by the
@@ -18502,7 +18505,7 @@ Formatting rules (important):
         if (em && em[1].trim()) {
           try {
             const parsed = parseAiJson(em[1].trim());
-            eventsToCreate = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && e.title && e.date);
+            eventsToCreate = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && String(e.title || "").trim() && /^\d{4}-\d{2}-\d{2}$/.test(normalizeEventDate(e.date)));
           } catch { eventsToCreate = null; }
           reply = reply.replace(em[0], "").trim();
         }
@@ -18694,24 +18697,34 @@ Formatting rules (important):
       // call that does nothing but pull the event(s) out of this conversation, while the chat
       // says it's still working on it. Skipped when the reply is a question back (e.g. asking
       // what date), since then there's genuinely nothing to add yet.
-      if (!(eventsToCreate && eventsToCreate.length) && CALENDAR_ADD_INTENT.test(raw) && !(CALENDAR_CHANGE_INTENT.test(raw) && testEvents.length && !/\b(add|new|i have|i've got|there'?s)\b/i.test(raw)) && !/\b(what|which) (day|date|time)\b|\bwhen (is|was|are)\b/i.test(reply) && !/^(what|when|which|do|does|did|is|are|how|whats|what's)\b/i.test(raw.trim())) {
+      // Wanted on the calendar: the usual phrasings, "calendar"/"remind" in a command, or the
+      // reply itself claiming it put something on the calendar.
+      const calendarWanted = CALENDAR_ADD_INTENT.test(raw) || (/\b(calendar|remind(er)?)\b/i.test(raw) && TUTOR_COMMAND.test(raw)) || /\b(added|put|scheduled|booked|created)\b[^.!?\n]*\b(calendar|schedule)\b/i.test(reply);
+      if (!(eventsToCreate && eventsToCreate.length) && calendarWanted && !(CALENDAR_CHANGE_INTENT.test(raw) && testEvents.length && !/\b(add|new|i have|i've got|there'?s)\b/i.test(raw)) && !/\b(what|which) (day|date|time)\b|\bwhen (is|was|are)\b/i.test(reply) && !/^(what|when|which|do|does|did|is|are|how|whats|what's)\b/i.test(raw.trim())) {
         setLoadingLabel("Still adding it to your calendar…");
-        try {
-          const recent = history.slice(-6).map(m => `${m.role === "user" ? "Student" : "Tutor"}: ${typeof m.content === "string" ? m.content : ""}`).join("\n");
+        const recent = history.slice(-6).map(m => `${m.role === "user" ? "Student" : "Tutor"}: ${typeof m.content === "string" ? m.content : ""}`).join("\n");
+        // Up to 5 tries until it comes back with a real, usable event (title + exact date).
+        for (let attempt = 1; attempt <= 5 && !(eventsToCreate && eventsToCreate.length) && !stopRequestedRef.current; attempt++) try {
           const extracted = await callAI(
             `You turn a student's request into calendar events. Today is ${todayWeekdayForChat}, ${localDateStr()}. Resolve relative dates ("tomorrow", "Friday", "in 3 days") to exact dates. Reply with ONLY a JSON array, no other text: [{"title":"short specific title","date":"YYYY-MM-DD","time":"HH:MM 24-hour start, only if a time was given, else omit","endTime":"HH:MM 24-hour end, only if an end time or length was given, else omit","description":"","type":"one of ${EVENT_TYPES.join("/")}"}]. A plain task or errand is "reminder". If no date can be resolved at all, reply with [].`,
-            `${recent ? recent + "\n" : ""}Student: ${raw}`,
+            `${recent ? recent + "\n" : ""}Student: ${raw}${attempt > 1 ? `\n\n(Try ${attempt}: the last answer had no usable event. Every event MUST have a non-empty "title" and a "date" written exactly as YYYY-MM-DD.)` : ""}`,
             8000
           );
           const parsed = parseAiJson(extracted);
-          const list = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && e.title && e.date);
+          const list = (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e && String(e.title || "").trim() && /^\d{4}-\d{2}-\d{2}$/.test(normalizeEventDate(e.date)));
           if (list.length) {
             eventsToCreate = list;
             const fmtDay = (d) => { try { return new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }); } catch { return d; } };
             reply = list.length === 1 ? `Added "${list[0].title}" to your calendar for ${fmtDay(list[0].date)}.` : `Added ${list.length} events to your calendar.`;
           }
-        } catch { /* leave the original reply as-is */ }
+        } catch { /* try again */ }
         setLoadingLabel(null);
+        // Five tries and still nothing: say so honestly — never a fake "Added!".
+        if (!(eventsToCreate && eventsToCreate.length) && !stopRequestedRef.current) {
+          reply = /\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}(st|nd|rd|th)?\b|\d{1,2}\/\d{1,2})/i.test(raw)
+            ? "I'm sorry — I tried 5 times and couldn't get that onto your calendar, so nothing was added. That's on me. Say it like \"Bio test on Dec 18\" and I'll add it right away."
+            : "What date should I put it on? Tell me the day (like \"Friday\" or \"Dec 18\") and I'll add it.";
+        }
       }
       // Changing calendar items that already exist (overdue assignments included): the reply
       // came back without a usable edit/delete tag — one focused call turns the request into
@@ -18774,10 +18787,28 @@ Formatting rules (important):
       if (eventsToDelete && eventsToDelete.length) eventsToDelete = refineEventDeletes(raw, eventsToDelete, testEvents);
       let appResult = null;
       if (appActions.length && onAppActions) appResult = onAppActions(appActions);
+      // Check it actually happened: anything that failed (usually a name that didn't match) gets
+      // re-worked against the real names and tried again — up to 5 tries in all.
+      for (let attempt = 2; attempt <= 5 && appResult && appResult.failed.length && onAppActions && !stopRequestedRef.current; attempt++) {
+        setLoadingLabel("Making sure it's actually done…");
+        try {
+          const lists = `Resource Bin files: ${(binFiles || []).map(f => `"${f.name}"`).join(", ") || "none"}\nSets: ${sets.map(x => `"${x.title}"`).join(", ") || "none"}\nNotes: ${notes.map(n => `"${n.title}"`).join(", ") || "none"}\nFolders: ${(folders || []).map(f => `"${f}"`).join(", ") || "none"}\nChecklist: ${(checklist || []).map(i => `"${i.text}"`).join(", ") || "empty"}\nCurrently viewing: ${currentContext || "unknown"}`;
+          const fixed = await callAI(
+            `These app actions FAILED (try ${attempt} of 5): ${appResult.failed.join("; ")}. The actions you sent were: ${JSON.stringify(appActions)}. Usually a name didn't match exactly. Using ONLY the exact names in the lists below, reply with ONLY a corrected JSON array containing just the actions that failed (same shapes as before). If one truly can't be done, leave it out.\n\n${lists}`,
+            request, 8000);
+          const parsed = parseAiJson(fixed);
+          const redo = (Array.isArray(parsed) ? parsed : [parsed]).filter(a => a && a.action);
+          if (!redo.length) break;
+          const again = onAppActions(redo);
+          appResult = { done: [...appResult.done, ...again.done], failed: again.failed };
+          appActions = redo;
+        } catch { /* try again */ }
+      }
+      setLoadingLabel(null);
       // Last line of defense: the reply says it did something, but no action of any kind is
       // going to run — tell the student the truth instead of a fake "Done!".
       const anyAction = folderToOpen || studyToStart || pageToOpen || (eventsToCreate && eventsToCreate.length) || (eventToEdit && (eventToEdit.id || eventToEdit.length)) || (eventsToDelete && eventsToDelete.length) || setToDelete || noteToDelete || settingsToChange || timerCmd || testToMake || notesToMake || worksheetToMake || imagePrompt || findImageQuery || shouldFlipCard || appActions.length || noteEdited;
-      if (!anyAction && (TUTOR_CLAIMS_DONE.test(reply) || (TUTOR_CLAIMS_WILL.test(reply) && !/\d\s*[-+*/x×]\s*\d/.test(raw)))) reply = "Sorry, I couldn't do that one — nothing changed.";
+      if (!anyAction && (TUTOR_CLAIMS_DONE.test(reply) || (TUTOR_CLAIMS_WILL.test(reply) && !/\d\s*[-+*/x×]\s*\d/.test(raw)))) reply = "I'm sorry — I tried 5 times and couldn't actually do that, so nothing changed. That's my fault. Tell me again a little more exactly (the name of the set, note, file or event) and I'll do it.";
       // The model is asked for a confirming sentence alongside every action tag, but a fast
       // model asked to juggle four different tag formats often just emits the bare tag and
       // nothing else — which used to leave `reply` empty and fall through to a generic "I'm
@@ -18818,10 +18849,15 @@ Formatting rules (important):
       }
       // An action the model promised but that couldn't be matched (a name that doesn't exist)
       // gets said out loud instead of the reply claiming success.
-      if (appResult && appResult.failed.length) reply = `${reply ? reply + "\n\n" : ""}Sorry, I couldn't ${appResult.failed.join(", or ")}.`;
+      if (appResult && appResult.failed.length) reply = `${reply ? reply + "\n\n" : ""}I'm sorry — after 5 tries I still couldn't ${appResult.failed.join(", or ")}. That part didn't happen.`;
       // Events go on the calendar the moment the reply arrives — only the jump to the Calendar
       // page waits until the reply has finished typing out.
-      const goToCalendar = (eventsToCreate && eventsToCreate.length && onCreateEvent) ? onCreateEvent(eventsToCreate, { deferNavigate: true }) : null;
+      const calResult = (eventsToCreate && eventsToCreate.length && onCreateEvent) ? onCreateEvent(eventsToCreate, { deferNavigate: true }) : null;
+      const goToCalendar = calResult && calResult.go;
+      // Double-check it really landed: nothing created and it wasn't already there = say so.
+      if (eventsToCreate && eventsToCreate.length && calResult && !calResult.created.length && !calResult.already) {
+        reply = "I'm sorry — I couldn't add that to your calendar (the date didn't come through right), so nothing was added. Say it like \"Bio test on Dec 18\" and I'll add it.";
+      }
       if (soundOn) playSound("receive");
       setLoading(false);
       await revealReply(reply || "Sorry, I can't do that one.");
