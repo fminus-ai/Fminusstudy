@@ -24,6 +24,11 @@
      "kind": "improved",
      "area": "Tutor",
      "text": "Checks that every action really happened in the app — adding to your calendar, renaming, moving, deleting and more are re-checked and retried up to 5 times"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "The ⋮ menu on a set near the bottom of the screen now opens upward, so Edit, Share, Print, Reset and Delete are always reachable"
     }
    ],
    "version": "1.5.23"
