@@ -9747,14 +9747,14 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
               <span style={{ fontSize: 12, color: T.textMuted, width: 70, flexShrink: 0 }}>{s.cards.length} cards</span>
               <span className="stat-num" style={{ fontSize: 12, color: T.textMuted, flexShrink: 0, width: 40 }}>{mastPct}%</span>
               <button
-                onClick={e => { e.stopPropagation(); setOpenMenu(m => (m === s.id ? null : s.id)); }}
+                onClick={e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenuPos(p => ({ ...p, up: window.innerHeight - r.bottom < 230 })); setOpenMenu(m => (m === s.id ? null : s.id)); }}
                 title="More actions"
                 style={{ width: 24, height: 24, borderRadius: 5, background: "none", border: "none", cursor: "pointer", color: T.textMuted, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
               >
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="8" cy="13" r="1.4" /></svg>
               </button>
               {openMenu === s.id && (
-                <div onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 8, top: "calc(100% + 2px)", zIndex: 20, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", minWidth: 110 }}>
+                <div onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 8, ...(menuPos.up ? { bottom: "calc(100% + 2px)" } : { top: "calc(100% + 2px)" }), zIndex: 20, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 6, overflow: "hidden", minWidth: 110 }}>
                   <button onClick={() => { if (s.public) addNotification("Shared sets and notes can't be changed — they stay exactly as they were published."); else onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Edit</button>
                   <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Share</button>
                   <button onClick={() => { setOpenMenu(null); const ok = printFlashcards(s); if (ok === false) addNotification("This set has no cards to print yet."); else if (ok === null) addNotification("Your browser blocked the print window — allow pop-ups for this site and try again."); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: T.text }}>Print flashcards</button>
@@ -9946,7 +9946,10 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
                     onClick={(e) => {
                       if (openMenu === s.id) { setOpenMenu(null); return; }
                       const r = e.currentTarget.getBoundingClientRect();
-                      setMenuPos({ top: r.bottom + 4, left: r.right - 120 });
+                      // Near the bottom of the screen (the last set), open the menu upward so
+                      // every option stays reachable instead of hanging off the screen.
+                      const up = window.innerHeight - r.bottom < 230;
+                      setMenuPos(up ? { bottom: window.innerHeight - r.top + 4, left: r.right - 120 } : { top: r.bottom + 4, left: r.right - 120 });
                       setOpenMenu(s.id);
                     }}
                     title="More actions"
@@ -9955,7 +9958,7 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="8" cy="13" r="1.4" /></svg>
                   </button>
                   {openMenu === s.id && createPortal(
-                    <div data-menu-root style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
+                    <div data-menu-root style={{ position: "fixed", ...(menuPos.bottom != null ? { bottom: menuPos.bottom } : { top: menuPos.top }), left: menuPos.left, zIndex: 400, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "var(--sh-lg)", overflow: "hidden", minWidth: 120, animation: "dropIn 0.15s ease both" }}>
                       <button onClick={() => { if (s.public) addNotification("Shared sets and notes can't be changed — they stay exactly as they were published."); else onEditSet(s.id); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Edit</button>
                       <button onClick={() => { setShareTarget(s); setOpenMenu(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Share</button>
                   <button onClick={() => { setOpenMenu(null); const ok = printFlashcards(s); if (ok === false) addNotification("This set has no cards to print yet."); else if (ok === null) addNotification("Your browser blocked the print window — allow pop-ups for this site and try again."); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: T.text }}>Print flashcards</button>
