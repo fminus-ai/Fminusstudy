@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-14",
+ "generated": "2026-12-15",
  "versions": [
   {
    "date": "2026-12-14",
@@ -19,6 +19,11 @@
      "kind": "fixed",
      "area": "Notes",
      "text": "The floating checklist button no longer covers the AI Writer — it steps aside while you're writing a note"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Checks that every action really happened in the app — adding to your calendar, renaming, moving, deleting and more are re-checked and retried up to 5 times"
     }
    ],
    "version": "1.5.23"
