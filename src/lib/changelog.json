@@ -3,12 +3,17 @@
  "versions": [
   {
    "date": "2026-12-14",
-   "title": "Flashcards update",
+   "title": "Flashcards, Tutor update",
    "changes": [
     {
      "kind": "improved",
      "area": "Flashcards",
      "text": "Scroll down to see every term and its answer, like Quizlet; the swipe-to-sort card stack now opens right in the page instead of going fullscreen"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "\"open my cell signaling note\" now opens that exact note (its folder too) instead of just the Notes page — works for sets and Resource Bin files too"
     }
    ],
    "version": "1.5.24"
