@@ -349,8 +349,42 @@ const APP_CHANGE_INTENT = /\b((add|put|insert|include|append|throw|stick)\b[^.?!
 const AFFIRM_ONLY = /^\s*(y(es|ea|eah|ep|up)?|sure|ok(ay)?|k|do it|go ahead|please( do)?|yes please|go for it|sounds good|correct|right|that one|both|all of (them|it))[\s.!]*$/i;
 // The Tutor asked permission instead of acting ("Do you want me to merge them?").
 const TUTOR_ASKS_PERMISSION = /\b(want me to|should i|shall i|would you like me to|do you want me|like me to|ok(ay)? if i|confirm)\b[^?]*\?\s*$/i;
+// "Open my cell signaling note", "pull up the unit 3 pdf" — asking to go INTO one item.
+const OPEN_ITEM_INTENT = /\b(open|pull up|bring up|take me (to|into)|go (in)?to|show me (my|the)|view (my|the)|let me see (my|the))\b/i;
+// Finds the note / set / Resource Bin file the student named in their message. Exact title in
+// the text wins; otherwise every meaningful word of a title has to appear. "note"/"set"/"file"
+// in the message breaks ties toward that kind.
+function findNamedItem(text, { notes = [], sets = [], binFiles = [] }) {
+  const norm = (x) => String(x || "").toLowerCase().replace(/\.[a-z0-9]{2,5}$/, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const t = ` ${norm(text)} `;
+  const STOP = new Set("the and of a an my in to for on with notes note set sets file files folder".split(" "));
+  const prefer = /\bnotes?\b/i.test(text) ? "note" : /\b(set|deck|flashcards?|cards)\b/i.test(text) ? "set" : /\b(file|pdf|doc|slides?|bin)\b/i.test(text) ? "file" : "";
+  let best = null;
+  const consider = (kind, id, name) => {
+    const n = norm(name);
+    if (!n) return;
+    let score = 0;
+    if (t.includes(` ${n} `)) score = 100 + n.length;
+    else {
+      const words = n.split(" ").filter(w => w.length > 2 && !STOP.has(w));
+      if (!words.length) return;
+      const has = (w) => t.includes(` ${w} `) || t.includes(` ${w.replace(/s$/, "")} `) || t.includes(` ${w}s `);
+      const hit = words.filter(has).length;
+      if (hit === words.length && (words.length >= 2 || words[0].length >= 5)) score = 50 + hit * 5;
+      else if (words.length >= 3 && hit / words.length >= 0.75) score = 30 + hit * 5;
+      else if (hit >= 2 && hit / words.length >= 0.6) score = 20 + hit * 5; // "cell signaling" → "Cell Signaling and Communication"
+    }
+    if (!score) return;
+    if (kind === prefer) score += 20;
+    if (!best || score > best.score) best = { kind, id, name, score };
+  };
+  notes.forEach(n => consider("note", n.id, n.title));
+  sets.forEach(x => consider("set", x.id, x.title));
+  binFiles.forEach(f => consider("file", f.id, f.name));
+  return best;
+}
 // Every tag that makes something actually happen in the app (see the Tutor's system prompt).
-const TUTOR_ACTION_TAG = /<(append_to_note|app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
+const TUTOR_ACTION_TAG = /<(open_item|append_to_note|app_action|change_settings|create_event|delete_event|delete_note|delete_set|edit_event|make_notes|make_test|make_worksheet|navigate|open_folder|start_study|timer|updated_note|generate_image|find_image|flip_card|generate_interactive|draw_svg|log_learning)>/;
 // The student wants something written into / changed in a note ("add the definition of osmosis",
 // "put a summary at the bottom", "bold the key terms"). With a note open on screen, that always
 // means THAT note — never a reply in chat.
@@ -3959,6 +3993,9 @@ export default function FMinusAI() {
   // landing on the Notes page also expands the folder that note was filed into, instead of
   // just dropping the student on the flat, unscoped list.
   const [openNotesFolderRequest, setOpenNotesFolderRequest] = useState(null);
+  // The Tutor asked to open one specific note / Resource Bin file (by id) — the page opens it, then clears this.
+  const [openNoteRequest, setOpenNoteRequest] = useState(null);
+  const [openBinFileRequest, setOpenBinFileRequest] = useState(null);
   // Set when something outside the Calendar page (e.g. the Home "next test" card) wants
   // clicking an event to actually land on that event's day, not just the calendar's default
   // (today's) month — the Calendar reads and clears this once, same pattern as openFolderRequest.
@@ -5155,6 +5192,22 @@ export default function FMinusAI() {
   // "Go to the calendar" / "open my sets" — lets the Tutor actually switch pages instead of
   // just telling the student where to click. Restricted to a fixed allowlist matching what's
   // offered in the system prompt, since this string comes straight from the model's reply.
+  // "Open my cell signaling note" — goes all the way INTO that note / set / file (its folder
+  // expanded), not just to the page it lives on.
+  const openItemFromTutor = ({ kind, id }) => {
+    setLastTutorAction({ type: "navigate", fromPage: page, fromActiveSet: activeSet, fromStudyMode: studyMode });
+    if (kind === "note") {
+      const n = notes.find(x => x.id === id);
+      if (n && (n.folder || "").trim()) setOpenNotesFolderRequest(n.folder.trim());
+      setOpenNoteRequest(id); navigate("notes");
+    } else if (kind === "set") {
+      const st = sets.find(x => x.id === id);
+      if (st) { setActiveSet(st); setStudyMode(null); navigate("library"); }
+    } else if (kind === "file") {
+      setOpenBinFileRequest(id); navigate("bin");
+    }
+    setTutorOpen(true);
+  };
   const navigateFromTutor = (pageId) => {
     const valid = ["home", "library", "bin", "calendar", "explore", "notes", "progress", "badges", "settings"];
     // "calendar_week" = the Calendar, opened straight onto this week's time grid.
@@ -6800,11 +6853,11 @@ export default function FMinusAI() {
     createSet:<CreateSetPage sets={sets} setSets={setSets} folders={folders} createFolder={createFolder} editSet={sets.find(s => s.id === editingSetId) || null} onDoneEdit={() => setEditingSetId(null)} setBinFiles={setBinFiles} initialFiles={editingSetId ? null : setUploadFiles} clearInitialFiles={() => setSetUploadFiles(null)} {...sharedProps} />,
     // Resource Bin is just for files — but files here can be pulled into the Tutor, turned
     // into Notes, or turned into a Sets deck, from anywhere in the app.
-    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} {...sharedProps} />,
+    bin:      <BinPage binFiles={binFiles} setBinFiles={setBinFiles} setSets={setSets} sets={sets} setNotes={setNotes} setActiveSet={setActiveSet} setStudyMode={setStudyMode} openFileInTutor={openFileInTutor} onViewFileChange={setViewingBinFileId} askAIAboutMark={askAIAboutMark} markColorLabels={markColorLabels} setMarkColorLabels={setMarkColorLabels} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} onNotesGenerated={(folderName) => { setOpenNotesFolderRequest(folderName); navigate("notes"); }} onAttachFileToTutor={(fileId) => { setTutorFileId(fileId); setTutorOpen(true); }} openFileRequest={openBinFileRequest} clearOpenFileRequest={() => setOpenBinFileRequest(null)} {...sharedProps} />,
     calendar: <CalendarPage checklist={checklist} onAddToChecklist={(text) => setChecklist(prev => (prev || []).some(i => !i.done && i.text.trim().toLowerCase() === text.trim().toLowerCase()) ? prev : [...(prev || []), { id: "ck" + Date.now(), text, done: false, urgency: 0 }])} testEvents={testEvents} setTestEvents={setTestEvents} sets={sets} notes={notes} binFiles={binFiles} focusDate={calendarFocusDate} clearFocusDate={() => setCalendarFocusDate(null)} weekRequest={calendarWeekRequest} clearWeekRequest={() => setCalendarWeekRequest(null)} {...sharedProps} />,
-    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} lastActionText={lastTutorActionText} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={null} {...sharedProps} />,
+    tutor:    <TutorPage messages={activeTutorMessages} setMessages={setActiveTutorMessages} chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat} sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onOpenItem={openItemFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} lastActionText={lastTutorActionText} onFlipCard={flipCardFromTutor} binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level} streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName} initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)} notes={notes} setNotes={setNotes} attachedNoteId={tutorNoteId} clearAttachedNote={() => setTutorNoteId(null)} attachedFileId={tutorFileId} clearAttachedFile={() => setTutorFileId(null)} ambientNoteId={null} {...sharedProps} />,
     explore:  <ExplorePage sets={sets} setSets={setSets} notes={notes} setNotes={setNotes} myId={account?.id || null} userName={userName} {...sharedProps} />,
-    notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} onEditingChange={setNotesEditing} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
+    notes:    <NotesPage audioJobs={audioJobs} retryAudio={retryAudio} listenMarks={listenMarks} toggleListenMark={toggleListenMark} savedAudio={savedAudio} saveAudio={saveAudio} loadAudioBlob={loadAudioBlob} deleteAudio={deleteAudio} renameAudio={renameAudio} listenRequest={listenRequest} clearListenRequest={() => setListenRequest(null)} onEditorOpenChange={setNotesEditorOpen} onEditingChange={setNotesEditing} notes={notes} setNotes={setNotes} setSets={setSets} setActiveSet={setActiveSet} setStudyMode={setStudyMode} setStudyReturnTo={setStudyReturnTo} sendToTutor={sendToTutor} openNoteInTutor={openNoteInTutor} setViewingNoteId={setViewingNoteId} closeActiveNoteSignal={closeActiveNoteSignal} goToSets={() => navigate("library")} folders={folders} createFolder={createFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} folderColors={folderColors} setFolderColor={setFolderColor} openFolderRequest={openNotesFolderRequest} clearOpenFolderRequest={() => setOpenNotesFolderRequest(null)} openNoteRequest={openNoteRequest} clearOpenNoteRequest={() => setOpenNoteRequest(null)} setBinFiles={setBinFiles} notesAutosave={notesAutosave} setNotesAutosave={setNotesAutosave} {...sharedProps} />,
     progress: <ProgressPage sets={sets} xp={xp} xpHistory={xpHistory} level={level} xpInLevel={xpInLevel} xpNeeded={xpNeeded} streak={streak} lastActiveDate={lastActiveDate} earnedBadges={earnedBadges} setActiveSet={setActiveSet} setStudyMode={setStudyMode} sendToTutor={sendToTutor} {...sharedProps} />,
     badges:   <BadgesPage earnedBadges={earnedBadges} badgeEarnedDates={badgeEarnedDates} {...sharedProps} />,
     settings: <SettingsPage setTutorName={setTutorName} wakeWordOn={wakeWordOn} setWakeWordOn={setWakeWordOn} theme={theme} setTheme={setTheme} bgKey={bgKey} setBgKey={setBgKey} nightMode={nightMode} setNightMode={setNightMode} themeSchedule={themeSchedule} setThemeSchedule={setThemeSchedule} bgSchedule={bgSchedule} setBgSchedule={setBgSchedule} soundOn={soundOn} setSoundOn={setSoundOn} latexMath={latexMath} setLatexMath={setLatexMath} minimalMode={minimalMode} setMinimalMode={setMinimalMode} language={language} setLanguage={setLanguage} avatar={avatar} setAvatar={setAvatar} userName={userName} setUserName={setUserName} sharedCount={sharedCount} account={account} onSignOut={signOut} claimedStreakMilestones={claimedStreakMilestones} earnedBadges={earnedBadges} seasonalUnlocks={seasonalUnlocks} avatarUnlockDates={avatarUnlockDates} badgeEarnedDates={badgeEarnedDates} perks={perks} birthday={birthday} setBirthday={setBirthday} uiZoom={uiZoom} setUiZoom={setUiZoom} isTablet={isTablet} cookieConsent={cookieConsent} setCookieConsent={decideCookieConsent} {...sharedProps} />,
@@ -7583,7 +7636,7 @@ export default function FMinusAI() {
             <TutorPage
               messages={activeTutorMessages} setMessages={setActiveTutorMessages}
               chats={tutorChats} activeChatId={activeTutorChatId} onNewChat={newTutorChat} onSwitchChat={setActiveTutorChatId} onDeleteChat={deleteTutorChat} onDeleteAllChats={deleteAllTutorChats} onRenameChat={renameTutorChat}
-              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} lastActionText={lastTutorActionText} onFlipCard={flipCardFromTutor}
+              sets={sets} setSets={setSets} folders={folders} folderColors={folderColors} onOpenFolder={openFolderFromTutor} onOpenItem={openItemFromTutor} onNavigate={navigateFromTutor} onCreateEvent={createEventsFromTutor} onEditEvent={editEventFromTutor} onDeleteEvent={deleteEventFromTutor} onDeleteSet={deleteSetFromTutor} onDeleteNote={deleteNoteFromTutor} onChangeSettings={changeSettingsFromTutor} onStartStudy={startStudyFromTutor} onUndo={undoLastTutorAction} lastActionText={lastTutorActionText} onFlipCard={flipCardFromTutor}
               binFiles={binFiles} testEvents={testEvents} dismissedTestReminders={dismissedTestReminders} onDismissTestReminder={dismissTestReminder} xp={xp} level={level}
               streak={streak} streakFreezes={streakFreezes} earnedBadges={earnedBadges} userName={userName}
               initialPrompt={tutorPrompt} clearPrompt={() => setTutorPrompt(null)}
@@ -13054,7 +13107,7 @@ function PdfAnnotator({ file, marks, tool, color, thickness, onAdd, onUpdate, on
   );
 }
 
-function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob }) {
+function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, sets, setNotes, earnBadge, addNotification, addXP, setActiveSet, setStudyMode, soundOn, openFileInTutor, onViewFileChange, askAIAboutMark, markColorLabels, setMarkColorLabels, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, onNotesGenerated, onAttachFileToTutor, openFileRequest, clearOpenFileRequest, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const [dragging, setDragging] = useState(false);
@@ -13086,6 +13139,13 @@ function BinPage({ binFiles, setBinFiles, col, isDark, T, navigate, setSets, set
   const [marks, setMarks] = useState([]);
   const [markTool, setMarkTool] = useState("select");
   const openFile = (file) => { setViewFile(file); setAnnotation(file.annotation || ""); setMarks(file.marks || []); setMarkTool("select"); setViewFullscreen(false); };
+  // The Tutor asked to open this exact file — open its viewer, then clear the request.
+  useEffect(() => {
+    if (!openFileRequest) return;
+    const f = binFiles.find(x => x.id === openFileRequest);
+    const t = setTimeout(() => { if (f) openFile(f); if (clearOpenFileRequest) clearOpenFileRequest(); }, 0);
+    return () => clearTimeout(t);
+  }, [openFileRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   // A link has no content for the annotate/preview viewer to show — clicking one just opens
   // it, same as any other bookmark, instead of routing into openFile's file-viewer modal.
   const openFileOrLink = (file) => file.linkUrl ? window.open(file.linkUrl, "_blank", "noopener,noreferrer") : openFile(file);
@@ -17669,7 +17729,7 @@ function describeMarks(marks, labels = {}) {
   }).join("\n");
 }
 
-function TutorPage({ onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, lastActionText, onFlipCard, binFiles, testEvents, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, scoresVisible, appLanguage, markColorLabels, onLogLearning, startJob, finishJob }) {
+function TutorPage({ onOpenItem, onListenNote, checklist, timer, onTimer,onAppActions, micMuted, tutorName = "Tutor", wakeRequest, clearWakeRequest, onDictatingChange, messages, setMessages, chats, activeChatId, onNewChat, onSwitchChat, onDeleteChat, onDeleteAllChats, onRenameChat, sets, setSets, folders, folderColors, onOpenFolder, onNavigate, onCreateEvent, onEditEvent, onDeleteEvent, onDeleteSet, onDeleteNote, onChangeSettings, onStartStudy, onUndo, lastActionText, onFlipCard, binFiles, testEvents, xp, level, streak, streakFreezes, earnedBadges, userName, initialPrompt, clearPrompt, notes, setNotes, attachedNoteId, clearAttachedNote, attachedFileId, clearAttachedFile, ambientNoteId, col, isDark, T, earnBadge, soundOn, addNotification, addXP, inPanel, currentContext, trackEvent, requestConfirm, learningItems, testScores, scoresVisible, appLanguage, markColorLabels, onLogLearning, startJob, finishJob }) {
   const minimal = useContext(MinimalModeContext);
   const mobile = useContext(MobileModeContext);
   const tablet = useContext(TabletModeContext);
@@ -18254,6 +18314,8 @@ You can see the names AND colors of the student's folders, plus their sets, note
 
 Opening a folder: when the student asks you to open, show, go to, or take them to a folder — by its exact name ("open my Biology folder") or by color ("open the green thing", "show me the green folder") — resolve which folder they mean using the Folders list above (matching name or color), then reply with ONE short confirming sentence and end your reply with this exact tag using the folder's real name: <open_folder>ExactFolderName</open_folder>. Only do this once you're confident which folder they mean — if the color matches more than one folder and their message doesn't make it obvious which, ask which one instead of guessing.
 
+Opening one specific note, set, or Resource Bin file: when the student asks to open / pull up / go into a particular note, set, or file (by its name, even roughly — "my cell signaling note in the bio folder"), DON'T just navigate to the page — open that exact item with ONE short confirming sentence ending in <open_item>{"kind":"note|set|file","name":"its exact name from the lists above"}</open_item>. This opens the item itself (its folder too). Never use <navigate> for this.
+
 Navigating the app: when the student asks you to go to, open, show, or take them to a page or tab of the app, reply with ONE short confirming sentence and end with this exact tag, where pageId is EXACTLY one of: home, library, bin, calendar, calendar_week, explore, notes, progress, badges, settings — <navigate>pageId</navigate>. Use calendar_week when they want to see their week / this week's schedule / the week view (the Calendar has a Month view and a Teams-style Week view with hours down the side). Match what they say to the closest page: "sets"/"flashcards"/"my sets" → library, "resource bin"/"files"/"bin" → bin, "calendar"/"schedule" → calendar, "explore"/"premade sets" → explore, "notes" → notes, "progress"/"stats"/"analytics" → progress, "badges"/"achievements" → badges, "settings" → settings. Do this immediately when they ask — don't ask for confirmation first. EXCEPTION: if what they're asking for is really "start studying" (see the next rule below), use that instead — don't just navigate to the Library and stop there.
 
 Starting a study session: when the student asks to open, start, do, play, or begin flashcards, a test/quiz, a match/matching game, or learn mode — with or without naming a specific set — this means actually GET THEM INTO that study session, not just show them the Library list. First check whether any REAL set in the Study sets list above is actually, genuinely about what they mean — matched by title, or by subject/topic overlap, not just "the most recent one exists so I'll use that." If one truly fits, reply with ONE short confirming sentence ending in this exact tag with valid JSON (no markdown fences): <start_study>{"setTitle":"ExactSetTitle","mode":"flashcards"}</start_study> — mode must be exactly one of "flashcards", "test", "match", "learn".
@@ -18708,7 +18770,33 @@ Formatting rules (important):
           || sets.find(s => s.title.toLowerCase().includes(String(modelStudy.setTitle).toLowerCase()));
         if (match) studyToStart = { setId: match.id, mode: modelStudy.mode };
       }
-      const pageToOpen = modelPage === "calendar_week" ? modelPage : (detectNavigateIntent(raw) || modelPage);
+      // Open one exact note / set / file. The model's <open_item> tag, or — as a backstop when it
+      // only navigated (or did nothing) — the item named in the student's own message. "try
+      // again" / "do it" reuse the request before it.
+      let itemToOpen = null;
+      let modelItem = null;
+      if (reply && reply.includes("<open_item>")) {
+        const om = reply.match(/<open_item>\s*([\s\S]*?)\s*<\/open_item>/) || reply.match(/<open_item>\s*([\s\S]*)$/);
+        if (om) { try { modelItem = parseAiJson(om[1].trim()); } catch { modelItem = null; } reply = reply.replace(om[0], "").trim(); }
+      }
+      {
+        const lastUser = [...history].reverse().find(m => m.role === "user" && typeof m.content === "string");
+        const retryAsk = /^\s*(try again|again|do it|redo|still not|it didn'?t|didn'?t work|excuse me|bro|please|now|open it|yes)\b/i.test(raw) || AFFIRM_ONLY.test(raw);
+        const openReq = retryAsk && lastUser ? `${lastUser.content} ${raw}` : raw;
+        const lists = { notes, sets, binFiles: binFiles || [] };
+        if (modelItem && modelItem.name) {
+          const kindLists = modelItem.kind === "note" ? { notes } : modelItem.kind === "set" ? { sets } : modelItem.kind === "file" ? { binFiles: binFiles || [] } : lists;
+          itemToOpen = findNamedItem(String(modelItem.name), kindLists) || findNamedItem(String(modelItem.name), lists);
+        }
+        if (!itemToOpen && OPEN_ITEM_INTENT.test(openReq)) itemToOpen = findNamedItem(openReq, lists);
+        if (itemToOpen && studyToStart) itemToOpen = null; // "study my bio set" starts studying instead
+        if (itemToOpen) {
+          const label = { note: "note", set: "set", file: "file" }[itemToOpen.kind];
+          reply = `Opened your ${label} "${itemToOpen.name}".`;
+          folderToOpen = null; modelPage = null;
+        }
+      }
+      const pageToOpen = itemToOpen ? null : modelPage === "calendar_week" ? modelPage : (detectNavigateIntent(raw) || modelPage);
       // The student clearly asked for something on the calendar, but the reply came back with
       // no usable event (tag skipped, or JSON too broken to read) — which is exactly when
       // they used to have to ask again and again. Instead, make one small, focused follow-up
@@ -18825,7 +18913,7 @@ Formatting rules (important):
       setLoadingLabel(null);
       // Last line of defense: the reply says it did something, but no action of any kind is
       // going to run — tell the student the truth instead of a fake "Done!".
-      const anyAction = folderToOpen || studyToStart || pageToOpen || (eventsToCreate && eventsToCreate.length) || (eventToEdit && (eventToEdit.id || eventToEdit.length)) || (eventsToDelete && eventsToDelete.length) || setToDelete || noteToDelete || settingsToChange || timerCmd || testToMake || notesToMake || worksheetToMake || imagePrompt || findImageQuery || shouldFlipCard || appActions.length || noteEdited;
+      const anyAction = itemToOpen || folderToOpen || studyToStart || pageToOpen || (eventsToCreate && eventsToCreate.length) || (eventToEdit && (eventToEdit.id || eventToEdit.length)) || (eventsToDelete && eventsToDelete.length) || setToDelete || noteToDelete || settingsToChange || timerCmd || testToMake || notesToMake || worksheetToMake || imagePrompt || findImageQuery || shouldFlipCard || appActions.length || noteEdited;
       if (!anyAction && (TUTOR_CLAIMS_DONE.test(reply) || (TUTOR_CLAIMS_WILL.test(reply) && !/\d\s*[-+*/x×]\s*\d/.test(raw)))) reply = "I'm sorry — I tried 5 times and couldn't actually do that, so nothing changed. That's my fault. Tell me again a little more exactly (the name of the set, note, file or event) and I'll do it.";
       // The model is asked for a confirming sentence alongside every action tag, but a fast
       // model asked to juggle four different tag formats often just emits the bare tag and
@@ -18880,6 +18968,7 @@ Formatting rules (important):
       setLoading(false);
       await revealReply(reply || "Sorry, I can't do that one.");
       finishJob(jobId);
+      if (itemToOpen && onOpenItem) onOpenItem(itemToOpen);
       if (folderToOpen) onOpenFolder && onOpenFolder(folderToOpen);
       // A study-session start already lands the student somewhere specific — don't also fire
       // a plain page navigation on top of it (e.g. "open the flashcards" matching both).
@@ -23262,7 +23351,7 @@ function SavedAudioList({ audioJobs = {}, onRetry, items, loadBlob, onDelete, on
   );
 }
 
-function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, listenMarks = {}, toggleListenMark, savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, onEditingChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
+function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, listenMarks = {}, toggleListenMark, savedAudio = [], saveAudio, loadAudioBlob, deleteAudio, renameAudio, listenRequest, clearListenRequest, onEditorOpenChange, onEditingChange, notes, setNotes, setSets, setActiveSet, setStudyMode, setStudyReturnTo, sendToTutor, openNoteInTutor, setViewingNoteId, closeActiveNoteSignal, col, isDark, T, navigate, addXP, addNotification, soundOn, goToSets, folders, folderOrder, onFolderDrop, createFolder, renameFolder, deleteFolder, folderColors, setFolderColor, earnBadge, openFolderRequest, clearOpenFolderRequest, openNoteRequest, clearOpenNoteRequest, setBinFiles, requestConfirm, trackEvent, activePalette, openPaletteManager, folderTabs, importFolderToTab, startJob, finishJob, notesAutosave, setNotesAutosave }) {
   const minimal = useContext(MinimalModeContext);
   const tabletMode = useContext(TabletModeContext);
   const mobile = useContext(MobileModeContext);
@@ -24934,6 +25023,13 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // the explicit "Ask Tutor about this note" attachment, so just opening/closing a note here
   // never fires that button's chip or chat announcement.
   const openNote = (n, edit = true) => { setActiveNote(n); setTitle(n.title); setContent(n.content); setEditing(edit && !n.public); setWriterMessages([]); setWriterInput(""); setSelection(null); setSaveStatus("idle"); setViewingNoteId && setViewingNoteId(n.id || null); };
+  // The Tutor asked to open this exact note — open it (reading view), then clear the request.
+  useEffect(() => {
+    if (!openNoteRequest) return;
+    const n = notes.find(x => x.id === openNoteRequest);
+    const t = setTimeout(() => { if (n) { setNotesTab("notes"); openNote(n, false); } if (clearOpenNoteRequest) clearOpenNoteRequest(); }, 0);
+    return () => clearTimeout(t);
+  }, [openNoteRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   // The Tutor asked to read a note aloud / make it a podcast: open that note and its player.
   useEffect(() => {
     if (!listenRequest) return;
