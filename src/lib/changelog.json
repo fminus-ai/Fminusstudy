@@ -3,6 +3,18 @@
  "versions": [
   {
    "date": "2026-12-14",
+   "title": "Flashcards update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "Scroll down to see every term and its answer, like Quizlet; the swipe-to-sort card stack now opens right in the page instead of going fullscreen"
+    }
+   ],
+   "version": "1.5.24"
+  },
+  {
+   "date": "2026-12-14",
    "title": "Accounts, Send Feedback update",
    "changes": [
     {
