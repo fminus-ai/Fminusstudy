@@ -1,8 +1,8 @@
 {
- "generated": "2026-12-15",
+ "generated": "2026-12-16",
  "versions": [
   {
-   "date": "2026-12-14",
+   "date": "2026-12-15",
    "title": "Flashcards, Tutor update",
    "changes": [
     {
@@ -14,6 +14,11 @@
      "kind": "improved",
      "area": "Tutor",
      "text": "\"open my cell signaling note\" now opens that exact note (its folder too) instead of just the Notes page — works for sets and Resource Bin files too"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "The Annotate bar now stays pinned at the top while you scroll; highlights snap to whole words"
     }
    ],
    "version": "1.5.24"
