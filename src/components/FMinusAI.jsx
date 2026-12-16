@@ -20833,7 +20833,20 @@ function splitByMarks(text, marks, lineIndex) {
   relevant.forEach(mark => {
     const next = [];
     segments.forEach(seg => {
-      if (seg.mark || !seg.text.includes(mark.text)) { next.push(seg); return; }
+      if (seg.mark) { next.push(seg); return; }
+      if (!seg.text.includes(mark.text)) {
+        // A mark that runs across bold/italic/colored words is drawn piece by piece: this run
+        // is wholly inside the marked text, or its end/start is the mark's start/end.
+        const t = seg.text, mt = mark.text;
+        if (t.trim().length >= 2 && mt.includes(t)) { next.push({ text: t, mark }); return; }
+        let k = Math.min(t.length, mt.length);
+        while (k >= 3 && !(t.endsWith(mt.slice(0, k)))) k--;
+        if (k >= 3) { next.push({ text: t.slice(0, t.length - k) }); next.push({ text: t.slice(t.length - k), mark }); return; }
+        k = Math.min(t.length, mt.length);
+        while (k >= 3 && !(t.startsWith(mt.slice(mt.length - k)))) k--;
+        if (k >= 3) { next.push({ text: t.slice(0, k), mark }); next.push({ text: t.slice(k) }); return; }
+        next.push(seg); return;
+      }
       const idx = seg.text.indexOf(mark.text);
       if (idx > 0) next.push({ text: seg.text.slice(0, idx) });
       next.push({ text: mark.text, mark });
@@ -23623,7 +23636,9 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     return () => { clearTimeout(t); ro.disconnect(); };
   }, [activeNoteId, editing]);
   useEffect(() => {
-    const handler = () => onSelectRef.current();
+    // A click on the selection pop-up itself must not re-run this — that cleared `sel` and
+    // removed the pop-up between mouseup and click, so picking a color did nothing.
+    const handler = (e) => { if (e && e.target && e.target.closest && e.target.closest("[data-sel-popup]")) return; onSelectRef.current(); };
     document.addEventListener("mouseup", handler);
     document.addEventListener("touchend", handler);
     return () => {
@@ -25900,7 +25915,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
           // Every annotation tool right here in one bar the moment you select text — pick a
           // color and it's highlighted immediately, no separate "click Highlight, then wait
           // for a popup, then pick a color" steps.
-          <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 160), (typeof window !== "undefined" ? window.innerWidth : 400) - 160), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", alignItems: "center", gap: 8, ...glassPanel, borderRadius: 12, padding: "6px 10px" }}>
+          <div data-sel-popup="" onMouseDown={e => e.preventDefault()} style={{ position: "fixed", left: Math.min(Math.max(sel.x, 160), (typeof window !== "undefined" ? window.innerWidth : 400) - 160), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", alignItems: "center", gap: 8, ...glassPanel, borderRadius: 12, padding: "6px 10px" }}>
             {MARK_COLORS.map(c => (
               <button key={c} onClick={() => { sel.parts.forEach(p => addHighlight(p.span, p.text, c, p.lineIndex)); setSel(null); }} title="Highlight" style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} />
             ))}
