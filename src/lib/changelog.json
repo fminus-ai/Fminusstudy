@@ -3,7 +3,7 @@
  "versions": [
   {
    "date": "2026-12-15",
-   "title": "Notes update",
+   "title": "Notes, Tutor update",
    "changes": [
     {
      "kind": "improved",
@@ -14,6 +14,11 @@
      "kind": "improved",
      "area": "Notes",
      "text": "The pointer tool in the Annotate bar is now plain reading — select and copy text normally, no pop-up and no highlighting"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "Making notes and sets works every time — long AI-written notes with line breaks no longer fail to save"
     }
    ],
    "version": "1.5.25"
