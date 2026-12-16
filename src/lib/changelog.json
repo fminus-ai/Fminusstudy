@@ -9,6 +9,11 @@
      "kind": "improved",
      "area": "Notes",
      "text": "Highlighting works again — picking a color in the selection pop-up now actually highlights, and highlights over bold/italic words show up instead of vanishing"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "The pointer tool in the Annotate bar is now plain reading — select and copy text normally, no pop-up and no highlighting"
     }
    ],
    "version": "1.5.25"
