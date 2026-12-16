@@ -394,7 +394,9 @@ const NEW_NOTE_INTENT = /\b(new note|another note|separate note|make (me )?(some
 // The student told the Tutor to DO something (vs. asking a question).
 const TUTOR_COMMAND = /^\s*(?:(?:hey|ok(?:ay)?|yo)[\s,]+)?(?:\w+[\s,]+)?(?:(?:can|could|would|will) you|please|pls|go ahead and|i want you to|now)?\s*(add|delete|remove|cancel|clear|erase|rename|move|put|make|create|build|write|schedule|set|start|stop|open|go to|take me|change|edit|update|turn|switch|quiz|show|undo|mark|book|plan|reschedule|get rid of)\b/i;
 // …about something that lives in the app (so "make it simpler" doesn't count).
-const TUTOR_APP_NOUN = /\b(calendar|event|reminder|quiz|test|exam|homework|assignment|deadline|sets?|deck|flashcards?|cards?|notes?|folders?|files?|bin|timer|alarm|settings?|theme|background|dark mode|page|tab|worksheet|checklist|to-?do|todo)\b/i;
+// "start a learn / a match / study session" — study modes count as app requests too.
+const STUDY_START_INTENT = /\b(start|open|begin|do|play|launch|run|give me|let'?s do|let me do|i want)\b[^.?!\n]*?\b(learn|test|quiz|flashcards?|match(?:ing)?(?: game)?)\b/i;
+const TUTOR_APP_NOUN = /\b(learn|learning|match|matching|study session|calendar|event|reminder|quiz|test|exam|homework|assignment|deadline|sets?|deck|flashcards?|cards?|notes?|folders?|files?|bin|timer|alarm|settings?|theme|background|dark mode|page|tab|worksheet|checklist|to-?do|todo)\b/i;
 // The reply says something WAS done ("Removed the extra bio quiz", "I've added it").
 const TUTOR_CLAIMS_DONE = /(^|[.!]\s+)(done|added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\bi'?ve (now |just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked|set|made|put|started|opened|built)\b|\bi (just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\b(it'?s|that'?s|they'?re|those are) (now )?(been )?(added|removed|deleted|gone|scheduled|on your calendar|off your calendar|updated|renamed|moved)\b/i;
 // …or says it's about to ("Let me clean that up", "I'll delete it").
@@ -18465,7 +18467,7 @@ Formatting rules (important):
         } catch { /* keep the original reply */ }
         setLoadingLabel(null);
       }
-      if (reply && !stopRequestedRef.current && !TUTOR_ACTION_TAG.test(reply) && !/\?\s*$/.test(reply.trim()) && ((TUTOR_COMMAND.test(raw) && TUTOR_APP_NOUN.test(raw)) || TUTOR_CLAIMS_DONE.test(reply) || TUTOR_CLAIMS_WILL.test(reply))) {
+      if (reply && !stopRequestedRef.current && !TUTOR_ACTION_TAG.test(reply) && !/\?\s*$/.test(reply.trim()) && ((TUTOR_COMMAND.test(raw) && TUTOR_APP_NOUN.test(raw)) || STUDY_START_INTENT.test(raw) || (TUTOR_COMMAND.test(raw) && /\b(can'?t|cannot|unable|not able|don'?t have)\b/i.test(reply)) || TUTOR_CLAIMS_DONE.test(reply) || TUTOR_CLAIMS_WILL.test(reply))) {
         setLoadingLabel("Making sure it's actually done…");
         // Up to 4 more tries (5 in all): it said it would do something but didn't — ask again
         // until the reply really carries the action.
@@ -18476,10 +18478,20 @@ Formatting rules (important):
             REPLY_MAX_TOKENS,
             [...history, { role: "user", content: raw }, { role: "assistant", content: reply }]
           );
-          if (retry && /^\s*NO_ACTION\s*$/.test(retry)) break; // nothing to do in the app — keep the answer
+          if (retry && /^\s*NO_ACTION\s*$/.test(retry) && !STUDY_START_INTENT.test(raw)) break; // nothing to do in the app — keep the answer
           if (retry && TUTOR_ACTION_TAG.test(retry)) reply = retry;
         } catch { /* keep the original reply; try again */ }
         setLoadingLabel(null);
+      }
+      // Backstop for "start a learn / test / flashcards / match on X": if the model still gave no
+      // tag, do it ourselves — study a matching set, or build a new one on that topic and start it.
+      if (reply && !stopRequestedRef.current && !TUTOR_ACTION_TAG.test(reply) && STUDY_START_INTENT.test(raw)) {
+        const word = (raw.match(STUDY_START_INTENT) || [])[2] || "";
+        const mode = /learn/i.test(word) ? "learn" : /flash/i.test(word) ? "flashcards" : /match/i.test(word) ? "match" : "test";
+        const topic = (raw.match(/\b(?:for|on|about|of|with|from|covering)\s+(?:the |my |a |an )?([^?!\n]+)/i) || [])[1]?.replace(/\s+(set|deck|cards)\s*$/i, "").trim() || "";
+        const setHit = findNamedItem(raw, { sets });
+        if (setHit) reply = `Starting ${mode === "test" ? "a test" : mode === "learn" ? "Learn" : mode === "match" ? "Match" : "flashcards"} on "${setHit.name}".\n<start_study>${JSON.stringify({ setTitle: setHit.name, mode })}</start_study>`;
+        else if (topic) reply = `Building a set on ${topic} and starting it now.\n<make_test>${JSON.stringify({ topic, count: 0, folder: "", studyMode: mode })}</make_test>`;
       }
       // Stop was hit while this was still in flight — the request already finished by the
       // time we're here (there's no cheap way to actually abort it mid-flight without
@@ -19181,7 +19193,9 @@ Formatting rules (important):
       cards = tidyCards((cards || []).filter(c => c && c.term && c.def)).map((c, i) => ({ id: "c" + Date.now() + i, term: String(c.term), def: String(c.def), type: c.type || "q", note: c.note || "", confidence: 0 }));
       if (n) cards = cards.slice(0, n);
       if (!cards.length) throw new Error("empty");
-      const title = source ? `Test: ${await smartTitle(source.name, cardsSample(cards), "quiz")}` : `Test: ${topic || "Review"}`;
+      // Named after what they asked to do — "start a learn" makes a "Learn: …" set, not "Test: …".
+      const prefix = { learn: "Learn", flashcards: "Flashcards", match: "Match" }[studyMode] || "Test";
+      const title = source ? `${prefix}: ${await smartTitle(source.name, cardsSample(cards), "quiz")}` : `${prefix}: ${topic || "Review"}`;
       const setFolder = matchExistingFolder(folder) || (await topicFolderFor(folders, "set", title, topic + "\n" + cardsSample(cards))) || "From Tutor";
       const set = { id: "s" + Date.now(), title, subject: "Other", folder: setFolder, color: "#a78bfa", cards };
       setSets(prev => [set, ...prev]);
