@@ -23400,6 +23400,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       rects = Array.from(range.getClientRects()).map(rect => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }));
     } catch { setSel(null); return; }
     const lineIndex = selectionLineIndex(range.commonAncestorContainer);
+    const span = selectionSpan(range, text);
     // Clearing the native selection immediately is what actually stops the browser's own
     // selection UI (iOS's Copy/Look Up callout bubble, Android's floating Copy toolbar, a
     // selection-triggered context menu) from showing at all: that UI is tied to a live native
@@ -23412,7 +23413,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     // is currently picked — no "select, then click Highlight, then pick a color" steps, the
     // whole point of arming the tool first (same workflow as the Bin's own text annotator).
     if (noteTool === "highlight") {
-      addMark(text, r.left + r.width / 2, r.top, noteHighlightColor, lineIndex, "highlight");
+      addHighlight(span, text, noteHighlightColor, lineIndex);
       return;
     }
     // Eraser armed: selecting over any existing annotation on that line removes it outright —
@@ -23421,7 +23422,54 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       eraseMarksOverlapping(text, lineIndex);
       return;
     }
-    setSel({ text, x: r.left + r.width / 2, y: r.top, lineIndex, rects });
+    setSel({ text: span ? span.lineText.slice(span.start, span.end) : text, span, x: r.left + r.width / 2, y: r.top, lineIndex, rects });
+  };
+  // Smart highlighting: where exactly the selection sits inside its line, widened to whole
+  // words (a drag that clips "mito|sis" highlights "mitosis"). null when the selection spans
+  // several lines or can't be located — then the plain selected text is used as before.
+  const selectionSpan = (range, text) => {
+    try {
+      const el = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
+      const host = el && el.closest ? el.closest("[data-mline]") : null;
+      if (!host) return null;
+      const pre = document.createRange();
+      pre.selectNodeContents(host);
+      pre.setEnd(range.startContainer, range.startOffset);
+      const raw = range.toString();
+      const lineText = host.textContent || "";
+      let start = pre.toString().length + (raw.length - raw.trimStart().length);
+      let end = start + text.length;
+      if (lineText.slice(start, end) !== text) return null;
+      const wordCh = /[\p{L}\p{N}'’_-]/u;
+      while (start > 0 && wordCh.test(lineText[start - 1])) start--;
+      while (end < lineText.length && wordCh.test(lineText[end])) end++;
+      return { lineText, start, end };
+    } catch { return null; }
+  };
+  // A new highlight that touches or overlaps existing highlights on the same line swallows
+  // them into ONE highlight covering everything — so highlighting over a word you missed plus
+  // the part already highlighted gives one continuous highlight, not fragments.
+  const addHighlight = (span, text, color, lineIndex) => {
+    if (!span) { addMark(text, 0, 0, color, lineIndex, "highlight"); return; }
+    if (!activeNote || !activeNote.id) return;
+    let { start, end } = span;
+    const lt = span.lineText;
+    const merged = [];
+    (activeNote.marks || []).forEach(m => {
+      if ((m.style || "highlight") !== "highlight" || !m.text) return;
+      if (!(m.lineIndex == null || String(m.lineIndex) === String(lineIndex))) return;
+      const i = lt.indexOf(m.text);
+      if (i < 0 || i > end + 1 || i + m.text.length < start - 1) return;
+      merged.push(m);
+      start = Math.min(start, i); end = Math.max(end, i + m.text.length);
+    });
+    const newText = lt.slice(start, end).replace(/★ /g, "").trim();
+    if (!newText) return;
+    if (!merged.length) { addMark(newText, 0, 0, color, lineIndex, "highlight"); return; }
+    const keep = merged.find(m => m.note || m.starred) || merged[0];
+    const ids = new Set(merged.map(m => m.id));
+    const mark = { ...keep, text: newText, lineIndex, color };
+    updateNoteMarks(prev => [...prev.filter(m => !ids.has(m.id)), mark]);
   };
   const [activeNote, setActiveNote] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -23535,6 +23583,18 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // on every keystroke-adjacent render.
   const onSelectRef = useRef(null);
   onSelectRef.current = onSelect;
+  // The Annotate bar sticks just under the note's own sticky header while you scroll.
+  const [annotTop, setAnnotTop] = useState(64);
+  const activeNoteId = activeNote && activeNote.id;
+  useEffect(() => {
+    const el = document.querySelector("[data-note-header]");
+    if (!el) return;
+    const measure = () => setAnnotTop(Math.round(el.getBoundingClientRect().height));
+    const t = setTimeout(measure, 0);
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => { clearTimeout(t); ro.disconnect(); };
+  }, [activeNoteId, editing]);
   useEffect(() => {
     const handler = () => onSelectRef.current();
     document.addEventListener("mouseup", handler);
@@ -25761,7 +25821,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
             strike/comment/Ask Tutor/diagram too) on any selection. Clicking an existing mark
             (NoteText's onMarkClick) always opens the same NotePopover every mark uses, with a
             delete button right there too. */}
-        <div style={{ ...glassPanel, borderRadius: 14, padding: "10px 14px", marginBottom: 16, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ ...glassPanel, position: "sticky", top: (annotTop + 8) * 100 / pageZoom, zIndex: 30, borderRadius: 14, padding: "10px 14px", marginBottom: 16, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: "#191919", flexShrink: 0 }}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M11.5 2.5l2 2-7.5 7.5H4v-3.5z" /><path d="M2 14h12" /></svg>
             Annotate
@@ -25815,7 +25875,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
           // for a popup, then pick a color" steps.
           <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 160), (typeof window !== "undefined" ? window.innerWidth : 400) - 160), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", alignItems: "center", gap: 8, ...glassPanel, borderRadius: 12, padding: "6px 10px" }}>
             {MARK_COLORS.map(c => (
-              <button key={c} onClick={() => { addMark(sel.text, sel.x, sel.y + 40, c, sel.lineIndex, "highlight"); setSel(null); }} title="Highlight" style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} />
+              <button key={c} onClick={() => { addHighlight(sel.span, sel.text, c, sel.lineIndex); setSel(null); }} title="Highlight" style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} />
             ))}
             <div style={{ width: 1, alignSelf: "stretch", background: T.border }} />
             <button onClick={() => { addMark(sel.text, sel.x, sel.y + 40, "#0ea5e9", sel.lineIndex, "underline"); setSel(null); }} title="Underline" style={{ background: "none", border: "none", cursor: "pointer", color: T.text, display: "flex", padding: 0, flexShrink: 0, fontWeight: 700, fontSize: 13 }}><span style={{ textDecoration: "underline" }}>U</span></button>
