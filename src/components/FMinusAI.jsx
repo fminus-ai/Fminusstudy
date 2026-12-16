@@ -23400,7 +23400,9 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
       rects = Array.from(range.getClientRects()).map(rect => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }));
     } catch { setSel(null); return; }
     const lineIndex = selectionLineIndex(range.commonAncestorContainer);
-    const span = selectionSpan(range, text);
+    // One part per line the selection covers — a mark lives in a single line, so a drag over
+    // several lines becomes one highlight on each of them.
+    const parts = selectionParts(range, text, lineIndex);
     // Clearing the native selection immediately is what actually stops the browser's own
     // selection UI (iOS's Copy/Look Up callout bubble, Android's floating Copy toolbar, a
     // selection-triggered context menu) from showing at all: that UI is tied to a live native
@@ -23413,38 +23415,46 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     // is currently picked — no "select, then click Highlight, then pick a color" steps, the
     // whole point of arming the tool first (same workflow as the Bin's own text annotator).
     if (noteTool === "highlight") {
-      addHighlight(span, text, noteHighlightColor, lineIndex);
+      parts.forEach(p => addHighlight(p.span, p.text, noteHighlightColor, p.lineIndex));
       return;
     }
     // Eraser armed: selecting over any existing annotation on that line removes it outright —
     // a real eraser, not "find its exact span and click it to open a popover, then hit delete."
     if (noteTool === "erase") {
-      eraseMarksOverlapping(text, lineIndex);
+      eraseMarksOverlapping(parts);
       return;
     }
-    setSel({ text: span ? span.lineText.slice(span.start, span.end) : text, span, x: r.left + r.width / 2, y: r.top, lineIndex, rects });
+    setSel({ text: parts.map(p => p.text).join("\n"), parts, x: r.left + r.width / 2, y: r.top, lineIndex, rects });
   };
-  // Smart highlighting: where exactly the selection sits inside its line, widened to whole
-  // words (a drag that clips "mito|sis" highlights "mitosis"). null when the selection spans
-  // several lines or can't be located — then the plain selected text is used as before.
-  const selectionSpan = (range, text) => {
+  // Smart highlighting: where exactly the selection sits inside each line it covers, widened
+  // to whole words (a drag that clips "mito|sis" highlights "mitosis"). A selection over
+  // several lines gives one part per line (the bullet/number marker left out).
+  const selectionParts = (range, text, lineIndex) => {
+    const wordCh = /[\p{L}\p{N}'’_-]/u;
+    const fallback = [{ span: null, text, lineIndex }];
     try {
+      const root = noteSelectRef.current;
       const el = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
-      const host = el && el.closest ? el.closest("[data-mline]") : null;
-      if (!host) return null;
-      const pre = document.createRange();
-      pre.selectNodeContents(host);
-      pre.setEnd(range.startContainer, range.startOffset);
-      const raw = range.toString();
-      const lineText = host.textContent || "";
-      let start = pre.toString().length + (raw.length - raw.trimStart().length);
-      let end = start + text.length;
-      if (lineText.slice(start, end) !== text) return null;
-      const wordCh = /[\p{L}\p{N}'’_-]/u;
-      while (start > 0 && wordCh.test(lineText[start - 1])) start--;
-      while (end < lineText.length && wordCh.test(lineText[end])) end++;
-      return { lineText, start, end };
-    } catch { return null; }
+      const own = el && el.closest ? el.closest("[data-mline]") : null;
+      let hosts = own ? [own] : Array.from((root || document).querySelectorAll("[data-mline]")).filter(h => range.intersectsNode(h));
+      hosts = hosts.filter(h => !hosts.some(o => o !== h && h.contains(o)));
+      const parts = [];
+      hosts.forEach(host => {
+        const lineText = host.textContent || "";
+        const offsetOf = (node, off) => { const pre = document.createRange(); pre.selectNodeContents(host); pre.setEnd(node, off); return pre.toString().length; };
+        let start = host.contains(range.startContainer) ? offsetOf(range.startContainer, range.startOffset) : 0;
+        let end = host.contains(range.endContainer) ? offsetOf(range.endContainer, range.endOffset) : lineText.length;
+        const marker = host.firstChild && host.firstChild === host.firstElementChild && /^(•|-|\d+\.)$/.test((host.firstElementChild.textContent || "").trim()) ? host.firstElementChild.textContent.length : 0;
+        start = Math.max(start, marker);
+        while (start < end && /\s/.test(lineText[start])) start++;
+        while (end > start && /\s/.test(lineText[end - 1])) end--;
+        if (end <= start) return;
+        while (start > marker && wordCh.test(lineText[start - 1])) start--;
+        while (end < lineText.length && wordCh.test(lineText[end])) end++;
+        parts.push({ span: { lineText, start, end }, text: lineText.slice(start, end), lineIndex: host.getAttribute("data-mline") });
+      });
+      return parts.length ? parts : fallback;
+    } catch { return fallback; }
   };
   // A new highlight that touches or overlaps existing highlights on the same line swallows
   // them into ONE highlight covering everything — so highlighting over a word you missed plus
@@ -23457,7 +23467,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     const merged = [];
     (activeNote.marks || []).forEach(m => {
       if ((m.style || "highlight") !== "highlight" || !m.text) return;
-      if (!(m.lineIndex == null || String(m.lineIndex) === String(lineIndex))) return;
+      if (m.lineIndex == null || String(m.lineIndex) !== String(lineIndex)) return;
       const i = lt.indexOf(m.text);
       if (i < 0 || i > end + 1 || i + m.text.length < start - 1) return;
       merged.push(m);
@@ -23489,9 +23499,10 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, marks: updater(n.marks || []) } : n));
     setActiveNote(prev => (prev ? { ...prev, marks: updater(prev.marks || []) } : prev));
   };
+  const markSeq = useRef(0); // several marks made in the same millisecond (one per line) need distinct ids
   const addMark = (text, x, y, color, lineIndex, style = "highlight") => {
     if (!activeNote || !activeNote.id) return;
-    const mark = { id: "m" + Date.now(), text, lineIndex, style, color: color || MARK_COLORS[(activeNote.marks || []).length % MARK_COLORS.length], note: "", starred: false };
+    const mark = { id: "m" + Date.now() + "-" + (markSeq.current++), text, lineIndex, style, color: color || MARK_COLORS[(activeNote.marks || []).length % MARK_COLORS.length], note: "", starred: false };
     updateNoteMarks(prev => [...prev, mark]);
     // Only Comment actually needs the popover right away — there's genuinely nothing to show
     // without it, since the whole point is writing a note. Highlighting/underlining/striking
@@ -23512,11 +23523,13 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
   // ended inside it, or vice versa — reported as "erasing right to left doesn't work" and
   // "I can erase half the highlight", really the same boundary-overlap case either way,
   // nothing to do with drag direction specifically).
-  const eraseMarksOverlapping = (text, lineIndex) => {
+  const eraseMarksOverlapping = (parts) => {
     let removed = 0;
     updateNoteMarks(prev => prev.filter(m => {
-      const sameLine = m.lineIndex == null || lineIndex == null || m.lineIndex === lineIndex;
-      const overlaps = sameLine && textRangesOverlap(text, m.text);
+      const overlaps = parts.some(({ text, lineIndex }) => {
+        const sameLine = m.lineIndex == null || lineIndex == null || String(m.lineIndex) === String(lineIndex);
+        return sameLine && textRangesOverlap(text, m.text);
+      });
       if (overlaps) removed++;
       return !overlaps;
     }));
@@ -25875,12 +25888,12 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
           // for a popup, then pick a color" steps.
           <div style={{ position: "fixed", left: Math.min(Math.max(sel.x, 160), (typeof window !== "undefined" ? window.innerWidth : 400) - 160), top: Math.max(sel.y - 48, 8), transform: "translateX(-50%)", zIndex: 55, display: "flex", alignItems: "center", gap: 8, ...glassPanel, borderRadius: 12, padding: "6px 10px" }}>
             {MARK_COLORS.map(c => (
-              <button key={c} onClick={() => { addHighlight(sel.span, sel.text, c, sel.lineIndex); setSel(null); }} title="Highlight" style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} />
+              <button key={c} onClick={() => { sel.parts.forEach(p => addHighlight(p.span, p.text, c, p.lineIndex)); setSel(null); }} title="Highlight" style={{ width: 20, height: 20, borderRadius: "50%", background: c, border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} />
             ))}
             <div style={{ width: 1, alignSelf: "stretch", background: T.border }} />
-            <button onClick={() => { addMark(sel.text, sel.x, sel.y + 40, "#0ea5e9", sel.lineIndex, "underline"); setSel(null); }} title="Underline" style={{ background: "none", border: "none", cursor: "pointer", color: T.text, display: "flex", padding: 0, flexShrink: 0, fontWeight: 700, fontSize: 13 }}><span style={{ textDecoration: "underline" }}>U</span></button>
-            <button onClick={() => { addMark(sel.text, sel.x, sel.y + 40, "#ef4444", sel.lineIndex, "strike"); setSel(null); }} title="Strikethrough" style={{ background: "none", border: "none", cursor: "pointer", color: T.text, display: "flex", padding: 0, flexShrink: 0, fontWeight: 700, fontSize: 13 }}><span style={{ textDecoration: "line-through" }}>S</span></button>
-            <button onClick={() => { addMark(sel.text, sel.x, sel.y + 40, col.primary, sel.lineIndex, "comment"); setSel(null); }} title="Comment" style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, display: "flex", padding: 0, flexShrink: 0 }}>
+            <button onClick={() => { sel.parts.forEach(p => addMark(p.text, sel.x, sel.y + 40, "#0ea5e9", p.lineIndex, "underline")); setSel(null); }} title="Underline" style={{ background: "none", border: "none", cursor: "pointer", color: T.text, display: "flex", padding: 0, flexShrink: 0, fontWeight: 700, fontSize: 13 }}><span style={{ textDecoration: "underline" }}>U</span></button>
+            <button onClick={() => { sel.parts.forEach(p => addMark(p.text, sel.x, sel.y + 40, "#ef4444", p.lineIndex, "strike")); setSel(null); }} title="Strikethrough" style={{ background: "none", border: "none", cursor: "pointer", color: T.text, display: "flex", padding: 0, flexShrink: 0, fontWeight: 700, fontSize: 13 }}><span style={{ textDecoration: "line-through" }}>S</span></button>
+            <button onClick={() => { sel.parts.forEach(p => addMark(p.text, sel.x, sel.y + 40, col.primary, p.lineIndex, "comment")); setSel(null); }} title="Comment" style={{ background: "none", border: "none", cursor: "pointer", color: col.primary, display: "flex", padding: 0, flexShrink: 0 }}>
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M2 3h12v7.5H6.5L3 13.5v-3H2z" /></svg>
             </button>
             <div style={{ width: 1, alignSelf: "stretch", background: T.border }} />
