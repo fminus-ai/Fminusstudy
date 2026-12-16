@@ -19,6 +19,11 @@
      "kind": "fixed",
      "area": "Tutor",
      "text": "Making notes and sets works every time — long AI-written notes with line breaks no longer fail to save"
+    },
+    {
+     "kind": "improved",
+     "area": "Voice",
+     "text": "On Opera, Brave, Arc and Firefox your words now show up while you're still talking instead of three dots until you stop, and each phrase finishes sooner"
     }
    ],
    "version": "1.5.25"
