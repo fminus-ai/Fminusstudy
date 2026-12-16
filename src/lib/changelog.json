@@ -3,7 +3,7 @@
  "versions": [
   {
    "date": "2026-12-15",
-   "title": "Flashcards, Tutor update",
+   "title": "Notes, Flashcards update",
    "changes": [
     {
      "kind": "improved",
@@ -19,6 +19,11 @@
      "kind": "improved",
      "area": "Notes",
      "text": "The Annotate bar now stays pinned at the top while you scroll; highlights snap to whole words"
+    },
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Highlight, underline, strike or erase across several lines at once — dragging over multiple lines now marks every one of them"
     }
    ],
    "version": "1.5.24"
