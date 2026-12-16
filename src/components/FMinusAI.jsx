@@ -7134,6 +7134,8 @@ export default function FMinusAI() {
            default blue flashing for a frame first. */
         .fm-note-select ::selection { background: rgba(251, 191, 36, 0.4); }
         .fm-note-select ::-moz-selection { background: rgba(251, 191, 36, 0.4); }
+        .fm-note-select.fm-note-pointer ::selection { background: rgba(59, 130, 246, 0.3); }
+        .fm-note-select.fm-note-pointer ::-moz-selection { background: rgba(59, 130, 246, 0.3); }
         @keyframes bubbleIn { from { opacity: 0; transform: translateY(50px) scale(0.4); } to { opacity: 1; transform: translateY(0) scale(1); } }
         @keyframes bubbleOut { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(50px) scale(0.4); } }
         /* Suggestion-chip marquee. The track holds two identical copies, so translating it
@@ -23420,6 +23422,9 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
     // the effect below), which sees every selection anywhere on the page (the title field,
     // the Annotate bar's own "Select"/"Highlight" labels...), not just this container's own.
     if (!noteSelectRef.current || !s.anchorNode || !noteSelectRef.current.contains(s.anchorNode)) return;
+    // The plain pointer tool is just reading: a normal browser selection you can copy, no
+    // pop-up and no marks. Only the Highlight and Eraser tools annotate.
+    if (noteTool === "select") { setSel(null); return; }
     let range, r, rects;
     try {
       range = s.getRangeAt(0);
@@ -25870,7 +25875,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
           </span>
           <div style={{ width: 1, height: 22, background: "rgba(0,0,0,0.1)", flexShrink: 0 }} />
           <div style={{ display: "flex", gap: 2, background: "rgba(0,0,0,0.05)", borderRadius: 8, padding: 2, flexShrink: 0 }}>
-            <button onClick={() => setNoteTool("select")} title="Select — click a highlight to star/note/delete it, or select text for more options" style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 7, border: "none", cursor: "pointer", background: noteTool === "select" ? col.primary : "transparent", color: noteTool === "select" ? "#fff" : "#191919" }}>
+            <button onClick={() => setNoteTool("select")} title="Pointer — just read; select and copy text normally" style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 7, border: "none", cursor: "pointer", background: noteTool === "select" ? col.primary : "transparent", color: noteTool === "select" ? "#fff" : "#191919" }}>
               <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2l10 6-4.2 1.1L11 13l-1.8 1-2.2-3.9L4 12z" /></svg>
             </button>
             <button onClick={() => setNoteTool("highlight")} title="Highlight — select text to mark it instantly in the color picked below" style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 7, border: "none", cursor: "pointer", background: noteTool === "highlight" ? col.primary : "transparent", color: noteTool === "highlight" ? "#fff" : "#191919" }}>
@@ -25900,7 +25905,7 @@ function NotesPage({ audioJobs = {}, retryAudio, onPublish, publishing = {}, lis
         {/* mouseup/touchend now come from the document-level listener above (see onSelectRef's
             own comment) — catches a selection release no matter where it ends up, not just
             inside this exact box. */}
-        <div ref={noteSelectRef} className="fm-note-select" onContextMenu={e => e.preventDefault()} style={{ WebkitTouchCallout: "none" }}>
+        <div ref={noteSelectRef} className={noteTool === "select" ? "fm-note-select fm-note-pointer" : "fm-note-select"} onContextMenu={e => { if (noteTool !== "select") e.preventDefault(); }} style={{ WebkitTouchCallout: noteTool === "select" ? undefined : "none" }}>
           {content.trim()
             ? <NoteText text={content} color="#191919" headingColor={col.primary} marks={activeNote.marks || []} onMarkClick={(mark, e) => { setMarkPopoverPos({ x: e.clientX, y: e.clientY }); setOpenMarkId(mark.id); }} />
             : <div style={{ fontSize: 14, color: "#787774" }}>This note is empty. Tap Edit to add something.</div>}
