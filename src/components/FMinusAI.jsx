@@ -2867,7 +2867,12 @@ async function startRecordedDictation({ emit, fail, onAudioEnded }) {
   const mute = ctx.createGain(); mute.gain.value = 0; // the processor only runs while connected to an output
   src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
   const rate = ctx.sampleRate;
-  const PAUSE_MS = 650, MAX_SEG_MS = 15000, MIN_VOICE_MS = 180, PREROLL = 4;
+  const PAUSE_MS = 450, MAX_SEG_MS = 7000, MIN_VOICE_MS = 180, PREROLL = 4;
+  // Live preview: while a phrase is still being spoken, the audio so far is transcribed about
+  // every second so words appear as you talk instead of a long "…" until you pause.
+  const LIVE_EVERY_MS = 1000;
+  let liveText = "", liveBusy = 0, liveAt = 0, segId = 0, liveSeq = 0, liveShown = 0;
+  const pending = []; // per phrase still transcribing: its last live preview, shown meanwhile
   let chunks = [], voicedMs = 0, silentMs = 0, segMs = 0, floor = 0.01, speaking = false;
   let inflight = 0, cancelled = false, audioStopped = false, failedOnce = false;
   // Nothing heard at all: a mic sending pure silence (macOS blocks the browser itself, or the
@@ -2877,10 +2882,14 @@ async function startRecordedDictation({ emit, fail, onAudioEnded }) {
   const send = () => {
     if (cancelled) return;
     const parts = [];
-    for (const r of results) { if (r === undefined) break; if (r) parts.push(r); }
+    let k = 0;
+    for (; k < results.length; k++) { const r = results[k]; if (r === undefined) break; if (r) parts.push(r); }
+    // Words still being finalized (and the phrase being spoken right now) show as a preview.
+    const preview = [...pending.slice(k).filter(Boolean), speaking ? liveText : ""].filter(Boolean).join(" ");
+    const busy = speaking || inflight > 0;
     // Once the mic is off, the last phrase lands without a "…" placeholder and without
     // triggering the chat's auto-send — the student turned it off to look/edit first.
-    emit(parts.length ? parts.join(" ") + " " : "", !audioStopped && (speaking || inflight > 0) ? "…" : "", { noAutoSend: audioStopped });
+    emit(parts.length ? parts.join(" ") + " " : "", busy ? (preview ? preview + " …" : "…") : "", { noAutoSend: audioStopped });
   };
   const cut = () => {
     const segChunks = chunks;
@@ -2889,6 +2898,8 @@ async function startRecordedDictation({ emit, fail, onAudioEnded }) {
     if (!hadVoice) return;
     const idx = results.length;
     results.push(undefined);
+    pending[idx] = liveText;
+    liveText = ""; liveAt = 0; segId++;
     inflight++;
     const wav = encodeWav16k(segChunks, rate);
     transcribeDictationClip(wav)
@@ -2924,7 +2935,16 @@ async function startRecordedDictation({ emit, fail, onAudioEnded }) {
       silentMs += ms;
       if (voicedMs === 0) { if (chunks.length > PREROLL) chunks.shift(); segMs = chunks.length * ms; return; }
     }
-    if (silentMs >= PAUSE_MS || segMs >= MAX_SEG_MS) { cut(); send(); }
+    if (silentMs >= PAUSE_MS || segMs >= MAX_SEG_MS) { cut(); send(); return; }
+    // One preview at a time (each is an AI call — the shared quota runs out otherwise).
+    if (speaking && liveBusy < 1 && voicedMs >= 400 && segMs - liveAt >= LIVE_EVERY_MS) {
+      liveBusy++; liveAt = segMs;
+      const mySeg = segId, mySeq = ++liveSeq;
+      transcribeDictationClip(encodeWav16k(chunks.slice(), rate))
+        .then(t => { if (!cancelled && mySeg === segId && t && mySeq > liveShown) { liveShown = mySeq; liveText = t; send(); } })
+        .catch(() => {})
+        .finally(() => { liveBusy--; });
+    }
   };
   // Keep the "…" fresh (and the chat's auto-send waiting) while talking or transcribing.
   const ping = setInterval(() => { if (!cancelled && (speaking || inflight > 0)) send(); }, 500);
@@ -17835,14 +17855,17 @@ function TutorPage({ onOpenItem, onListenNote, checklist, timer, onTimer,onAppAc
   const { listening: dictating, supported: dictationSupported, toggle: toggleDictation, start: beginDictation, stop: stopDictation } = useDictation((finalText, interim, opts) => {
     const newFinal = finalText.slice(dictConsumedRef.current);
     dictConsumedRef.current = finalText.length;
+    // The live preview is tracked here, OUTSIDE the state updater, so the updater stays pure:
+    // React can run an updater twice or batch several, and mutating the ref inside it made
+    // the next preview fail to replace the last one (text showed up twice).
+    const shown = dictInterimRef.current;
+    const nowShown = (interim || "").trim();
+    dictInterimRef.current = nowShown;
     setInput(prev => {
       let base = prev;
-      const shown = dictInterimRef.current;
-      if (shown && base.endsWith(shown)) base = base.slice(0, base.length - shown.length);
+      if (shown && base.endsWith(shown)) base = base.slice(0, base.length - shown.length).replace(/ $/, "");
       base = appendWords(base, newFinal);
-      const next = appendWords(base, interim);
-      dictInterimRef.current = next.slice(base.length);
-      return next;
+      return appendWords(base, nowShown);
     });
     clearTimeout(autoSendTimerRef.current);
     const heard = (finalText + interim).trim();
