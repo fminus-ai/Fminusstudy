@@ -3,6 +3,18 @@
  "versions": [
   {
    "date": "2026-12-15",
+   "title": "Notes update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Notes",
+     "text": "Highlighting works again — picking a color in the selection pop-up now actually highlights, and highlights over bold/italic words show up instead of vanishing"
+    }
+   ],
+   "version": "1.5.25"
+  },
+  {
+   "date": "2026-12-15",
    "title": "Tutor, Notes update",
    "changes": [
     {
