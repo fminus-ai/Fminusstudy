@@ -3,7 +3,7 @@
  "versions": [
   {
    "date": "2026-12-15",
-   "title": "Notes, Flashcards update",
+   "title": "Tutor, Notes update",
    "changes": [
     {
      "kind": "improved",
@@ -24,6 +24,11 @@
      "kind": "improved",
      "area": "Notes",
      "text": "Highlight, underline, strike or erase across several lines at once — dragging over multiple lines now marks every one of them"
+    },
+    {
+     "kind": "fixed",
+     "area": "Tutor",
+     "text": "\"start a learn on X\" works the first time — it no longer says it can't, and builds and starts the set itself if needed"
     }
    ],
    "version": "1.5.24"
