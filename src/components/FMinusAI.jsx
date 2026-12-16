@@ -501,9 +501,27 @@ function repairJsonEscapes(text) {
   }
   return out;
 }
+// Raw line breaks/tabs written straight inside a JSON string ("Bad control character in
+// string literal") — common when the AI writes long notes — get escaped so it still parses.
+function escapeRawControls(text) {
+  let out = "", inStr = false, esc = false;
+  for (const ch of String(text)) {
+    if (inStr) {
+      if (esc) { esc = false; out += ch; continue; }
+      if (ch === "\\") { esc = true; out += ch; continue; }
+      if (ch === '"') { inStr = false; out += ch; continue; }
+      const c = ch.charCodeAt(0);
+      if (c < 0x20) { out += ch === "\n" ? "\\n" : ch === "\r" ? "\\r" : ch === "\t" ? "\\t" : "\\u" + c.toString(16).padStart(4, "0"); continue; }
+      out += ch;
+    } else { if (ch === '"') inStr = true; out += ch; }
+  }
+  return out;
+}
 function parseJsonLenient(text) {
   try { return JSON.parse(text); } catch (e) {
-    try { return JSON.parse(repairJsonEscapes(text)); } catch { throw e; }
+    try { return JSON.parse(repairJsonEscapes(text)); } catch { /* next */ }
+    try { return JSON.parse(escapeRawControls(text)); } catch { /* next */ }
+    try { return JSON.parse(repairJsonEscapes(escapeRawControls(text))); } catch { throw e; }
   }
 }
 function parseAiJson(raw) {
@@ -17930,7 +17948,6 @@ function TutorPage({ onOpenItem, onListenNote, checklist, timer, onTimer,onAppAc
   const canUseNativeCamera = useCanUseNativeCamera();
   const [showCamera, setShowCamera] = useState(false);
 
-  const [quizzing, setQuizzing] = useState(false);
   const bottomRef = useRef();
   // Input box grows with what you type (like ChatGPT's) instead of scrolling internally,
   // up to a max height — past that it scrolls, same as a normal textarea would.
@@ -19147,13 +19164,11 @@ Formatting rules (important):
   // id — `sets` state won't contain this set yet by the time this runs (setSets below hasn't
   // actually applied), so looking it up by id there would silently fail.
   const makeTestFromTutor = async (topic, count, folder, studyMode) => {
-    if (quizzing) return;
     // Several files can be attached at once now, but a single-source flow like this one
     // (and buildWorksheet below) uses whichever was attached most recently — the one the
     // student is most likely pointing at when they say "make a test from this."
     const srcNote = sourceNoteFor(topic);
     const source = docs[docs.length - 1] || (srcNote ? { name: srcNote.title, text: noteTextForAI(srcNote) } : null);
-    setQuizzing(true);
     const jobId = startJob(`Building a test${topic ? ` on "${topic}"` : source ? ` from "${source.name}"` : ""}...`);
     // Was capped at 25 regardless of what the student actually asked for — silently handing
     // back 25 questions to "make me 50 questions from this" is exactly the kind of "doesn't
@@ -19214,7 +19229,6 @@ Formatting rules (important):
         onOpenFolder && onOpenFolder(setFolder);
       }
     } catch { addNotification("Couldn't build that — try again, or be more specific about the topic."); }
-    setQuizzing(false);
     finishJob(jobId);
   };
 
@@ -19224,10 +19238,8 @@ Formatting rules (important):
   // worth keeping (their own wording, the facts already established) instead of the model
   // silently re-deriving generic ones from scratch once it's asked to "write that up."
   const makeNotesFromTutor = async (topic, folder) => {
-    if (quizzing) return;
     const srcNote = sourceNoteFor(topic);
     const source = docs[docs.length - 1] || (srcNote ? { name: srcNote.title, text: noteTextForAI(srcNote) } : null);
-    setQuizzing(true);
     const jobId = startJob(`Writing notes${topic ? ` on "${topic}"` : source ? ` from "${source.name}"` : ""}...`);
     const guide = `You write real, well-organized study notes — clean and sectioned, never one flat wall of bullets under a single title.
 - Give each real section its own line starting with "## " in Title Case, one fitting emoji prefix (e.g. "## 📅 Assessment Information").
@@ -19267,7 +19279,6 @@ Return ONLY JSON, no markdown fences, no extra text: {"title":"short specific ti
       addNotification(`"${title}" saved to your Notes tab, in "${noteFolder}".`);
       onOpenFolder && onOpenFolder(noteFolder);
     } catch { addNotification("Sorry, I couldn't write those notes."); }
-    setQuizzing(false);
     finishJob(jobId);
   };
 
