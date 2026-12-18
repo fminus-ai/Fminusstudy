@@ -14,3 +14,13 @@ export const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 );
+
+// After a sign-in link logs you in, Supabase wipes the login details from the address by
+// setting an empty hash, which leaves a bare "#" at the end (www.fminus.study/#). Drop it.
+if (typeof window !== "undefined") {
+  const dropBareHash = () => {
+    if (window.location.href.endsWith("#")) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  };
+  supabase.auth.onAuthStateChange(() => setTimeout(dropBareHash, 0));
+  window.addEventListener("hashchange", dropBareHash);
+}
