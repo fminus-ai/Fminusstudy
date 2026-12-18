@@ -1,8 +1,8 @@
 {
- "generated": "2026-12-16",
+ "generated": "2026-12-18",
  "versions": [
   {
-   "date": "2026-12-15",
+   "date": "2026-12-18",
    "title": "Notes, Tutor update",
    "changes": [
     {
@@ -24,6 +24,11 @@
      "kind": "improved",
      "area": "Voice",
      "text": "On Opera, Brave, Arc and Firefox your words now show up while you're still talking instead of three dots until you stop, and each phrase finishes sooner"
+    },
+    {
+     "kind": "fixed",
+     "area": "Accounts",
+     "text": "The address bar no longer shows a stray # at the end after you verify your email or sign in with a link"
     }
    ],
    "version": "1.5.25"
