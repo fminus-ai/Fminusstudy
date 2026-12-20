@@ -1,6 +1,18 @@
 {
- "generated": "2026-12-18",
+ "generated": "2026-12-20",
  "versions": [
+  {
+   "date": "2026-12-19",
+   "title": "Guide update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Guide",
+     "text": "The first-run tour moves smoothly between steps instead of lagging"
+    }
+   ],
+   "version": "1.5.26"
+  },
   {
    "date": "2026-12-18",
    "title": "Notes, Tutor update",
