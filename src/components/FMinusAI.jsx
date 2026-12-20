@@ -3714,16 +3714,17 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         <div id="simple" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
           <div style={{ textAlign: "center", marginBottom: 30 }}>
             <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: col.primary, marginBottom: 12 }}>Simple by design</div>
-            <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Less to figure out. More time to study.</h2>
-            <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 640, margin: "16px auto 0", textWrap: "balance" }}>
-              Every extra button is one more thing between you and actually studying. So F-Minus keeps it simple: a clean design, one app for everything, and a clear next step every time you open it. Less time setting up means more time learning, and that&apos;s what makes studying actually work.
+            <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Everything in one place, so your attention stays on learning</h2>
+            <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 680, margin: "16px auto 0", textWrap: "balance" }}>
+              Your working memory can only hold about four things at once (Cowan, 2001). Every time you jump between apps, tabs, or menus, part of your focus stays stuck on the last thing, which psychologists call <em>attention residue</em> (Leroy, 2009). So in F-Minus, your tutor, flashcards, notes, files, and calendar all live in the same place, laid out the same way every time. That limited attention goes to the material, not to finding your way around.
             </p>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 18 }}>
             {[
-              { t: "Simple design", d: "Calm, uncluttered screens with only what you need. Want even less? Turn on Minimal mode.", icon: <path d="M4 6h16M4 12h10M4 18h6" /> },
-              { t: "One simple app", d: "Tutor, flashcards, calendar, and notes all work together, so you're not juggling five apps and ten tabs.", icon: <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></> },
-              { t: "Simply productive", d: "Open it and you know what to do next: resume your set, review what's due, or run a Quick 5.", icon: <path d="M5 12.5l4.5 4.5L19 7.5" /> },
+              { t: "Everything in the same place", d: "One app, one layout, no hunting. Fewer switches means less time getting back on track. After an interruption, it takes about 23 minutes on average to fully return to a task.", cite: "Mark, Gudith & Klocke, 2008", icon: <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></> },
+              { t: "Less mental clutter", d: "Cognitive load theory says busy screens add extraneous load, effort spent on things that aren't learning. Calm screens keep that effort on the material. Want even less? Turn on Minimal mode.", cite: "Sweller, 1988", icon: <path d="M4 6h16M4 12h10M4 18h6" /> },
+              { t: "Made for real attention spans", d: "On screens, attention now shifts about every 47 seconds. Short Quick 5 bursts and full-screen Focus mode work with that instead of against it.", cite: "Mark, Attention Span, 2023", icon: <><circle cx="12" cy="12" r="8" /><path d="M12 8v4l2.5 2.5" /></> },
+              { t: "A clear next step", d: "Deciding what to do uses up focus before you've even started. F-Minus shows you: resume your set, review what's due, or run a Quick 5.", cite: "Task-switching costs: Rubinstein, Meyer & Evans, 2001", icon: <path d="M5 12.5l4.5 4.5L19 7.5" /> },
             ].map((c, i) => (
               <div key={i} className="lp-card">
                 <div style={{ width: 40, height: 40, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: col.primary + "1a", color: col.primary, marginBottom: 14 }}>
@@ -3731,6 +3732,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
                 </div>
                 <div style={{ fontWeight: 800, fontSize: 16.5, marginBottom: 6 }}>{c.t}</div>
                 <div style={{ fontSize: 14.5, color: T.textMuted, lineHeight: 1.55 }}>{c.d}</div>
+                {c.cite && <div style={{ fontSize: 12, color: T.textMuted, opacity: 0.8, marginTop: 10 }}>{c.cite}</div>}
               </div>
             ))}
           </div>
@@ -6468,8 +6470,15 @@ export default function FMinusAI() {
   // Start (or restart) the guided walkthrough from the welcome gate.
   const beginTour = () => { setTourIntro(false); setPage("home"); setTourIndex(0); };
   const declineTour = () => { setTourIntro(false); setTourDone(true); };
-  const tourNext = () => setTourIndex(i => Math.min(i + 1, TOUR_STEPS.length - 1));
-  const tourBack = () => setTourIndex(i => Math.max(i - 1, 0));
+  // Switch the page in the same update as the step, so each step is one render — not the card
+  // first and the (heavy) page a frame later.
+  const tourGo = (i) => {
+    const step = TOUR_STEPS[i];
+    if (step?.page) setPage(step.page);
+    setTourIndex(i);
+  };
+  const tourNext = () => tourGo(Math.min((tourIndex ?? 0) + 1, TOUR_STEPS.length - 1));
+  const tourBack = () => tourGo(Math.max((tourIndex ?? 0) - 1, 0));
   const finishTour = () => { setTourIndex(null); setTourIntro(false); setTourDone(true); setPage("home"); };
 
   // Wake word: open the Tutor (the floating panel, unless the full Tutor page is already up)
@@ -27644,9 +27653,10 @@ function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
   // but if the new step's target never shows up (e.g. hidden on this screen size), the card
   // moves to the center instead of leaving the spotlight on the previous step's element.
   useEffect(() => {
-    let scrolled = false, found = false;
+    let scrolled = false, found = false, raf = 0;
     const started = Date.now();
     const measure = () => {
+      raf = 0;
       const el = selector ? document.querySelector(selector) : null;
       const r = el && el.getBoundingClientRect();
       if (!r || (!r.width && !r.height)) {
@@ -27659,15 +27669,63 @@ function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
         scrolled = true;
         el.scrollIntoView({ block: "center", behavior: "smooth" });
       }
-      // Only re-render when the target actually moved — setting a fresh object every tick
-      // re-rendered the whole overlay 8×/second for nothing.
+      // Only re-render when the target actually moved.
       setRect(prev => prev && Math.abs(prev.top - r.top) < 0.5 && Math.abs(prev.left - r.left) < 0.5 && Math.abs(prev.width - r.width) < 0.5 && Math.abs(prev.height - r.height) < 0.5 ? prev : { top: r.top, left: r.left, width: r.width, height: r.height });
     };
-    measure();
-    const id = setInterval(measure, 200);
-    window.addEventListener("resize", measure);
-    return () => { clearInterval(id); window.removeEventListener("resize", measure); };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(measure); };
+    schedule();
+    // Poll quickly while the page mounts and settles, then only occasionally (each poll forces a
+    // layout of the whole page underneath, which is what made the tour stutter on big pages).
+    const fast = setInterval(schedule, 150);
+    const slowDown = setTimeout(() => clearInterval(fast), 1600);
+    const slow = setInterval(schedule, 1000);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    return () => { cancelAnimationFrame(raf); clearInterval(fast); clearTimeout(slowDown); clearInterval(slow); window.removeEventListener("resize", schedule); window.removeEventListener("scroll", schedule, true); };
   }, [selector]);
+
+  // The dimmed backdrop with the spotlight hole. It used to be a 9999px box-shadow animated with
+  // top/left/width/height, which repainted a ~20,000px layer every frame. Now it's one
+  // screen-sized SVG whose hole glides toward the target in requestAnimationFrame, written
+  // straight to the DOM (no React re-render per frame).
+  const svgPath = useRef(null), ring = useRef(null), cur = useRef(null);
+  const target = !(step.final || !rect) ? { x: rect.left - 8, y: rect.top - 8, w: rect.width + 16, h: rect.height + 16 } : null;
+  const tx = target?.x, ty = target?.y, tw = target?.w, th = target?.h;
+  useEffect(() => {
+    let raf = 0;
+    const draw = (c) => {
+      const W = window.innerWidth, H = window.innerHeight;
+      let d = `M0 0H${W}V${H}H0Z`;
+      if (c && c.w > 1) {
+        const r = Math.min(14, c.w / 2, c.h / 2);
+        d += `M${c.x + r} ${c.y}H${c.x + c.w - r}A${r} ${r} 0 0 1 ${c.x + c.w} ${c.y + r}V${c.y + c.h - r}A${r} ${r} 0 0 1 ${c.x + c.w - r} ${c.y + c.h}H${c.x + r}A${r} ${r} 0 0 1 ${c.x} ${c.y + c.h - r}V${c.y + r}A${r} ${r} 0 0 1 ${c.x + r} ${c.y}Z`;
+      }
+      svgPath.current?.setAttribute("d", d);
+      if (ring.current) {
+        if (c && c.w > 1) { ring.current.style.display = "block"; ring.current.style.transform = `translate(${c.x}px, ${c.y}px)`; ring.current.style.width = c.w + "px"; ring.current.style.height = c.h + "px"; }
+        else ring.current.style.display = "none";
+      }
+    };
+    const goal = tx === undefined ? null : { x: tx, y: ty, w: tw, h: th };
+    const step = () => {
+      raf = 0;
+      const c = cur.current;
+      if (!goal) { cur.current = null; draw(null); return; }
+      if (!c) { cur.current = { ...goal }; draw(cur.current); return; }
+      const k = 0.22;
+      let done = true;
+      for (const key of ["x", "y", "w", "h"]) {
+        const dlt = goal[key] - c[key];
+        if (Math.abs(dlt) > 0.5) { c[key] += dlt * k; done = false; } else c[key] = goal[key];
+      }
+      draw(c);
+      if (!done) raf = requestAnimationFrame(step);
+    };
+    step();
+    const onResize = () => draw(cur.current);
+    window.addEventListener("resize", onResize);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); };
+  }, [tx, ty, tw, th]);
 
   const last = index === TOUR_STEPS.length - 1;
   // Arrow keys / Enter to move, Escape to leave.
@@ -27711,14 +27769,13 @@ function TourOverlay({ index, onNext, onBack, onFinish, col, isDark, T }) {
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 900 }}>
       {/* Full-screen blocker keeps the app underneath inert — the tour drives the pages itself. */}
-      <div style={{ position: "absolute", inset: 0, background: hole ? "transparent" : "rgba(0,0,0,0.62)", transition: "background 0.3s ease" }} />
-      {hole && (
-        <div style={{
-          position: "absolute", ...hole, borderRadius: 14, pointerEvents: "none",
-          boxShadow: `0 0 0 9999px rgba(0,0,0,0.62), 0 0 0 3px ${col.primary}, 0 0 28px 4px ${col.primary}88`,
-          transition: `top 0.35s ${ease}, left 0.35s ${ease}, width 0.35s ${ease}, height 0.35s ${ease}`,
-        }} />
-      )}
+      <svg aria-hidden style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+        <path ref={svgPath} fill="rgba(0,0,0,0.62)" fillRule="evenodd" d="M0 0H10000V10000H0Z" />
+      </svg>
+      <div ref={ring} aria-hidden style={{
+        position: "absolute", top: 0, left: 0, display: "none", borderRadius: 14, pointerEvents: "none",
+        boxShadow: `0 0 0 3px ${col.primary}, 0 0 22px 2px ${col.primary}77`, willChange: "transform",
+      }} />
       <div key={index} style={{
         position: "absolute", ...cardStyle, width: CARD_W,
         background: isDark ? "#1e2530" : "#fff", color: isDark ? "#e2e8f0" : "#2B211C",
