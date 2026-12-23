@@ -11382,12 +11382,16 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {set.cards.map((c, i) => {
             const phone = isPhonePortrait();
+            // Same three colors as the rating buttons: green = Got it, yellow = Almost (still
+            // counted as not known), red = Didn't know. A card you've never rated has no review
+            // date yet, so it gets an empty ring.
             const k = c.confidence || 0;
-            const dot = k >= 3 ? FC.know : k > 0 ? "#e5a50a" : T.border;
+            const rated = k > 0 || !!c.dueDate;
+            const dot = !rated ? "transparent" : k >= 2 ? FC.know : k === 1 ? "#e5a50a" : "#ef4444";
             return (
               <div key={c.id || i} style={{ display: "flex", flexDirection: phone ? "column" : "row", gap: phone ? 6 : 18, alignItems: phone ? "stretch" : "flex-start", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 18px" }}>
                 <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flex: phone ? "none" : "0 0 32%", minWidth: 0, paddingRight: phone ? 0 : 18, borderRight: phone ? "none" : `1px solid ${T.border}` }}>
-                  <span title={k >= 3 ? "Know it" : k > 0 ? "Still learning" : "Not studied yet"} style={{ width: 8, height: 8, borderRadius: "50%", background: dot, flexShrink: 0, marginTop: 7 }} />
+                  <span title={!rated ? "Not studied yet" : k >= 2 ? "Got it" : k === 1 ? "Almost" : "Didn't know"} style={{ width: 8, height: 8, borderRadius: "50%", background: dot, border: rated ? "none" : `1.5px solid ${T.textMuted}`, boxSizing: "border-box", flexShrink: 0, marginTop: 7 }} />
                   <div lang={speechLangFor(c.term, langHint)} style={{ fontSize: 15, fontWeight: 600, color: T.text, lineHeight: 1.45, overflowWrap: "anywhere", fontFamily: CJK_FONTS[speechLangFor(c.term, langHint).slice(0, 2)] || undefined }}><MathText>{c.term}</MathText></div>
                 </div>
                 <div style={{ flex: 1, minWidth: 0, fontSize: 14.5, color: T.text, lineHeight: 1.5, overflowWrap: "anywhere", paddingLeft: phone ? 18 : 0 }}>
