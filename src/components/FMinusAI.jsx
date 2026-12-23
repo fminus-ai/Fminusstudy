@@ -426,7 +426,7 @@ const TUTOR_CLAIMS_WILL = /\b(let me|i'?ll|i will|i'?m (now )?going to|i'?m)\s+(
 // chem test back a day", "delete all my overdue homework") — checked before the generic
 // rename/move app-action net, which only knows files/sets/notes.
 const CALENDAR_CHANGE_INTENT = /\b(move|reschedule|push|postpone|shift|change|update|edit|rename|extend|delay|bump|delete|remove|clear|cancel|get rid of|mark)\b[^.?!]*\b(overdue|past|late|missed|events?|assignments?|homework|hw|tests?|quiz(zes)?|exams?|finals?|deadlines?|projects?|essays?|labs?|presentations?|reminders?|calendar)\b/i;
-const CALENDAR_ADD_INTENT = /\b(add|put|schedule|create|make|set( up)?|log|save)\b[^.?!]*\b(calendar|event|reminder|schedule)\b|\bremind me\b|\bon my calendar\b|\b(i have|i've got|i got|i'?ve|there'?s|there is|we have|we've got|add|put|schedule|log|save)\b[^.?!]*\b(tests?|quiz(zes)?|exams?|finals?|midterms?|essays?|projects?|assignments?|homework|hw|presentations?|labs?|deadlines?|appointments?|practice|game|meeting|class)\b[^.?!]*\b(on|next|this|tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?|in \d+ days?|\d{1,2}\/\d{1,2})\b|\b(due|is due)\b[^.?!]*\b(on|next|this|tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
+const CALENDAR_ADD_INTENT = /\b(checklist|to-?do( list)?|todo list|my list)\b[^.?!]*\b(calendar|today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|this week|next week)\b|\b(calendar|today|tomorrow)\b[^.?!]*\b(checklist|to-?do list|todo list)\b|\b(add|put|schedule|create|make|set( up)?|log|save)\b[^.?!]*\b(calendar|event|reminder|schedule)\b|\bremind me\b|\bon my calendar\b|\b(i have|i've got|i got|i'?ve|there'?s|there is|we have|we've got|add|put|schedule|log|save)\b[^.?!]*\b(tests?|quiz(zes)?|exams?|finals?|midterms?|essays?|projects?|assignments?|homework|hw|presentations?|labs?|deadlines?|appointments?|practice|game|meeting|class)\b[^.?!]*\b(on|next|this|tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?|in \d+ days?|\d{1,2}\/\d{1,2})\b|\b(due|is due)\b[^.?!]*\b(on|next|this|tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
 
 // "Set a 25 minute timer", "pomodoro", "pause my timer" — read straight from the student's
 // message. The Tutor model (a fast flash-lite) often answers a timer request in words without
@@ -5287,6 +5287,16 @@ export default function FMinusAI() {
   // `deferNavigate` adds the events right away but hands back the "go to the Calendar" step
   // for the caller to run later — the Tutor uses it so the event exists the instant the reply
   // arrives, without yanking the page out from under the reply while it's still typing out.
+  // A checklist item dragged onto a calendar day becomes a reminder on that day (the item stays
+  // on the checklist). The same title on the same day isn't added twice.
+  const checklistToCalendar = (item, date) => {
+    const title = String(item?.text || "").trim();
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const label = new Date(date + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    if (testEvents.some(e => e.date === date && String(e.title || "").trim().toLowerCase() === title.toLowerCase())) { addNotification(`"${title}" is already on ${label}.`); return; }
+    setTestEvents(prev => [...prev, { id: "e" + Date.now(), title, date, description: "", type: "reminder", time: "", endTime: "", endDate: "", color: colorForEventType("reminder") }]);
+    addNotification(`"${title}" added to ${label}`);
+  };
   const createEventsFromTutor = (events, { deferNavigate = false } = {}) => {
     const valid = (Array.isArray(events) ? events : [events])
       .map(evt => ({
@@ -7538,7 +7548,7 @@ export default function FMinusAI() {
 
             {/* Phones have no free margin for the floating checklist button, so it lives in the bar here. */}
             {(isMobile || isTablet) && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton inline muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
-            {(isMobile || isTablet) && <QuickChecklist inline items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
+            {(isMobile || isTablet) && <QuickChecklist inline items={checklist} setItems={setChecklist} onToCalendar={page === "calendar" ? checklistToCalendar : undefined} col={col} isDark={isDark} T={T} soundOn={soundOn} />}
             <TimerChip timer={timer} setTimer={setTimer} col={col} T={T} />
             {/* One button, in the header's own row: enters focus mode, and while it's on, the
                 same spot exits it — instead of a floating exit button laid over the avatar. */}
@@ -7554,7 +7564,7 @@ export default function FMinusAI() {
         )}
         {!isMobile && !isTablet && (wakeWordOn || tutorDictating || micMuted) && <MicMuteButton muted={micMuted} setMuted={setMicMuted} live={!micMuted && ((wakeWordOn && micReady) || tutorDictating)} waiting={wakeWordOn && !micReady && !micMuted} onResume={resumeWakeWord} top={(isTablet ? 14 : 56 + 12 + noteHeaderPush) + 52} col={col} isDark={isDark} T={T} addNotification={addNotification} />}
         {/* Hidden while writing a note: it floated on top of the AI Writer panel. */}
-        {!isMobile && !isTablet && !(page === "notes" && notesEditing) && <QuickChecklist items={checklist} setItems={setChecklist} col={col} isDark={isDark} T={T} top={56 + 12 + noteHeaderPush} soundOn={soundOn} />}
+        {!isMobile && !isTablet && !(page === "notes" && notesEditing) && <QuickChecklist items={checklist} setItems={setChecklist} onToCalendar={page === "calendar" ? checklistToCalendar : undefined} col={col} isDark={isDark} T={T} top={56 + 12 + noteHeaderPush} soundOn={soundOn} />}
 
 
         <TimerPopup timer={timer} setTimer={setTimer} top={12} right={16} col={col} T={T} isDark={isDark} />
@@ -8112,7 +8122,7 @@ const CHECKLIST_URGENCY = [
 ];
 const PAPER_GRAIN = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0.45  0 0 0 0 0.38  0 0 0 0 0.28  0 0 0 0.09 0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>')}")`;
 const PAPER_SERIF = "'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif";
-function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, soundOn }) {
+function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, soundOn, onToCalendar }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const { rendered, closing } = useExitAnimation(open, 150);
@@ -8181,19 +8191,47 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     setDrag({ id, from: index, to: index, startY: e.clientY, dy: 0, mids: rects.map(r => r ? r.top + r.height / 2 : 0), h: rects[index]?.height || 46 });
   };
+  // Dragging a row out of the sheet and onto a calendar day (month or week view, anything marked
+  // data-cal-date) puts it on the calendar for that day instead of reordering. The day under the
+  // pointer is lit up straight in the DOM — no re-render of the calendar per pointer move.
+  const calHover = useRef(null);
+  const sheetRef = useRef(null);
+  const setCalHover = (el) => {
+    if (calHover.current === el) return;
+    calHover.current?.classList.remove("fm-cal-drop");
+    el?.classList.add("fm-cal-drop");
+    calHover.current = el;
+  };
+  const calCellAt = (x, y) => {
+    if (!onToCalendar) return null;
+    const els = document.elementsFromPoint(x, y);
+    // Still over the checklist itself → it's a reorder, not a drop on whatever is underneath.
+    if (els.some(el => sheetRef.current && sheetRef.current.contains(el))) return null;
+    for (const el of els) { const c = el.closest?.("[data-cal-date]"); if (c) return c; }
+    return null;
+  };
   const moveDrag = (e) => {
     if (!drag) return;
     const dy = e.clientY - drag.startY;
     const y = drag.mids[drag.from] + dy;
     let to = 0;
     drag.mids.forEach((m, k) => { if (k !== drag.from && m < y) to++; });
-    setDrag(d => d && ({ ...d, dy, to }));
+    const cell = calCellAt(e.clientX, e.clientY);
+    setCalHover(cell);
+    const out = !!sheetRef.current && !sheetRef.current.contains(document.elementFromPoint(e.clientX, e.clientY));
+    setDrag(d => d && ({ ...d, dy, to, x: e.clientX, y: e.clientY, out, calDate: cell ? cell.getAttribute("data-cal-date") : "" }));
   };
   const endDrag = () => {
     if (!drag) return;
-    const { from, to } = drag;
+    const { from, to, calDate, out } = drag;
+    setCalHover(null);
     setDrag(null);
-    if (from === to) return;
+    if (calDate) {
+      const item = list[from];
+      if (item) { if (soundOn) playSound("tab"); onToCalendar(item, calDate); }
+      return;
+    }
+    if (out || from === to) return;
     if (soundOn) playSound("tab");
     setItems(prev => { const arr = [...prev]; const [it] = arr.splice(from, 1); arr.splice(to, 0, it); return arr; });
   };
@@ -8219,6 +8257,16 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
 
   return (
     <div ref={ref} style={inline ? { position: "relative" } : { position: "fixed", top, right: 20, zIndex: 150 }}>
+      <style>{`.fm-cal-drop { outline: 2.5px dashed ${col.primary} !important; outline-offset: -3px; background-color: ${col.primary}1f !important; }`}</style>
+      {/* The item being dragged out of the sheet follows the pointer, with where it'll land. */}
+      {drag && drag.out && list[drag.from] && (
+        <div style={{ position: "fixed", left: drag.x + 14, top: drag.y + 10, zIndex: 1000, pointerEvents: "none", maxWidth: 260, padding: "7px 12px", borderRadius: 10, background: drag.calDate ? col.primary : T.surface, color: drag.calDate ? "#fff" : T.text, border: `1px solid ${drag.calDate ? col.primary : T.border}`, boxShadow: "0 10px 24px rgba(0,0,0,0.2)", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {list[drag.from].text}
+          <div style={{ fontSize: 11, fontWeight: 500, opacity: 0.85, marginTop: 2 }}>
+            {drag.calDate ? `Add to ${new Date(drag.calDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : "Drop on a calendar day"}
+          </div>
+        </div>
+      )}
       {/* Opening the panel warms up the audio engine, so the first confetti sound doesn't
           pay its one-time startup cost in the middle of the burst. */}
       <button onClick={() => { if (!open && soundOn) { try { getAudioCtx(); } catch {} } setOpen(!open); }} title="Checklist" data-tour="checklist" className="lift" style={{
@@ -8235,7 +8283,7 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
         )}
       </button>
       {rendered && (
-        <div style={{ position: "absolute", right: inline ? -48 : 0, top: BTN + (inline ? 14 : 10), zIndex: 200, width: 380, maxWidth: "calc(100vw - 24px)", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
+        <div ref={sheetRef} style={{ position: "absolute", right: inline ? -48 : 0, top: BTN + (inline ? 14 : 10), zIndex: 200, width: 380, maxWidth: "calc(100vw - 24px)", transformOrigin: "top right", animation: `${closing ? "dropOut" : "dropIn"} 0.15s ease both` }}>
           {/* A second sheet peeking out underneath — reads as a pad of paper, not a flat card. */}
           <div aria-hidden style={{ position: "absolute", inset: 0, background: paperBack, borderRadius: 8, border: `1px solid ${T.border}`, transform: "rotate(1.4deg) translate(3px, 5px)", boxShadow: "0 8px 22px rgba(0,0,0,0.10)" }} />
           <div style={{
@@ -8276,7 +8324,8 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
                         position: "relative", zIndex: dragging ? 3 : 0,
                         background: dragging ? paper : "transparent",
                         boxShadow: dragging ? "0 10px 24px rgba(40,30,10,0.18)" : "none",
-                        transform: `translateY(${dragging ? drag.dy : shiftFor(k)}px)${dragging ? " scale(1.015)" : ""}`,
+                        transform: `translateY(${dragging ? (drag.out ? 0 : drag.dy) : (drag && drag.out ? 0 : shiftFor(k))}px)${dragging && !drag.out ? " scale(1.015)" : ""}`,
+                        opacity: dragging && drag.out ? 0.45 : 1,
                         transition: dragging ? "box-shadow .15s" : "transform .18s cubic-bezier(.2,.7,.3,1)",
                       }}
                     >
@@ -8304,7 +8353,7 @@ function QuickChecklist({ items, setItems, col, isDark, T, inline, top = 68, sou
                         onPointerUp={endDrag}
                         onPointerCancel={endDrag}
                         onClick={e => e.stopPropagation()}
-                        title="Drag to reorder"
+                        title={onToCalendar ? "Drag to reorder, or drag onto a calendar day to put it on that day" : "Drag to reorder"}
                         className="ck-grip"
                         style={{ alignSelf: "stretch", width: 26, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", cursor: dragging ? "grabbing" : "grab", touchAction: "none", color: inkMuted }}
                       >
@@ -14989,7 +15038,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
         {dates.map((d, i) => {
           const ds = dateStrs[i], isToday = ds === todayStr;
           return (
-            <button key={ds} onClick={() => onOpenDay(ds)} title={holidayMap[ds] || "Open this day"}
+            <button key={ds} data-cal-date={ds} onClick={() => onOpenDay(ds)} title={holidayMap[ds] || "Open this day"}
               style={{ background: "none", border: "none", borderLeft: `1px solid ${lineColor}`, padding: mobile ? "6px 0" : "8px 4px", cursor: "pointer", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, color: T.text }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: isToday ? col.primary : T.textMuted, letterSpacing: "0.03em" }}>{d.toLocaleDateString("default", { weekday: "short" })}</span>
               <span style={{ width: mobile ? 24 : 30, height: mobile ? 24 : 30, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: isToday ? col.primary : "transparent", color: isToday ? "#fff" : T.text, fontWeight: isToday ? 800 : 600, fontSize: mobile ? 12 : 15 }}>{d.getDate()}</span>
@@ -15002,7 +15051,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
       <div ref={allDayRef} style={{ display: "grid", gridTemplateColumns: `${GUTTER}px repeat(7, 1fr)`, borderBottom: `1px solid ${lineColor}` }}>
         <div style={{ fontSize: 10, color: T.textMuted, padding: "6px 4px", textAlign: "right", alignSelf: "center" }}>All day</div>
         {allDayByDay.map((list, i) => (
-          <div key={dateStrs[i]} onClick={() => { if (!justDraggedRef.current) onCreateRange(dateStrs[i], "", ""); }} title="Add an all-day event (drag across days for a multi-day one)"
+          <div key={dateStrs[i]} data-cal-date={dateStrs[i]} onClick={() => { if (!justDraggedRef.current) onCreateRange(dateStrs[i], "", ""); }} title="Add an all-day event (drag across days for a multi-day one)"
             onPointerDown={(ev) => beginDrag({ kind: "create", allDay: true, dayIdx: i, day0: i, dayEnd: i, anchor: 0, start: 0, end: 30 }, ev)}
             style={{ position: "relative", borderLeft: `1px solid ${lineColor}`, padding: 3, minHeight: 30, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, cursor: "pointer",
               outline: (dropAllDayIdx === i || inSpan(i) || allDayCreateIdx === i) ? `2px dashed ${col.primary}` : "none", outlineOffset: -2, background: (dropAllDayIdx === i || inSpan(i) || allDayCreateIdx === i) ? col.primary + "22" : "transparent" }}>
@@ -15040,7 +15089,7 @@ function CalendarWeekView({ weekStart, events, col, isDark, T, mobile, desktopZo
               const isToday = ds === todayStr;
               const isWeekend = i === 0 || i === 6;
               return (
-                <div key={ds}
+                <div key={ds} data-cal-date={ds}
                   onPointerDown={(ev) => { const { minute } = pointAt(ev.clientX, ev.clientY); const a = Math.floor(minute / 30) * 30; beginDrag({ kind: "create", dayIdx: i, day0: i, dayEnd: i, anchor: a, start: a, end: a + 30 }, ev); }}
                   onClick={(ev) => { if (lastPointerRef.current === "mouse") return; const { minute } = pointAt(ev.clientX, ev.clientY); const a = Math.floor(minute / 30) * 30; onCreateRange(ds, weekHHMM(a), weekHHMM(Math.min(a + WEEK_DEFAULT_LEN, 24 * 60))); }}
                   style={{ position: "relative", borderLeft: `1px solid ${lineColor}`, minWidth: 0, cursor: "crosshair",
@@ -15801,6 +15850,7 @@ RULES:
                 onDragOver={e => { if (draggingEventId) { e.preventDefault(); if (dragOverDate !== dateStr) setDragOverDate(dateStr); } }}
                 onDragLeave={() => setDragOverDate(prev => prev === dateStr ? null : prev)}
                 onDrop={e => { e.preventDefault(); if (draggingEventId) moveEventToDate(draggingEventId, dateStr); setDraggingEventId(null); setDragOverDate(null); }}
+                data-cal-date={dateStr}
                 title={[holiday, ...ev.map(e => e.title)].filter(Boolean).join(", ") || "Click to add an event"}
                 style={{
                   // A FIXED height (not minHeight) so every cell in the grid — busy or empty,
@@ -18401,7 +18451,7 @@ If NOTHING in the Study sets list is actually about what they asked for — e.g.
 Do this immediately, don't ask for confirmation first.
 When they instead ask to be quizzed/studied/reviewed on just what they don't know — "quiz me on what I don't know," "study my weak cards," "review the ones I got wrong," "test me on my hard ones," anything scoped to WEAKNESS rather than a named set/subject — do NOT pick a real set at all (that's the wrong scope, even if a set seems related). Use <start_study>{"weakCards":true,"mode":"flashcards"}</start_study> instead — this pools every card across every one of their sets sitting below mastery (see "Weak cards" below) into one session, same mode rule as above.
 
-Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. Optional extra fields on any event: "time":"HH:MM" (24-hour start time) and "endTime":"HH:MM" (24-hour end time) when the student gives a time or a length — "study session 4 to 5:30" → "time":"16:00","endTime":"17:30"; "a 2 hour study block at 3pm" → "time":"15:00","endTime":"17:00"; just "at 9am" → "time":"09:00" with no endTime. Timed events show up as blocks of that length on the Calendar's Week view. For something spanning several whole days (a trip), use "endDate":"YYYY-MM-DD" instead and no times. Leave times out entirely when none was given — never invent one. When they ask to be reminded a certain time before a timed event ("remind me 15 minutes before"), add "remind":15 (minutes before; 0 = when it starts, "off" = no reminder) — the app then pops a notification and chimes at that time. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this. IMPORTANT: saying in words that you added/scheduled/put something on the calendar does NOT actually add anything by itself — the event ONLY gets created if this exact tag is present in your reply, so never claim you added an event unless you also emit the tag in that same reply. When the student directly asks you to add something and gives (or implies) a date, always emit the tag on the first try — don't just acknowledge it.
+Creating a calendar event: create one whenever a test, quiz, exam, assignment, project, or other dated deadline is clearly upcoming, and ALSO for a plain dated task/errand/reminder that isn't graded or assessed at all — "bring my book to class in 2 days," "pack your uniform for Friday's game," "sign the permission slip by Monday." Not only when the student explicitly asks you to add/create/schedule it (a single one, "add these to the calendar" for several at once, or several found in an attached document/photo), but ALSO when they just mention having one in passing while really asking about something else, like studying for it ("study for the history test tomorrow", "quiz me for my chem final next Friday") — create the event in THAT case too, silently alongside actually answering what they asked, not instead of it. Either way this only applies when an actual date or a resolvable relative date/weekday is genuinely attached to the item — never invent one that isn't there or resolvable, and if it isn't, just skip the tag and answer normally with no event. Only for something genuinely upcoming, too — a mention in the past tense ("I had a test yesterday", "I already studied for it") never creates one. Resolve any relative date using Today's date above into an exact date for each one, then reply with ONE short confirming sentence (or, if you're really answering a different question and only creating the event on the side, just answer that question — no need to also call out that you added it) and end with this exact tag containing ONLY valid JSON (no markdown fences): for a single event, <create_event>{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}</create_event>; for more than one, a JSON ARRAY of that same object shape instead, one entry per distinct dated item: <create_event>[{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."},{"title":"...","date":"YYYY-MM-DD","description":"...","type":"..."}]</create_event>. Optional extra fields on any event: "time":"HH:MM" (24-hour start time) and "endTime":"HH:MM" (24-hour end time) when the student gives a time or a length — "study session 4 to 5:30" → "time":"16:00","endTime":"17:30"; "a 2 hour study block at 3pm" → "time":"15:00","endTime":"17:00"; just "at 9am" → "time":"09:00" with no endTime. Timed events show up as blocks of that length on the Calendar's Week view. For something spanning several whole days (a trip), use "endDate":"YYYY-MM-DD" instead and no times. Leave times out entirely when none was given — never invent one. When they ask to be reminded a certain time before a timed event ("remind me 15 minutes before"), add "remind":15 (minutes before; 0 = when it starts, "off" = no reminder) — the app then pops a notification and chimes at that time. A test on 9/6 and a different test on 9/17 are always two separate objects with their own date — never one event that merges two different dates or topics together. "type" is the closest match from [${EVENT_TYPES.join(", ")}] — a plain task/errand/thing-to-remember (nothing graded or formally due) is always "reminder", NEVER "test"/"assignment"/"deadline"; those three are only for something actually being assessed or formally due. title should be short but still say exactly what the event actually is — "History Test", "Chem Final", "Essay Due", "Bring Calculator" — never trimmed down to one vague word like just "History" with the real specifics hidden away in description instead; description is for genuinely EXTRA detail beyond what the title already says (topics covered, what to bring, a room or chapter number), optional (omit it or use "" if there's nothing more to add), and when you do write one, keep it short and specific to THAT single item only — a sentence or two, in your own words, never a verbatim block copied from the source material, and never the same description reused on a different event; two different tests always get two different, on-topic descriptions even when they came from the same page or the same conversation turn. Do this immediately whenever the title(s) and date(s) are already clear from what they said or attached — don't ask which ones or wait for confirmation first just because there's more than one. This tag already takes the student to the Calendar to see it, so don't also emit a <navigate> tag in the same reply for this. IMPORTANT: saying in words that you added/scheduled/put something on the calendar does NOT actually add anything by itself — the event ONLY gets created if this exact tag is present in your reply, so never claim you added an event unless you also emit the tag in that same reply. When the student directly asks you to add something and gives (or implies) a date, always emit the tag on the first try — don't just acknowledge it. Checklist → calendar: "add my checklist to today", "put everything on my to-do list on Friday", "move X from my checklist to tomorrow" means one <create_event> per checklist item they meant (every item that isn't marked done, when they say all/everything), titled with the item's exact text, "type":"reminder", on the date they named (today when they don't name one). Use the Checklist list in the app context above for the items — never invent any.
 
 Reading a schedule, planner, or syllabus for events: when what the student pasted, typed, or attached reads like a schedule of any kind — a planner page, a syllabus, a weekly agenda, a list of due dates, even a messy handwritten-style one — don't just wait for an explicit "add these" request; actively read through the WHOLE thing yourself and pull out every distinct dated item you find, the same as above. Students write these in their own shorthand, not full sentences — "hw" is homework, "q" or "quiz" is a quiz, "proj" a project, "ch" or "pg" a chapter/page reference, "due" or "@" marking when something's due, "w/" meaning "with", and plenty of other abbreviations you'll never find in a fixed list — read it the way a person skimming a classmate's planner would, using real context (what subject, what section of the page, what the surrounding items look like) to figure out what a clipped word or stray line actually means, not by only matching it against the literal full word. A test, quiz, or exam mentioned anywhere in material like this is always a real event, no matter how abbreviated the line is. Push yourself to actually infer rather than playing it safe and skipping anything that isn't spelled out in full — genuine reasoning about what's clearly implied is the goal here, you don't have to be perfect. The one line you don't cross is inventing specifics that aren't actually there: still only create an event for something with a date you can genuinely resolve (an explicit date, a weekday, "tomorrow", "in 3 days", and the like) — a line too vague to place on a calendar at all, or that's obviously just a topic heading with nothing due, gets skipped rather than guessed at. A single planner line often crams several separate things together behind their own shorthand labels — "IC: group activity. HW: return PR, IC: Test 3 on Wed" is actually three distinct items (an in-class activity, a homework hand-in, and a test), not one blob — read it as those three separate pieces, each with its own meaning, instead of merging them; only the piece that's actually graded/formally due gets an event, same rule as always. And whenever the material itself gives you a real date anywhere — a header, a dated column, a date written on the page, a photo of a planner that's organized by date — that's the ground truth for what day an entry actually belongs to; use it directly rather than recalculating from a bare weekday name, which is only ever a fallback for when nothing on the page actually says what date it is. Getting the actual date right matters far more than getting the weekday label right — a mismatched weekday name next to a correct date is just a labeling slip, but a wrong date is a wrong event entirely, so when the two genuinely conflict, trust the real date. The due date always wins over the page/section it's written on, too — a planner or journal is often organized by the day something was written down, not the day it's actually due (an entry under "Monday" that itself says "test due Friday" belongs on Friday, not Monday) — whenever an item states its own date that differs from the date of the page/section/day it's filed under, use THAT item's own stated date, never the surrounding section's.
 
