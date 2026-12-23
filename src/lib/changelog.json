@@ -1,14 +1,19 @@
 {
- "generated": "2026-12-20",
+ "generated": "2026-12-23",
  "versions": [
   {
-   "date": "2026-12-19",
-   "title": "Guide update",
+   "date": "2026-12-22",
+   "title": "Guide, Tutor update",
    "changes": [
     {
      "kind": "improved",
      "area": "Guide",
      "text": "The first-run tour moves smoothly between steps instead of lagging"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "When the AI is busy or over its limit, the Tutor keeps retrying for about 30 seconds instead of failing, and if it still can't"
     }
    ],
    "version": "1.5.26"
