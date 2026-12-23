@@ -178,9 +178,9 @@ async function fetchWithTimeout(url: string, payload: unknown, apiKey: string, t
 async function fetchWithRetry(url: string, payload: unknown, apiKey: string, timeoutMs: number): Promise<Response> {
   let lastResp: Response | null = null;
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * attempt));
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * attempt));
     const resp = await fetchWithTimeout(url, payload, apiKey, timeoutMs);
-    if (resp.ok || (resp.status !== 503 && resp.status !== 429)) return resp;
+    if (resp.ok || (resp.status !== 503 && resp.status !== 429 && resp.status !== 500)) return resp;
     lastResp = resp;
   }
   return lastResp as Response;

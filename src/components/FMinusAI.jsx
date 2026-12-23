@@ -111,17 +111,38 @@ async function postAI(payload, retries = 1, signal) {
       // propagates immediately instead of going through the retry-on-network-failure path.
       if (e?.name === "AbortError") throw e;
       lastErr = e;
-      if (attempt < retries) { await sleep(600 * (attempt + 1)); continue; }
+      if (attempt < retries) { await sleep(aiBackoff(attempt)); continue; }
       throw lastErr;
     }
     if (resp.ok) return data;
     const message = data?.error?.message || `AI request failed (${resp.status})`;
-    const transient = resp.status === 502 || resp.status === 504;
-    if (!transient || attempt >= retries) throw new Error(message);
-    lastErr = new Error(message);
-    await sleep(600 * (attempt + 1));
+    // Busy / over quota / a hiccup on the AI's side all clear up on their own within seconds,
+    // so they're retried with growing waits instead of failing the student's request.
+    const transient = [429, 500, 502, 503, 504].includes(resp.status);
+    const err = Object.assign(new Error(message), { status: resp.status });
+    if (!transient || attempt >= retries) throw err;
+    lastErr = err;
+    await sleep(aiBackoff(attempt));
   }
   throw lastErr;
+}
+// 1.5s, 3s, 6s, 10s, 10s… — long enough for a per-minute quota or a busy model to recover.
+const aiBackoff = (attempt) => Math.min(10000, 1500 * 2 ** attempt);
+// How many times the Tutor (and other full AI calls) re-send a request that failed for a
+// passing reason before giving up — about 30 seconds of retrying in total.
+const AI_RETRIES = 4;
+
+// What to tell the student when an AI call still failed after every retry — the real reason,
+// not "check your connection" when their connection is fine.
+function aiFailureMessage(e) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return "You're offline right now. Check your internet connection and try again.";
+  const m = String(e?.message || "");
+  if (e?.status === 429 || /quota|rate|too many/i.test(m)) return "The AI is getting too many requests right now. I kept retrying for about 30 seconds and it still didn't go through. Wait a minute and send it again.";
+  if (e?.status === 504 || /timed out|timeout/i.test(m)) return "The AI took too long to answer, even after retrying. Send it again, and if it's a very long request, try it in two parts.";
+  if (e?.status === 413 || /too large|payload/i.test(m)) return "That message is too big to send in one go. Try sending it in two parts.";
+  if (e?.status >= 500 || /overloaded|unavailable|AI service/i.test(m)) return "The AI service is having problems right now. I kept retrying and it still didn't go through. Try again in a minute.";
+  if (e instanceof TypeError) return "Couldn't reach F-Minus. Check your internet connection and try again.";
+  return `Something went wrong talking to the AI (${m.slice(0, 120) || "unknown error"}). Try sending it again.`;
 }
 
 // ============================================================
@@ -826,7 +847,7 @@ async function callAI(systemPrompt, userMessage, maxTokens = 1000, history = [],
     max_tokens: maxTokens,
     system: systemPrompt,
     messages: [...history, { role: "user", content: userMessage }],
-  }, 1, signal);
+  }, AI_RETRIES, signal);
   return data.content?.[0]?.text || "";
 }
 
@@ -910,7 +931,7 @@ async function callAIUntilDone(systemPrompt, userContent, maxTokens, history = [
       max_tokens: maxTokens,
       system: systemPrompt,
       messages: [...turnHistory, { role: "user", content: turnContent }],
-    }, 1, signal);
+    }, AI_RETRIES, signal);
     const text = data.content?.[0]?.text || "";
     // Only on the very first turn with genuinely nothing gathered yet — a block partway through
     // a long multi-part answer still keeps whatever was already written instead of discarding it.
@@ -19057,7 +19078,7 @@ Formatting rules (important):
       setLoading(false);
       await revealReply(e instanceof ContentBlockedError
         ? "I can't repeat that back word-for-word — sounds like a copyright/safety guard on quoting text exactly. I can summarize it in my own words instead, or answer specific questions about it — want me to do that?"
-        : "Having trouble connecting right now. Check your connection and try again.");
+        : aiFailureMessage(e));
       finishJob(jobId);
     }
   };
