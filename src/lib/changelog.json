@@ -2,7 +2,7 @@
  "generated": "2026-12-23",
  "versions": [
   {
-   "date": "2026-12-22",
+   "date": "2026-12-23",
    "title": "Guide, Tutor update",
    "changes": [
     {
@@ -14,6 +14,11 @@
      "kind": "improved",
      "area": "Tutor",
      "text": "When the AI is busy or over its limit, the Tutor keeps retrying for about 30 seconds instead of failing, and if it still can't"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "The dot next to each term now shows how you rated it — green for Got it, yellow for Almost, red for Didn't know, and an empty ring for cards you haven't studied yet"
     }
    ],
    "version": "1.5.26"
