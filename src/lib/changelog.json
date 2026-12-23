@@ -19,6 +19,11 @@
      "kind": "improved",
      "area": "Flashcards",
      "text": "The dot next to each term now shows how you rated it — green for Got it, yellow for Almost, red for Didn't know, and an empty ring for cards you haven't studied yet"
+    },
+    {
+     "kind": "improved",
+     "area": "Checklist",
+     "text": "On the Calendar, drag any checklist item onto a day to put it on that day, or ask the Tutor to \"add my checklist to today\" and every unfinished item goes on the calendar"
     }
    ],
    "version": "1.5.26"
