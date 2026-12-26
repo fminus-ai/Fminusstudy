@@ -417,6 +417,9 @@ const TUTOR_COMMAND = /^\s*(?:(?:hey|ok(?:ay)?|yo)[\s,]+)?(?:\w+[\s,]+)?(?:(?:ca
 // …about something that lives in the app (so "make it simpler" doesn't count).
 // "start a learn / a match / study session" — study modes count as app requests too.
 const STUDY_START_INTENT = /\b(start|open|begin|do|play|launch|run|give me|let'?s do|let me do|i want)\b[^.?!\n]*?\b(learn|test|quiz|flashcards?|match(?:ing)?(?: game)?)\b/i;
+// What a Tutor-built set actually is, for the "Building…" pill and the chat confirmation —
+// it used to say "test" for every set, flashcards included.
+const tutorSetKind = (studyMode) => ({ flashcards: "a flashcard set", learn: "a Learn set", match: "a Match set" })[studyMode] || "a test";
 const TUTOR_APP_NOUN = /\b(learn|learning|match|matching|study session|calendar|event|reminder|quiz|test|exam|homework|assignment|deadline|sets?|deck|flashcards?|cards?|notes?|folders?|files?|bin|timer|alarm|settings?|theme|background|dark mode|page|tab|worksheet|checklist|to-?do|todo)\b/i;
 // The reply says something WAS done ("Removed the extra bio quiz", "I've added it").
 const TUTOR_CLAIMS_DONE = /(^|[.!]\s+)(done|added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\bi'?ve (now |just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked|set|made|put|started|opened|built)\b|\bi (just |also )?(added|removed|deleted|created|scheduled|renamed|moved|updated|changed|cleared|cancell?ed|booked)\b|\b(it'?s|that'?s|they'?re|those are) (now )?(been )?(added|removed|deleted|gone|scheduled|on your calendar|off your calendar|updated|renamed|moved)\b/i;
@@ -9192,9 +9195,11 @@ const STUDY_MODE_CHOICES = [
   { id: "learn",      label: "Learn", desc: "Type each definition from memory to lock it in." },
 ];
 function StudyModePickerModal({ picker, onClose, onPick, T }) {
-  if (!picker) return null;
-  return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+  if (!picker || typeof document === "undefined") return null;
+  // Portaled to <body>: inside the page it sat under the zoomed content box, so the dimmed
+  // backdrop only covered that box instead of the whole screen.
+  return createPortal(
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <div onClick={e => e.stopPropagation()} style={{ width: "min(420px, 100%)", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: 22, boxShadow: "var(--sh-lg)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
           <div style={{ fontWeight: 700, fontSize: 17, color: T.text }}>Study as…</div>
@@ -9211,7 +9216,7 @@ function StudyModePickerModal({ picker, onClose, onPick, T }) {
         </div>
       </div>
     </div>
-  );
+  , document.body);
 }
 // AI Writer: a pen writing a line, with AI sparkles beside it.
 function AiWriterIcon({ size = 17 }) {
@@ -10101,7 +10106,7 @@ function LibraryPage({ onPublish, publishing = {}, sets, setSets, folders, folde
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                  {dueCount > 0 && <span title={`${dueCount} card${dueCount === 1 ? "" : "s"} due for review`} style={{ fontSize: 11, fontWeight: 700, color: "#d97706", background: isDark ? "#d9770622" : "#fffbeb", padding: "2px 8px", borderRadius: 20 }}>{dueCount} due</span>}
+                  {dueCount > 0 && <span title={`Spaced repetition: ${dueCount} card${dueCount === 1 ? " is" : "s are"} scheduled to come back today — ones you missed, plus ones you knew that are due for a check so you don't forget them.`} style={{ fontSize: 11, fontWeight: 700, color: "#d97706", background: isDark ? "#d9770622" : "#fffbeb", padding: "2px 8px", borderRadius: 20 }}>{dueCount} to review today</span>}
                   <div className="stat-num" style={{ fontSize: 13, color: "#16a34a", fontWeight: 700 }}>{mastPct}%</div>
                 </div>
               </div>
@@ -11288,10 +11293,10 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
         <div style={{ fontSize: 20, fontWeight: 800, color: T.text, marginBottom: 4 }}>{praiseFor(pct)}</div>
         <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 22 }}>You went through all {sessionMarksArr.length} card{sessionMarksArr.length === 1 ? "" : "s"} in &quot;{set.title}&quot;.</div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 18 }}>
-          {stat("Got it", gotIt, "#16a34a", isDark ? "#16a34a14" : "#f0fdf4", 80)}
-          {stat("Almost", almost, "#ca8a04", isDark ? "#ca8a0414" : "#fefce8", 140)}
-          {stat("Didn't know", didntKnow, "#ef4444", isDark ? "#ef444414" : "#fef2f2", 200)}
+        {/* "Almost" isn't knowing it — it counts with Didn't know (that's also how the cards come back). */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginBottom: 18 }}>
+          {stat("Know", gotIt, "#16a34a", isDark ? "#16a34a14" : "#f0fdf4", 80)}
+          {stat(almost ? `Don't know yet (incl. ${almost} almost)` : "Don't know yet", didntKnow + almost, "#ef4444", isDark ? "#ef444414" : "#fef2f2", 140)}
         </div>
         <div style={{ background: T.border, borderRadius: 8, height: 10, marginBottom: 24, overflow: "hidden" }}>
           <div style={{ width: `${barPct}%`, background: col.primary, height: 10, borderRadius: 8, transition: "width 0.7s cubic-bezier(.22,.61,.36,1)" }} />
@@ -19097,6 +19102,10 @@ Formatting rules (important):
       // nothing else — which used to leave `reply` empty and fall through to a generic "I'm
       // not sure how to answer that," even though something DID happen. Say what actually
       // happened instead, whenever the reply itself came back empty.
+      // When something is being built, the model's own sentence is often just wrong ("Here are
+      // your notes" before they exist, "Building your test" for a flashcard set) — say exactly
+      // what's actually happening instead.
+      if (testsToMake.length || notesToMake) reply = "";
       if (!reply.trim()) {
         const said = [];
         if (folderToOpen) said.push(`Opened your "${folderToOpen}" folder.`);
@@ -19118,9 +19127,9 @@ Formatting rules (important):
         if (noteToDelete && noteToDelete.title) said.push(`Deleted "${noteToDelete.title}".`);
         if (settingsToChange) said.push("Updated your settings.");
         if (timerCmd) said.push(!timerCmd.action || timerCmd.action === "start" ? `Timer set for ${formatTimerDuration((Number(timerCmd.seconds) || 0) * 1000)}.` : "Done.");
-        if (testsToMake.length > 1) said.push(`Building ${testsToMake.length} separate sets now.`);
-        else if (testToMake) said.push(`Building your test${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now.`);
-        if (notesToMake) said.push(`Writing notes${notesToMake.topic ? ` on "${notesToMake.topic}"` : ""} now.`);
+        if (testsToMake.length > 1) said.push(`Making ${testsToMake.length} separate sets now — each one shows up in Sets when it's ready.`);
+        else if (testToMake) said.push(`Making ${tutorSetKind(testToMake.studyMode)}${testToMake.topic ? ` on "${testToMake.topic}"` : ""} now — it opens when it's ready.`);
+        if (notesToMake) said.push(`Writing notes${notesToMake.topic ? ` on "${notesToMake.topic}"` : ""} now — they'll show up in Notes when they're ready.`);
         if (worksheetToMake) said.push("Made your worksheet — it's open now.");
         if (imagePrompt) said.push("Generating that image now.");
         if (findImageQuery) said.push("Finding a real photo of that now.");
@@ -19315,7 +19324,7 @@ Formatting rules (important):
     // student is most likely pointing at when they say "make a test from this."
     const srcNote = sourceNoteFor(topic);
     const source = docs[docs.length - 1] || (srcNote ? { name: srcNote.title, text: noteTextForAI(srcNote) } : null);
-    const jobId = startJob(`Building a test${topic ? ` on "${topic}"` : source ? ` from "${source.name}"` : ""}...`);
+    const jobId = startJob(`Making ${tutorSetKind(studyMode)}${topic ? ` on "${topic}"` : source ? ` from "${source.name}"` : ""}...`);
     // Was capped at 25 regardless of what the student actually asked for — silently handing
     // back 25 questions to "make me 50 questions from this" is exactly the kind of "doesn't
     // do what I told it to" report this remove. 200 is a sanity ceiling against a mistyped
