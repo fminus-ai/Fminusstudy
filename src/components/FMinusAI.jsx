@@ -11130,13 +11130,29 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
   const [fs, setFs] = useState(false);
   const [drag, setDrag] = useState({ dx: 0, dy: 0, active: false, out: false });
   const dragStart = useRef(null);
-  // Card-stack (swipe) view: same look as before, but it now sits inside the page instead of
-  // taking over the whole screen with the browser's fullscreen.
-  const openFs = () => setFs(true);
+  const openFs = () => {
+    setFs(true);
+    try { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); } catch { /* not supported (iOS) — the overlay alone still fills the screen */ }
+  };
   const closeFs = () => {
     setFs(false);
     setDrag({ dx: 0, dy: 0, active: false, out: false });
+    // In focus mode the browser fullscreen belongs to focus mode, so closing the card view keeps it.
+    try { if (document.fullscreenElement && document.documentElement.dataset.focusMode !== "on") document.exitFullscreen?.().catch(() => {}); } catch { /* ignore */ }
   };
+  // Leaving the browser's own fullscreen (Esc) closes the overlay too, so the two never disagree.
+  useEffect(() => {
+    const onFsChange = () => { if (!document.fullscreenElement) setFs(false); };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+  // Lock page scroll behind the overlay (and stop iOS rubber-banding while swiping).
+  useEffect(() => {
+    if (!fs) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [fs]);
   // Throw the card off the chosen side, from wherever it currently is. It stays fully solid
   // the whole way and is only swapped out once it's completely off-screen (the next card is
   // already sitting underneath, so nothing pops in). `cardId` tags which card is moving.
@@ -11345,7 +11361,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
           { keys: ["1", "2", "3"], label: "Rate the card" },
           { keys: ["A"], label: "Read the card aloud" },
           { keys: ["S"], label: "Shuffle" },
-          { keys: ["F"], label: "Card stack (swipe/←→ to sort)" },
+          { keys: ["F"], label: "Fullscreen (swipe/←→ to sort)" },
         ]} />
         <div style={{ display: "flex", background: T.surface2, borderRadius: 20, padding: 3, gap: 2 }}>
           <button onClick={() => setFrontSide("term")} style={{ padding: "5px 12px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: frontSide === "term" ? col.primary : "transparent", color: frontSide === "term" ? "#fff" : T.textMuted }}>Term first</button>
@@ -11416,9 +11432,8 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
           </button>
         </div>
-        <button onClick={openFs} title="Card stack — swipe to sort (F)" aria-label="Card stack" style={iconBtn(44)}>
-          {/* A small deck of cards */}
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="7" y="7" width="13" height="15" rx="2" /><path d="M4.5 16.5V5a2 2 0 0 1 2-2h9" /><path d="M11 12.5l2 2 3.5-4" /></svg>
+        <button onClick={openFs} title="Fullscreen (F)" aria-label="Fullscreen" style={iconBtn(44)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
         </button>
       </div>
       <div style={{ height: 4, background: T.border, borderRadius: 4, marginTop: 16 }}>
@@ -11457,7 +11472,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
         </div>
       </div>
       </div>
-      {fs && (() => {
+      {fs && createPortal((() => {
         const mobile = isMobileWidth();
         // Only the card that was dragged/thrown moves; the next card mounts fresh in the middle.
         const d = drag.cardId && drag.cardId !== card.id ? { dx: 0, dy: 0, active: false, out: false } : drag;
@@ -11506,7 +11521,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
             onClick={e => { if (onBg(e)) swipeOut(sideOf(e) > 0); }}
             onMouseMove={e => { const s2 = onBg(e) ? sideOf(e) : 0; if (s2 !== hoverSide) setHoverSide(s2); }}
             onMouseLeave={() => setHoverSide(0)}
-            style={{ position: "relative", height: mobile ? "calc(100dvh - 150px)" : "calc(100vh - 170px)", minHeight: mobile ? 460 : 520, borderRadius: 20, background: F.bg, border: `1px solid ${isDark ? "transparent" : F.edge}`, color: F.ink, display: "flex", flexDirection: "column", touchAction: "none", userSelect: "none", WebkitUserSelect: "none", overflow: "hidden", cursor: hoverSide ? "pointer" : "default" }}>
+            style={{ position: "fixed", inset: 0, zIndex: 1000, background: F.bg, color: F.ink, display: "flex", flexDirection: "column", touchAction: "none", userSelect: "none", WebkitUserSelect: "none", overflow: "hidden", cursor: hoverSide ? "pointer" : "default" }}>
             {/* Background tint on the hovered half, so it's obvious the whole side is clickable */}
             {!mobile && hoverSide !== 0 && (
               <div style={{ position: "absolute", top: 0, bottom: 0, [hoverSide > 0 ? "right" : "left"]: 0, width: "50%", background: `linear-gradient(${hoverSide > 0 ? "270deg" : "90deg"}, ${(hoverSide > 0 ? FC.know : FC.learn)}1f, transparent 70%)`, pointerEvents: "none" }} />
@@ -11519,7 +11534,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
                 <button onClick={undoCard} disabled={idx === 0} aria-label="Undo" title="Back one card (Z)" className="fc-icon" style={{ ...topIcon, opacity: idx === 0 ? 0.35 : 1, cursor: idx === 0 ? "default" : "pointer" }}>
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></svg>
                 </button>
-                <button onClick={closeFs} aria-label="Close card stack" title="Close (Esc)" className="fc-icon" style={topIcon}>
+                <button onClick={closeFs} aria-label="Exit fullscreen" title="Exit (Esc)" className="fc-icon" style={topIcon}>
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
                 </button>
               </div>
@@ -11539,13 +11554,13 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
             {/* The card stack */}
             <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: mobile ? "14px 14px" : "18px 16px" }}>
               {!mobile && sideHint(false)}
-              <div style={{ position: "relative", width: mobile ? "100%" : "min(1000px, 72%)", height: "100%", maxHeight: 640 }}>
+              <div style={{ position: "relative", width: mobile ? "100%" : "min(1050px, 74vw)", height: "100%", maxHeight: 700 }}>
                 {/* Next card, waiting underneath */}
                 {next && (
                   <div style={{ position: "absolute", inset: 0, background: F.card, borderRadius: mobile ? 18 : 20, boxShadow: F.shadow, display: "flex", alignItems: "center", justifyContent: "center", padding: mobile ? "60px 32px" : "76px 56px", transform: `scale(${0.94 + 0.06 * pull}) translateY(${(1 - pull) * 14}px)`, transition: d.active ? "none" : `transform ${d.out ? THROW_MS : 300}ms ease`, filter: `brightness(${0.8 + 0.2 * pull})`, pointerEvents: "none" }}>
                     <div style={{ position: "absolute", top: mobile ? 18 : 24, left: mobile ? 22 : 28, fontSize: mobile ? 13 : 15, fontWeight: 700, color: F.muted }}>{nextLabel}</div>
                     <svg style={{ position: "absolute", top: mobile ? 20 : 26, right: mobile ? 22 : 28, color: F.muted }} width={mobile ? 21 : 26} height={mobile ? 21 : 26} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></svg>
-                    <div lang={nextLang} style={{ textAlign: "center", fontFamily: CJK_FONTS[nextLang.slice(0, 2)] || undefined, fontSize: cardFontSize(nextFront, mobile ? 56 : 84, true), fontWeight: 600, lineHeight: 1.35, color: F.ink, overflowWrap: "anywhere" }}><MathText>{nextFront}</MathText></div>
+                    <div lang={nextLang} style={{ textAlign: "center", fontFamily: CJK_FONTS[nextLang.slice(0, 2)] || undefined, fontSize: cardFontSize(nextFront, mobile ? 64 : 110, true), fontWeight: 600, lineHeight: 1.35, color: F.ink, overflowWrap: "anywhere" }}><MathText>{nextFront}</MathText></div>
                   </div>
                 )}
                 <div className="flip-scene" data-fc-noside style={{ position: "absolute", inset: 0 }}>
@@ -11555,8 +11570,8 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
                     style={{ width: "100%", height: "100%", cursor: d.active ? "grabbing" : "grab", transformStyle: "preserve-3d", transform: `translate(${d.dx}px, ${d.dy}px) rotate(${rot}deg)`,
                       transition: d.active ? "none" : d.out ? `transform ${THROW_MS}ms cubic-bezier(.33,.55,.5,1)` : d.back ? "transform 0.45s cubic-bezier(.34,1.45,.64,1)" : "none" }}>
                     <div className={`flip-card${flipped ? " is-flipped" : ""}`} style={{ width: "100%", height: "100%", minHeight: 0 }}>
-                      {cardFace({ side: "front", label: frontLabel, text: frontText, size: cardFontSize(frontText, mobile ? 56 : 84, true), big: !mobile, tint })}
-                      {cardFace({ side: "back", label: backLabel, text: backText, size: card.type === "tf" && !defFirst ? 64 : cardFontSize(backText, mobile ? 32 : 46, true), big: !mobile, tint })}
+                      {cardFace({ side: "front", label: frontLabel, text: frontText, size: cardFontSize(frontText, mobile ? 64 : 110, true), big: !mobile, tint })}
+                      {cardFace({ side: "back", label: backLabel, text: backText, size: card.type === "tf" && !defFirst ? 64 : cardFontSize(backText, mobile ? 36 : 56, true), big: !mobile, tint })}
                     </div>
                   </div>
                 </div>
@@ -11573,7 +11588,7 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
             </div>
           </div>
         );
-      })()}
+      })(), document.body)}
     </div>
   );
 }
