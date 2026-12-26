@@ -24,6 +24,11 @@
      "kind": "improved",
      "area": "Tutor",
      "text": "Sharper answers — gets straight to the point, flags wrong assumptions, admits uncertainty, gives honest feedback, explains in clear prose instead of bullet dumps"
+    },
+    {
+     "kind": "improved",
+     "area": "Explore & Forums",
+     "text": "Posts now open as a Discord-style chat — avatars with each person's name and color, Today/Yesterday timestamps, back-to-back messages grouped, a message bar at the bottom"
     }
    ],
    "version": "1.5.27"
