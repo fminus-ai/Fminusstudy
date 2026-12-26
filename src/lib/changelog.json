@@ -1,9 +1,9 @@
 {
- "generated": "2026-12-23",
+ "generated": "2026-12-26",
  "versions": [
   {
-   "date": "2026-12-23",
-   "title": "Guide, Tutor update",
+   "date": "2026-12-26",
+   "title": "Flashcards, Guide update",
    "changes": [
     {
      "kind": "improved",
@@ -24,6 +24,11 @@
      "kind": "improved",
      "area": "Checklist",
      "text": "On the Calendar, drag any checklist item onto a day to put it on that day, or ask the Tutor to \"add my checklist to today\" and every unfinished item goes on the calendar"
+    },
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "The fullscreen button is back to the familiar four-corner icon, and it opens the swipe-to-sort cards in real fullscreen again with the bigger card"
     }
    ],
    "version": "1.5.26"
