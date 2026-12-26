@@ -3,12 +3,17 @@
  "versions": [
   {
    "date": "2026-12-26",
-   "title": "Flashcards update",
+   "title": "Flashcards, Tutor update",
    "changes": [
     {
      "kind": "improved",
      "area": "Flashcards",
      "text": "At the end of a deck, tap \"+N more\" to see every card you missed, and save them all as a new set to study on their own"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "When it makes a set or notes, the corner label and the chat say exactly what's being made"
     }
    ],
    "version": "1.5.27"
