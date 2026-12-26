@@ -20416,6 +20416,24 @@ function forumAgo(iso) {
   if (s < 7 * 86400) return `${Math.floor(s / 86400)}d ago`;
   return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+const FORUM_COLORS = ["#e11d48", "#ea580c", "#ca8a04", "#16a34a", "#0d9488", "#0284c7", "#4f46e5", "#9333ea", "#db2777", "#65a30d"];
+function forumColor(name) {
+  let h = 0; for (const ch of String(name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return FORUM_COLORS[h % FORUM_COLORS.length];
+}
+function forumInitials(name) {
+  const w = String(name || "S").trim().split(/\s+/).filter(Boolean);
+  return ((w[0]?.[0] || "S") + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase();
+}
+// Discord-style timestamp: "Today at 3:19 PM", "Yesterday at 9:02 AM", else "12/24/2026 3:19 PM".
+function forumStamp(iso) {
+  const d = new Date(iso); if (isNaN(d)) return "";
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const today = new Date(); const yest = new Date(); yest.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return `Today at ${time}`;
+  if (d.toDateString() === yest.toDateString()) return `Yesterday at ${time}`;
+  return `${d.toLocaleDateString()} ${time}`;
+}
 async function forumCall(payload) {
   try {
     const r = await fetch("/api/forums", { method: "POST", headers: await aiHeaders(), body: JSON.stringify(payload) });
@@ -20436,6 +20454,26 @@ function ForumsPanel({ col, isDark, T, userName, addNotification, requestConfirm
   const [reply, setReply] = useState("");
   const [replyError, setReplyError] = useState("");
   const [reload, setReload] = useState(0);
+  const chatScrollRef = useRef(null);
+  const openId = openThread?.thread?.id || null;
+  const msgCount = openThread?.replies?.length ?? -1;
+  // Keep the chat scrolled to the newest message (like Discord) when it opens or a reply lands.
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [openId, msgCount]);
+  // Live-ish: while a thread is open and the tab is visible, pull new replies every 8 seconds.
+  useEffect(() => {
+    if (!openId) return;
+    const iv = setInterval(() => {
+      if (document.hidden) return;
+      forumCall({ action: "thread", id: openId }).then(j => {
+        if (!j.ok) return;
+        setOpenThread(o => o && o.thread && o.thread.id === openId && (j.replies || []).length !== o.replies.length ? { thread: j.thread, replies: j.replies || [] } : o);
+      });
+    }, 8000);
+    return () => clearInterval(iv);
+  }, [openId]);
 
   useEffect(() => {
     let on = true;
@@ -20499,45 +20537,87 @@ function ForumsPanel({ col, isDark, T, userName, addNotification, requestConfirm
   const link = { background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, fontWeight: 600, padding: "4px 6px" };
   const qWords = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = (threads || []).filter(t => !qWords.length || qWords.every(w => `${t.title} ${t.body} ${t.topic} ${t.owner_name}`.toLowerCase().includes(w)));
+  const nameOf = (p) => p.owner_name || "Student";
+  const avatar = (p, size = 40) => (
+    <div aria-hidden="true" style={{ width: size, height: size, borderRadius: "50%", flexShrink: 0, background: forumColor(nameOf(p)), color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: size * 0.4 }}>{forumInitials(nameOf(p))}</div>
+  );
   const byline = (p) => (
-    <span style={{ fontSize: 11.5, color: T.textMuted }}>{p.mine ? "You" : (p.owner_name || "Student")} · {forumAgo(p.created_at)}</span>
+    <span style={{ fontSize: 11.5, color: T.textMuted }}><span style={{ fontWeight: 700, color: forumColor(nameOf(p)) }}>{nameOf(p)}</span>{p.mine ? " (you)" : ""} · {forumAgo(p.created_at)}</span>
   );
 
   if (openThread) {
     const t = openThread.thread;
+    // Discord-style chat: the post is the first message, replies follow; messages from the same
+    // person within 7 minutes stack under one name/avatar.
+    const msgs = t ? [t, ...openThread.replies] : [];
+    const sendReply = () => { if (!posting && reply.trim().length >= 2) submitReply(); };
     return (
-      <div>
-        <button onClick={() => { setOpenThread(null); setReload(r => r + 1); }} style={{ ...link, padding: "4px 0", marginBottom: 10, color: col.primary }}>← All posts</button>
-        {openThread.loading ? <div style={{ fontSize: 12, color: T.textMuted, padding: 8 }}>Loading<Dots /></div> : (
-          <>
-            <div className="card" style={{ ...card, padding: "16px 18px" }}>
-              <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}><span style={chip}>{t.topic}</span>{byline(t)}</div>
-              <div style={{ fontWeight: 700, fontSize: 17, color: T.text, marginBottom: 8 }}>{t.title}</div>
-              <div style={{ fontSize: 13.5, color: T.text, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><MathText>{t.body}</MathText></div>
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
-                {t.mine ? <button style={link} onClick={() => remove(t)}>Delete</button> : <button style={link} onClick={() => report(t)}>Report</button>}
+      <div className="fm-forum-chat" style={{ ...card, display: "flex", flexDirection: "column", height: "calc(100vh - 340px)", minHeight: 380, maxHeight: 820, overflow: "hidden" }}>
+        <style>{`.fm-forum-msg:hover{background:${isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.035)"}}.fm-forum-msg .fm-forum-acts{opacity:0}.fm-forum-msg:hover .fm-forum-acts,.fm-forum-msg:focus-within .fm-forum-acts{opacity:1}.fm-forum-msg .fm-forum-time{opacity:0}.fm-forum-msg:hover .fm-forum-time{opacity:1}@media (hover:none){.fm-forum-msg .fm-forum-acts{opacity:1}}`}</style>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0 }}>
+          <button onClick={() => { setOpenThread(null); setReload(r => r + 1); }} aria-label="Back to all posts" style={{ ...link, padding: "4px 6px", color: col.primary, fontSize: 13 }}>←</button>
+          <span style={{ color: T.textMuted, fontWeight: 800, fontSize: 18 }}>#</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 800, fontSize: 15, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t ? t.title : "Loading…"}</div>
+            {t && <div style={{ fontSize: 11.5, color: T.textMuted }}>{t.topic} · {t.reply_count} {t.reply_count === 1 ? "reply" : "replies"}</div>}
+          </div>
+        </div>
+        <div ref={chatScrollRef} style={{ flex: 1, overflowY: "auto", padding: "12px 0" }}>
+          {openThread.loading ? <div style={{ fontSize: 12, color: T.textMuted, padding: "8px 16px" }}>Loading<Dots /></div> : (
+            <>
+              <div style={{ padding: "4px 16px 14px", marginBottom: 6, borderBottom: `1px solid ${T.border}` }}>
+                <div style={{ fontWeight: 800, fontSize: 18, color: T.text, overflowWrap: "anywhere" }}>Welcome to #{t.title}</div>
+                <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 2 }}>Started by {nameOf(t)}{t.mine ? " (you)" : ""} in <span style={chip}>{t.topic}</span></div>
               </div>
+              {msgs.map((m, i) => {
+                const prev = msgs[i - 1];
+                const stacked = prev && nameOf(prev) === nameOf(m) && !!prev.mine === !!m.mine && Math.abs(Date.parse(m.created_at) - Date.parse(prev.created_at)) < 7 * 60000;
+                const prevDay = prev && new Date(prev.created_at).toDateString();
+                const day = new Date(m.created_at).toDateString();
+                return (
+                  <Fragment key={m.id}>
+                    {prev && prevDay !== day && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "14px 16px 6px", fontSize: 11, fontWeight: 700, color: T.textMuted }}>
+                        <div style={{ flex: 1, height: 1, background: T.border }} />{new Date(m.created_at).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}<div style={{ flex: 1, height: 1, background: T.border }} />
+                      </div>
+                    )}
+                    <div className="fm-forum-msg" style={{ position: "relative", display: "flex", gap: 14, padding: stacked ? "2px 16px" : "8px 16px 2px", marginTop: stacked ? 0 : 6 }}>
+                      {stacked ? (
+                        <div className="fm-forum-time" style={{ width: 40, flexShrink: 0, fontSize: 10, color: T.textMuted, textAlign: "right", paddingTop: 4 }}>{new Date(m.created_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</div>
+                      ) : avatar(m)}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        {!stacked && (
+                          <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                            <span style={{ fontWeight: 700, fontSize: 14.5, color: forumColor(nameOf(m)) }}>{nameOf(m)}</span>
+                            {m.mine && <span style={{ fontSize: 10, fontWeight: 800, color: "#fff", background: col.primary, borderRadius: 4, padding: "1px 5px" }}>YOU</span>}
+                            {i === 0 && <span style={{ fontSize: 10, fontWeight: 800, color: col.primary, border: `1px solid ${col.primary}`, borderRadius: 4, padding: "0 5px" }}>OP</span>}
+                            <span style={{ fontSize: 11, color: T.textMuted }}>{forumStamp(m.created_at)}</span>
+                          </div>
+                        )}
+                        <div style={{ fontSize: 14, color: T.text, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><MathText>{m.body}</MathText></div>
+                      </div>
+                      <div className="fm-forum-acts" style={{ position: "absolute", right: 12, top: stacked ? -10 : -4, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, boxShadow: "0 2px 8px rgba(0,0,0,0.12)", transition: "opacity .12s" }}>
+                        {m.mine ? <button style={link} onClick={() => remove(m)}>Delete</button> : <button style={link} onClick={() => report(m)}>Report</button>}
+                      </div>
+                    </div>
+                  </Fragment>
+                );
+              })}
+            </>
+          )}
+        </div>
+        {t && (
+          <div style={{ padding: "0 14px 14px", flexShrink: 0 }}>
+            {replyError && <div style={{ fontSize: 12, color: "#dc2626", margin: "0 4px 6px" }}>{replyError}</div>}
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 8, background: T.inputBg, border: `1px solid ${T.border}`, borderRadius: 12, padding: "6px 6px 6px 14px" }}>
+              <textarea value={reply} onChange={e => setReply(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendReply(); } }}
+                onInput={e => { e.currentTarget.style.height = "auto"; e.currentTarget.style.height = Math.min(160, e.currentTarget.scrollHeight) + "px"; }}
+                placeholder={`Message #${t.title.length > 40 ? t.title.slice(0, 40) + "…" : t.title}`} rows={1} maxLength={4000}
+                style={{ flex: 1, resize: "none", border: "none", background: "transparent", color: T.inputColor, fontSize: 14, outline: "none", fontFamily: "inherit", padding: "7px 0", maxHeight: 160 }} />
+              <Btn col={col} onClick={sendReply} disabled={posting || reply.trim().length < 2} style={{ padding: "7px 14px" }}>{posting ? "Checking…" : "Send"}</Btn>
             </div>
-            <div style={{ fontSize: 12, fontWeight: 800, color: T.textMuted, margin: "18px 0 8px" }}>{t.reply_count} {t.reply_count === 1 ? "reply" : "replies"}</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {openThread.replies.map(r => (
-                <div key={r.id} style={{ ...card, padding: "12px 14px" }}>
-                  <div style={{ marginBottom: 4 }}>{byline(r)}</div>
-                  <div style={{ fontSize: 13.5, color: T.text, lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><MathText>{r.body}</MathText></div>
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    {r.mine ? <button style={link} onClick={() => remove(r)}>Delete</button> : <button style={link} onClick={() => report(r)}>Report</button>}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div style={{ ...card, padding: 12, marginTop: 12 }}>
-              <textarea value={reply} onChange={e => setReply(e.target.value)} placeholder="Write a reply…" rows={3} maxLength={4000} style={{ ...input, resize: "vertical" }} />
-              {replyError && <div style={{ fontSize: 12, color: "#dc2626", marginTop: 6 }}>{replyError}</div>}
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
-                <Btn col={col} onClick={submitReply} disabled={posting || reply.trim().length < 2} style={{ padding: "8px 16px" }}>{posting ? "Checking…" : "Reply"}</Btn>
-              </div>
-            </div>
-          </>
+            <div style={{ fontSize: 10.5, color: T.textMuted, margin: "5px 4px 0" }}>Enter to send · Shift+Enter for a new line · Be kind, no personal info</div>
+          </div>
         )}
       </div>
     );
@@ -20576,6 +20656,7 @@ function ForumsPanel({ col, isDark, T, userName, addNotification, requestConfirm
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {shown.map(t => (
             <button key={t.id} className="card lift" onClick={() => open(t.id)} style={{ ...card, textAlign: "left", cursor: "pointer", padding: "12px 14px", display: "flex", gap: 12, alignItems: "center", fontFamily: "inherit" }}>
+              {avatar(t, 38)}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title}</div>
                 <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.body}</div>
