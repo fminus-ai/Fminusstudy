@@ -11113,6 +11113,23 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
   // Opens the same "Study as…" choice the rest of the app uses instead of assuming another
   // round of flashcards is what's wanted — picking a mode jumps to a fresh study session on
   // just these cards (a synthetic, not-actually-saved "set"), same as Progress's Needs Work.
+  // End screen: "+N more" opens the full list of missed cards, and they can be saved as their
+  // own new set (fresh copies, not yet studied) to drill separately.
+  const [showAllHard, setShowAllHard] = useState(false);
+  const [hardSet, setHardSet] = useState(null);
+  const makeHardSet = () => {
+    const hardIds = new Set(Object.entries(sessionMarks).filter(([, c]) => c < 2).map(([id]) => id));
+    const hardCards = set.cards.filter(c => hardIds.has(c.id));
+    if (!hardCards.length) return;
+    const stamp = Date.now();
+    const newSet = {
+      id: "s" + stamp, title: `${set.title} — Still Learning`, subject: set.subject || "", folder: set.folder || "", color: set.color || "#ef4444",
+      cards: hardCards.map((c, i) => ({ ...c, id: "c" + stamp + "_" + i, confidence: 0, box: 0, dueDate: null })),
+    };
+    setSets(prev => [newSet, ...prev]);
+    setHardSet(newSet);
+    addNotification(`"${newSet.title}" saved to Sets — ${hardCards.length} card${hardCards.length === 1 ? "" : "s"}.`);
+  };
   const studyHardOnes = () => {
     const hardIds = new Set(Object.entries(sessionMarks).filter(([, c]) => c < 2).map(([id]) => id));
     const hardCards = set.cards.filter(c => hardIds.has(c.id));
@@ -11284,8 +11301,12 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
           <div style={{ textAlign: "left", background: T.surface2, borderRadius: 12, padding: 14, marginBottom: 18, maxWidth: 340, marginLeft: "auto", marginRight: "auto" }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>What to work on</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {hardTerms.slice(0, 8).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}><MathText>{t}</MathText></span>)}
-              {hardTerms.length > 8 && <span style={{ fontSize: 12, color: T.textMuted, alignSelf: "center" }}>+{hardTerms.length - 8} more</span>}
+              {(showAllHard ? hardTerms : hardTerms.slice(0, 8)).map((t, i) => <span key={t + i} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 20, background: isDark ? "#ef444422" : "#fef2f2", color: "#ef4444", fontWeight: 600 }}><MathText>{t}</MathText></span>)}
+              {hardTerms.length > 8 && (
+                <button onClick={() => setShowAllHard(v => !v)} style={{ fontSize: 12, color: col.primary, alignSelf: "center", background: "none", border: "none", cursor: "pointer", fontWeight: 700, padding: "4px 6px", textDecoration: "underline", textUnderlineOffset: 3 }}>
+                  {showAllHard ? "Show less" : `+${hardTerms.length - 8} more`}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -11294,6 +11315,9 @@ function FlashcardMode({ set, setSets, setActiveSet, setStudyMode, navigate, add
           {hardCount > 0 && (
             <Btn col={col} onClick={studyHardOnes}>Review the {hardCount} you missed</Btn>
           )}
+          {hardCount > 0 && (hardSet
+            ? <Btn col={col} variant="secondary" onClick={() => setActiveSet(hardSet)}>Open your new set ({hardSet.cards.length} cards)</Btn>
+            : <Btn col={col} variant="secondary" onClick={makeHardSet}>Make a new set of the {hardCount} you don&apos;t know</Btn>)}
           <Btn col={col} variant="secondary" onClick={restartAll}>Redo the whole deck</Btn>
         </div>
         <StudyModePickerModal picker={modePicker} onClose={() => setModePicker(null)} onPick={startHardOnesPicked} T={T} />
