@@ -3,6 +3,18 @@
  "versions": [
   {
    "date": "2026-12-26",
+   "title": "Flashcards update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Flashcards",
+     "text": "At the end of a deck, tap \"+N more\" to see every card you missed, and save them all as a new set to study on their own"
+    }
+   ],
+   "version": "1.5.27"
+  },
+  {
+   "date": "2026-12-26",
    "title": "Flashcards, Guide update",
    "changes": [
     {
