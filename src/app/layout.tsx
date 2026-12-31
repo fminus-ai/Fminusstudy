@@ -3,7 +3,7 @@ import "./globals.css";
 import "katex/dist/katex.min.css";
 import { SITE_URL } from "./site";
 
-const title = "F-Minus AI — Free study tools for every student";
+const title = "F-Minus — Free study tools for every student";
 const description =
   "A free, nonprofit study app built by students: an AI tutor, flashcards, a calendar, and notes in one connected place — designed around active recall so what you study actually sticks.";
 
@@ -11,10 +11,10 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
     default: title,
-    template: "%s · F-Minus AI",
+    template: "%s · F-Minus",
   },
   description,
-  applicationName: "F-Minus AI",
+  applicationName: "F-Minus",
   // Opened from the Home Screen, iOS/iPadOS runs it full screen with no Safari bars.
   appleWebApp: { capable: true, title: "F-Minus", statusBarStyle: "default" },
   keywords: [
@@ -30,7 +30,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     url: SITE_URL,
-    siteName: "F-Minus AI",
+    siteName: "F-Minus",
     title,
     description,
     locale: "en_US",

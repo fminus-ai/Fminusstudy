@@ -5,14 +5,14 @@ import { CONTACT_EMAIL } from "@/app/site";
 export const metadata: Metadata = {
   alternates: { canonical: "/faq" },
   title: "FAQ",
-  description: "Answers to common questions about F-Minus AI — the free, nonprofit study app.",
+  description: "Answers to common questions about F-Minus — the free, nonprofit study app.",
 };
 
 export default function FAQ() {
   return (
     <LegalPage title="Frequently asked questions" lastUpdated="August 24, 2026">
       <p>
-        Everything you might want to know about F-Minus AI, in plain language. Still stuck?
+        Everything you might want to know about F-Minus, in plain language. Still stuck?
         Email us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
       </p>
 

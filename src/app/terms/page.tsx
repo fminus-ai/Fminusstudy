@@ -5,14 +5,14 @@ import { CONTACT_EMAIL } from "@/app/site";
 export const metadata: Metadata = {
   alternates: { canonical: "/terms" },
   title: "Terms of Service",
-  description: "The simple terms for using F-Minus AI.",
+  description: "The simple terms for using F-Minus.",
 };
 
 export default function Terms() {
   return (
     <LegalPage title="Terms of Service" lastUpdated="December 4, 2026">
       <p>
-        F-Minus AI is a free, nonprofit study app. By using it, you agree to these simple
+        F-Minus is a free, nonprofit study app. By using it, you agree to these simple
         terms. We’ve kept them short and readable.
       </p>
 

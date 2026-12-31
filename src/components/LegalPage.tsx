@@ -60,7 +60,7 @@ export default function LegalPage({
         <div className="legal-top">
           <Link href="/" className="legal-brand">
             <span className="legal-badge">F</span>
-            F-Minus AI
+            F-Minus
           </Link>
           <BackToSite className="legal-back" />
         </div>

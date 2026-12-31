@@ -5,7 +5,7 @@ import { COFOUNDERS } from "@/lib/cofounders";
 export const metadata: Metadata = {
   alternates: { canonical: "/cofounders" },
   title: "Cofounders",
-  description: "Meet William Hu and Jai Rajwat, the student cofounders of F-Minus AI — the free, nonprofit study app.",
+  description: "Meet William Hu and Jai Rajwat, the student cofounders of F-Minus — the free, nonprofit study app.",
 };
 
 

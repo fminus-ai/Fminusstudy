@@ -3357,7 +3357,7 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
         <div style={{ width: 38, height: 38, borderRadius: 11, background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 18 }}>F</div>
-        <div style={{ fontWeight: 800, fontSize: 20, color: T.text }}>F-Minus AI</div>
+        <div style={{ fontWeight: 800, fontSize: 20, color: T.text }}>F-Minus</div>
       </div>
       <div style={{ fontSize: 18, fontWeight: 800, color: T.text, marginTop: 18 }}>{title}</div>
       <div style={{ fontSize: 13, color: T.textMuted, marginTop: 4, marginBottom: 18, lineHeight: 1.5 }}>{sub}</div>
@@ -3604,7 +3604,7 @@ function LogoOrbit({ col, isDark, T, mobile }) {
           ))}
           <div ref={logoRef} style={{ position: "absolute", left: -size / 2, top: -size / 2, width: size, height: size, transformStyle: "preserve-3d", pointerEvents: "none" }}>
             <div style={{ ...face, background: `linear-gradient(140deg, ${col.primary}, ${deep})`, transform: `translateZ(${depth / 2}px)`, fontSize: size * 0.62, boxShadow: `0 30px 60px ${col.primary}55`, textShadow: "0 3px 0 rgba(0,0,0,.15)" }}>F</div>
-            <div style={{ ...face, background: `linear-gradient(140deg, ${deep}, ${col.primary})`, transform: `rotateY(180deg) translateZ(${depth / 2}px)`, fontSize: size * 0.3 }}>F−</div>
+            <div style={{ ...face, background: `linear-gradient(140deg, ${deep}, ${col.primary})`, transform: `rotateY(180deg) translateZ(${depth / 2}px)`, fontSize: size * 0.62, textShadow: "0 3px 0 rgba(0,0,0,.15)" }}>F</div>
             {/* solid sides: a stack of thin rounded slices between the front and back faces, so the
                 edge (rounded corners included) stays filled at every angle */}
             {Array.from({ length: Math.round(depth / 2) + 1 }, (_, k) => {
@@ -3783,7 +3783,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   const brandMark = (
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
       <div className="lp-brand-badge" style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg, ${col.primary}, ${deep})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 17, boxShadow: `0 6px 16px ${col.primary}44` }}>F</div>
-      <div style={{ fontWeight: 800, fontSize: 18, color: T.text, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>F-Minus AI</div>
+      <div style={{ fontWeight: 800, fontSize: 18, color: T.text, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>F-Minus</div>
     </div>
   );
 
@@ -3857,12 +3857,12 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#ff5f57" }} />
               <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#febc2e" }} />
               <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#28c840" }} />
-              <span style={{ marginLeft: 10, fontSize: 12, color: T.textMuted, fontWeight: 600 }}>F-Minus AI · Home</span>
+              <span style={{ marginLeft: 10, fontSize: 12, color: T.textMuted, fontWeight: 600 }}>F-Minus · Home</span>
             </div>
             {/* window body — real screenshot of the app home screen */}
             <img
               src="/landing-preview.png"
-              alt="The F-Minus AI home screen: a welcome banner with a study streak, quick activities for flashcards, tutor, calendar, and the resource bin, a Quick 5 practice burst, and your study sets."
+              alt="The F-Minus home screen: a welcome banner with a study streak, quick activities for flashcards, tutor, calendar, and the resource bin, a Quick 5 practice burst, and your study sets."
               loading="lazy"
               decoding="async"
               width={1920}
@@ -4129,7 +4129,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               </a>
             ))}
           </nav>
-          <span>Made by William &amp; Jai, two students who wanted a better way to study. © {new Date().getFullYear()} F-Minus AI</span>
+          <span>Made by William &amp; Jai, two students who wanted a better way to study. © {new Date().getFullYear()} F-Minus</span>
         </div>
       </div>
     </div>
@@ -7561,7 +7561,7 @@ export default function FMinusAI({ initialAuth } = {}) {
         {/* Logo */}
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
           <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
-          {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus AI"}</span>}
+          {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus"}</span>}
         </div>
 
         {/* Nav */}
@@ -18625,7 +18625,7 @@ function TutorPage({ onOpenItem, onListenNote, checklist, timer, onTimer,onAppAc
     // "more of the same" and keep doing an old instruction to it — translate page 1, then send
     // page 2 with "do" and it translated page 2 instead of doing the problems.
     const latestDocNote = newDocs.length ? `\n\nIMPORTANT: ${newDocs.map(d => `"${d.name}"`).join(", ")} ${newDocs.length > 1 ? "were" : "was"} JUST attached with this message${activeDocs.length > newDocs.length ? " (the other attachments are from earlier in the chat)" : ""}. Do what THIS message asks for the new file — an instruction the student gave for an earlier file or page (translate it, summarize it, check it, explain it, etc.) does NOT carry over to the new one unless this message says so ("same thing", "this one too", "translate this too"). A short command like "do", "do this", "solve", "answer these" or "do the problems" means actually complete the work on the page — answer/solve the questions the way the assignment asks — not repeat what you did to the last page. If the message is broad or vague ("explain this", "what is this"), it's about the new file, not whatever this conversation was discussing before.` : "";
-    const systemPrompt = `You are ${tutorName}, the F-Minus AI study tutor — a brilliant, friendly academic tutor for students. You can:
+    const systemPrompt = `You are ${tutorName}, the F-Minus study tutor — a brilliant, friendly academic tutor for students. You can:
 - Solve math problems step by step (algebra, geometry, calculus, statistics)
 - Identify themes, motifs, symbolism, and literary devices in texts
 - Explain science, history, grammar, and any academic subject in depth
@@ -28224,7 +28224,7 @@ function TourIntro({ onYes, onNo, col, isDark }) {
         animation: "rise 0.3s cubic-bezier(.22,.61,.36,1) both",
       }}>
         <div style={{ width: 56, height: 56, borderRadius: 14, background: col.primary, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30, fontWeight: 800, margin: "0 auto 14px" }}>F</div>
-        <div style={{ fontWeight: 800, fontSize: 22, marginBottom: 10 }}>Welcome to F-Minus AI</div>
+        <div style={{ fontWeight: 800, fontSize: 22, marginBottom: 10 }}>Welcome to F-Minus</div>
         <div style={{ fontSize: 14, lineHeight: 1.6, opacity: 0.85, marginBottom: 24 }}>
           Take a 1-minute tour of everything F-Minus can do — the Tutor, flashcards, your calendar, Focus mode, Forums, and more.
         </div>

@@ -4,7 +4,7 @@ import type { MetadataRoute } from "next";
 // browser bars — the clean full screen (no Safari ✕) for focus mode on iPad.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "F-Minus AI",
+    name: "F-Minus",
     short_name: "F-Minus",
     description: "Free study tools for every student.",
     start_url: "/",

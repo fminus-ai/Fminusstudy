@@ -4,7 +4,7 @@ import { ImageResponse } from "next/og";
 // satori supports flexbox + a subset of CSS only — keep every multi-child node
 // display:flex and avoid grid/advanced layout.
 export const alt =
-  "F-Minus AI — free study tools for every student: AI tutor, flashcards, calendar, and notes.";
+  "F-Minus — free study tools for every student: AI tutor, flashcards, calendar, and notes.";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -42,7 +42,7 @@ export default function Image() {
             F
           </div>
           <div style={{ color: "#0f766e", fontSize: 34, fontWeight: 700, letterSpacing: -1 }}>
-            F-Minus AI
+            F-Minus
           </div>
         </div>
 

@@ -18,8 +18,8 @@ const jsonLd = [
   {
     "@context": "https://schema.org",
     "@type": "Organization",
-    name: "F-Minus AI",
-    alternateName: ["F-Minus", "FMinus"],
+    name: "F-Minus",
+    alternateName: ["F-Minus AI", "FMinus"],
     url: `${SITE_URL}/`,
     logo: `${SITE_URL}/icon.png`,
     email: CONTACT_EMAIL,
@@ -33,7 +33,7 @@ const jsonLd = [
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    name: "F-Minus AI",
+    name: "F-Minus",
     applicationCategory: "EducationalApplication",
     operatingSystem: "Web",
     url: `${SITE_URL}/`,
