@@ -3,6 +3,18 @@
  "versions": [
   {
    "date": "2026-12-31",
+   "title": "Name update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Name",
+     "text": "The app is now just \"F-Minus\" everywhere (tab titles, homepage, legal pages, share cards, the installed app), and the spinning logo shows the same F on both sides"
+    }
+   ],
+   "version": "1.5.29"
+  },
+  {
+   "date": "2026-12-31",
    "title": "Homepage, Search update",
    "changes": [
     {
