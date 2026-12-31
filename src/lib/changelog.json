@@ -3,12 +3,17 @@
  "versions": [
   {
    "date": "2026-12-31",
-   "title": "Name update",
+   "title": "Name, Homepage update",
    "changes": [
     {
      "kind": "improved",
      "area": "Name",
      "text": "The app is now just \"F-Minus\" everywhere (tab titles, homepage, legal pages, share cards, the installed app), and the spinning logo shows the same F on both sides"
+    },
+    {
+     "kind": "improved",
+     "area": "Homepage",
+     "text": "The spinning logo is much bigger and now stays pinned on screen while you scroll through one full turn of it, with the ideas flying out, before the page moves on"
     }
    ],
    "version": "1.5.29"
