@@ -3,6 +3,7 @@ import LegalPage from "@/components/LegalPage";
 import data from "@/lib/changelog.json";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/changelog" },
   title: "What's New",
   description: "Every F-Minus release: new features, improvements and fixes.",
 };

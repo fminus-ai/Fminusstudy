@@ -3,6 +3,7 @@ import LegalPage from "@/components/LegalPage";
 import { CONTACT_EMAIL } from "@/app/site";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/sharing" },
   title: "Explore Sharing Policy",
   description: "The rules for sharing sets and notes to Explore, and for using what other students share.",
 };

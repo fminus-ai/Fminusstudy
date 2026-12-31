@@ -3,6 +3,7 @@ import LegalPage from "@/components/LegalPage";
 import { CONTACT_EMAIL } from "@/app/site";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/faq" },
   title: "FAQ",
   description: "Answers to common questions about F-Minus AI — the free, nonprofit study app.",
 };

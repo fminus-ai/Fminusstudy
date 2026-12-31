@@ -3,6 +3,7 @@ import LegalPage from "@/components/LegalPage";
 import { CONTACT_EMAIL } from "@/app/site";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/privacy" },
   title: "Privacy Policy",
   description: "What information fminus.study collects, how it's used, and how it's protected.",
 };

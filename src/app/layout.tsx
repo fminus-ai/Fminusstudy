@@ -20,6 +20,7 @@ export const metadata: Metadata = {
   keywords: [
     "free study app", "AI tutor", "flashcards", "active recall",
     "study tools", "nonprofit", "students", "spaced repetition", "quizzes",
+    "F-Minus", "FMinus", "F Minus", "fminus study",
   ],
   authors: [{ name: "William Hu" }, { name: "Jai Rajwat" }],
   category: "education",
@@ -43,6 +44,9 @@ export const metadata: Metadata = {
     index: true,
     follow: true,
   },
+  // Google Search Console "HTML tag" verification: paste only the content="…" code into the
+  // GOOGLE_SITE_VERIFICATION env var in Vercel. (Verifying the domain by DNS works too.)
+  ...(process.env.GOOGLE_SITE_VERIFICATION ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } } : {}),
 };
 
 export default function RootLayout({
