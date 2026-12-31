@@ -3605,11 +3605,12 @@ function LogoOrbit({ col, isDark, T, mobile }) {
           <div ref={logoRef} style={{ position: "absolute", left: -size / 2, top: -size / 2, width: size, height: size, transformStyle: "preserve-3d", pointerEvents: "none" }}>
             <div style={{ ...face, background: `linear-gradient(140deg, ${col.primary}, ${deep})`, transform: `translateZ(${depth / 2}px)`, fontSize: size * 0.62, boxShadow: `0 30px 60px ${col.primary}55`, textShadow: "0 3px 0 rgba(0,0,0,.15)" }}>F</div>
             <div style={{ ...face, background: `linear-gradient(140deg, ${deep}, ${col.primary})`, transform: `rotateY(180deg) translateZ(${depth / 2}px)`, fontSize: size * 0.3 }}>F−</div>
-            {/* edges, so it reads as a solid tile while it turns */}
-            {[0, 90, 180, 270].map(r => (
-              <div key={r} style={{ position: "absolute", left: "50%", top: "50%", width: r % 180 ? size - 44 : depth, height: r % 180 ? depth : size - 44, marginLeft: -(r % 180 ? size - 44 : depth) / 2, marginTop: -(r % 180 ? depth : size - 44) / 2, background: deep, filter: "brightness(.8)",
-                transform: r % 180 ? `rotateX(90deg) translateZ(${r === 90 ? (size - 6) / 2 : -(size - 6) / 2}px)` : `rotateY(90deg) translateZ(${r === 0 ? (size - 6) / 2 : -(size - 6) / 2}px)` }} />
-            ))}
+            {/* solid sides: a stack of thin rounded slices between the front and back faces, so the
+                edge (rounded corners included) stays filled at every angle */}
+            {Array.from({ length: Math.round(depth / 2) + 1 }, (_, k) => {
+              const z = (-depth / 2 + (k / Math.round(depth / 2)) * depth) * 0.97;
+              return <div key={k} style={{ position: "absolute", inset: 0, borderRadius: 30, background: deep, filter: `brightness(${0.62 + 0.18 * Math.abs(z) / (depth / 2)})`, transform: `translateZ(${z.toFixed(2)}px)` }} />;
+            })}
           </div>
         </div>
       </div>
