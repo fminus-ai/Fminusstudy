@@ -3504,68 +3504,72 @@ const ORBIT_IDEAS = [
 ];
 function LogoOrbit({ col, isDark, T, mobile }) {
   const deep = col.deep || col.primary;
+  const scrollRef = useRef(null);
   const wrapRef = useRef(null);
   const logoRef = useRef(null);
-  const sim = useRef({ angle: 0, vel: 0, tilt: -12, spread: 0, target: 0, drag: null, touched: false });
+  // offset/vel = extra spin from dragging; the base spin comes from how far you've scrolled.
+  const sim = useRef({ offset: 0, vel: 0, tilt: -12, spread: 0, dragSpread: 0, drag: null });
   const [picked, setPicked] = useState(-1);
-  const [spun, setSpun] = useState(false);
-  const R = mobile ? 135 : 290;
+  const [reduce] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  const R = mobile ? 165 : 430;
 
   useEffect(() => {
-    const wrap = wrapRef.current;
-    if (!wrap) return;
+    const wrap = wrapRef.current, outer = scrollRef.current;
+    if (!wrap || !outer) return;
     const items = Array.from(wrap.querySelectorAll("[data-orb]"));
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const st = sim.current;
-    if (reduce) { st.spread = st.target = 1; }
-    let raf = 0, visible = false, idleTimer = 0;
+    let raf = 0, visible = false;
+    // The section is pinned while you scroll through it: 0 → 1 over its extra height = one full turn.
+    const progress = () => {
+      if (reduce) return 1;
+      const r = outer.getBoundingClientRect();
+      const travel = r.height - window.innerHeight;
+      return travel > 0 ? Math.min(1, Math.max(0, -r.top / travel)) : 1;
+    };
     const draw = () => {
+      const pr = progress();
+      const out = Math.min(1, pr / 0.18);
+      const target = Math.max(reduce ? 1 : out * out * (3 - 2 * out), st.dragSpread);
+      st.spread += (target - st.spread) * 0.18;
+      const angle = pr * 360 + st.offset;
       const n = items.length;
       items.forEach((el, i) => {
-        const a = (st.angle * Math.PI) / 180 + (i / n) * Math.PI * 2;
-        const r = R * st.spread * (i % 2 ? 0.86 : 1);
+        const a = (angle * Math.PI) / 180 + (i / n) * Math.PI * 2;
+        const r = R * st.spread * (i % 2 ? 0.84 : 1);
         const x = Math.sin(a) * r;
         const z = Math.cos(a) * r;
-        const y = ((i % 4) - 1.5) * (mobile ? 50 : 62) * st.spread + Math.sin(a * 2) * 10 * st.spread;
-        const depth = R ? (z + R) / (2 * R) : 1;
+        const y = ((i % 4) - 1.5) * (mobile ? 62 : 92) * st.spread + Math.sin(a * 2) * 12 * st.spread;
+        const depth = (z + R) / (2 * R);
         el.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${(0.35 + 0.65 * st.spread).toFixed(3)})`;
         el.style.opacity = String((st.spread * (0.4 + 0.6 * depth)).toFixed(3));
         el.style.zIndex = String(Math.round(z + 1000));
         el.style.pointerEvents = st.spread > 0.6 ? "auto" : "none";
       });
-      if (logoRef.current) logoRef.current.style.transform = `rotateX(${st.tilt.toFixed(1)}deg) rotateY(${(st.angle * 1.6).toFixed(1)}deg)`;
+      if (logoRef.current) logoRef.current.style.transform = `rotateX(${st.tilt.toFixed(1)}deg) rotateY(${angle.toFixed(1)}deg)`;
     };
     const tick = () => {
       if (!st.drag) {
-        st.angle += st.vel;
-        st.vel *= 0.955;
-        // After the burst, keep a slow drift so it never looks frozen.
-        if (st.target === 1 && Math.abs(st.vel) < 0.12 && !reduce) st.vel = st.vel < 0 ? -0.12 : 0.12;
-        st.tilt += (-12 - st.tilt) * 0.04;
+        st.offset += st.vel;
+        st.vel *= 0.94;
+        st.tilt += (-12 - st.tilt) * 0.06;
       }
-      st.spread += (st.target - st.spread) * 0.06;
       draw();
       if (visible) raf = requestAnimationFrame(tick);
     };
     const io = new IntersectionObserver(([e]) => {
       const was = visible;
       visible = e.isIntersecting;
-      if (visible && !was) {
-        raf = requestAnimationFrame(tick);
-        // Nobody touched it after a few seconds: give it a spin ourselves so the ideas still come out.
-        if (!st.touched && !reduce) idleTimer = window.setTimeout(() => { if (!st.touched) { st.vel = 9; st.target = 1; } }, 2600);
-      }
-      if (!visible) { cancelAnimationFrame(raf); clearTimeout(idleTimer); }
-    }, { threshold: 0.25 });
-    io.observe(wrap);
+      if (visible && !was) raf = requestAnimationFrame(tick);
+      if (!visible) cancelAnimationFrame(raf);
+    });
+    io.observe(outer);
     draw();
-    return () => { io.disconnect(); cancelAnimationFrame(raf); clearTimeout(idleTimer); };
-  }, [R, mobile]);
+    return () => { io.disconnect(); cancelAnimationFrame(raf); };
+  }, [R, mobile, reduce]);
 
   const onDown = (e) => {
     const st = sim.current;
-    st.drag = { x: e.clientX, y: e.clientY, lastX: e.clientX, t: performance.now() };
-    st.touched = true;
+    st.drag = { x: e.clientX, y: e.clientY, lastX: e.clientX };
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   };
   const onMove = (e) => {
@@ -3573,10 +3577,10 @@ function LogoOrbit({ col, isDark, T, mobile }) {
     if (!st.drag) return;
     const dx = e.clientX - st.drag.lastX;
     st.drag.lastX = e.clientX;
-    st.angle += dx * 0.45;
+    st.offset += dx * 0.45;
     st.vel = dx * 0.45;
     st.tilt = Math.max(-40, Math.min(20, -12 + (e.clientY - st.drag.y) * -0.15));
-    if (Math.abs(e.clientX - st.drag.x) > 12) { st.target = 1; if (!spun) setSpun(true); }
+    if (Math.abs(e.clientX - st.drag.x) > 12) st.dragSpread = 1;
   };
   const onUp = (e) => {
     const st = sim.current;
@@ -3584,20 +3588,23 @@ function LogoOrbit({ col, isDark, T, mobile }) {
     const moved = Math.abs(e.clientX - st.drag.x);
     st.drag = null;
     // A plain click/tap on the logo flicks it, which also sends the ideas out.
-    if (moved < 6) { st.vel += 14; st.target = 1; if (!spun) setSpun(true); }
+    if (moved < 6) { st.vel += 16; st.dragSpread = 1; }
   };
 
-  const face = { position: "absolute", inset: 0, borderRadius: 30, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontFamily: "'Fraunces', Georgia, serif", backfaceVisibility: "hidden" };
-  const size = mobile ? 104 : 140, depth = mobile ? 30 : 40;
+  const size = mobile ? 150 : 230, depth = mobile ? 40 : 60, rad = Math.round(size * 0.22);
+  const face = { position: "absolute", inset: 0, borderRadius: rad, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontFamily: "'Fraunces', Georgia, serif", backfaceVisibility: "hidden" };
   return (
-    <div style={{ maxWidth: 1040, margin: "clamp(20px, 4vw, 40px) auto 0", padding: "0 clamp(16px, 5vw, 48px)", textAlign: "center" }}>
+    // Tall outer box + sticky inner box: the logo stays pinned on screen while you scroll through
+    // one full rotation, then the page carries on.
+    <div ref={scrollRef} style={{ position: "relative", height: reduce ? "auto" : (mobile ? "240vh" : "270vh"), marginTop: "clamp(8px, 2vw, 20px)" }}>
+    <div style={{ position: reduce ? "relative" : "sticky", top: 0, height: reduce ? "auto" : "100vh", display: "flex", flexDirection: "column", justifyContent: "center", padding: "64px clamp(16px, 5vw, 48px) 0", textAlign: "center", overflow: "hidden" }}>
       <div ref={wrapRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         role="img" aria-label="The F-Minus logo. Spin it to see the ideas behind F-Minus."
-        style={{ position: "relative", height: mobile ? 360 : 440, perspective: 1100, cursor: "grab", touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
+        style={{ position: "relative", height: mobile ? 440 : "min(74vh, 680px)", perspective: 1300, cursor: "grab", touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
         <div style={{ position: "absolute", left: "50%", top: "50%", transformStyle: "preserve-3d" }}>
           {ORBIT_IDEAS.map((idea, i) => (
             <button key={idea.t} data-orb="" onClick={() => setPicked(p => p === i ? -1 : i)} onPointerDown={e => e.stopPropagation()}
-              style={{ position: "absolute", left: 0, top: 0, opacity: 0, whiteSpace: "nowrap", padding: mobile ? "7px 12px" : "9px 16px", borderRadius: 999, fontFamily: "inherit", fontSize: mobile ? 13 : 15, fontWeight: 700, cursor: "pointer",
+              style={{ position: "absolute", left: 0, top: 0, opacity: 0, whiteSpace: "nowrap", padding: mobile ? "8px 14px" : "12px 22px", borderRadius: 999, fontFamily: "inherit", fontSize: mobile ? 14.5 : 19, fontWeight: 700, cursor: "pointer",
                 background: picked === i ? col.primary : T.surface, color: picked === i ? "#fff" : T.text, border: `1.5px solid ${picked === i ? col.primary : T.border}`, boxShadow: isDark ? "0 8px 24px rgba(0,0,0,.45)" : "0 8px 24px rgba(15,23,42,.12)", willChange: "transform, opacity" }}>
               {idea.t}
             </button>
@@ -3609,16 +3616,17 @@ function LogoOrbit({ col, isDark, T, mobile }) {
                 edge (rounded corners included) stays filled at every angle */}
             {Array.from({ length: Math.round(depth / 2) + 1 }, (_, k) => {
               const z = (-depth / 2 + (k / Math.round(depth / 2)) * depth) * 0.97;
-              return <div key={k} style={{ position: "absolute", inset: 0, borderRadius: 30, background: deep, filter: `brightness(${0.62 + 0.18 * Math.abs(z) / (depth / 2)})`, transform: `translateZ(${z.toFixed(2)}px)` }} />;
+              return <div key={k} style={{ position: "absolute", inset: 0, borderRadius: rad, background: deep, filter: `brightness(${0.62 + 0.18 * Math.abs(z) / (depth / 2)})`, transform: `translateZ(${z.toFixed(2)}px)` }} />;
             })}
           </div>
         </div>
       </div>
-      <div style={{ minHeight: 52, maxWidth: 520, margin: "-6px auto 0", fontSize: 15, lineHeight: 1.55, color: T.textMuted }}>
+      <div style={{ minHeight: 56, maxWidth: 560, margin: "0 auto", fontSize: mobile ? 15 : 17, lineHeight: 1.55, color: T.textMuted }}>
         {picked >= 0
           ? <><strong style={{ color: T.text }}>{ORBIT_IDEAS[picked].t}.</strong> {ORBIT_IDEAS[picked].d}</>
-          : spun ? "Tap any idea to read more." : "Grab the logo and give it a spin."}
+          : "Scroll or drag to spin it. Tap any idea to read more."}
       </div>
+    </div>
     </div>
   );
 }
@@ -3788,7 +3796,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   );
 
   return (
-    <div className="lp-root" style={{ ...vars, minHeight: "100vh", width: "100%", background: bg, color: T.text, overflowX: "hidden", overflowY: "auto", fontFamily: "'Inter', system-ui, sans-serif", position: "relative" }}>
+    <div className="lp-root" style={{ ...vars, minHeight: "100vh", width: "100%", background: bg, color: T.text, overflowX: "clip", fontFamily: "'Inter', system-ui, sans-serif", position: "relative" }}>
       <style>{css}</style>
 
       {/* ambient background: two brand glows over a faint grid */}
