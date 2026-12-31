@@ -3,7 +3,7 @@
  "versions": [
   {
    "date": "2026-12-30",
-   "title": "Search, Accounts update",
+   "title": "Homepage, Search update",
    "changes": [
     {
      "kind": "improved",
@@ -19,6 +19,11 @@
      "kind": "improved",
      "area": "Homepage",
      "text": "Less template-y — dropped the small all-caps section labels, the badge pills, most em dashes and the extra citations"
+    },
+    {
+     "kind": "improved",
+     "area": "Homepage",
+     "text": "A 3D F-Minus logo you can spin that flings out the ideas behind the app (tap one to read it), our mission in our own words with quotes from William and Jai"
     }
    ],
    "version": "1.5.28"
