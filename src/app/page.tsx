@@ -45,6 +45,7 @@ const jsonLd = [
     name: "F-Minus main pages",
     itemListElement: [
       ["Home", "/"],
+      ["Sign up", "/signup"],
       ["Cofounders", "/cofounders"],
       ["FAQ", "/faq"],
       ["What's New", "/changelog"],

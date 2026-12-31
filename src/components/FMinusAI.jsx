@@ -3946,6 +3946,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           {brandMark}
           <nav style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
             {[
+              { label: "Sign up", href: "/signup" },
               { label: "FAQ", href: "/faq" },
               { label: "What's New", href: "/changelog" },
               { label: "Privacy", href: "/privacy" },
@@ -3994,7 +3995,8 @@ const ZOOM_SAFE_PAGES = new Set(["home", "calendar", "progress", "badges", "sett
 // the file viewer and note editor stay at 1x (see the comment above), and the app shell
 // drops their zoom whenever either is open.
 const PAGE_ZOOM_SCALE = { library: 1.1, bin: 1.1, notes: 1.1, progress: 1.1, badges: 1.15 };
-export default function FMinusAI() {
+/** @param {{ initialAuth?: "signup" | "signin" }} [props] */
+export default function FMinusAI({ initialAuth } = {}) {
   // Disguise mode was removed — clear it for anyone who still had it switched on.
   useEffect(() => { try { localStorage.removeItem("fminus-test-skin"); } catch { /* ignore */ } delete document.documentElement.dataset.testSkin; }, []);
   const [page, setPage] = useState("home");
@@ -4666,8 +4668,15 @@ export default function FMinusAI() {
   const [tourIntro, setTourIntro] = useState(false); // the "want a tour?" welcome gate
   // Before any account exists we first show the marketing LandingScreen; clicking a
   // CTA flips this to reveal the AuthScreen (in signup or signin mode).
-  const [showAuth, setShowAuth] = useState(false);
-  const [authMode, setAuthMode] = useState("signup"); // which mode AuthScreen opens in
+  // /signup opens straight on the sign-up form (initialAuth = "signup").
+  const [showAuth, setShowAuth] = useState(!!initialAuth);
+  const [authMode, setAuthMode] = useState(initialAuth === "signin" ? "signin" : "signup"); // which mode AuthScreen opens in
+  // Leaving the form (Back) from /signup shows the homepage, so put the address back to "/".
+  useEffect(() => {
+    if (!showAuth && window.location.pathname !== "/" && /^\/(signup|signin)\/?$/.test(window.location.pathname)) {
+      try { history.replaceState(null, "", "/" + window.location.search); } catch { /* ignore */ }
+    }
+  }, [showAuth]);
   // An email link that was already used or ran out (Supabase sends you back with #error=…):
   // open Sign in with a plain explanation instead of dropping you on the homepage.
   const [authNotice, setAuthNotice] = useState("");
