@@ -14,6 +14,11 @@
      "kind": "improved",
      "area": "Accounts",
      "text": "New fminus.study/signup link opens straight to the create-account form, linked in the homepage footer and listed for Google"
+    },
+    {
+     "kind": "improved",
+     "area": "Homepage",
+     "text": "Less template-y — dropped the small all-caps section labels, the badge pills, most em dashes and the extra citations"
     }
    ],
    "version": "1.5.28"
