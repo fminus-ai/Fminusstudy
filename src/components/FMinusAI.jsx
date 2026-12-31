@@ -3484,6 +3484,144 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
 // every colour is driven off the same `col` / `T` / `bg` tokens the rest of the app
 // uses, threaded through CSS custom properties so the scoped <style> (hovers,
 // keyframes, glows) tracks the active theme and accent without hard-coding either.
+// Homepage centerpiece: a 3D F-Minus logo you can grab and spin. Spinning it flings the ideas
+// behind F-Minus out into an orbit around it; tap one to read what it means. Positions are written
+// straight to the DOM every frame (no React re-render per frame), and the loop only runs while the
+// section is on screen.
+const ORBIT_IDEAS = [
+  { t: "Free", d: "No ads, no paywall, no trial. Every feature is free for every student." },
+  { t: "Accessible", d: "Works in any browser on any device, with dark mode, read-aloud, and voice input." },
+  { t: "Powerful", d: "An AI tutor, flashcards, tests, notes, and a calendar that all work together." },
+  { t: "Robust", d: "Your work saves automatically and syncs across every device you sign in on." },
+  { t: "Smart", d: "The Tutor knows your sets, notes, and calendar, so it answers about your actual work." },
+  { t: "Proactive", d: "It spots upcoming tests, adds them to your calendar, and tells you what to review next." },
+  { t: "AI Tutor", d: "Ask anything. It explains, checks your work, builds tests, and does things in the app for you." },
+  { t: "Flashcards", d: "Make sets from any file, photo, or note, then study with Flashcards, Learn, Match, or a Test." },
+  { t: "Spaced review", d: "Cards come back right before you'd forget them, so they stick for good." },
+  { t: "Calendar", d: "Tests and due dates in one place, with countdowns and reminders." },
+  { t: "Notes", d: "Photos and PDFs turned into clean, editable notes you can study from." },
+  { t: "Focus mode", d: "Full screen, no tabs, no distractions. Leaving takes a 5-second pause." },
+];
+function LogoOrbit({ col, isDark, T, mobile }) {
+  const deep = col.deep || col.primary;
+  const wrapRef = useRef(null);
+  const logoRef = useRef(null);
+  const sim = useRef({ angle: 0, vel: 0, tilt: -12, spread: 0, target: 0, drag: null, touched: false });
+  const [picked, setPicked] = useState(-1);
+  const [spun, setSpun] = useState(false);
+  const R = mobile ? 135 : 290;
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const items = Array.from(wrap.querySelectorAll("[data-orb]"));
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const st = sim.current;
+    if (reduce) { st.spread = st.target = 1; }
+    let raf = 0, visible = false, idleTimer = 0;
+    const draw = () => {
+      const n = items.length;
+      items.forEach((el, i) => {
+        const a = (st.angle * Math.PI) / 180 + (i / n) * Math.PI * 2;
+        const r = R * st.spread * (i % 2 ? 0.86 : 1);
+        const x = Math.sin(a) * r;
+        const z = Math.cos(a) * r;
+        const y = ((i % 4) - 1.5) * (mobile ? 50 : 62) * st.spread + Math.sin(a * 2) * 10 * st.spread;
+        const depth = R ? (z + R) / (2 * R) : 1;
+        el.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${(0.35 + 0.65 * st.spread).toFixed(3)})`;
+        el.style.opacity = String((st.spread * (0.4 + 0.6 * depth)).toFixed(3));
+        el.style.zIndex = String(Math.round(z + 1000));
+        el.style.pointerEvents = st.spread > 0.6 ? "auto" : "none";
+      });
+      if (logoRef.current) logoRef.current.style.transform = `rotateX(${st.tilt.toFixed(1)}deg) rotateY(${(st.angle * 1.6).toFixed(1)}deg)`;
+    };
+    const tick = () => {
+      if (!st.drag) {
+        st.angle += st.vel;
+        st.vel *= 0.955;
+        // After the burst, keep a slow drift so it never looks frozen.
+        if (st.target === 1 && Math.abs(st.vel) < 0.12 && !reduce) st.vel = st.vel < 0 ? -0.12 : 0.12;
+        st.tilt += (-12 - st.tilt) * 0.04;
+      }
+      st.spread += (st.target - st.spread) * 0.06;
+      draw();
+      if (visible) raf = requestAnimationFrame(tick);
+    };
+    const io = new IntersectionObserver(([e]) => {
+      const was = visible;
+      visible = e.isIntersecting;
+      if (visible && !was) {
+        raf = requestAnimationFrame(tick);
+        // Nobody touched it after a few seconds: give it a spin ourselves so the ideas still come out.
+        if (!st.touched && !reduce) idleTimer = window.setTimeout(() => { if (!st.touched) { st.vel = 9; st.target = 1; } }, 2600);
+      }
+      if (!visible) { cancelAnimationFrame(raf); clearTimeout(idleTimer); }
+    }, { threshold: 0.25 });
+    io.observe(wrap);
+    draw();
+    return () => { io.disconnect(); cancelAnimationFrame(raf); clearTimeout(idleTimer); };
+  }, [R, mobile]);
+
+  const onDown = (e) => {
+    const st = sim.current;
+    st.drag = { x: e.clientX, y: e.clientY, lastX: e.clientX, t: performance.now() };
+    st.touched = true;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  };
+  const onMove = (e) => {
+    const st = sim.current;
+    if (!st.drag) return;
+    const dx = e.clientX - st.drag.lastX;
+    st.drag.lastX = e.clientX;
+    st.angle += dx * 0.45;
+    st.vel = dx * 0.45;
+    st.tilt = Math.max(-40, Math.min(20, -12 + (e.clientY - st.drag.y) * -0.15));
+    if (Math.abs(e.clientX - st.drag.x) > 12) { st.target = 1; if (!spun) setSpun(true); }
+  };
+  const onUp = (e) => {
+    const st = sim.current;
+    if (!st.drag) return;
+    const moved = Math.abs(e.clientX - st.drag.x);
+    st.drag = null;
+    // A plain click/tap on the logo flicks it, which also sends the ideas out.
+    if (moved < 6) { st.vel += 14; st.target = 1; if (!spun) setSpun(true); }
+  };
+
+  const face = { position: "absolute", inset: 0, borderRadius: 30, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontFamily: "'Fraunces', Georgia, serif", backfaceVisibility: "hidden" };
+  const size = mobile ? 104 : 140, depth = mobile ? 30 : 40;
+  return (
+    <div style={{ maxWidth: 1040, margin: "clamp(20px, 4vw, 40px) auto 0", padding: "0 clamp(16px, 5vw, 48px)", textAlign: "center" }}>
+      <div ref={wrapRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+        role="img" aria-label="The F-Minus logo. Spin it to see the ideas behind F-Minus."
+        style={{ position: "relative", height: mobile ? 360 : 440, perspective: 1100, cursor: "grab", touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
+        <div style={{ position: "absolute", left: "50%", top: "50%", transformStyle: "preserve-3d" }}>
+          {ORBIT_IDEAS.map((idea, i) => (
+            <button key={idea.t} data-orb="" onClick={() => setPicked(p => p === i ? -1 : i)} onPointerDown={e => e.stopPropagation()}
+              style={{ position: "absolute", left: 0, top: 0, opacity: 0, whiteSpace: "nowrap", padding: mobile ? "7px 12px" : "9px 16px", borderRadius: 999, fontFamily: "inherit", fontSize: mobile ? 13 : 15, fontWeight: 700, cursor: "pointer",
+                background: picked === i ? col.primary : T.surface, color: picked === i ? "#fff" : T.text, border: `1.5px solid ${picked === i ? col.primary : T.border}`, boxShadow: isDark ? "0 8px 24px rgba(0,0,0,.45)" : "0 8px 24px rgba(15,23,42,.12)", willChange: "transform, opacity" }}>
+              {idea.t}
+            </button>
+          ))}
+          <div ref={logoRef} style={{ position: "absolute", left: -size / 2, top: -size / 2, width: size, height: size, transformStyle: "preserve-3d", pointerEvents: "none" }}>
+            <div style={{ ...face, background: `linear-gradient(140deg, ${col.primary}, ${deep})`, transform: `translateZ(${depth / 2}px)`, fontSize: size * 0.62, boxShadow: `0 30px 60px ${col.primary}55`, textShadow: "0 3px 0 rgba(0,0,0,.15)" }}>F</div>
+            <div style={{ ...face, background: `linear-gradient(140deg, ${deep}, ${col.primary})`, transform: `rotateY(180deg) translateZ(${depth / 2}px)`, fontSize: size * 0.3 }}>F−</div>
+            {/* edges, so it reads as a solid tile while it turns */}
+            {[0, 90, 180, 270].map(r => (
+              <div key={r} style={{ position: "absolute", left: "50%", top: "50%", width: r % 180 ? size - 44 : depth, height: r % 180 ? depth : size - 44, marginLeft: -(r % 180 ? size - 44 : depth) / 2, marginTop: -(r % 180 ? depth : size - 44) / 2, background: deep, filter: "brightness(.8)",
+                transform: r % 180 ? `rotateX(90deg) translateZ(${r === 90 ? (size - 6) / 2 : -(size - 6) / 2}px)` : `rotateY(90deg) translateZ(${r === 0 ? (size - 6) / 2 : -(size - 6) / 2}px)` }} />
+            ))}
+          </div>
+        </div>
+      </div>
+      <div style={{ minHeight: 52, maxWidth: 520, margin: "-6px auto 0", fontSize: 15, lineHeight: 1.55, color: T.textMuted }}>
+        {picked >= 0
+          ? <><strong style={{ color: T.text }}>{ORBIT_IDEAS[picked].t}.</strong> {ORBIT_IDEAS[picked].d}</>
+          : spun ? "Tap any idea to read more." : "Grab the logo and give it a spin."}
+      </div>
+    </div>
+  );
+}
+
 function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   const deep = col.deep || col.primary;
   const goTo = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
@@ -3606,6 +3744,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   const css = `
     .lp-root { --lp-ease: cubic-bezier(.22,.61,.36,1); }
     .lp-root *, .lp-root *::before, .lp-root *::after { box-sizing: border-box; }
+    .lp-root h1, .lp-root h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 700 !important; letter-spacing: -0.015em !important; }
     @keyframes lpFade { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes lpFloat { 0%,100% { transform: translate(0,0); } 50% { transform: translate(0,-26px); } }
     @keyframes lpFloat2 { 0%,100% { transform: translate(0,0); } 50% { transform: translate(0,24px); } }
@@ -3699,9 +3838,19 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           </div>
         </div>
 
-        {/* floating product preview */}
-        <div className="lp-in" style={{ maxWidth: 760, margin: "clamp(36px, 6vw, 64px) auto 0", padding: "0 clamp(16px, 5vw, 48px)", animationDelay: ".34s" }}>
-          <div className="lp-preview" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 22, overflow: "hidden", boxShadow: `0 40px 90px ${isDark ? "rgba(0,0,0,.55)" : "rgba(15,23,42,.20)"}, 0 0 0 1px ${col.primary}12` }}>
+        <LogoOrbit col={col} isDark={isDark} T={T} mobile={mobile} />
+
+        {/* simple by design — why the app looks and works the way it does */}
+        <div id="simple" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
+          <div style={{ textAlign: "center", marginBottom: 30 }}>
+            <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Everything in one place, so your attention stays on learning</h2>
+            <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 680, margin: "16px auto 0", textWrap: "balance" }}>
+              Your working memory can only hold about four things at once. Every time you jump between apps, tabs, or menus, part of your focus stays stuck on the last thing, which psychologists call <em>attention residue</em>. So in F-Minus, your tutor, flashcards, notes, files, and calendar all live in the same place, laid out the same way every time. That limited attention goes to the material, not to finding your way around.
+            </p>
+          </div>
+        {/* the real app, big enough to actually see */}
+        <div style={{ margin: "0 0 26px" }}>
+          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 22, overflow: "hidden", boxShadow: `0 40px 90px ${isDark ? "rgba(0,0,0,.55)" : "rgba(15,23,42,.20)"}, 0 0 0 1px ${col.primary}12` }}>
             {/* window bar */}
             <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "12px 16px", borderBottom: `1px solid ${T.border}`, background: isDark ? "#ffffff08" : "#00000004" }}>
               <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#ff5f57" }} />
@@ -3721,15 +3870,6 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
             />
           </div>
         </div>
-
-        {/* simple by design — why the app looks and works the way it does */}
-        <div id="simple" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
-          <div style={{ textAlign: "center", marginBottom: 30 }}>
-            <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Everything in one place, so your attention stays on learning</h2>
-            <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 680, margin: "16px auto 0", textWrap: "balance" }}>
-              Your working memory can only hold about four things at once. Every time you jump between apps, tabs, or menus, part of your focus stays stuck on the last thing, which psychologists call <em>attention residue</em>. So in F-Minus, your tutor, flashcards, notes, files, and calendar all live in the same place, laid out the same way every time. That limited attention goes to the material, not to finding your way around.
-            </p>
-          </div>
           <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "repeat(2, 1fr)", gap: 18 }}>
             {[
               { t: "Everything in the same place", d: "One app, one layout, no hunting. Fewer switches means less time getting back on track. After an interruption, it takes about 23 minutes on average to fully return to a task.", icon: <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></> },
@@ -3765,14 +3905,57 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           </div>
         </div>
 
-        {/* mission */}
-        <div id="mission" style={{ maxWidth: 780, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", textAlign: "center", scrollMarginTop: 80 }}>
-          <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Built by students, built to last</h2>
-          <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 620, margin: "18px auto 0", textWrap: "balance" }}>
-            {mobile
-              ? "Most study apps help you pass the next test. We want habits that stay with you for life. Most study tools are made by adults guessing what students need. F-Minus is made by students who already know. An F-minus is the grade nobody wants, and we exist to make sure it never happens. We're a small team and we move very fast, and F-Minus stays free for every student."
-              : "Most study apps are built to get you through the next test. We're building something different: study habits that stay with you long after the grade is in. Most study tools are built by adults trying to guess what students need. F-Minus is a nonprofit built by students who already know, because every problem we solve is one we've lived ourselves. That's where the name comes from: an F-minus is the grade nobody wants, and F-Minus exists so it never happens to you. We're a small team and we move very fast. With no ads, F-Minus stays sustainable and free for every student, everywhere."}
-          </p>
+        {/* mission — in our own words, with a quote from each of us */}
+        <div id="mission" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
+          <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "1.15fr 1fr", gap: mobile ? 26 : 48, alignItems: "start" }}>
+            <div>
+              <h2 style={{ fontSize: "clamp(26px, 4.5vw, 40px)", fontWeight: 700, letterSpacing: "-0.01em", margin: 0, lineHeight: 1.12 }}>We built it the way we wanted it.</h2>
+              <p style={{ fontSize: 16, color: T.textMuted, lineHeight: 1.7, margin: "18px 0 0" }}>
+                We&apos;re two students, and we made F-Minus to be the study app we actually wanted to use: <strong style={{ color: T.text }}>free, accessible, powerful, and robust</strong>. Free means free, with no ads and nothing locked behind a paywall. Accessible means it works on whatever device you have.
+              </p>
+              <p style={{ fontSize: 16, color: T.textMuted, lineHeight: 1.7, margin: "14px 0 0" }}>
+                And we wanted it to be smart. The Tutor knows your sets, your notes, and your calendar, and it&apos;s proactive: it notices the test you mentioned, puts it on your calendar, and tells you what to review before it gets there.
+              </p>
+              <p style={{ fontSize: 16, color: T.textMuted, lineHeight: 1.7, margin: "14px 0 0" }}>
+                The name is a joke with a point. An F-minus is the grade nobody wants, and this app is here so you never get one.
+              </p>
+              <a href="/changelog" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 18, color: col.primary, fontWeight: 700, fontSize: 14.5, textDecoration: "none" }}>
+                See everything we&apos;ve shipped so far
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+              </a>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              {[
+                { q: "I was using four different apps just to study for one test, and none of them knew about each other. I wanted one place that knew what I was studying and helped before I asked. So we built it.", who: "William Hu", role: "Cofounder" },
+                { q: "Our rule from day one: every student gets the whole thing, for free. No ads, no premium tier. If it helps you learn, it should be free.", who: "Jai Rajwat", role: "Cofounder" },
+              ].map(f => (
+                <figure key={f.who} style={{ margin: 0, padding: "20px 22px", borderLeft: `3px solid ${col.primary}`, background: T.surface, borderRadius: "0 16px 16px 0" }}>
+                  <blockquote style={{ margin: 0, fontFamily: "'Fraunces', Georgia, serif", fontSize: 17.5, lineHeight: 1.5, color: T.text }}>&ldquo;{f.q}&rdquo;</blockquote>
+                  <figcaption style={{ marginTop: 10, fontSize: 13.5, color: T.textMuted }}><strong style={{ color: T.text }}>{f.who}</strong> · {f.role}</figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* what people say — real quotes from families using it */}
+        <div style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0" }}>
+          <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 700, letterSpacing: "-0.01em", margin: "0 0 26px" }}>What families are saying</h2>
+          <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "1.4fr 1fr", gap: 18 }}>
+            <figure style={{ margin: 0, padding: "clamp(24px, 4vw, 34px)", borderRadius: 22, background: `linear-gradient(140deg, ${col.primary}, ${deep})`, color: "#fff", gridRow: mobile ? "auto" : "span 2", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+              <blockquote style={{ margin: 0, fontFamily: "'Fraunces', Georgia, serif", fontSize: "clamp(20px, 2.6vw, 26px)", lineHeight: 1.4 }}>&ldquo;This app is awesome! My son uses it every day. Everything truly is connected, and in this era, this is what kids need.&rdquo;</blockquote>
+              <figcaption style={{ marginTop: 22, fontSize: 14, opacity: 0.92 }}><strong>Saijing Zheng</strong> · Mother of an 8th grader</figcaption>
+            </figure>
+            {[
+              { q: "It is so practical, everything is thought out for a student. It reminds me of what I needed to do when I was in school, but faster, helping me make time for other tasks.", who: "Wenjie Hu", role: "Parent" },
+              { q: "This app is really cool, it's tech.", who: "Shuhan Chen", role: "Student" },
+            ].map(t => (
+              <figure key={t.who} style={{ margin: 0, padding: "22px 24px", borderRadius: 22, background: T.surface, border: `1px solid ${T.border}` }}>
+                <blockquote style={{ margin: 0, fontSize: 16, lineHeight: 1.55, color: T.text }}>&ldquo;{t.q}&rdquo;</blockquote>
+                <figcaption style={{ marginTop: 12, fontSize: 13.5, color: T.textMuted }}><strong style={{ color: T.text }}>{t.who}</strong> · {t.role}</figcaption>
+              </figure>
+            ))}
+          </div>
         </div>
 
         {/* how it works */}
@@ -3945,7 +4128,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               </a>
             ))}
           </nav>
-          <span>© {new Date().getFullYear()} William Hu &amp; Jai Rajwat. All rights reserved. · F-Minus AI · Made for students</span>
+          <span>Made by William &amp; Jai, two students who wanted a better way to study. © {new Date().getFullYear()} F-Minus AI</span>
         </div>
       </div>
     </div>
