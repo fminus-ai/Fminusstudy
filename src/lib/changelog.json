@@ -3,12 +3,17 @@
  "versions": [
   {
    "date": "2026-12-30",
-   "title": "Search update",
+   "title": "Search, Accounts update",
    "changes": [
     {
      "kind": "improved",
      "area": "Search",
      "text": "Tells Google F-Minus's name, who makes it, and its main pages"
+    },
+    {
+     "kind": "improved",
+     "area": "Accounts",
+     "text": "New fminus.study/signup link opens straight to the create-account form, linked in the homepage footer and listed for Google"
     }
    ],
    "version": "1.5.28"
