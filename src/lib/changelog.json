@@ -2,7 +2,7 @@
  "generated": "2026-12-31",
  "versions": [
   {
-   "date": "2026-12-30",
+   "date": "2026-12-31",
    "title": "Homepage, Search update",
    "changes": [
     {
@@ -24,6 +24,11 @@
      "kind": "improved",
      "area": "Homepage",
      "text": "A 3D F-Minus logo you can spin that flings out the ideas behind the app (tap one to read it), our mission in our own words with quotes from William and Jai"
+    },
+    {
+     "kind": "improved",
+     "area": "Homepage",
+     "text": "The spinning 3D logo now has solid sides and rounded edges, so it looks like a real tile from every angle instead of a hollow shell"
     }
    ],
    "version": "1.5.28"
