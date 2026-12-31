@@ -1,6 +1,18 @@
 {
- "generated": "2026-12-26",
+ "generated": "2026-12-31",
  "versions": [
+  {
+   "date": "2026-12-30",
+   "title": "Search update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Search",
+     "text": "Tells Google F-Minus's name, who makes it, and its main pages"
+    }
+   ],
+   "version": "1.5.28"
+  },
   {
    "date": "2026-12-26",
    "title": "Tutor, Flashcards update",
