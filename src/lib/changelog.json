@@ -19,6 +19,16 @@
      "kind": "improved",
      "area": "Homepage",
      "text": "The intro fills the whole first screen, every section gets its own full screen, and the spinning logo only holds you for one turn"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add myinstants MCP server (.mcp.json) so every Claude Code session on the repo loads it"
+    },
+    {
+     "kind": "improved",
+     "area": "Homepage",
+     "text": "The first screen now shows real bits of the app floating around the headline (a flashcard, a Tutor reply, a test countdown, a streak) with a scroll hint"
     }
    ],
    "version": "1.5.29"
