@@ -31,7 +31,7 @@ export default function Image() {
               <radialGradient id="t" cx="0.8" cy="0.85" r="0.6"><stop offset="0" stopColor="#e6f1de" /><stop offset="1" stopColor="#fbf9f0" /></radialGradient>
             </defs>
             <rect x="107" y="107" width="1040" height="1040" rx="232" fill="url(#t)" stroke="rgba(0,0,0,0.10)" strokeWidth="14" />
-            <path d="M438 302 L975 302 L975 410 L560 410 L757 665 L940 665 L940 750 L822 750 L945 910 L840 940 L697 750 L508 750 L498 970 L358 1005 L432 310 Z M515 515 L632 665 L512 665 Z" fill="url(#g)" fillRule="evenodd" />
+            <path transform="matrix(0.9 0 0 0.9 62.7 62.7)" d="M438 302 L975 302 L975 410 L560 410 L757 665 L940 665 L940 750 L822 750 L945 910 L840 940 L697 750 L508 750 L498 970 L358 1005 L432 310 Z M515 515 L632 665 L512 665 Z" fill="url(#g)" fillRule="evenodd" />
           </svg>
           <div style={{ color: "#0f766e", fontSize: 34, fontWeight: 700, letterSpacing: -1 }}>
             F-Minus

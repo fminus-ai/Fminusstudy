@@ -3630,7 +3630,7 @@ function LogoOrbit({ col, isDark, T, mobile }) {
           <div ref={logoRef} style={{ position: "absolute", left: -size / 2, top: -size / 2, width: size, height: size, transformStyle: "preserve-3d", pointerEvents: "none" }}>
             {[0, 180].map(r => (
               <div key={"f" + r} style={{ ...face, background: FM_TILE_BG, border: "1px solid rgba(0,0,0,.08)", transform: `rotateY(${r}deg) translateZ(${depth / 2}px)`, boxShadow: r ? "none" : `0 30px 60px rgba(15,23,42,.18)` }}>
-                <FMinusLogo crop size="74%" />
+                <FMinusLogo crop size="67%" />
               </div>
             ))}
             {/* solid sides: a stack of thin rounded slices between the front and back faces, so the

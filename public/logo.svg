@@ -11,5 +11,5 @@
     </radialGradient>
   </defs>
   <rect x="100" y="100" width="1054" height="1054" rx="235" fill="url(#t)"/>
-  <path fill="url(#g)" fill-rule="evenodd" stroke="url(#g)" stroke-width="6" stroke-linejoin="round" d="M438 302 L975 302 L975 410 L560 410 L757 665 L940 665 L940 750 L822 750 L945 910 L840 940 L697 750 L508 750 L498 970 L358 1005 L432 310 Z M515 515 L632 665 L512 665 Z"/>
+  <path transform="matrix(0.9 0 0 0.9 62.7 62.7)" fill="url(#g)" fill-rule="evenodd" stroke="url(#g)" stroke-width="6" stroke-linejoin="round" d="M438 302 L975 302 L975 410 L560 410 L757 665 L940 665 L940 750 L822 750 L945 910 L840 940 L697 750 L508 750 L498 970 L358 1005 L432 310 Z M515 515 L632 665 L512 665 Z"/>
 </svg>

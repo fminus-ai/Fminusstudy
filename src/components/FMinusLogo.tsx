@@ -28,7 +28,7 @@ export default function FMinusLogo({ size = 34, tile = true, crop = false, class
         </radialGradient>
       </defs>
       {tile && !crop && <rect x="107" y="107" width="1040" height="1040" rx="232" fill={`url(#${id}t)`} stroke="rgba(0,0,0,0.10)" strokeWidth="14" />}
-      <path d={FM_GLYPH} fill={`url(#${id}g)`} fillRule="evenodd" stroke={`url(#${id}g)`} strokeWidth="6" strokeLinejoin="round" />
+      <path transform={crop ? undefined : "matrix(0.9 0 0 0.9 62.7 62.7)"} d={FM_GLYPH} fill={`url(#${id}g)`} fillRule="evenodd" stroke={`url(#${id}g)`} strokeWidth="6" strokeLinejoin="round" />
     </svg>
   );
 }
