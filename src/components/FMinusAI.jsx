@@ -3780,12 +3780,26 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
     .lp-root *, .lp-root *::before, .lp-root *::after { box-sizing: border-box; }
     /* the intro fills the first screen; other sections keep their normal spacing */
     .lp-sec.lp-hero { min-height: calc(100vh - 72px); min-height: calc(100svh - 72px); display: flex; flex-direction: column; justify-content: center; }
-    .lp-floats { position: absolute; inset: 0; pointer-events: none; }
-    .lp-float { position: absolute; text-align: left; background: var(--lp-surface); border: 1px solid var(--lp-border); border-radius: 16px; padding: 14px 16px; box-shadow: 0 18px 40px ${isDark ? "rgba(0,0,0,.4)" : "rgba(15,23,42,.10)"}; color: var(--lp-text); animation: lpBob 7s ease-in-out infinite; }
-    @keyframes lpBob { 0%,100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-12px) rotate(1deg); } }
+    .lp-hero-grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: clamp(32px, 4vw, 72px); align-items: center; }
+    .lp-hero-text { text-align: left; }
+    .lp-hero-visual { position: relative; perspective: 1600px; }
+    .lp-shot { transform: rotateY(-9deg) rotateX(3deg); transform-origin: left center; }
+    .lp-float { position: absolute; z-index: 2; text-align: left; background: var(--lp-surface); border: 1px solid var(--lp-border); border-radius: 16px; padding: 14px 16px; box-shadow: 0 18px 40px ${isDark ? "rgba(0,0,0,.45)" : "rgba(15,23,42,.14)"}; color: var(--lp-text); animation: lpBob 7s ease-in-out infinite; }
+    .lp-float-a { width: 270px; left: -40px; top: -28px; }
+    .lp-float-b { width: 250px; right: -28px; bottom: 18%; animation-delay: -2.5s; }
+    .lp-float-c { width: 215px; left: 8%; bottom: -34px; animation-delay: -5s; }
+    @keyframes lpBob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
     @keyframes lpCue { 0%,100% { transform: translate(-50%, 0); opacity: .7; } 50% { transform: translate(-50%, 6px); opacity: 1; } }
     .lp-scrollcue { animation: lpCue 2.2s ease-in-out infinite; }
-    @media (max-width: 1180px) { .lp-floats { display: none; } }
+    @media (max-width: 1100px) {
+      .lp-hero-grid { grid-template-columns: 1fr; }
+      .lp-hero-text { text-align: center; }
+      .lp-hero-text p { margin-left: auto !important; margin-right: auto !important; }
+      .lp-hero-text > div { justify-content: center !important; }
+      .lp-shot { transform: none; }
+      .lp-float { display: none; }
+      .lp-hero-visual { max-width: 720px; margin: 0 auto; }
+    }
     @media (prefers-reduced-motion: reduce) { .lp-float, .lp-scrollcue { animation: none !important; } }
     .lp-root h1, .lp-root h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 700 !important; letter-spacing: -0.015em !important; }
     @keyframes lpFade { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
@@ -3807,7 +3821,8 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
     .lp-navlinks { display: flex; gap: 26px; }
     .lp-navlink { background: none; border: none; cursor: pointer; font-family: inherit; font-size: 14.5px; font-weight: 600; color: var(--lp-muted); padding: 6px 2px; transition: color .18s ease; }
     .lp-navlink:hover { color: var(--lp-p); }
-    @media (max-width: 860px) { .lp-navlinks { display: none; } }
+    .lp-navlink { white-space: nowrap; }
+    @media (max-width: 1180px) { .lp-navlinks { display: none !important; } }
     /* On phones, drop the logo badge and Donate pill so the brand name and the
        Sign in / Sign up CTAs stop getting squeezed onto multiple lines. */
     @media (max-width: 560px) { .lp-brand-badge, .lp-donate-nav { display: none !important; } }
@@ -3865,11 +3880,40 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* hero */}
-        <div className="lp-sec lp-hero" style={{ position: "relative", textAlign: "center", padding: "24px clamp(16px, 5vw, 48px)" }}>
-          {/* little pieces of the real app floating around the headline, so the first screen
-              shows what F-Minus actually looks like (wide screens only) */}
-          <div className="lp-floats" aria-hidden="true">
-            <div className="lp-float" style={{ left: "4%", top: "12%", animationDelay: "0s", width: 250 }}>
+        <div className="lp-sec lp-hero" style={{ position: "relative", padding: "24px clamp(16px, 5vw, 56px)" }}>
+          <div className="lp-hero-grid" style={{ maxWidth: 1320, margin: "0 auto", width: "100%" }}>
+          <div className="lp-hero-text">
+          <h1 className="lp-in" style={{ fontSize: mobile ? "clamp(38px, 9vw, 52px)" : "clamp(48px, 4.6vw, 84px)", fontWeight: 800, lineHeight: 1.04, margin: 0, letterSpacing: "-0.03em", textWrap: "balance", animationDelay: ".05s" }}>
+            Study habits that{" "}
+            <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>last for life</span>
+          </h1>
+          <p className="lp-in" style={{ fontSize: "clamp(16px, 2.4vw, 20px)", color: T.textMuted, lineHeight: 1.55, maxWidth: 560, margin: mobile ? "22px auto 0" : "24px 0 0", textWrap: "balance", animationDelay: ".12s" }}>
+            {mobile
+              ? "Not just cramming to pass the next grade. An AI tutor, flashcards, spaced review, calendar, and notes in one free app, built by students to make learning stick."
+              : "Not just cramming to pass the next grade. An AI tutor, flashcards, spaced review, calendar, notes, and more in one free app, built by students around active recall, the method research shows can boost retention up to 4.3× over re-reading."}
+          </p>
+          <div className="lp-in" style={{ display: "flex", gap: 12, justifyContent: mobile ? "center" : "flex-start", flexWrap: "wrap", marginTop: 36, animationDelay: ".19s" }}>
+            <button onClick={onGetStarted} className="lp-cta" style={{ padding: "14px 28px", borderRadius: 13, fontSize: 15.5 }}>Get started, it's free</button>
+            <button onClick={onSignIn} className="lp-ghost" style={{ padding: "14px 26px", borderRadius: 13, fontSize: 15.5 }}>I already have an account</button>
+          </div>
+          </div>
+          {/* the real app: a screenshot of the Home screen, with a couple of live-looking pieces
+              (a Tutor reply, a flashcard, a streak) overlapping its edges */}
+          <div className="lp-hero-visual lp-in" style={{ animationDelay: ".2s" }}>
+            <div className="lp-shot" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, overflow: "hidden", boxShadow: `0 40px 90px ${isDark ? "rgba(0,0,0,.55)" : "rgba(15,23,42,.18)"}` }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "10px 14px", borderBottom: `1px solid ${T.border}`, background: isDark ? "#ffffff08" : "#00000004" }}>
+                <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#ff5f57" }} />
+                <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#febc2e" }} />
+                <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#28c840" }} />
+                <span style={{ marginLeft: 10, fontSize: 12, color: T.textMuted, fontWeight: 600 }}>fminus.study</span>
+              </div>
+              <img src="/hero-app.webp" alt="The F-Minus home screen: a 12-day streak, 9 flashcards due for review, quick links to flashcards, the Tutor, the calendar and the resource bin, a Quick 5 practice burst, and the next test in 8 days." width={2000} height={1250} decoding="async" style={{ display: "block", width: "100%", height: "auto" }} />
+            </div>
+            <div className="lp-float lp-float-a" aria-hidden="true">
+              <div style={{ display: "flex", justifyContent: "flex-end" }}><span style={{ background: `linear-gradient(135deg, ${col.primary}, ${deep})`, color: "#fff", padding: "7px 12px", borderRadius: "12px 12px 3px 12px", fontSize: 12.5, fontWeight: 600 }}>I have a bio test friday</span></div>
+              <div style={{ marginTop: 8, background: isDark ? "#ffffff0d" : "#00000008", padding: "8px 12px", borderRadius: "12px 12px 12px 3px", fontSize: 12.5 }}>Added &ldquo;Bio Test&rdquo; to Friday. Want a quick quiz now?</div>
+            </div>
+            <div className="lp-float lp-float-b" aria-hidden="true">
               <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, marginBottom: 6 }}>Flashcards · Biology</div>
               <div style={{ fontWeight: 800, fontSize: 17 }}>Mitochondria</div>
               <div style={{ fontSize: 13, color: T.textMuted, marginTop: 4 }}>Makes ATP, the cell&apos;s energy</div>
@@ -3878,19 +3922,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
                 <span style={{ flex: 1, textAlign: "center", fontSize: 11.5, fontWeight: 700, padding: "6px 0", borderRadius: 8, background: isDark ? "#22c55e22" : "#dcfce7", color: "#16a34a" }}>Got it</span>
               </div>
             </div>
-            <div className="lp-float" style={{ left: "9%", bottom: "14%", animationDelay: "-3s", width: 230 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ width: 40, height: 40, borderRadius: 10, background: isDark ? col.primary + "22" : col.light, color: col.primary, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>
-                  <span style={{ fontSize: 9, fontWeight: 800 }}>FRI</span><span style={{ fontSize: 16, fontWeight: 800 }}>9</span>
-                </div>
-                <div><div style={{ fontWeight: 800, fontSize: 14.5 }}>Chem Final</div><div style={{ fontSize: 12, color: T.textMuted }}>in 3 days · 2 sets to review</div></div>
-              </div>
-            </div>
-            <div className="lp-float" style={{ right: "4%", top: "14%", animationDelay: "-1.5s", width: 260 }}>
-              <div style={{ display: "flex", justifyContent: "flex-end" }}><span style={{ background: `linear-gradient(135deg, ${col.primary}, ${deep})`, color: "#fff", padding: "7px 12px", borderRadius: "12px 12px 3px 12px", fontSize: 12.5, fontWeight: 600 }}>I have a bio test friday</span></div>
-              <div style={{ marginTop: 8, background: isDark ? "#ffffff0d" : "#00000008", padding: "8px 12px", borderRadius: "12px 12px 12px 3px", fontSize: 12.5 }}>Added &ldquo;Bio Test&rdquo; to Friday. Want a quick quiz now?</div>
-            </div>
-            <div className="lp-float" style={{ right: "8%", bottom: "16%", animationDelay: "-4.5s", width: 210 }}>
+            <div className="lp-float lp-float-c" aria-hidden="true">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <div><div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted }}>Streak</div><div style={{ fontWeight: 800, fontSize: 20 }}>12 days</div></div>
                 <div style={{ textAlign: "right" }}><div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted }}>Quick 5</div><div style={{ fontWeight: 800, fontSize: 20, color: col.primary }}>4/5</div></div>
@@ -3898,22 +3930,8 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               <div style={{ display: "flex", gap: 4, marginTop: 10 }}>{[1, 1, 1, 1, 1, 1, 0].map((on, k) => <span key={k} style={{ flex: 1, height: 6, borderRadius: 3, background: on ? col.primary : (isDark ? "#ffffff1a" : "#e5e7eb") }} />)}</div>
             </div>
           </div>
-          <div style={{ position: "relative", maxWidth: 700, margin: "0 auto" }}>
-          <h1 className="lp-in" style={{ fontSize: "clamp(38px, 7vw, 66px)", fontWeight: 800, lineHeight: 1.04, margin: 0, letterSpacing: "-0.03em", textWrap: "balance", animationDelay: ".05s" }}>
-            Study habits that{" "}
-            <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>last for life</span>
-          </h1>
-          <p className="lp-in" style={{ fontSize: "clamp(16px, 2.4vw, 20px)", color: T.textMuted, lineHeight: 1.55, maxWidth: 600, margin: "24px auto 0", textWrap: "balance", animationDelay: ".12s" }}>
-            {mobile
-              ? "Not just cramming to pass the next grade. An AI tutor, flashcards, spaced review, calendar, and notes in one free app, built by students to make learning stick."
-              : "Not just cramming to pass the next grade. An AI tutor, flashcards, spaced review, calendar, notes, and more in one free app, built by students around active recall, the method research shows can boost retention up to 4.3× over re-reading."}
-          </p>
-          <div className="lp-in" style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 36, animationDelay: ".19s" }}>
-            <button onClick={onGetStarted} className="lp-cta" style={{ padding: "14px 28px", borderRadius: 13, fontSize: 15.5 }}>Get started, it's free</button>
-            <button onClick={onSignIn} className="lp-ghost" style={{ padding: "14px 26px", borderRadius: 13, fontSize: 15.5 }}>I already have an account</button>
           </div>
-          </div>
-          <div className="lp-scrollcue" aria-hidden="true" style={{ position: "absolute", left: "50%", bottom: 22, transform: "translateX(-50%)", fontSize: 12.5, fontWeight: 600, color: T.textMuted, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+          <div className="lp-scrollcue" aria-hidden="true" style={{ position: "absolute", left: "50%", bottom: 18, transform: "translateX(-50%)", fontSize: 12.5, fontWeight: 600, color: T.textMuted, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
             Scroll
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg>
           </div>
@@ -3929,28 +3947,6 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               Your working memory can only hold about four things at once. Every time you jump between apps, tabs, or menus, part of your focus stays stuck on the last thing, which psychologists call <em>attention residue</em>. So in F-Minus, your tutor, flashcards, notes, files, and calendar all live in the same place, laid out the same way every time. That limited attention goes to the material, not to finding your way around.
             </p>
           </div>
-        {/* the real app, big enough to actually see */}
-        <div style={{ margin: "0 0 26px" }}>
-          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 22, overflow: "hidden", boxShadow: `0 40px 90px ${isDark ? "rgba(0,0,0,.55)" : "rgba(15,23,42,.20)"}, 0 0 0 1px ${col.primary}12` }}>
-            {/* window bar */}
-            <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "12px 16px", borderBottom: `1px solid ${T.border}`, background: isDark ? "#ffffff08" : "#00000004" }}>
-              <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#ff5f57" }} />
-              <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#febc2e" }} />
-              <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#28c840" }} />
-              <span style={{ marginLeft: 10, fontSize: 12, color: T.textMuted, fontWeight: 600 }}>F-Minus · Home</span>
-            </div>
-            {/* window body — real screenshot of the app home screen */}
-            <img
-              src="/landing-preview.png"
-              alt="The F-Minus home screen: a welcome banner with a study streak, quick activities for flashcards, tutor, calendar, and the resource bin, a Quick 5 practice burst, and your study sets."
-              loading="lazy"
-              decoding="async"
-              width={1920}
-              height={931}
-              style={{ display: "block", width: "100%", height: "auto" }}
-            />
-          </div>
-        </div>
           <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "repeat(2, 1fr)", gap: 18 }}>
             {[
               { t: "Everything in the same place", d: "One app, one layout, no hunting. Fewer switches means less time getting back on track. After an interruption, it takes about 23 minutes on average to fully return to a task.", icon: <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></> },
