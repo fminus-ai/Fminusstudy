@@ -3,7 +3,7 @@
 import changelogLatest from "@/lib/changelog-latest.json";
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment, useDeferredValue, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import FMinusLogo, { FM_GLYPH, FM_GREEN, FM_CREAM } from "@/components/FMinusLogo";
+import FMinusLogo, { FM_TILE_BG } from "@/components/FMinusLogo";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
 import DOMPurify from "dompurify";
@@ -3629,8 +3629,8 @@ function LogoOrbit({ col, isDark, T, mobile }) {
           ))}
           <div ref={logoRef} style={{ position: "absolute", left: -size / 2, top: -size / 2, width: size, height: size, transformStyle: "preserve-3d", pointerEvents: "none" }}>
             {[0, 180].map(r => (
-              <div key={"f" + r} style={{ ...face, background: FM_CREAM, border: "1px solid rgba(0,0,0,.08)", transform: `rotateY(${r}deg) translateZ(${depth / 2}px)`, boxShadow: r ? "none" : `0 30px 60px rgba(15,23,42,.18)` }}>
-                <svg width="74%" height="74%" viewBox="300 260 700 790" aria-hidden="true"><path d={FM_GLYPH} fill={FM_GREEN} fillRule="evenodd" stroke={FM_GREEN} strokeWidth="6" strokeLinejoin="round" /></svg>
+              <div key={"f" + r} style={{ ...face, background: FM_TILE_BG, border: "1px solid rgba(0,0,0,.08)", transform: `rotateY(${r}deg) translateZ(${depth / 2}px)`, boxShadow: r ? "none" : `0 30px 60px rgba(15,23,42,.18)` }}>
+                <FMinusLogo crop size="74%" />
               </div>
             ))}
             {/* solid sides: a stack of thin rounded slices between the front and back faces, so the
