@@ -3,12 +3,17 @@
  "versions": [
   {
    "date": "2026-12-31",
-   "title": "Homepage update",
+   "title": "Homepage, Logo update",
    "changes": [
     {
      "kind": "fixed",
      "area": "Homepage",
      "text": "New first screen — headline on the left and a real, full-size look at the app on the right with a Tutor reply, a flashcard and a streak card overlapping it"
+    },
+    {
+     "kind": "improved",
+     "area": "Logo",
+     "text": "The new F-Minus logo designed by William is now everywhere — browser tab, home-screen app icon, homepage, the app sidebar, sign-in, legal pages, link previews"
     }
    ],
    "version": "1.5.30"
