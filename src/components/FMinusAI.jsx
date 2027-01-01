@@ -9799,7 +9799,7 @@ function printFlashcards(set) {
   const cards = (set.cards || []).filter(c => (c.term || "").trim() || (c.def || "").trim() || c.image);
   if (!cards.length) return false;
   const esc = (t) => String(t || "").replace(/\{\{\/?[a-z]+(?::[^}]*)?\}\}/gi, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
-  const data = JSON.stringify(cards.map(c => ({ t: esc(c.term), d: esc(c.def), img: typeof c.image === "string" && /^(data:image\/|https:)/.test(c.image) ? c.image : "" }))).replace(/</g, "\\u003c");
+  const data = JSON.stringify(cards.map(c => ({ t: esc(c.term), d: esc(c.def), img: typeof c.image === "string" && /^(data:image\/|https:)[^"'<>\s\\]*$/.test(c.image) ? c.image : "" }))).replace(/</g, "\\u003c");
   const title = esc(set.title || "Flashcards");
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title} — printable flashcards</title>
 <style>

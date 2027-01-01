@@ -12,7 +12,9 @@ export const maxDuration = 300;
 // for rate-limiting, but requests are only *rejected* for missing/invalid auth once the flag is
 // set — so turning the gate on is a deliberate env change, verified against a live token first,
 // rather than something that can silently lock every user out of the tutor on deploy.
-const REQUIRE_AUTH = process.env.AI_REQUIRE_AUTH === "true";
+// Now ON by default (every AI call in the app already sends the token); AI_REQUIRE_AUTH=false is
+// the emergency off switch. Without it anyone could script this route as a free Gemini proxy.
+const REQUIRE_AUTH = process.env.AI_REQUIRE_AUTH !== "false";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 // Server-side client used only to validate tokens (no session persistence). The anon key is
@@ -264,6 +266,32 @@ const MAX_URL_TEXT_CHARS = 500_000; // whole pages, even long ones — still bou
 // DNS to catch a hostname that merely resolves to one — a fuller SSRF defense would need that
 // lookup. Good enough for what this feature actually does; not a substitute for a real egress
 // allowlist if this endpoint's scope ever grows beyond "fetch one article a student pasted."
+// Private/internal address ranges (IPv4 + IPv6) a fetched page must never resolve to.
+function isPrivateIp(ip: string): boolean {
+  const v = ip.toLowerCase().replace(/^::ffff:/, "");
+  const m = v.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+  }
+  return v === "::" || v === "::1" || /^f[cd]/.test(v) || /^fe[89ab]/.test(v);
+}
+
+// Resolves the hostname and rejects it if ANY address is internal — catches names that merely
+// point at a private IP, and odd IP spellings (decimal, hex, IPv6) that the string check misses.
+async function resolvesPublic(raw: string): Promise<boolean> {
+  if (!isFetchableUrl(raw)) return false;
+  const host = new URL(raw).hostname.replace(/^\[|\]$/g, "");
+  try {
+    const { lookup } = await import("node:dns/promises");
+    const addrs = await lookup(host, { all: true });
+    return addrs.length > 0 && addrs.every((a) => !isPrivateIp(a.address));
+  } catch {
+    return false;
+  }
+}
+
 function isFetchableUrl(raw: string): boolean {
   let u: URL;
   try { u = new URL(raw); } catch { return false; }
@@ -463,14 +491,26 @@ export async function POST(req: NextRequest) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), URL_FETCH_TIMEOUT_MS);
       try {
-        resp = await fetch(rawUrl, {
-          signal: ctrl.signal,
-          redirect: "follow",
-          // Plenty of sites (Newsela included) serve a bare/blocked response to a request with
-          // no User-Agent at all — a plain, real-browser-looking one avoids that without
-          // pretending to be any specific browser/version.
-          headers: { "User-Agent": "Mozilla/5.0 (compatible; FMinusAI/1.0)" },
-        });
+        // Redirects are followed by hand (max 5) so every hop gets the same internal-address
+        // check — an automatic follow would let a public page bounce the server to a private one.
+        let target = rawUrl;
+        for (let hop = 0; ; hop++) {
+          if (!(await resolvesPublic(target))) {
+            return NextResponse.json({ error: { message: "That link can't be read." } }, { status: 400 });
+          }
+          resp = await fetch(target, {
+            signal: ctrl.signal,
+            redirect: "manual",
+            // Plenty of sites (Newsela included) serve a bare/blocked response to a request with
+            // no User-Agent at all — a plain, real-browser-looking one avoids that without
+            // pretending to be any specific browser/version.
+            headers: { "User-Agent": "Mozilla/5.0 (compatible; FMinusAI/1.0)" },
+          });
+          const loc = resp.status >= 300 && resp.status < 400 ? resp.headers.get("location") : null;
+          if (!loc) break;
+          if (hop >= 5) return NextResponse.json({ error: { message: "That link redirects too many times." } }, { status: 400 });
+          target = new URL(loc, target).toString();
+        }
       } finally {
         clearTimeout(timer);
       }

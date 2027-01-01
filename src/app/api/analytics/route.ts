@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 // ---- Research/usage-analytics reporting ------------------------------------------------------
 // Reads from the `events` table (see supabase/events.sql) using the service_role key, which
@@ -35,7 +36,8 @@ export async function GET(req: NextRequest) {
       { status: 500 }
     );
   }
-  if (key !== SECRET) {
+  const h = (v: string) => createHash("sha256").update(v).digest();
+  if (!key || !timingSafeEqual(h(key), h(SECRET))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   if (!SB_URL || !SERVICE_KEY) {
