@@ -3,6 +3,7 @@
 import changelogLatest from "@/lib/changelog-latest.json";
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useContext, createContext, Fragment, useDeferredValue, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import FMinusLogo, { FM_GLYPH, FM_GREEN, FM_CREAM } from "@/components/FMinusLogo";
 import * as XLSX from "xlsx";
 import * as mammothNS from "mammoth";
 import DOMPurify from "dompurify";
@@ -3356,7 +3357,7 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
   const Header = ({ title, sub }) => (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
-        <div style={{ width: 38, height: 38, borderRadius: 11, background: `linear-gradient(135deg, ${col.primary}, ${col.primary}aa)`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 18 }}>F</div>
+        <FMinusLogo size={38} />
         <div style={{ fontWeight: 800, fontSize: 20, color: T.text }}>F-Minus</div>
       </div>
       <div style={{ fontSize: 18, fontWeight: 800, color: T.text, marginTop: 18 }}>{title}</div>
@@ -3503,7 +3504,6 @@ const ORBIT_IDEAS = [
   { t: "Focus mode", d: "Full screen, no tabs, no distractions. Leaving takes a 5-second pause." },
 ];
 function LogoOrbit({ col, isDark, T, mobile }) {
-  const deep = col.deep || col.primary;
   const scrollRef = useRef(null);
   const wrapRef = useRef(null);
   const logoRef = useRef(null);
@@ -3609,7 +3609,7 @@ function LogoOrbit({ col, isDark, T, mobile }) {
   };
 
   const size = mobile ? 150 : 230, depth = mobile ? 40 : 60, rad = Math.round(size * 0.22);
-  const sideColor = isDark ? "#0b5f58" : "#0c6b63";
+  const sideColor = "#e4dcc6"; // the cream tile's edge
   const face = { position: "absolute", inset: 0, borderRadius: rad, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontFamily: "'Fraunces', Georgia, serif", backfaceVisibility: "hidden" };
   return (
     // Tall outer box + sticky inner box: the logo stays pinned on screen while you scroll through
@@ -3628,8 +3628,11 @@ function LogoOrbit({ col, isDark, T, mobile }) {
             </button>
           ))}
           <div ref={logoRef} style={{ position: "absolute", left: -size / 2, top: -size / 2, width: size, height: size, transformStyle: "preserve-3d", pointerEvents: "none" }}>
-            <div style={{ ...face, background: `linear-gradient(140deg, ${col.primary}, ${deep})`, transform: `translateZ(${depth / 2}px)`, fontSize: size * 0.62, boxShadow: `0 30px 60px ${col.primary}55`, textShadow: "0 3px 0 rgba(0,0,0,.15)" }}>F</div>
-            <div style={{ ...face, background: `linear-gradient(140deg, ${deep}, ${col.primary})`, transform: `rotateY(180deg) translateZ(${depth / 2}px)`, fontSize: size * 0.62, textShadow: "0 3px 0 rgba(0,0,0,.15)" }}>F</div>
+            {[0, 180].map(r => (
+              <div key={"f" + r} style={{ ...face, background: FM_CREAM, border: "1px solid rgba(0,0,0,.08)", transform: `rotateY(${r}deg) translateZ(${depth / 2}px)`, boxShadow: r ? "none" : `0 30px 60px rgba(15,23,42,.18)` }}>
+                <svg width="74%" height="74%" viewBox="300 260 700 790" aria-hidden="true"><path d={FM_GLYPH} fill={FM_GREEN} fillRule="evenodd" stroke={FM_GREEN} strokeWidth="6" strokeLinejoin="round" /></svg>
+              </div>
+            ))}
             {/* solid sides: a stack of thin rounded slices between the front and back faces, so the
                 edge (rounded corners included) stays filled at every angle */}
             {Array.from({ length: depth + 1 }, (_, k) => {
@@ -3839,7 +3842,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
 
   const brandMark = (
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <div className="lp-brand-badge" style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg, ${col.primary}, ${deep})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 17, boxShadow: `0 6px 16px ${col.primary}44` }}>F</div>
+      <FMinusLogo size={36} className="lp-brand-badge" style={{ filter: "drop-shadow(0 4px 10px rgba(15,23,42,.12))" }} />
       <div style={{ fontWeight: 800, fontSize: 18, color: T.text, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>F-Minus</div>
     </div>
   );
@@ -7636,7 +7639,7 @@ export default function FMinusAI({ initialAuth } = {}) {
         }}>
         {/* Logo */}
         <div style={{ height: 56, display: "flex", alignItems: "center", padding: minimalMode ? "0 16px" : "0 14px", borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflow: "hidden" }}>
-          <div style={{ width: minimalMode ? 22 : 24, height: minimalMode ? 22 : 24, borderRadius: 6, background: col.primary, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 12, fontWeight: minimalMode ? 500 : 800 }}>F</div>
+          <FMinusLogo size={minimalMode ? 24 : 26} />
           {sidebarExpanded && <span className={minimalMode ? "" : ""} style={{ marginLeft: 10, fontWeight: minimalMode ? 500 : 800, fontSize: minimalMode ? 14 : 15, color: col.primary, whiteSpace: "nowrap", animation: sidebarHovered && !minimalMode ? "fadeIn 0.15s ease" : "none" }}>{minimalMode ? "F-Minus" : "F-Minus"}</span>}
         </div>
 
@@ -28299,7 +28302,7 @@ function TourIntro({ onYes, onNo, col, isDark }) {
         borderRadius: 20, padding: "34px 28px", boxShadow: "0 24px 60px rgba(0,0,0,0.4)",
         animation: "rise 0.3s cubic-bezier(.22,.61,.36,1) both",
       }}>
-        <div style={{ width: 56, height: 56, borderRadius: 14, background: col.primary, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30, fontWeight: 800, margin: "0 auto 14px" }}>F</div>
+        <FMinusLogo size={60} style={{ margin: "0 auto 14px" }} />
         <div style={{ fontWeight: 800, fontSize: 22, marginBottom: 10 }}>Welcome to F-Minus</div>
         <div style={{ fontSize: 14, lineHeight: 1.6, opacity: 0.85, marginBottom: 24 }}>
           Take a 1-minute tour of everything F-Minus can do — the Tutor, flashcards, your calendar, Focus mode, Forums, and more.

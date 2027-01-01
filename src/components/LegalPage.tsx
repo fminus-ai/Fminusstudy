@@ -1,4 +1,5 @@
 import Link from "next/link";
+import FMinusLogo from "@/components/FMinusLogo";
 import BackToSite from "@/components/BackToSite";
 import type { ReactNode } from "react";
 
@@ -59,7 +60,7 @@ export default function LegalPage({
       <div className="legal-wrap">
         <div className="legal-top">
           <Link href="/" className="legal-brand">
-            <span className="legal-badge">F</span>
+            <FMinusLogo size={30} />
             F-Minus
           </Link>
           <BackToSite className="legal-back" />
