@@ -3609,6 +3609,7 @@ function LogoOrbit({ col, isDark, T, mobile }) {
   };
 
   const size = mobile ? 150 : 230, depth = mobile ? 40 : 60, rad = Math.round(size * 0.22);
+  const sideColor = isDark ? "#0b5f58" : "#0c6b63";
   const face = { position: "absolute", inset: 0, borderRadius: rad, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontFamily: "'Fraunces', Georgia, serif", backfaceVisibility: "hidden" };
   return (
     // Tall outer box + sticky inner box: the logo stays pinned on screen while you scroll through
@@ -3631,9 +3632,16 @@ function LogoOrbit({ col, isDark, T, mobile }) {
             <div style={{ ...face, background: `linear-gradient(140deg, ${deep}, ${col.primary})`, transform: `rotateY(180deg) translateZ(${depth / 2}px)`, fontSize: size * 0.62, textShadow: "0 3px 0 rgba(0,0,0,.15)" }}>F</div>
             {/* solid sides: a stack of thin rounded slices between the front and back faces, so the
                 edge (rounded corners included) stays filled at every angle */}
-            {Array.from({ length: Math.round(depth / 2) + 1 }, (_, k) => {
-              const z = (-depth / 2 + (k / Math.round(depth / 2)) * depth) * 0.97;
-              return <div key={k} style={{ position: "absolute", inset: 0, borderRadius: rad, background: deep, filter: `brightness(${0.62 + 0.18 * Math.abs(z) / (depth / 2)})`, transform: `translateZ(${z.toFixed(2)}px)` }} />;
+            {Array.from({ length: depth + 1 }, (_, k) => {
+              const z = (-depth / 2 + (k / depth) * depth) * 0.98;
+              return <div key={k} style={{ position: "absolute", inset: 0, borderRadius: rad, background: sideColor, transform: `translateZ(${z.toFixed(2)}px)` }} />;
+            })}
+            {/* four flat walls along the straight edges */}
+            {[0, 90, 180, 270].map(r => {
+              const len = size - 2 * rad + 2;
+              const vertical = r === 0 || r === 180;
+              return <div key={"w" + r} style={{ position: "absolute", left: "50%", top: "50%", width: vertical ? depth : len, height: vertical ? len : depth, marginLeft: -(vertical ? depth : len) / 2, marginTop: -(vertical ? len : depth) / 2, background: sideColor,
+                transform: vertical ? `rotateY(90deg) translateZ(${r === 0 ? size / 2 - 0.5 : -(size / 2 - 0.5)}px)` : `rotateX(90deg) translateZ(${r === 90 ? size / 2 - 0.5 : -(size / 2 - 0.5)}px)` }} />;
             })}
           </div>
         </div>
@@ -3770,9 +3778,15 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   const css = `
     .lp-root { --lp-ease: cubic-bezier(.22,.61,.36,1); }
     .lp-root *, .lp-root *::before, .lp-root *::after { box-sizing: border-box; }
-    /* every section fills the screen, content centered in it */
-    .lp-sec { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; justify-content: center; padding-top: 72px !important; padding-bottom: 72px !important; }
-    .lp-sec.lp-hero { min-height: calc(100vh - 72px); min-height: calc(100svh - 72px); padding-top: 24px !important; padding-bottom: 24px !important; }
+    /* the intro fills the first screen; other sections keep their normal spacing */
+    .lp-sec.lp-hero { min-height: calc(100vh - 72px); min-height: calc(100svh - 72px); display: flex; flex-direction: column; justify-content: center; }
+    .lp-floats { position: absolute; inset: 0; pointer-events: none; }
+    .lp-float { position: absolute; text-align: left; background: var(--lp-surface); border: 1px solid var(--lp-border); border-radius: 16px; padding: 14px 16px; box-shadow: 0 18px 40px ${isDark ? "rgba(0,0,0,.4)" : "rgba(15,23,42,.10)"}; color: var(--lp-text); animation: lpBob 7s ease-in-out infinite; }
+    @keyframes lpBob { 0%,100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-12px) rotate(1deg); } }
+    @keyframes lpCue { 0%,100% { transform: translate(-50%, 0); opacity: .7; } 50% { transform: translate(-50%, 6px); opacity: 1; } }
+    .lp-scrollcue { animation: lpCue 2.2s ease-in-out infinite; }
+    @media (max-width: 1180px) { .lp-floats { display: none; } }
+    @media (prefers-reduced-motion: reduce) { .lp-float, .lp-scrollcue { animation: none !important; } }
     .lp-root h1, .lp-root h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 700 !important; letter-spacing: -0.015em !important; }
     @keyframes lpFade { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes lpFloat { 0%,100% { transform: translate(0,0); } 50% { transform: translate(0,-26px); } }
@@ -3851,7 +3865,40 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* hero */}
-        <div className="lp-sec lp-hero" style={{ textAlign: "center", padding: "24px clamp(16px, 5vw, 48px)", maxWidth: 840, margin: "0 auto" }}>
+        <div className="lp-sec lp-hero" style={{ position: "relative", textAlign: "center", padding: "24px clamp(16px, 5vw, 48px)" }}>
+          {/* little pieces of the real app floating around the headline, so the first screen
+              shows what F-Minus actually looks like (wide screens only) */}
+          <div className="lp-floats" aria-hidden="true">
+            <div className="lp-float" style={{ left: "4%", top: "12%", animationDelay: "0s", width: 250 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, marginBottom: 6 }}>Flashcards · Biology</div>
+              <div style={{ fontWeight: 800, fontSize: 17 }}>Mitochondria</div>
+              <div style={{ fontSize: 13, color: T.textMuted, marginTop: 4 }}>Makes ATP, the cell&apos;s energy</div>
+              <div style={{ display: "flex", gap: 6, marginTop: 12 }}>
+                <span style={{ flex: 1, textAlign: "center", fontSize: 11.5, fontWeight: 700, padding: "6px 0", borderRadius: 8, background: isDark ? "#ef444422" : "#fee2e2", color: "#dc2626" }}>Didn&apos;t know</span>
+                <span style={{ flex: 1, textAlign: "center", fontSize: 11.5, fontWeight: 700, padding: "6px 0", borderRadius: 8, background: isDark ? "#22c55e22" : "#dcfce7", color: "#16a34a" }}>Got it</span>
+              </div>
+            </div>
+            <div className="lp-float" style={{ left: "9%", bottom: "14%", animationDelay: "-3s", width: 230 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 40, height: 40, borderRadius: 10, background: isDark ? col.primary + "22" : col.light, color: col.primary, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>
+                  <span style={{ fontSize: 9, fontWeight: 800 }}>FRI</span><span style={{ fontSize: 16, fontWeight: 800 }}>9</span>
+                </div>
+                <div><div style={{ fontWeight: 800, fontSize: 14.5 }}>Chem Final</div><div style={{ fontSize: 12, color: T.textMuted }}>in 3 days · 2 sets to review</div></div>
+              </div>
+            </div>
+            <div className="lp-float" style={{ right: "4%", top: "14%", animationDelay: "-1.5s", width: 260 }}>
+              <div style={{ display: "flex", justifyContent: "flex-end" }}><span style={{ background: `linear-gradient(135deg, ${col.primary}, ${deep})`, color: "#fff", padding: "7px 12px", borderRadius: "12px 12px 3px 12px", fontSize: 12.5, fontWeight: 600 }}>I have a bio test friday</span></div>
+              <div style={{ marginTop: 8, background: isDark ? "#ffffff0d" : "#00000008", padding: "8px 12px", borderRadius: "12px 12px 12px 3px", fontSize: 12.5 }}>Added &ldquo;Bio Test&rdquo; to Friday. Want a quick quiz now?</div>
+            </div>
+            <div className="lp-float" style={{ right: "8%", bottom: "16%", animationDelay: "-4.5s", width: 210 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div><div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted }}>Streak</div><div style={{ fontWeight: 800, fontSize: 20 }}>12 days</div></div>
+                <div style={{ textAlign: "right" }}><div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted }}>Quick 5</div><div style={{ fontWeight: 800, fontSize: 20, color: col.primary }}>4/5</div></div>
+              </div>
+              <div style={{ display: "flex", gap: 4, marginTop: 10 }}>{[1, 1, 1, 1, 1, 1, 0].map((on, k) => <span key={k} style={{ flex: 1, height: 6, borderRadius: 3, background: on ? col.primary : (isDark ? "#ffffff1a" : "#e5e7eb") }} />)}</div>
+            </div>
+          </div>
+          <div style={{ position: "relative", maxWidth: 700, margin: "0 auto" }}>
           <h1 className="lp-in" style={{ fontSize: "clamp(38px, 7vw, 66px)", fontWeight: 800, lineHeight: 1.04, margin: 0, letterSpacing: "-0.03em", textWrap: "balance", animationDelay: ".05s" }}>
             Study habits that{" "}
             <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>last for life</span>
@@ -3864,6 +3911,11 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           <div className="lp-in" style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 36, animationDelay: ".19s" }}>
             <button onClick={onGetStarted} className="lp-cta" style={{ padding: "14px 28px", borderRadius: 13, fontSize: 15.5 }}>Get started, it's free</button>
             <button onClick={onSignIn} className="lp-ghost" style={{ padding: "14px 26px", borderRadius: 13, fontSize: 15.5 }}>I already have an account</button>
+          </div>
+          </div>
+          <div className="lp-scrollcue" aria-hidden="true" style={{ position: "absolute", left: "50%", bottom: 22, transform: "translateX(-50%)", fontSize: 12.5, fontWeight: 600, color: T.textMuted, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+            Scroll
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg>
           </div>
         </div>
 
