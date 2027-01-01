@@ -3511,6 +3511,11 @@ function LogoOrbit({ col, isDark, T, mobile }) {
   const sim = useRef({ offset: 0, vel: 0, tilt: -12, spread: 0, dragSpread: 0, drag: null });
   const [picked, setPicked] = useState(-1);
   const [reduce] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  // After one full scroll-through it stops pinning (remembered on this device) and just drifts.
+  const [done, setDone] = useState(() => { try { return localStorage.getItem("fm-orbit-done") === "1"; } catch { return false; } });
+  const collapseBy = useRef(0);
+  const doneRef = useRef(done);
+  const pinned = !reduce && !done;
   const R = mobile ? 165 : 430;
 
   useEffect(() => {
@@ -3521,7 +3526,7 @@ function LogoOrbit({ col, isDark, T, mobile }) {
     let raf = 0, visible = false;
     // The section is pinned while you scroll through it: 0 → 1 over its extra height = one full turn.
     const progress = () => {
-      if (reduce) return 1;
+      if (reduce || doneRef.current) return 1;
       const r = outer.getBoundingClientRect();
       const travel = r.height - window.innerHeight;
       return travel > 0 ? Math.min(1, Math.max(0, -r.top / travel)) : 1;
@@ -3529,7 +3534,7 @@ function LogoOrbit({ col, isDark, T, mobile }) {
     const draw = () => {
       const pr = progress();
       const out = Math.min(1, pr / 0.18);
-      const target = Math.max(reduce ? 1 : out * out * (3 - 2 * out), st.dragSpread);
+      const target = Math.max(reduce || doneRef.current ? 1 : out * out * (3 - 2 * out), st.dragSpread);
       st.spread += (target - st.spread) * 0.18;
       const angle = pr * 360 + st.offset;
       const n = items.length;
@@ -3552,6 +3557,14 @@ function LogoOrbit({ col, isDark, T, mobile }) {
         st.offset += st.vel;
         st.vel *= 0.94;
         st.tilt += (-12 - st.tilt) * 0.06;
+        if (doneRef.current && !reduce) st.offset += 0.18; // gentle idle spin once it's been scrolled through
+      }
+      if (!doneRef.current && !reduce && progress() >= 0.999) {
+        // Finished the full turn: remember it, and un-pin without making the page jump.
+        doneRef.current = true;
+        collapseBy.current = outer.getBoundingClientRect().height - window.innerHeight;
+        try { localStorage.setItem("fm-orbit-done", "1"); } catch { /* ignore */ }
+        setDone(true);
       }
       draw();
       if (visible) raf = requestAnimationFrame(tick);
@@ -3566,6 +3579,10 @@ function LogoOrbit({ col, isDark, T, mobile }) {
     draw();
     return () => { io.disconnect(); cancelAnimationFrame(raf); };
   }, [R, mobile, reduce]);
+
+  useLayoutEffect(() => {
+    if (done && collapseBy.current > 0) { window.scrollBy(0, -collapseBy.current); collapseBy.current = 0; }
+  }, [done]);
 
   const onDown = (e) => {
     const st = sim.current;
@@ -3596,8 +3613,8 @@ function LogoOrbit({ col, isDark, T, mobile }) {
   return (
     // Tall outer box + sticky inner box: the logo stays pinned on screen while you scroll through
     // one full rotation, then the page carries on.
-    <div ref={scrollRef} style={{ position: "relative", height: reduce ? "auto" : (mobile ? "240vh" : "270vh"), marginTop: "clamp(8px, 2vw, 20px)" }}>
-    <div style={{ position: reduce ? "relative" : "sticky", top: 0, height: reduce ? "auto" : "100vh", display: "flex", flexDirection: "column", justifyContent: "center", padding: "64px clamp(16px, 5vw, 48px) 0", textAlign: "center", overflow: "hidden" }}>
+    <div ref={scrollRef} style={{ position: "relative", height: pinned ? (mobile ? "240vh" : "270vh") : "auto" }}>
+    <div style={{ position: pinned ? "sticky" : "relative", top: 0, height: pinned ? "100vh" : "auto", minHeight: "100svh", display: "flex", flexDirection: "column", justifyContent: "center", padding: "64px clamp(16px, 5vw, 48px) 0", textAlign: "center", overflow: "hidden" }}>
       <div ref={wrapRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         role="img" aria-label="The F-Minus logo. Spin it to see the ideas behind F-Minus."
         style={{ position: "relative", height: mobile ? 440 : "min(74vh, 680px)", perspective: 1300, cursor: "grab", touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
@@ -3624,7 +3641,7 @@ function LogoOrbit({ col, isDark, T, mobile }) {
       <div style={{ minHeight: 56, maxWidth: 560, margin: "0 auto", fontSize: mobile ? 15 : 17, lineHeight: 1.55, color: T.textMuted }}>
         {picked >= 0
           ? <><strong style={{ color: T.text }}>{ORBIT_IDEAS[picked].t}.</strong> {ORBIT_IDEAS[picked].d}</>
-          : "Scroll or drag to spin it. Tap any idea to read more."}
+          : done ? "Drag to spin it. Tap any idea to read more." : "Scroll or drag to spin it. Tap any idea to read more."}
       </div>
     </div>
     </div>
@@ -3753,6 +3770,9 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   const css = `
     .lp-root { --lp-ease: cubic-bezier(.22,.61,.36,1); }
     .lp-root *, .lp-root *::before, .lp-root *::after { box-sizing: border-box; }
+    /* every section fills the screen, content centered in it */
+    .lp-sec { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; justify-content: center; padding-top: 72px !important; padding-bottom: 72px !important; }
+    .lp-sec.lp-hero { min-height: calc(100vh - 72px); min-height: calc(100svh - 72px); padding-top: 24px !important; padding-bottom: 24px !important; }
     .lp-root h1, .lp-root h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 700 !important; letter-spacing: -0.015em !important; }
     @keyframes lpFade { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes lpFloat { 0%,100% { transform: translate(0,0); } 50% { transform: translate(0,-26px); } }
@@ -3831,7 +3851,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* hero */}
-        <div style={{ textAlign: "center", padding: "clamp(48px, 9vw, 96px) clamp(16px, 5vw, 48px) 8px", maxWidth: 840, margin: "0 auto" }}>
+        <div className="lp-sec lp-hero" style={{ textAlign: "center", padding: "24px clamp(16px, 5vw, 48px)", maxWidth: 840, margin: "0 auto" }}>
           <h1 className="lp-in" style={{ fontSize: "clamp(38px, 7vw, 66px)", fontWeight: 800, lineHeight: 1.04, margin: 0, letterSpacing: "-0.03em", textWrap: "balance", animationDelay: ".05s" }}>
             Study habits that{" "}
             <span style={{ background: `linear-gradient(115deg, ${col.primary}, ${deep})`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>last for life</span>
@@ -3850,7 +3870,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         <LogoOrbit col={col} isDark={isDark} T={T} mobile={mobile} />
 
         {/* simple by design — why the app looks and works the way it does */}
-        <div id="simple" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
+        <div className="lp-sec" id="simple" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
           <div style={{ textAlign: "center", marginBottom: 30 }}>
             <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Everything in one place, so your attention stays on learning</h2>
             <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 680, margin: "16px auto 0", textWrap: "balance" }}>
@@ -3899,7 +3919,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* research strip — why it's built this way, not just what it does */}
-        <div style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0" }}>
+        <div className="lp-sec" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0" }}>
           <div style={{ textAlign: "center", marginBottom: 34 }}>
             <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Grounded in how memory actually works</h2>
           </div>
@@ -3915,7 +3935,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* mission — in our own words, with a quote from each of us */}
-        <div id="mission" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
+        <div className="lp-sec" id="mission" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
           <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "1.15fr 1fr", gap: mobile ? 26 : 48, alignItems: "start" }}>
             <div>
               <h2 style={{ fontSize: "clamp(26px, 4.5vw, 40px)", fontWeight: 700, letterSpacing: "-0.01em", margin: 0, lineHeight: 1.12 }}>We built it the way we wanted it.</h2>
@@ -3948,7 +3968,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* what people say — real quotes from families using it */}
-        <div style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0" }}>
+        <div className="lp-sec" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0" }}>
           <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 700, letterSpacing: "-0.01em", margin: "0 0 26px" }}>What families are saying</h2>
           <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "1.4fr 1fr", gap: 18 }}>
             <figure style={{ margin: 0, padding: "clamp(24px, 4vw, 34px)", borderRadius: 22, background: `linear-gradient(140deg, ${col.primary}, ${deep})`, color: "#fff", gridRow: mobile ? "auto" : "span 2", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
@@ -3968,7 +3988,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* how it works */}
-        <div id="how" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 8px", scrollMarginTop: 80 }}>
+        <div className="lp-sec" id="how" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 8px", scrollMarginTop: 80 }}>
           <div style={{ textAlign: "center", marginBottom: 40 }}>
             <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Up and running in three steps</h2>
           </div>
@@ -3985,7 +4005,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
 
         {/* features */}
         {/* focus mode spotlight */}
-        <div id="focus" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
+        <div className="lp-sec" id="focus" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
           <div className="lp-card" style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "1.2fr 1fr", gap: 28, alignItems: "center", padding: "clamp(24px, 4vw, 40px)" }}>
             <div>
               <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>A study app that helps you stay in it</h2>
@@ -4007,7 +4027,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           </div>
         </div>
 
-        <div id="features" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 40px", scrollMarginTop: 80 }}>
+        <div className="lp-sec" id="features" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 40px", scrollMarginTop: 80 }}>
           <div style={{ textAlign: "center", marginBottom: 40 }}>
             <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Everything works together</h2>
           </div>
@@ -4024,7 +4044,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
 
         {/* smart tutor — real action examples, shown up front since none of this is covered
             once you're actually in the app (the first-run tour was pulled). */}
-        <div id="smart" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 8px", scrollMarginTop: 80 }}>
+        <div className="lp-sec" id="smart" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 88px) clamp(16px, 5vw, 48px) 8px", scrollMarginTop: 80 }}>
           <div style={{ textAlign: "center", marginBottom: 40 }}>
             <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Your Tutor doesn't just chat. It acts</h2>
             <p style={{ fontSize: 15.5, color: T.textMuted, maxWidth: 560, margin: "14px auto 0", lineHeight: 1.6, textWrap: "balance" }}>
@@ -4064,7 +4084,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* team */}
-        <div id="team" style={{ maxWidth: 760, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", textAlign: "center", scrollMarginTop: 80 }}>
+        <div className="lp-sec" id="team" style={{ maxWidth: 760, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", textAlign: "center", scrollMarginTop: 80 }}>
           <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Our dream for F-Minus</h2>
           <p style={{ fontSize: 15.5, lineHeight: 1.7, color: T.textMuted, margin: "16px auto 0", maxWidth: 620, textWrap: "pretty" }}>
             <strong style={{ color: T.text, fontWeight: 700 }}>F-Minus is built by two eighth graders, William Hu and Jai Rajwat</strong>, around one simple belief: studying shouldn&apos;t just get you through the next test. It should build habits that stay with you long after graduation. Our dream is to make F-Minus the study tool every student deserves: genuinely effective, all in one place, and free for everyone, reaching students far beyond our own school, wherever they are. ❤️
@@ -4076,7 +4096,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* donate */}
-        <div id="donate" style={{ maxWidth: 780, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
+        <div className="lp-sec" id="donate" style={{ maxWidth: 780, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
           <div style={{ position: "relative", overflow: "hidden", borderRadius: 24, padding: "clamp(32px, 6vw, 48px)", textAlign: "center", background: T.surface, border: `1px solid ${T.border}` }}>
             <div style={{ width: 52, height: 52, borderRadius: 15, margin: "0 auto 18px", display: "flex", alignItems: "center", justifyContent: "center", background: isDark ? "#e11d4822" : "#fff1f2" }}>
               <svg width="26" height="26" viewBox="0 0 24 24" fill="#e11d48" stroke="none"><path d="M12 21s-6.7-4.35-9.3-8.1C.9 10.1 1.6 6.3 4.9 5 7 4.15 9.2 5 12 7.8 14.8 5 17 4.15 19.1 5c3.3 1.3 4 5.1 2.2 7.9C18.7 16.65 12 21 12 21z"/></svg>
@@ -4103,7 +4123,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         </div>
 
         {/* closing CTA */}
-        <div style={{ maxWidth: 1040, margin: "0 auto", padding: "0 clamp(16px, 5vw, 48px) 40px" }}>
+        <div className="lp-sec" style={{ maxWidth: 1040, margin: "0 auto", padding: "0 clamp(16px, 5vw, 48px) 40px" }}>
           <div style={{ position: "relative", overflow: "hidden", marginTop: 56, borderRadius: 26, padding: "clamp(40px, 7vw, 68px) 24px", textAlign: "center", background: `linear-gradient(135deg, ${col.primary}, ${deep})`, boxShadow: `0 30px 70px ${col.primary}3a` }}>
             <div style={{ position: "absolute", top: -80, right: -40, width: 260, height: 260, borderRadius: "50%", background: "#ffffff", opacity: 0.12, filter: "blur(20px)", pointerEvents: "none" }} />
             <div style={{ position: "relative" }}>
