@@ -24,6 +24,11 @@
      "kind": "improved",
      "area": "Logo",
      "text": "The F inside the logo tile is a little smaller, with more breathing room around it — on the tab icon, home-screen icon, homepage, app and spinning 3D logo"
+    },
+    {
+     "kind": "fixed",
+     "area": "Security",
+     "text": "AI features now require a signed-in account, link reading can no longer be pointed at internal addresses"
     }
    ],
    "version": "1.6.0"
