@@ -1,9 +1,9 @@
 {
- "generated": "2026-12-31",
+ "generated": "2027-01-01",
  "versions": [
   {
    "date": "2026-12-31",
-   "title": "Name, Homepage update",
+   "title": "Homepage, Name update",
    "changes": [
     {
      "kind": "improved",
@@ -14,6 +14,11 @@
      "kind": "improved",
      "area": "Homepage",
      "text": "The spinning logo is much bigger and now stays pinned on screen while you scroll through one full turn of it, with the ideas flying out, before the page moves on"
+    },
+    {
+     "kind": "improved",
+     "area": "Homepage",
+     "text": "The intro fills the whole first screen, every section gets its own full screen, and the spinning logo only holds you for one turn"
     }
    ],
    "version": "1.5.29"
