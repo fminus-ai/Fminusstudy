@@ -3,6 +3,18 @@
  "versions": [
   {
    "date": "2026-12-31",
+   "title": "Homepage update",
+   "changes": [
+    {
+     "kind": "fixed",
+     "area": "Homepage",
+     "text": "New first screen — headline on the left and a real, full-size look at the app on the right with a Tutor reply, a flashcard and a streak card overlapping it"
+    }
+   ],
+   "version": "1.5.30"
+  },
+  {
+   "date": "2026-12-31",
    "title": "Homepage, Name update",
    "changes": [
     {
