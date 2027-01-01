@@ -2,8 +2,8 @@
  "generated": "2027-01-01",
  "versions": [
   {
-   "date": "2026-12-31",
-   "title": "Homepage, Logo update",
+   "date": "2027-01-01",
+   "title": "Logo, Homepage update",
    "changes": [
     {
      "kind": "fixed",
@@ -14,9 +14,14 @@
      "kind": "improved",
      "area": "Logo",
      "text": "The new F-Minus logo designed by William is now everywhere — browser tab, home-screen app icon, homepage, the app sidebar, sign-in, legal pages, link previews"
+    },
+    {
+     "kind": "improved",
+     "area": "Logo",
+     "text": "The F-Minus logo now keeps its green gradient everywhere — the soft lighter green in the bottom corner shows on the homepage, in the app"
     }
    ],
-   "version": "1.5.30"
+   "version": "1.6.0"
   },
   {
    "date": "2026-12-31",
