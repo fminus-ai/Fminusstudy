@@ -1,94 +1,123 @@
 {
- "generated": "2027-01-01",
+ "generated": "2027-01-02",
  "versions": [
   {
    "date": "2027-01-01",
-   "title": "FAQ accordion polish",
+   "title": "Search update",
    "changes": [
     {
      "kind": "improved",
-     "area": "FAQ",
-     "text": "FAQ answers now animate open and closed instead of snapping into place"
+     "area": "General",
+     "text": "Animate the FAQ accordion, make it an outline style, and space things out more"
     },
     {
      "kind": "improved",
-     "area": "FAQ",
-     "text": "Larger question text and more space between each question"
+     "area": "General",
+     "text": "Remove the FAQ intro paragraph and update last updated date to January 1, 2027"
     },
     {
      "kind": "improved",
-     "area": "FAQ",
-     "text": "Each question box is now a clean outline instead of a filled beige box"
-    },
-    {
-     "kind": "improved",
-     "area": "FAQ",
-     "text": "Added more breathing room between the page title and the first question"
+     "area": "Search",
+     "text": "Google now gets one consistent address (www.fminus.study) for every page, so results show the F-Minus logo and stop listing the site twice"
     }
    ],
-   "version": "1.8.0"
+   "version": "1.6.4"
   },
   {
    "date": "2027-01-01",
-   "title": "Homepage and legal pages refresh",
+   "title": "Polish & fixes",
    "changes": [
     {
      "kind": "improved",
-     "area": "Homepage",
-     "text": "The features section is trimmed to the 6 most important tools and laid out 3 columns by 2 rows instead of a long 12-item list"
-    },
-    {
-     "kind": "improved",
-     "area": "Homepage",
-     "text": "The focus-streak emoji flame is now a custom teal flame icon, matching the style of every other feature icon"
-    },
-    {
-     "kind": "improved",
-     "area": "Homepage",
-     "text": "Removed a redundant paragraph under the \"Everything in one place\" heading and tightened the spacing left behind"
-    },
-    {
-     "kind": "improved",
-     "area": "Homepage",
-     "text": "The Proactive tutor blurb now names F-Minus directly instead of saying \"It\""
-    },
-    {
-     "kind": "improved",
-     "area": "Homepage",
-     "text": "Reordered the top navigation to Mission, How it works, Focus mode, Features, Smart Tutor, Team, Cofounders, FAQ"
+     "area": "General",
+     "text": "Make the Vancouver Piano Sessions button text black for better contrast"
     },
     {
      "kind": "fixed",
-     "area": "Legal pages",
-     "text": "Privacy, Terms, FAQ and Cofounders now keep the site's cream background and teal accents in dark mode instead of switching to a dark green theme"
+     "area": "General",
+     "text": "Fix specificity so the link button text actually renders black instead of the inherited teal link color"
     },
     {
      "kind": "improved",
-     "area": "Cofounders",
-     "text": "William and Jai's profiles now sit side by side instead of stacked on top of each other"
-    },
-    {
-     "kind": "improved",
-     "area": "Cofounders",
-     "text": "The profile link button is now a solid teal button instead of an outline"
-    },
-    {
-     "kind": "improved",
-     "area": "Cofounders",
-     "text": "Added more of Jai's debate and soccer achievements to his bio"
+     "area": "General",
+     "text": "Drop redundant VP, Vancouver Piano Sessions from William's role line"
     },
     {
      "kind": "fixed",
-     "area": "Cofounders",
-     "text": "The profile link button text is now actually black and readable, a shared legal-page link style was overriding it"
+     "area": "General",
+     "text": "Add remaining Cofounders fixes to the v1.7.0 What's New entry"
     },
     {
-     "kind": "fixed",
-     "area": "Cofounders",
-     "text": "Dropped the redundant \"VP, Vancouver Piano Sessions\" from William's role line so it fits on one line like Jai's"
+     "kind": "improved",
+     "area": "General",
+     "text": "Turn FAQ answers into collapsible dropdowns instead of plain paragraphs"
     }
    ],
-   "version": "1.7.0"
+   "version": "1.6.3"
+  },
+  {
+   "date": "2027-01-01",
+   "title": "Tutor, Design update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Use F-Minus by name instead of It in the Proactive line"
+    },
+    {
+     "kind": "improved",
+     "area": "Tutor",
+     "text": "Reorder landing nav to Mission, How it works, Focus mode, Features, Smart Tutor, Team, Cofounders, FAQ"
+    },
+    {
+     "kind": "improved",
+     "area": "Design",
+     "text": "Switch legal/info pages to the signature beige theme with teal accents"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add What's New entry (v1.7.0) for today's homepage and legal page changes"
+    },
+    {
+     "kind": "new",
+     "area": "General",
+     "text": "Add Jai's debate tournament win and soccer achievements to his cofounder bio"
+    }
+   ],
+   "version": "1.6.2"
+  },
+  {
+   "date": "2027-01-01",
+   "title": "Home update",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "Home",
+     "text": "Trim landing page features grid to the 6 most important, laid out 2x3"
+    },
+    {
+     "kind": "fixed",
+     "area": "General",
+     "text": "Fix features grid to 3 columns by 2 rows, not 2x3"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Replace emoji flame with a custom teal flame icon tile, matching the other feature icons"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Make the flame icon tile bigger"
+    },
+    {
+     "kind": "improved",
+     "area": "General",
+     "text": "Remove paragraph under the attention residue heading and tighten the gap"
+    }
+   ],
+   "version": "1.6.1"
   },
   {
    "date": "2027-01-01",
