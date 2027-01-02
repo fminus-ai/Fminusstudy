@@ -3919,9 +3919,6 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
         <div className="lp-sec" id="simple" style={{ maxWidth: 1040, margin: "0 auto", padding: "clamp(48px, 8vw, 84px) clamp(16px, 5vw, 48px) 0", scrollMarginTop: 80 }}>
           <div style={{ textAlign: "center", marginBottom: 30 }}>
             <h2 style={{ fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Everything in one place, so your attention stays on learning</h2>
-            <p style={{ fontSize: 15.5, color: T.textMuted, lineHeight: 1.65, maxWidth: 680, margin: "16px auto 0", textWrap: "balance" }}>
-              Your working memory can only hold about four things at once. Every time you jump between apps, tabs, or menus, part of your focus stays stuck on the last thing, which psychologists call <em>attention residue</em>. So in F-Minus, your tutor, flashcards, notes, files, and calendar all live in the same place, laid out the same way every time. That limited attention goes to the material, not to finding your way around.
-            </p>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "repeat(2, 1fr)", gap: 18 }}>
             {[
