@@ -125,13 +125,10 @@ const FAQS: { q: string; a: ReactNode }[] = [
 
 export default function FAQ() {
   return (
-    <LegalPage title="Frequently asked questions" lastUpdated="August 24, 2026">
-      <p style={{ marginTop: 28 }}>
-        Everything you might want to know about F-Minus, in plain language. Still stuck?
-        Email us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
-      </p>
-
-      <FaqList items={FAQS} />
+    <LegalPage title="Frequently asked questions" lastUpdated="January 1, 2027">
+      <div style={{ marginTop: 28 }}>
+        <FaqList items={FAQS} />
+      </div>
 
       <p className="legal-note">
         Have a question that isn’t answered here? We’d love to hear it, reach out any time at{" "}
