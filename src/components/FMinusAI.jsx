@@ -3790,8 +3790,9 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
     .lp-ghost:hover { transform: translateY(-2px); border-color: var(--lp-cardhi); }
     .lp-card { position: relative; background: var(--lp-surface); border: 1px solid var(--lp-border); border-radius: 20px; padding: 26px; transition: transform .28s var(--lp-ease), border-color .22s ease, box-shadow .28s ease; }
     .lp-card:hover { transform: translateY(-6px); border-color: var(--lp-cardhi); box-shadow: 0 22px 46px ${isDark ? "rgba(0,0,0,.4)" : "rgba(15,23,42,.12)"}; }
-    .lp-feat-grid { grid-template-columns: repeat(2, 1fr); }
-    @media (max-width: 640px) { .lp-feat-grid { grid-template-columns: 1fr; } }
+    .lp-feat-grid { grid-template-columns: repeat(3, 1fr); }
+    @media (max-width: 900px) { .lp-feat-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 560px) { .lp-feat-grid { grid-template-columns: 1fr; } }
     .lp-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: var(--lp-surface); border: 1px solid var(--lp-border); font-size: 13px; font-weight: 600; color: var(--lp-muted); }
     .lp-navlinks { display: flex; gap: 26px; }
     .lp-navlink { background: none; border: none; cursor: pointer; font-family: inherit; font-size: 14.5px; font-weight: 600; color: var(--lp-muted); padding: 6px 2px; transition: color .18s ease; }
