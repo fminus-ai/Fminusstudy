@@ -3683,44 +3683,14 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M3 12a9 9 0 1 0 9-9 9 9 0 0 0-6.4 2.6L3 8"/><path d="M3 4v4h4M12 8v4l3 2"/></svg>,
     },
     {
-      title: "Calendar & to-do list",
-      desc: "Add tests and assignments, see the countdown, and turn any due date into a to-do, so studying happens before the night before.",
-      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>,
-    },
-    {
       title: "Notes that study back",
       desc: "Snap a photo of handwritten notes or drop in a PDF and it's transcribed word for word. Highlight, turn notes into terms, or listen to them as a podcast.",
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13h6M9 17h6"/></svg>,
     },
     {
-      title: "Resource bin",
-      desc: "Every worksheet, slide deck, and link in one place. Mark them up, and send any file to the tutor to explain it.",
-      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>,
-    },
-    {
       title: "Explore: made by students",
       desc: "Browse sets and notes shared by other students, plus F-Minus sets for every subject. Share your own and help the next class.",
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>,
-    },
-    {
-      title: "Private test scores",
-      desc: "Track your grades behind your own 6-digit PIN. The tutor never sees your scores. It just knows what you want to work on next.",
-      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>,
-    },
-    {
-      title: "Focus mode",
-      desc: "One click and F-Minus goes full screen: no tabs, no address bar, nothing else on screen. Leaving takes a 5-second pause, so it's a choice, not a reflex.",
-      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="12" r="2.5"/></svg>,
-    },
-    {
-      title: "Brain-dump checklist",
-      desc: "A notepad-style to-do list that's always one tap away. Dump everything on your mind, mark how urgent it is, sort it, and cross it off.",
-      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg>,
-    },
-    {
-      title: "Timers & a synced study folder",
-      desc: "Ask the tutor for a 25-minute timer. On a computer, link a folder so your files and your Resource Bin stay in sync both ways.",
-      icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>,
     },
     {
       title: "Habits that stick",
@@ -3820,6 +3790,8 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
     .lp-ghost:hover { transform: translateY(-2px); border-color: var(--lp-cardhi); }
     .lp-card { position: relative; background: var(--lp-surface); border: 1px solid var(--lp-border); border-radius: 20px; padding: 26px; transition: transform .28s var(--lp-ease), border-color .22s ease, box-shadow .28s ease; }
     .lp-card:hover { transform: translateY(-6px); border-color: var(--lp-cardhi); box-shadow: 0 22px 46px ${isDark ? "rgba(0,0,0,.4)" : "rgba(15,23,42,.12)"}; }
+    .lp-feat-grid { grid-template-columns: repeat(2, 1fr); }
+    @media (max-width: 640px) { .lp-feat-grid { grid-template-columns: 1fr; } }
     .lp-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: var(--lp-surface); border: 1px solid var(--lp-border); font-size: 13px; font-weight: 600; color: var(--lp-muted); }
     .lp-navlinks { display: flex; gap: 26px; }
     .lp-navlink { background: none; border: none; cursor: pointer; font-family: inherit; font-size: 14.5px; font-weight: 600; color: var(--lp-muted); padding: 6px 2px; transition: color .18s ease; }
@@ -4082,7 +4054,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
           <div style={{ textAlign: "center", marginBottom: 40 }}>
             <h2 style={{ fontSize: "clamp(26px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.02em", margin: 0, textWrap: "balance" }}>Everything works together</h2>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: 18 }}>
+          <div className="lp-feat-grid" style={{ display: "grid", gap: 18 }}>
             {features.map((f, i) => (
               <div key={i} className="lp-card">
                 <div style={iconTile}>{f.icon}</div>
