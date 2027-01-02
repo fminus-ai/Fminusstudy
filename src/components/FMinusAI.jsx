@@ -3302,9 +3302,11 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
   const [notice, setNotice] = useState(initialNotice || ""); // good news (e.g. "check your email") — shown in green, not red
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false); // reset link emailed
-  // Neutral age screen (COPPA): ask the birth year without hinting at the cut-off, and if it
-  // says under 13, block sign-up on this device so changing the answer doesn't just work.
-  // Only "13 or older" is stored on the account, never the birth year itself.
+  // Neutral age screen (COPPA): ask the full date of birth without hinting at the cut-off, and
+  // if it works out under 13, block sign-up on this device so changing the answer doesn't just
+  // work. Only "13 or older" is stored on the account, never the birth date itself.
+  const [birthMonth, setBirthMonth] = useState("");
+  const [birthDay, setBirthDay] = useState("");
   const [birthYear, setBirthYear] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [ageBlocked, setAgeBlocked] = useState(() => { try { return localStorage.getItem("fminus-age-block") === "1"; } catch { return false; } });
@@ -3325,9 +3327,16 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
 
   const signup = async () => {
     setErr(""); setNotice("");
-    if (!birthYear) return setErr("Please choose the year you were born.");
-    // Born this year minus 13 might still be 12, so that year counts as under 13 (safe side).
-    if (thisYear - Number(birthYear) <= 13) {
+    if (!birthMonth.trim() || !birthDay.trim() || !birthYear.trim()) return setErr("Please enter your full date of birth.");
+    const month = Number(birthMonth), day = Number(birthDay), year = Number(birthYear);
+    if (!Number.isInteger(month) || month < 1 || month > 12) return setErr("Please enter a valid month.");
+    if (!Number.isInteger(day) || day < 1 || day > 31) return setErr("Please enter a valid day.");
+    if (birthYear.trim().length !== 4 || !Number.isInteger(year) || year < thisYear - 100 || year > thisYear) return setErr("Please enter a valid year.");
+    const now = new Date();
+    let age = now.getFullYear() - year;
+    const hadBirthdayThisYear = (now.getMonth() + 1 > month) || (now.getMonth() + 1 === month && now.getDate() >= day);
+    if (!hadBirthdayThisYear) age -= 1;
+    if (age < 13) {
       try { localStorage.setItem("fminus-age-block", "1"); } catch {}
       setAgeBlocked(true);
       return;
@@ -3432,14 +3441,15 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
       </>)}
 
       {isSignup && step === 2 && (<>
-        <button onClick={() => { setErr(""); setStep(1); }} style={{ display: "block", background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 700, padding: 0, marginBottom: 16 }}>← Back</button>
+        <button onClick={() => { setErr(""); setStep(1); }} style={{ display: "block", background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 700, padding: 0, marginBottom: 28 }}>← Back</button>
 
-        <label style={label} htmlFor="fm-birth-year">Year you were born</label>
-        <select id="fm-birth-year" value={birthYear} onChange={e => setBirthYear(e.target.value)} style={{ width: "100%", marginTop: 5, marginBottom: 12, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.surface, color: birthYear ? T.text : T.textMuted, fontSize: 14, fontFamily: "inherit" }}>
-          <option value="">Choose a year</option>
-          {Array.from({ length: 100 }, (_, i) => thisYear - i).map(y => <option key={y} value={y}>{y}</option>)}
-        </select>
-        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: T.textMuted, lineHeight: 1.5, marginBottom: 6, cursor: "pointer" }}>
+        <label style={label}>Date of birth</label>
+        <div style={{ display: "flex", gap: 12, marginTop: 8, marginBottom: 28 }}>
+          <Input T={T} inputMode="numeric" maxLength={2} value={birthMonth} onChange={e => setBirthMonth(e.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="MM" style={{ flex: 1, textAlign: "center" }} />
+          <Input T={T} inputMode="numeric" maxLength={2} value={birthDay} onChange={e => setBirthDay(e.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="DD" style={{ flex: 1, textAlign: "center" }} />
+          <Input T={T} inputMode="numeric" maxLength={4} value={birthYear} onChange={e => setBirthYear(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="YYYY" style={{ flex: 1.4, textAlign: "center" }} />
+        </div>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: T.textMuted, lineHeight: 1.5, marginBottom: 16, cursor: "pointer" }}>
           <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} style={{ marginTop: 2, accentColor: col.primary }} />
           <span>I agree to the <a href="/terms" target="_blank" rel="noopener" style={{ color: col.primary, fontWeight: 600 }}>Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener" style={{ color: col.primary, fontWeight: 600 }}>Privacy Policy</a>.</span>
         </label>
