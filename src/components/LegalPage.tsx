@@ -19,17 +19,11 @@ export default function LegalPage({
     <div className="legal-root">
       <style>{`
         .legal-root {
-          --bg: #e3f4ee; --fg: #16302a; --muted: #4f6560;
-          --border: #bfe3d9; --accent: #0d7d70; --surface: #d3ece5;
+          --bg: #F0EAD6; --fg: #201d16; --muted: #756c5c;
+          --border: #ddd2b8; --accent: #0d9488; --surface: #e8dfc8;
           min-height: 100%; background: var(--bg); color: var(--fg);
           font-family: Inter, system-ui, -apple-system, sans-serif;
           line-height: 1.7; -webkit-font-smoothing: antialiased;
-        }
-        @media (prefers-color-scheme: dark) {
-          .legal-root {
-            --bg: #0c1f1c; --fg: #e2f0ed; --muted: #8fa6a1;
-            --border: #1d3f3a; --accent: #5eead4; --surface: #123330;
-          }
         }
         .legal-wrap { max-width: 760px; margin: 0 auto; padding: 32px 24px 80px; }
         .legal-top { display: flex; align-items: center; justify-content: space-between;
