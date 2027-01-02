@@ -2,9 +2,11 @@
 // and the sitemap. When a custom domain (e.g. https://f-minus.org) is set up,
 // either set NEXT_PUBLIC_SITE_URL in the environment or update the fallback
 // below — everything else derives from this one value.
+// The bare fminus.study redirects to www, so a canonical/sitemap pointing at the bare domain
+// sends Google a mixed signal (it lists both, and skips the favicon). Always use www.
 export const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL || "https://www.fminus.study"
-).replace(/\/$/, "");
+).replace(/\/$/, "").replace(/^https?:\/\/fminus\.study$/, "https://www.fminus.study");
 
 // Public contact address, shown in the footer and legal pages. This is the live
 // project inbox; when a custom domain + branded mailbox are set up, either point
