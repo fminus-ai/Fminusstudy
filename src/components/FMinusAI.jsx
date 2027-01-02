@@ -3496,7 +3496,7 @@ const ORBIT_IDEAS = [
   { t: "Robust", d: "Your work saves automatically and syncs across every device you sign in on." },
   { t: "Smart", d: "The Tutor knows your sets, notes, and calendar, so it answers about your actual work." },
   { t: "Proactive", d: "F-Minus spots upcoming tests, adds them to your calendar, and tells you what to review next." },
-  { t: "AI Tutor", d: "Ask anything. It explains, checks your work, builds tests, and does things in the app for you." },
+  { t: "AI Tutor", d: "Ask anything. F-Minus explains, checks your work, builds tests, and does things in the app for you." },
   { t: "Flashcards", d: "Make sets from any file, photo, or note, then study with Flashcards, Learn, Match, or a Test." },
   { t: "Spaced review", d: "Cards come back right before you'd forget them, so they stick for good." },
   { t: "Calendar", d: "Tests and due dates in one place, with countdowns and reminders." },
@@ -3669,7 +3669,7 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   const features = [
     {
       title: "An AI tutor that acts",
-      desc: "Ask it anything. It explains, checks your work, builds tests, quizzes you, adds events to your calendar, and opens any page for you. Talk to it by voice, too.",
+      desc: "Ask it anything. F-Minus explains, checks your work, builds tests, quizzes you, adds events to your calendar, and opens any page for you. Talk to it by voice, too.",
       icon: <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>,
     },
     {
