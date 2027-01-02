@@ -2,7 +2,7 @@
 export const COFOUNDERS: { name: string; role: string; bio: string[]; links?: { label: string; href: string }[] }[] = [
   {
     name: "William Hu",
-    role: "Cofounder · VP, Piano Sessions · VP, Vancouver Piano Sessions",
+    role: "Cofounder · VP, Piano Sessions",
     bio: [
       "Born in Hershey, Pennsylvania and now residing in Bellevue, Washington, William Hu is an eighth-grade student at BASIS Independent Bellevue, an accomplished young pianist, and the co-founder of fminus, an all-in-one study application.",
       "William’s artistry has been recognized through numerous competition honors, including multiple Gold Prizes at the Sonafest Piano Competition, the Seattle International Piano Festival (SIPF), and the Classical Viennese International Festival, as well as second place at the Outstanding Artist Piano Competition (OAPC, Washington State Music Teachers Association), and additional honors from the Chopin Northwest Piano Competition, the Performing Arts Festival of the Eastside (PAFE), EMTA, and the Seattle International Bach Festival.",
