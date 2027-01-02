@@ -4041,7 +4041,9 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
               </p>
             </div>
             <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: "26px 22px", textAlign: "center", boxShadow: "var(--sh-md)" }}>
-              <div style={{ fontSize: 34, lineHeight: 1, marginBottom: 8 }} aria-hidden="true">🔥</div>
+              <div style={{ ...iconTile, margin: "0 auto 12px" }} aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" {...wstroke}><path d="M12 2c1.4 3.9 5 5.4 5 9.4a5 5 0 1 1-10 0c0-2.2 1-3.7 2.3-4.9.5 2.4 1.4 3.5 3.1 3.7C13.2 7.7 11.5 5.3 12 2z"/></svg>
+              </div>
               <div style={{ fontWeight: 800, fontSize: 19 }}>18 minutes of focus</div>
               <div style={{ fontSize: 13, color: T.textMuted, margin: "6px 0 14px", lineHeight: 1.5 }}>You&apos;re 7 minutes away from a full 25-minute focus block.</div>
               <div style={{ height: 8, borderRadius: 4, background: isDark ? "#ffffff14" : "#e5e7eb", overflow: "hidden" }}><div style={{ width: "72%", height: "100%", background: col.primary }} /></div>
