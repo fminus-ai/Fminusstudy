@@ -3293,6 +3293,7 @@ function validatePassword(pw, name, email) {
 function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassword, initialMode, initialNotice, onBack }) {
   const [showPw, setShowPw] = useState(false);
   const [mode, setMode] = useState(initialMode === "signin" ? "signin" : "signup");   // "signup" | "signin" | "forgot"
+  const [step, setStep] = useState(1); // signup only: 1 = name/email/password, 2 = birth year + terms
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -3310,15 +3311,20 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
   const thisYear = new Date().getFullYear();
 
   const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
-  const go = (m) => { setErr(""); setNotice(""); setMode(m); setConfirm(""); setPassword(""); setSent(false); };
+  const go = (m) => { setErr(""); setNotice(""); setMode(m); setConfirm(""); setPassword(""); setSent(false); setStep(1); };
 
-  const signup = async () => {
-    setErr(""); setNotice("");
+  const continueDetails = () => {
+    setErr("");
     if (!name.trim()) return setErr("Please enter your name.");
     if (!validEmail(email)) return setErr("Please enter a valid email address.");
     const pwErr = validatePassword(password, name, email);
     if (pwErr) return setErr(pwErr);
     if (password !== confirm) return setErr("Passwords don't match.");
+    setStep(2);
+  };
+
+  const signup = async () => {
+    setErr(""); setNotice("");
     if (!birthYear) return setErr("Please choose the year you were born.");
     // Born this year minus 13 might still be 12, so that year counts as under 13 (safe side).
     if (thisYear - Number(birthYear) <= 13) {
@@ -3337,14 +3343,8 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
     if (!password) return setErr("Please enter your password.");
     setBusy(true); const e = await onSignIn(email, password); setBusy(false); if (e) setErr(e);
   };
-  // Google: on the sign-up screen the age check and Terms box still apply first.
   const google = async () => {
     setErr(""); setNotice("");
-    if (isSignup) {
-      if (!birthYear) return setErr("Please choose the year you were born first.");
-      if (thisYear - Number(birthYear) <= 13) { try { localStorage.setItem("fminus-age-block", "1"); } catch {} setAgeBlocked(true); return; }
-      if (!agreed) return setErr("Please agree to the Terms of Service and Privacy Policy first.");
-    }
     setBusy(true); const e = await onGoogle(); setBusy(false); if (e) setErr(e);
   };
   const reset = async () => {
@@ -3390,7 +3390,6 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
   }
 
   const isSignup = mode === "signup";
-  const onEnter = isSignup ? signup : signin;
   if (isSignup && ageBlocked) {
     return (
       <div className="rise" style={wrap}>
@@ -3412,22 +3411,29 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
   }
   return (
     <div className="rise" style={wrap}>
-      <Header title={isSignup ? "Create your account" : "Welcome back"} sub={isSignup ? "Set up your study account so we know your name and your progress is saved." : "Sign in to pick up right where you left off."} />
+      {isSignup ? (
+        <div style={{ fontSize: 18, fontWeight: 800, color: T.text, marginBottom: 18 }}>Create your account</div>
+      ) : (
+        <Header title="Welcome back" sub="Sign in to pick up right where you left off." />
+      )}
 
-      {isSignup && (<>
+      {isSignup && step === 1 && (<>
         <label style={label}>Name</label>
-        <Input T={T} value={name} onChange={e => setName(e.target.value)} placeholder="Your name" onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
+        <Input T={T} value={name} onChange={e => setName(e.target.value)} placeholder="Your name" onKeyDown={e => e.key === "Enter" && continueDetails()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
+
+        <label style={label}>Email</label>
+        <Input T={T} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" onKeyDown={e => e.key === "Enter" && continueDetails()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
+
+        <label style={label}>Password</label>
+        <PasswordInput T={T} shown={showPw} onToggle={() => setShowPw(v => !v)} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters, with a number" onKeyDown={e => e.key === "Enter" && continueDetails()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
+
+        <label style={label}>Confirm password</label>
+        <PasswordInput T={T} shown={showPw} onToggle={() => setShowPw(v => !v)} autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Re-enter your password" onKeyDown={e => e.key === "Enter" && continueDetails()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
       </>)}
 
-      <label style={label}>Email</label>
-      <Input T={T} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
+      {isSignup && step === 2 && (<>
+        <button onClick={() => { setErr(""); setStep(1); }} style={{ display: "block", background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 700, padding: 0, marginBottom: 16 }}>← Back</button>
 
-      <label style={label}>Password</label>
-      <PasswordInput T={T} shown={showPw} onToggle={() => setShowPw(v => !v)} autoComplete={isSignup ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} placeholder={isSignup ? "At least 8 characters, with a number" : "Your password"} onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: isSignup ? 14 : 6 }} />
-
-      {isSignup && (<>
-        <label style={label}>Confirm password</label>
-        <PasswordInput T={T} shown={showPw} onToggle={() => setShowPw(v => !v)} autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Re-enter your password" onKeyDown={e => e.key === "Enter" && onEnter()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
         <label style={label} htmlFor="fm-birth-year">Year you were born</label>
         <select id="fm-birth-year" value={birthYear} onChange={e => setBirthYear(e.target.value)} style={{ width: "100%", marginTop: 5, marginBottom: 12, padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: T.surface, color: birthYear ? T.text : T.textMuted, fontSize: 14, fontFamily: "inherit" }}>
           <option value="">Choose a year</option>
@@ -3439,19 +3445,27 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
         </label>
       </>)}
 
-      {!isSignup && (
+      {!isSignup && (<>
+        <label style={label}>Email</label>
+        <Input T={T} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" onKeyDown={e => e.key === "Enter" && signin()} style={{ width: "100%", marginTop: 5, marginBottom: 14 }} />
+
+        <label style={label}>Password</label>
+        <PasswordInput T={T} shown={showPw} onToggle={() => setShowPw(v => !v)} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Your password" onKeyDown={e => e.key === "Enter" && signin()} style={{ width: "100%", marginTop: 5, marginBottom: 6 }} />
+
         <div style={{ textAlign: "right", marginBottom: 4 }}>
           <button onClick={() => go("forgot")} style={{ background: "none", border: "none", color: col.primary, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Forgot password?</button>
         </div>
-      )}
+      </>)}
 
       {err && <div style={{ fontSize: 12, color: "#ef4444", marginBottom: 6, marginTop: 4 }}>{err}</div>}
       {notice && <div style={{ fontSize: 12, color: "#16a34a", marginBottom: 6, marginTop: 4 }}>{notice}</div>}
 
-      <Btn col={col} onClick={onEnter} style={{ width: "100%", padding: 12, marginTop: 10, fontSize: 15, opacity: busy ? 0.7 : 1 }}>
-        {isSignup ? (busy ? <>Creating<Dots /></> : "Create account & start") : (busy ? <>Signing in<Dots /></> : "Sign in")}
+      <Btn col={col} onClick={isSignup ? (step === 1 ? continueDetails : signup) : signin} style={{ width: "100%", padding: 12, marginTop: 10, fontSize: 15, opacity: busy ? 0.7 : 1 }}>
+        {isSignup
+          ? (step === 1 ? "Continue" : (busy ? <>Creating<Dots /></> : "Create account & start"))
+          : (busy ? <>Signing in<Dots /></> : "Sign in")}
       </Btn>
-      {onGoogle && (<>
+      {onGoogle && !isSignup && (<>
         <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "14px 0 10px", fontSize: 12, color: T.textMuted }}>
           <div style={{ flex: 1, height: 1, background: T.border }} />or<div style={{ flex: 1, height: 1, background: T.border }} />
         </div>
@@ -3467,9 +3481,11 @@ function AuthScreen({ col, isDark, T, onSignUp, onSignIn, onGoogle, onResetPassw
           {isSignup ? "Sign in" : "Create one"}
         </button>
       </div>
-      <div style={{ fontSize: 11, color: T.textMuted, marginTop: 12, lineHeight: 1.5, textAlign: "center" }}>
-        Your account and progress are saved to your F-Minus account and sync across devices.
-      </div>
+      {!isSignup && (
+        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 12, lineHeight: 1.5, textAlign: "center" }}>
+          Your account and progress are saved to your F-Minus account and sync across devices.
+        </div>
+      )}
       {onBack && (
         <div style={{ textAlign: "center", marginTop: 14 }}>
           <button onClick={onBack} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>← Back to home</button>
