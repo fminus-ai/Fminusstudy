@@ -3,6 +3,33 @@
  "versions": [
   {
    "date": "2027-01-01",
+   "title": "FAQ accordion polish",
+   "changes": [
+    {
+     "kind": "improved",
+     "area": "FAQ",
+     "text": "FAQ answers now animate open and closed instead of snapping into place"
+    },
+    {
+     "kind": "improved",
+     "area": "FAQ",
+     "text": "Larger question text and more space between each question"
+    },
+    {
+     "kind": "improved",
+     "area": "FAQ",
+     "text": "Each question box is now a clean outline instead of a filled beige box"
+    },
+    {
+     "kind": "improved",
+     "area": "FAQ",
+     "text": "Added more breathing room between the page title and the first question"
+    }
+   ],
+   "version": "1.8.0"
+  },
+  {
+   "date": "2027-01-01",
    "title": "Homepage and legal pages refresh",
    "changes": [
     {

@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import LegalPage from "@/components/LegalPage";
+import FaqList from "@/components/FaqList";
 import { CONTACT_EMAIL } from "@/app/site";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/faq" },
   title: "FAQ",
-  description: "Answers to common questions about F-Minus — the free, nonprofit study app.",
+  description: "Answers to common questions about F-Minus, the free, nonprofit study app.",
 };
 
 const FAQS: { q: string; a: ReactNode }[] = [
@@ -15,7 +16,7 @@ const FAQS: { q: string; a: ReactNode }[] = [
     a: (
       <>
         Yes. Creating an account and using the study tools is completely free, and we intend to
-        keep it that way. F-Minus is a nonprofit — there’s no paywall and no ads.
+        keep it that way. F-Minus is a nonprofit, there’s no paywall and no ads.
       </>
     ),
   },
@@ -32,7 +33,7 @@ const FAQS: { q: string; a: ReactNode }[] = [
     q: "Is my progress saved?",
     a: (
       <>
-        Everything — your sets, notes, calendar, and XP — saves to your account as you go, so you
+        Everything, your sets, notes, calendar, and XP, saves to your account as you go, so you
         never lose your work.
       </>
     ),
@@ -50,7 +51,7 @@ const FAQS: { q: string; a: ReactNode }[] = [
     q: "Do I need a credit card to sign up?",
     a: (
       <>
-        Never. Signing up takes seconds and asks for no payment details — just an account so your
+        Never. Signing up takes seconds and asks for no payment details, just an account so your
         progress can be saved and synced.
       </>
     ),
@@ -69,8 +70,8 @@ const FAQS: { q: string; a: ReactNode }[] = [
     a: (
       <>
         The tutor can explain concepts, check your work, and turn any topic into practice. It can
-        also act on your behalf — jump to a page, launch a study session, build a test, or add a
-        test to your calendar — just by asking in plain language.
+        also act on your behalf. It can jump to a page, launch a study session, build a test, or
+        add a test to your calendar, just by asking in plain language.
       </>
     ),
   },
@@ -79,7 +80,7 @@ const FAQS: { q: string; a: ReactNode }[] = [
     a: (
       <>
         The tutor is a study aid and can make mistakes. Always double-check important information,
-        and don’t rely on it as your only source — especially for graded work.
+        and don’t rely on it as your only source, especially for graded work.
       </>
     ),
   },
@@ -98,7 +99,7 @@ const FAQS: { q: string; a: ReactNode }[] = [
     a: (
       <>
         F-Minus was built by student co-founders William Hu, Jai Rajwat, and Ava, who set out to
-        make the study tool they wished they’d had — genuinely effective, actually connected, and
+        make the study tool they wished they’d had. Genuinely effective, actually connected, and
         free for everyone.
       </>
     ),
@@ -125,31 +126,15 @@ const FAQS: { q: string; a: ReactNode }[] = [
 export default function FAQ() {
   return (
     <LegalPage title="Frequently asked questions" lastUpdated="August 24, 2026">
-      <style>{`
-        .faq-item { border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
-          padding: 0 18px; margin-bottom: 12px; }
-        .faq-item summary { cursor: pointer; list-style: none; font-size: 16.5px; font-weight: 700;
-          padding: 16px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-        .faq-item summary::-webkit-details-marker { display: none; }
-        .faq-item summary::after { content: "+"; font-weight: 700; color: var(--accent); font-size: 20px;
-          line-height: 1; flex-shrink: 0; }
-        .faq-item[open] summary::after { content: "\\2212"; }
-        .faq-item p { padding-bottom: 16px; margin: 0; }
-      `}</style>
-      <p>
+      <p style={{ marginTop: 28 }}>
         Everything you might want to know about F-Minus, in plain language. Still stuck?
         Email us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
       </p>
 
-      {FAQS.map((item) => (
-        <details key={item.q} className="faq-item">
-          <summary>{item.q}</summary>
-          <p>{item.a}</p>
-        </details>
-      ))}
+      <FaqList items={FAQS} />
 
       <p className="legal-note">
-        Have a question that isn’t answered here? We’d love to hear it — reach out any time at{" "}
+        Have a question that isn’t answered here? We’d love to hear it, reach out any time at{" "}
         <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
       </p>
     </LegalPage>
