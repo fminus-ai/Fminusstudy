@@ -3495,7 +3495,7 @@ const ORBIT_IDEAS = [
   { t: "Powerful", d: "An AI tutor, flashcards, tests, notes, and a calendar that all work together." },
   { t: "Robust", d: "Your work saves automatically and syncs across every device you sign in on." },
   { t: "Smart", d: "The Tutor knows your sets, notes, and calendar, so it answers about your actual work." },
-  { t: "Proactive", d: "It spots upcoming tests, adds them to your calendar, and tells you what to review next." },
+  { t: "Proactive", d: "F-Minus spots upcoming tests, adds them to your calendar, and tells you what to review next." },
   { t: "AI Tutor", d: "Ask anything. It explains, checks your work, builds tests, and does things in the app for you." },
   { t: "Flashcards", d: "Make sets from any file, photo, or note, then study with Flashcards, Learn, Match, or a Test." },
   { t: "Spaced review", d: "Cards come back right before you'd forget them, so they stick for good." },
