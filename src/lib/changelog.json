@@ -44,6 +44,21 @@
      "kind": "improved",
      "area": "Cofounders",
      "text": "The profile link button is now a solid teal button instead of an outline"
+    },
+    {
+     "kind": "improved",
+     "area": "Cofounders",
+     "text": "Added more of Jai's debate and soccer achievements to his bio"
+    },
+    {
+     "kind": "fixed",
+     "area": "Cofounders",
+     "text": "The profile link button text is now actually black and readable, a shared legal-page link style was overriding it"
+    },
+    {
+     "kind": "fixed",
+     "area": "Cofounders",
+     "text": "Dropped the redundant \"VP, Vancouver Piano Sessions\" from William's role line so it fits on one line like Jai's"
     }
    ],
    "version": "1.7.0"
