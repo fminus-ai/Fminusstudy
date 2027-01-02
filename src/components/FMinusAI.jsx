@@ -3814,10 +3814,14 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
   `;
 
   const brandMark = (
-    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <button
+      onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+      aria-label="Back to top"
+      style={{ display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", padding: 0, margin: 0, cursor: "pointer", font: "inherit" }}
+    >
       <FMinusLogo size={36} className="lp-brand-badge" style={{ filter: "drop-shadow(0 4px 10px rgba(15,23,42,.12))" }} />
       <div style={{ fontWeight: 800, fontSize: 18, color: T.text, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>F-Minus</div>
-    </div>
+    </button>
   );
 
   return (
