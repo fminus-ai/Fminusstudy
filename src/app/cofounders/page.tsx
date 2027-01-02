@@ -26,7 +26,7 @@ export default function Cofounders() {
         .cf-bio { min-height: 60px; }
         .cf-bio p:last-child { margin-bottom: 0; }
         .cf-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-        .cf-link { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px;
+        .cf-links .cf-link { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px;
           border: none; background: linear-gradient(135deg, #14b8a6, #0d9488); color: #0b1a17; font-size: 13.5px;
           font-weight: 700; text-decoration: none; }
         .cf-link:hover { filter: brightness(1.07); }
