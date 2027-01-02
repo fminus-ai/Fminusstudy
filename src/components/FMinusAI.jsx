@@ -3836,9 +3836,9 @@ function LandingScreen({ col, isDark, T, bg, onGetStarted, onSignIn, mobile }) {
             {brandMark}
             <nav className="lp-navlinks" style={{ flex: 1, justifyContent: "center" }}>
               <button className="lp-navlink" onClick={() => goTo("mission")}>Mission</button>
-              <button className="lp-navlink" onClick={() => goTo("features")}>Features</button>
-              <button className="lp-navlink" onClick={() => goTo("focus")}>Focus mode</button>
               <button className="lp-navlink" onClick={() => goTo("how")}>How it works</button>
+              <button className="lp-navlink" onClick={() => goTo("focus")}>Focus mode</button>
+              <button className="lp-navlink" onClick={() => goTo("features")}>Features</button>
               <button className="lp-navlink" onClick={() => goTo("smart")}>Smart Tutor</button>
               <button className="lp-navlink" onClick={() => goTo("team")}>Team</button>
               <a className="lp-navlink" href="/cofounders" style={{ textDecoration: "none" }}>Cofounders</a>
